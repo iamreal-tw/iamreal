@@ -72,7 +72,7 @@ function Wall({ works, statuses, filter, submitted }: { works: readonly Work[]; 
           <div aria-hidden="true">{wallPreview(work, index >= 6)}</div>
           <span className="wall-name">{nameOf(work)}</span>
         </a>
-        {work === submitted ? <p role="status" className="mt-2 font-medium">{`「${nameOf(work)}」已送審。`}</p> : null}
+        {work === submitted ? <p role="status" className="submission-result">{`「${nameOf(work)}」已送審。`}</p> : null}
         <p className="note work-state">{listingState(work, statuses.get(work.id))}</p>
         {hasReturn(work) ? raw(shortReturnReason(work)) : null}
         {work.state === "in_review" ? <Withdraw work={work} /> : mayDelete(work) ? <DeleteWork work={work} filter={filter} /> : null}

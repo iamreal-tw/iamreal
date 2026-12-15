@@ -349,6 +349,7 @@ button + .note { margin-top: 12px; }
 .problem ul { margin: 8px 0; padding-left: 1.2em; font-weight: normal; }
 /* Why a work was returned, with the line breaks it was typed with. */
 .works .reason { margin: 8px 0 0; white-space: pre-line; }
+.works .submission-result { margin-top: 8px; font-weight: var(--weight-heading); }
 form h2 { margin-top: 32px; }
 .works { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .works > li { padding: 16px 0; border-bottom: 1px solid var(--line); }
@@ -539,8 +540,8 @@ main.desk {
 .work-toolbar h1 { font-size: 18px; }
 .listed-share { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; }
 .listed-share [hidden] { display: none; }
-.listed-share #face-page a { display: inline-flex; align-items: center; font-weight: 700; }
-.listed-share :is(#face-page a, #copy-face) { min-height: var(--min-target); min-width: var(--min-target); }
+.listed-share a { display: inline-flex; align-items: center; font-weight: 700; }
+.listed-share :is(a, #copy-face) { min-height: var(--min-target); min-width: var(--min-target); }
 .listed-share input { width: min(340px, 100%); }
 .work-saving { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 280px; }
 .work-saving .note { width: 100%; }
