@@ -364,7 +364,7 @@ main.desk {
   gap: 24px;
 }
 .desk-side header { padding-inline: 8px; }
-.desk-side .home { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: bold; text-decoration: none; color: inherit; }
+.desk-side .home { display: flex; min-height: var(--min-target); align-items: center; gap: 8px; font-size: 16px; font-weight: bold; text-decoration: none; color: inherit; }
 .desk-side .host { display: block; margin-top: 6px; font-size: 13px; }
 .desk-side footer { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); }
 .desk-side footer p { margin: 0 12px 8px; font-weight: bold; }
@@ -1068,6 +1068,7 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   main.desk { padding: 12px var(--gutter-phone) 48px; }
   .desk-side:not(:popover-open) { display: none; }
   .desk-side:popover-open { --side-width: 310px; padding-top: 12px; }
+  .desk:has(> .desk-side:popover-open) > :not(.desk-side) { interactivity: inert; }
   .desk-side::backdrop { background: rgb(0 0 0 / 30%); }
   .desk button.drawer-toggle {
     display: grid;

@@ -8,8 +8,7 @@ import { ALICE, BOB, REVIEW_TIME, loads, register, withStudio, type StudioBrowse
 
 const COPY = "studio.md";
 const accountLink = 'a[href="/account"]';
-const openNav = 'button[popovertarget="desk-nav"][popovertargetaction="show"]';
-const closeNav = 'button[popovertarget="desk-nav"][popovertargetaction="hide"]';
+const [openNav, closeNav] = block(COPY, "作品管理側欄", 1).map(name => `button[aria-label="${name}"]`) as [string, string];
 const alert = '[role="alert"]';
 
 function clickAndLoad({ page }: StudioBrowser, selector: string): Promise<void> {
@@ -47,7 +46,10 @@ test("desktop navigation and the phone drawer lead to settings and end the sessi
       assert.equal(await page.eval(`document.querySelectorAll('${accountLink}').length`), 1);
       assert.deepEqual(await page.eval(`[...document.querySelectorAll('aside [aria-current="page"]')].map(a => a.getAttribute("href"))`), [path]);
     };
+    const checkTargets = async () => assert.ok(await page.eval(`[...document.querySelectorAll("aside a, aside button")]
+      .filter(el => el.getClientRects().length).every(el => el.offsetWidth >= 44 && el.offsetHeight >= 44)`));
     await current("/");
+    await checkTargets();
     await width(2160);
     const frame = await page.eval(`(() => {
       const side = document.querySelector("aside");
@@ -79,7 +81,8 @@ test("desktop navigation and the phone drawer lead to settings and end the sessi
     assert.ok(!await ctx.visible(accountLink));
     await ctx.tabTo(openNav, 3);
     await keyPress("Enter", 13);
-    await ctx.tabTo(closeNav, 2);
+    await page.waitForFocus(closeNav + ":focus-visible");
+    await checkTargets();
     await keyPress("Escape", 27);
     await page.waitForFocus(openNav + ":focus-visible");
     assert.ok(!await ctx.visible(accountLink));
@@ -93,6 +96,9 @@ test("desktop navigation and the phone drawer lead to settings and end the sessi
     assert.ok(!await ctx.visible(accountLink));
     await page.click(openNav);
     await current("/account");
+    await ctx.tabTo('form[action="/logout"] button', 8);
+    await keyPress("Tab", 9);
+    assert.ok(await page.eval('document.activeElement === document.body || !!document.activeElement.closest("aside")'));
     await clickAndLoad(ctx, 'aside nav a[href="/"]');
     assert.equal(await here(), ORIGIN + "/");
     await page.click(openNav);

@@ -133,7 +133,7 @@ async function accounts(ctx: StudioBrowser) {
     await page.goto(`${ORIGIN}/`);
     must((await page.text("h1")) === "設計師後台", `${which}: the workspace opens after review`, await page.text("body"));
     const openNavigation = async () => {
-      if (which === "phone") await page.click("button[popovertargetaction=show][popovertarget=desk-nav]");
+      if (which === "phone") await page.click(`button[aria-label="${block("studio.md", "作品管理側欄", 1)[0]}"]`);
       check(await ctx.visible('form[action="/logout"] button'), `${which}: logout is directly available`);
     };
     await openNavigation();
