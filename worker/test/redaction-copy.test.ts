@@ -12,7 +12,7 @@ const ask = (result: Result, step: Step = "preview", fields: Record<string, stri
 const copy = block("admin.md", "遮蔽帳號名稱");
 const line = (start: string) => copy.find(l => l.startsWith(start))!;
 const none = { missing: [], unmatched: [] };
-const PUBLIC_LOG = "test-data.iamreal.tw/proof-log/redactions.jsonl";
+const PUBLIC_LOG = 'href="https://test-data.iamreal.tw/proof-log/redactions.jsonl"';
 
 test("the redaction form, confirmations, results and errors use the approved copy", async () => {
   const key = "proof-log/card-state/2026-11-21.jsonl";
@@ -111,7 +111,7 @@ test("a refused restoration repeats none of what was sent", async () => {
 test("the result says how many lines are public now and how many wait, and links the public log", async () => {
   const response = await ask({ published: 1, deferred: 1 }, "confirm", { confirmation: "a".repeat(64) });
   assert.equal(response.status, 200);
-  wantLines(response.body, ["已遮蔽帳號名稱。", "已寫入公開的遮蔽紀錄：1 筆。下一次公布時寫入：1 筆。", "公開的遮蔽紀錄", "回到遮蔽帳號名稱"]);
+  wantLines(response.body, ["已遮蔽帳號名稱。", "已寫入公開的遮蔽紀錄：1 筆。下一次公布時寫入：1 筆。", "查看公開的遮蔽紀錄", "回到遮蔽帳號名稱"]);
   assert.ok(response.body.includes(PUBLIC_LOG));
   assert.ok(response.body.includes('href="/admin/redactions"'));
 });
