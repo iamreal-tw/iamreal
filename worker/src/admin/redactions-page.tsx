@@ -33,7 +33,7 @@ export interface Typed { readonly scopedId: string; readonly username: string }
 const REDACTION_LOGS = { production: "https://data.iamreal.tw/proof-log/redactions.jsonl", test: "https://test-data.iamreal.tw/proof-log/redactions.jsonl" } as const;
 
 function PublicLog({ kind, words = "公開的遮蔽紀錄" }: { kind: LogKind; words?: string }) {
-  return <p><a href={REDACTION_LOGS[kind]} rel="noreferrer">{words}</a> <code>redactions.jsonl</code></p>;
+  return <p><a href={REDACTION_LOGS[kind]} rel="noreferrer">{words}</a></p>;
 }
 
 function Problem({ words }: { words: string }) {
