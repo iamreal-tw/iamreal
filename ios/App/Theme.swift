@@ -95,9 +95,10 @@ enum Theme {
         return .custom(displayFontName, size: size.value, relativeTo: .body)
     }
 
-    /// The system's typeface at `size` and `weight`.
-    static func body(_ size: Length, _ weight: Number = weightBody) -> Font {
-        .system(size: scaled(size), weight: Font.Weight(css: weight.value))
+    /// The system's typeface at `size` and `weight`. `scaled`: it follows the
+    /// phone's text size; a picture's words do not.
+    static func body(_ size: Length, _ weight: Number = weightBody, scaled: Bool = true) -> Font {
+        .system(size: scaled ? self.scaled(size) : size.value, weight: Font.Weight(css: weight.value))
     }
 
     /// The system's fixed-width typeface: short IDs and links.

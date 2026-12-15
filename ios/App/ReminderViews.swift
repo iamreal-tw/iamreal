@@ -275,9 +275,9 @@ struct SettingsView: View {
                 // The island proof kept (#736, 定了的, 8): two card proofs, and forgetting it, which asks first.
                 Parts.label(proof.title).padding(.top, 28)
                 Divider().overlay(Theme.line.color)
-                chevronRow(proof.switchAccount, note: proof.switchAccountNow) { pages.changeKeptProof(.switchAccount) }
-                chevronRow(proof.newCard, note: proof.newCardMeans) { pages.newCard() }
-                chevronRow(proof.withdraw, note: proof.withdrawMeans) { pages.changeKeptProof(.withdraw) }
+                chevronRow(proof.switchAccount) { pages.changeKeptProof(.switchAccount) }
+                chevronRow(proof.newCard) { pages.newCard() }
+                chevronRow(proof.withdraw) { pages.changeKeptProof(.withdraw) }
                 chevronRow(proof.forget, note: proof.forgetFailed) { asking = true }
                     .alert(proof.forgetAsk, isPresented: $asking) {
                         SwiftUI.Button(proof.forgetConfirm, role: .destructive) { pages.forgetKeptProof() }

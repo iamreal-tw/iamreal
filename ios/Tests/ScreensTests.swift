@@ -1374,7 +1374,6 @@ final class ScreensTests: XCTestCase {
         pages.openSettings()
         XCTAssertEqual(pages.settings.proof?.withdraw, "停用 @alice 的島民證明")
         XCTAssertEqual(pages.settings.proof?.newCard, appCopy("settings.new_card"))
-        XCTAssertEqual(pages.settings.proof?.newCardMeans, appCopy("settings.new_card_means"))
         pages.changeKeptProof(.switchAccount)
         XCTAssertEqual(pages.pages, [])
         pages.openSettings()
@@ -1633,7 +1632,7 @@ final class ScreensTests: XCTestCase {
 
     /// The demonstration of hanging the link at moments of its timeline, drawn as the
     /// app draws it, 350 points wide (a phone's screen less the margins),
-    /// to web/test-output/app/screens-ios/demo/: what each of its five
+    /// to web/test-output/app/screens-ios/demo/: its first frame, what each of its five
     /// screens looks like, with the longest account there is. Every
     /// fifteenth of a second when IAMREAL_DEMO_FRAMES is set, for a film of it.
     func testTheDemonstrationAsTheAppDrawsIt() async throws {
@@ -1644,7 +1643,7 @@ final class ScreensTests: XCTestCase {
         var long = demo
         long.account = "@" + String(repeating: "abcdefghij", count: 3)
         var moments: [(String, HangDemo, Double)] = [
-            ("copy", demo, 1.7), ("profile", demo, 5.1), ("edit", demo, 7.3), ("links", demo, 9.5), ("paste", demo, 12.7),
+            ("own", demo, 0), ("copy", demo, 1.7), ("profile", demo, 5.1), ("edit", demo, 7.3), ("links", demo, 9.5), ("paste", demo, 12.7),
             ("pasted", demo, 14.4), ("listed", demo, 16.7), ("result", demo, timeline.duration),
             ("long-own", long, 0), ("long-profile", long, 4.0), ("long-result", long, timeline.duration),
         ]

@@ -11,7 +11,8 @@
 //
 // The page is the same for everyone: what the script will send of the
 // device is worked out in the browser, not here, and not shown (the privacy
-// page says what is sent: feedback.md); a request ID is put in the box
+// page says what is sent: feedback.md; above 送出 the form says how long it
+// is kept, and, folded, who else may keep it); a request ID is put in the box
 // there too, from after the address's #, where a card proof that stopped
 // puts it (feedback.md, 從過卡出錯的畫面打開時), and the server gets it only as
 // a part of the text, if the sender leaves it there. So are the screenshots:
@@ -73,7 +74,12 @@ export async function feedbackPage(): Promise<Document> {
         <input type="file" id="feedback-screenshots" accept="image/png,image/jpeg" multiple hidden />
         <p className="small" id="feedback-screenshots-note">最多三張，PNG 或 JPEG。截圖中的個資，介意的話請先自行打上馬賽克。</p>
         <ul className="screenshots" data-screenshots=""></ul>
-        <p className="small privacy">回饋怎麼保存、誰看得到，見<a href="/privacy#feedback">隱私權說明</a>。</p>
+        <p className="small privacy">回饋和截圖會在本站後台保存 90 天。</p>
+        <details className="small kept">
+          <summary>往來信件和 AI 業者的保存期限</summary>
+          <p>處理回饋時，我們可能將文字、電子郵件地址、送出時自動附上的裝置與軟體資訊和收到的時間交給 Anthropic 的 Claude，不會傳送截圖。Anthropic 依其條款保存收到的資料。我們與你在 Gmail 中的往來信件，以及維護者電腦上的 Claude 對話，不適用這 90 天的保存期限。</p>
+          <p>文字和截圖裡有你自行提供的個人資料時，我們也會一併收到。送出前，請先確認其中沒有你不想提供的資料。完整說明見<a href="/privacy#feedback">隱私權說明</a>。</p>
+        </details>
         <p className="error" data-error="" role="alert" hidden></p>
         <Button type="submit" size="lg" disabled hidden>送出</Button>
         <noscript><p className="error">這一頁要開啟 JavaScript 才能送出。</p></noscript>

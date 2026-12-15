@@ -1,15 +1,18 @@
-// The privacy statement (/privacy, #97), through the Worker's HTTP
+// The privacy statement (/privacy, #97, #1797), through the Worker's HTTP
 // (test/harness.ts), against the words of design/copy/privacy/, one file for
 // each section in the order of its README.md, read the way
 // test/site-pages.test.ts reads the other pages': every line of the sixteen
-// sections in order, then the foot; each section's heading and the ids of the
-// two the feedback page and the designers' studio link to; the bold and the
-// links the files ask for under their blocks; and the foot's link to it, on
-// this page and on the others.
+// sections in order, then the foot; the main text's six questions as the
+// page's headings, then 詳細說明 and sections 3 to 16 each a <details> with
+// its heading the <summary>, and the ids of the two the feedback page and the
+// designers' studio link to; the mailbox, a setting; the bold and the links
+// the files ask for under their blocks; and the foot's link to it, on this
+// page and on the others.
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { CONTACT } from "../src/pages/privacy/contact.ts";
 import { WORKER_DIR } from "./build.ts";
 import { block, codeBlocks, copyLines, copySection, readCopy, squash, visibleText, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -38,8 +41,37 @@ function section(n: number): string {
   return readCopy(`privacy/${s.file}`);
 }
 
-/** The lines of section `n`'s code block; 〈最後修改〉 is the line the index holds. */
-const lines = (n: number): string[] => codeBlocks(section(n))[0]!.flatMap((l) => (l === "〈最後修改〉" ? block(INDEX, "最後修改") : [l]));
+/** The mark the copy writes where the page gives the mailbox, a setting (README.md, 聯絡信箱). */
+const MAILBOX = "〈聯絡信箱〉";
+
+/** The lines of section `n`'s code block; 〈最後修改〉 is the line the index holds, and 〈聯絡信箱〉 the mailbox. */
+const lines = (n: number): string[] =>
+  codeBlocks(section(n))[0]!.flatMap((l) => (l === "〈最後修改〉" ? block(INDEX, "最後修改") : [l.replaceAll(MAILBOX, CONTACT)]));
+
+/** The heading over sections 3 to 16 (README.md, 兩層). */
+const details = (): string => {
+  const b = block(INDEX, "兩層");
+  assert.equal(b.length, 1);
+  return b[0]!;
+};
+
+/** The main text's paragraphs (section 2): each its question, a heading of the page, and its answer. */
+function questions(): { question: string; answer: string }[] {
+  const paragraphs = lines(2).join("\n").split("\n\n");
+  assert.deepEqual(paragraphs.at(-1), readFirst(), "the main text ends with its line to sections 16 and 12");
+  return paragraphs.slice(0, -1).map((p) => {
+    const [question, ...answer] = p.split("\n");
+    assert.equal(answer.length, 1, `${question}: one line of answer`);
+    return { question: question!, answer: answer[0]! };
+  });
+}
+
+/** The main text's last line, without a heading: the line to sections 16 and 12. */
+const readFirst = (): string => lines(2).at(-1)!;
+
+/** The page's text of the statement, from the title to the end, as the copy writes it: sections 1 and 2, then 詳細說明 and each of sections 3 to 16 under its heading. */
+const statementLines = (linesOf: (n: number) => string[]): string[] =>
+  sections().flatMap((x) => [...(x.n === 3 ? [details()] : []), ...(x.n <= 2 ? [] : [x.heading]), ...copyLines(linesOf(x.n))]);
 
 /** The last sentence of section 1's first paragraph, as 01-opening.md writes it for the production site. */
 const ALSO_APPLIES_SENTENCE = /本說明也適用於[^。]*。/;
@@ -65,9 +97,6 @@ function testSiteLines(n: number): string[] {
   return lines(n);
 }
 
-/** A section's paragraphs that are points (· ), each without its · . */
-const points = (n: number): string[] => lines(n).filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
-
 /** The first sentence of a point, which the copy asks for in bold. */
 const firstSentence = (point: string): string => point.slice(0, point.indexOf("。") + 1);
 
@@ -75,6 +104,7 @@ describe("the privacy statement", () => {
   test("one file for each section, all of them in the index, each with its number in its name and its heading", () => {
     const s = sections();
     assert.deepEqual(s.map((x) => x.n), Array.from({ length: 16 }, (_, i) => i + 1), "the index lists sections 1 to 16");
+    assert.ok(!readdirSync(join(WORKER_DIR, "..", "design", "copy", "privacy")).includes("contact.md"));
     assert.deepEqual(readdirSync(join(WORKER_DIR, "..", "design", "copy", "privacy")).sort(), ["README.md", ...s.map((x) => x.file)].sort(), "the index lists every file, and only files there are");
     for (const { n, heading, file } of s) {
       assert.match(file, new RegExp(`^${String(n).padStart(2, "0")}-[a-z-]+\\.md$`));
@@ -93,13 +123,23 @@ describe("the privacy statement", () => {
     }
   });
 
+  test("the mailbox is a setting: the copy marks it in sections 1, 2 and 15 and writes no address, the page gives the setting's", async () => {
+    const marked = sections().filter((x) => codeBlocks(section(x.n))[0]!.some((l) => l.includes(MAILBOX))).map((x) => x.n);
+    assert.deepEqual(marked, [1, 2, 15]);
+    for (const { n } of sections()) assert.doesNotMatch(codeBlocks(section(n))[0]!.join("\n"), /@[a-z0-9-]+\.[a-z]/i, `section ${n} writes no mailbox`);
+    await pagesWorld(worker, "2026-11-18", []);
+    assert.match(copySection(INDEX, "聯絡信箱"), new RegExp(`現在是 \`${CONTACT.replace(/\./g, "\\.")}\``), "the index says which mailbox the page gives now");
+    const { page } = await getPage(worker, "/privacy");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    assert.equal(main.split(CONTACT).length - 1, 3, "the mailbox in sections 1, 2 and 15");
+  });
+
   test("every line of the copy's sixteen sections, in order, then the foot; nothing between", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page } = await getPage(worker, "/privacy");
     assert.equal(status, 200);
-    const s = sections();
-    // Section 1's block begins with the title; each other section's heading comes before its block.
-    const want = s.flatMap((x) => [...(x.n === 1 ? [] : [x.heading]), ...copyLines(testSiteLines(x.n))]);
+    // Section 1's block begins with the title, section 2 has its questions in its block; then 詳細說明, and each other section's heading before its block.
+    const want = statementLines(testSiteLines);
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last line and the foot");
@@ -116,8 +156,7 @@ describe("the privacy statement", () => {
       const page = await res.text();
       return squash(visibleText(page.slice(page.indexOf("<main>"), page.indexOf("</main>"))));
     };
-    const want = (linesOf: (n: number) => string[]): string =>
-      squash(sections().flatMap((x) => [...(x.n === 1 ? [] : [x.heading]), ...copyLines(linesOf(x.n))]).join(""));
+    const want = (linesOf: (n: number) => string[]): string => squash(statementLines(linesOf).join(""));
     await pagesWorld(worker, "2026-11-18", []);
     assert.equal(await statement(), want(testSiteLines));
     await pagesWorld(worker, "2026-11-18", [], { kind: "production" });
@@ -138,42 +177,62 @@ describe("the privacy statement", () => {
     assert.ok(page.includes(`<p>${notices[0]!}</p>`), "the notice matches the copy character for character");
   });
 
-  test("each section's paragraphs and points as the copy writes them: a paragraph of · lines is points of a list, any other a paragraph", async () => {
+  test("the main text's six questions, each a heading and its paragraph; then 詳細說明 and each of sections 3 to 16 a <details>, its heading the <summary>, its paragraphs and points as the copy writes them", async () => {
     const { page } = await getPage(worker, "/privacy");
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    const parts = main.split('<section class="part">');
-    assert.equal(parts.length, 16, "the opening, then fifteen sections");
-    for (const [i, part] of parts.entries()) {
-      const n = i + 1;
+    const q = questions();
+    assert.equal(q.length, 6, "six questions");
+    for (const { question, answer } of q) {
+      assert.match(question, /？$/, "each a question");
+      assert.ok(main.includes(`<section class="part"><h2>${question}</h2><p>${answer}</p></section>`), `${question}, its heading and its paragraph`);
+    }
+    assert.ok(main.includes(`<section class="part folds"><h2>${details()}</h2><details`), "詳細說明 over the folded sections");
+    assert.match(section(2), /「設計師的帳號」連到 `#designers`（第 16 段），「送回饋時，誰會看到我提供的資料？」連到 `#feedback`（第 12 段）/);
+    const linkedLine = readFirst()
+      .replace("「設計師的帳號」", '「<a href="#designers">設計師的帳號</a>」')
+      .replace("「送回饋時，誰會看到我提供的資料？」", '「<a href="#feedback">送回饋時，誰會看到我提供的資料？</a>」');
+    assert.ok(main.includes(`<section class="part read-first"><p>${linkedLine}</p></section>`), "the main text's last line, its two names links");
+    const folds = main.split(/<details class="detail"(?: id="[a-z-]+")?>/).slice(1);
+    assert.equal(folds.length, 14, "sections 3 to 16, each a <details>");
+    assert.ok(!main.includes("<details open"), "every one folded");
+    for (const [i, fold] of folds.entries()) {
+      const n = i + 3;
+      assert.ok(fold.startsWith(`<summary>${sections()[n - 1]!.heading}</summary>`), `section ${n}: its heading the summary`);
+      const body = fold.slice(0, fold.indexOf("</details>"));
       const paragraphs = testSiteLines(n).join("\n").split("\n\n").map((p) => p.split("\n"));
       const points = paragraphs.filter((p) => p.every((l) => l.startsWith("· "))).flat().length;
-      // Section 1's first paragraph is the title, an <h1>.
-      const others = paragraphs.filter((p) => !p.every((l) => l.startsWith("· "))).length - (n === 1 ? 1 : 0);
-      assert.equal(part.match(/<li>/g)?.length ?? 0, points, `section ${n}: a point for each · line`);
-      assert.equal(part.match(/<p\b/g)?.length ?? 0, others, `section ${n}: a paragraph for each other paragraph`);
+      const others = paragraphs.filter((p) => !p.every((l) => l.startsWith("· "))).length;
+      assert.equal(body.match(/<li>/g)?.length ?? 0, points, `section ${n}: a point for each · line`);
+      assert.equal(body.match(/<p\b/g)?.length ?? 0, others, `section ${n}: a paragraph for each other paragraph`);
     }
   });
 
-  test("the title, and each section's heading as a heading of the page; the tab's title", async () => {
+  test("loads the copy buttons' script, which opens the <details> the address names", async () => {
+    const { page } = await getPage(worker, "/privacy");
+    assert.ok(page.includes('<script src="/copy.js" defer></script>'));
+  });
+
+  test("the title, the main text's questions and 詳細說明 as the page's headings; the tab's title", async () => {
     const { page } = await getPage(worker, "/privacy");
     const title = lines(1)[0]!;
     assert.ok(page.includes(`<h1 class="title">${title}</h1>`), "section 1's first line is the title");
     assert.deepEqual(
       [...page.matchAll(/<h2(?: id="[a-z-]+")?>([^<]*)<\/h2>/g)].map((m) => m[1]),
-      sections().slice(1).map((x) => x.heading),
-      "sections 2 to 16's headings, in order",
+      [...questions().map((x) => x.question), details()],
+      "the six questions, then 詳細說明",
     );
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    assert.deepEqual([...main.matchAll(/<summary>([^<]*)<\/summary>/g)].map((m) => m[1]), sections().slice(2).map((x) => x.heading), "sections 3 to 16's headings, in order");
     assert.ok(page.includes(`<title>${title}｜島民證明</title>`));
   });
 
-  test("in bold: the first sentence of each point of section 2, and section 4's 要知道的事 and the first sentence of each point after it", async () => {
+  test("in bold: section 4's 要知道的事 and the first sentence of each point after it", async () => {
     const { page } = await getPage(worker, "/privacy");
-    assert.match(section(2), /每一條的開頭一句是粗體/);
     assert.match(section(4), /「要知道的事：」是粗體，每一條的開頭一句也是/);
     const four = lines(4);
     const after = four.slice(four.indexOf("要知道的事：")).filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
     assert.equal(after.length, 5, "section 4 has five points after 要知道的事");
-    const bold = [...points(2).map(firstSentence), "要知道的事：", ...after.map(firstSentence)];
+    const bold = ["要知道的事：", ...after.map(firstSentence)];
     assert.deepEqual([...page.matchAll(/<strong>([^<]*)<\/strong>/g)].map((m) => m[1]), bold, "these, and nothing else, in bold");
   });
 
@@ -195,18 +254,20 @@ describe("the privacy statement", () => {
       assert.ok(page.includes(`<a href="${href}">${words}</a>`), `the page links ${words} to ${href}`);
     }
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    assert.equal(main.match(/<a\b/g)?.length, 10, "no other link in the statement");
+    assert.equal(main.match(/<a\b/g)?.length, 12, "no other link in the statement but the main text's two");
   });
 
-  test("section 12, 回饋, has the id feedback.md links to, section 16, 設計師的帳號, the one studio.md links to, and no other heading has one", async () => {
+  test("section 12, about feedback, has the id feedback.md links to, section 16, 設計師的帳號, the one studio.md links to, and no other has one", async () => {
     const { page } = await getPage(worker, "/privacy");
-    assert.equal(sections()[11]!.heading, "回饋");
+    assert.equal(sections()[11]!.heading, "送回饋時，誰會看到我提供的資料？");
     assert.match(section(12), /這一段的頁面上有 `id`：`feedback`/);
     assert.match(copySection("feedback.md", "頁面"), /「隱私權說明」是連結，連到 `\/privacy#feedback`/);
-    assert.deepEqual([...page.matchAll(/<h2 id="([^"]*)">([^<]*)<\/h2>/g)].map((m) => [m[1], m[2]]), [
-      ["feedback", "回饋"],
+    assert.deepEqual([...page.matchAll(/ id="([^"]*)"><summary>([^<]*)<\/summary>/g)].map((m) => [m[1], m[2]]), [
+      ["feedback", "送回饋時，誰會看到我提供的資料？"],
       ["designers", "設計師的帳號"],
     ]);
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    assert.deepEqual([...main.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]), ["feedback", "designers"], "no other id in the statement");
     assert.equal(sections()[15]!.heading, "設計師的帳號");
     assert.match(section(16), /這一段的頁面上有 `id`：`designers`/);
     assert.match(copySection("studio.md", "註冊"), /「隱私權說明」連到網站的 `\/privacy#designers`/);

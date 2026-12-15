@@ -380,7 +380,13 @@ struct ScreenView: View {
     @ViewBuilder
     private var restOfContent: some View {
         Group {
-            ForEach(Array(screen.under.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
+            ForEach(Array(screen.under.enumerated()), id: \.offset) { index, block in
+                // Questions next to each other are one list, as the home screen's rows: a line over the first, one under each.
+                if Self.opensQuestions(screen.under, at: index) {
+                    Divider().overlay(Theme.line.color).padding(.top, 8)
+                }
+                self.block(block, first: false)
+            }
             if case .intro(let intro) = screen.home {
                 if let remind = intro.remind { HomeRowsView(rows: [remind], perform: perform) }
                 small(intro.notOfficial, centred: true).padding(.top, 24)
@@ -538,6 +544,13 @@ struct ScreenView: View {
             .padding(.top, 12)
     }
 
+    /// Whether the block at `index` is a question with none right before it: the first of a list of questions.
+    private static func opensQuestions(_ blocks: [Block], at index: Int) -> Bool {
+        guard case .question = blocks[index] else { return false }
+        guard index > 0, case .question = blocks[index - 1] else { return true }
+        return false
+    }
+
     @ViewBuilder
     private func block(_ block: Block, first: Bool) -> some View {
         switch block {
@@ -659,8 +672,8 @@ struct ScreenView: View {
             }
             .padding(.top, 20)
         case .question(let question, let answer):
+            // The line over it is the list's (`restOfContent`), or the one under the question before.
             VStack(spacing: 0) {
-                Divider().overlay(Theme.line.color)
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 8) {
                         // An answer holds a paragraph, a button or a link: drawn as on the screen itself.
@@ -675,7 +688,6 @@ struct ScreenView: View {
                 .accentColor(Theme.ink.color)
                 Divider().overlay(Theme.line.color)
             }
-            .padding(.top, 8)
         case .items(let items):
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
@@ -863,7 +875,7 @@ struct ScreenView: View {
     private func button(_ button: Button, main: Bool) -> some View {
         SwiftUI.Button { perform(button.action) } label: {
             Text(button.label)
-                .font(Theme.body(Theme.sizeBody, Theme.weightHeading))
+                .font(ButtonLook.words())
                 .multilineTextAlignment(.center)
                 // Words of several lines, with a long account, stay off its edges.
                 .padding(.horizontal, 12).padding(.vertical, 10)
@@ -887,18 +899,12 @@ struct ScreenView: View {
         .accessibilityLabel(button.label)
     }
 
-    /// The main button red with white words, darker while pressed; the
-    /// others framed in ink.
+    /// A button drawn as ButtonLook, darker while pressed.
     private struct Framed: ButtonStyle {
         let main: Bool
 
         func makeBody(configuration: Configuration) -> some View {
-            let fill = main ? (configuration.isPressed ? Theme.youHover : Theme.you) : Theme.bg
-            return configuration.label
-                .foregroundColor(main ? Theme.bg.color : Theme.ink.color)
-                .background(fill.color)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(main ? fill.color : Theme.ink.color, lineWidth: 1.5))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
+            configuration.label.modifier(ButtonLook(main: main, pressed: configuration.isPressed))
         }
     }
 
@@ -1001,6 +1007,31 @@ struct StopBox: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.stop.color)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
+    }
+}
+
+/// What a button looks like (design/DESIGN.md, the components: buttons):
+/// the main one red with white words, darker while pressed; the others
+/// white, framed in ink. The buttons of a step are drawn with it, and so
+/// are the two in the first frame of the demonstration of hanging the link
+/// (HangDemoView), which look like the step's own.
+struct ButtonLook: ViewModifier {
+    let main: Bool
+    var pressed = false
+
+    /// A button's words. `scaled`: they follow the phone's text size; the
+    /// demonstration's, a picture, do not.
+    static func words(scaled: Bool = true) -> Font {
+        Theme.body(Theme.sizeBody, Theme.weightHeading, scaled: scaled)
+    }
+
+    func body(content: Content) -> some View {
+        let fill = main ? (pressed ? Theme.youHover : Theme.you) : Theme.bg
+        return content
+            .foregroundColor(main ? Theme.bg.color : Theme.ink.color)
+            .background(fill.color)
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(main ? fill.color : Theme.ink.color, lineWidth: 1.5))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
     }
 }
 

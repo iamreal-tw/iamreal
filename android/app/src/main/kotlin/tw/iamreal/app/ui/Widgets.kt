@@ -143,20 +143,30 @@ internal fun Problem(text: String, modifier: Modifier = Modifier, ground: Color 
 internal fun Rule(modifier: Modifier = Modifier, colour: Color = Colours.line, thickness: Dp = 1.dp) = Box(modifier.fillMaxWidth().height(thickness).background(colour))
 
 /**
- * A button as wide as the screen: the step's one primary button is filled
- * with the red of what you do, the others are framed in ink.
+ * What a button looks like (design/DESIGN.md, 按鈕): the step's one primary button filled with the red of what you do, darker
+ * while pressed; the others white, framed in ink. [Button] and [ShareSymbol] are drawn with it, and so are the two buttons in
+ * the first frame of step 6's demonstration (demo/HangDemo.kt), which look like the step's own. It does not clip what is drawn
+ * over it: the demonstration draws the frame of its mark around it.
  */
+internal fun Modifier.buttonLook(primary: Boolean, pressed: Boolean = false): Modifier {
+    val shape = RoundedCornerShape(Type.radius)
+    return if (primary) background(if (pressed) Colours.youPressed else Colours.you, shape) else background(Colours.bg, shape).border(1.5.dp, Colours.ink, shape)
+}
+
+/** The words of a button, in the middle: white on the primary one, ink on the others. `size`: the demonstration's do not follow the system's font size. */
+internal fun buttonWords(primary: Boolean, size: TextUnit = Type.sizeBody): TextStyle =
+    TextStyle(color = if (primary) Colours.bg else Colours.ink, fontSize = size, fontWeight = Type.weightHeading, textAlign = TextAlign.Center)
+
+/** A button as wide as the screen ([buttonLook]). */
 @Composable
 internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true, height: Dp = Type.buttonHeight, told: String? = null, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val shape = RoundedCornerShape(Type.radius)
     Box(
         modifier
             .alpha(if (enabled) 1f else 0.4f)
-            .clip(shape)
-            .background(if (!primary) Colours.bg else if (pressed) Colours.youPressed else Colours.you)
-            .then(if (primary) Modifier else Modifier.border(1.5.dp, Colours.ink, shape))
+            .clip(RoundedCornerShape(Type.radius))
+            .buttonLook(primary, pressed)
             .clickable(interactionSource = press, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = height)
             // Words of several lines, with a long account, stay off its edges.
@@ -167,7 +177,7 @@ internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boole
         BasicText(
             label,
             if (told != null) Modifier.semantics { contentDescription = told } else Modifier,
-            style = TextStyle(color = if (primary) Colours.bg else Colours.ink, fontSize = Type.sizeBody, fontWeight = Type.weightHeading, textAlign = TextAlign.Center),
+            style = buttonWords(primary),
         )
     }
 }
@@ -178,13 +188,11 @@ internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boole
  */
 @Composable
 internal fun ShareSymbol(description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(Type.radius)
     Box(
         modifier
             .size(Type.buttonHeight)
-            .clip(shape)
-            .background(Colours.bg)
-            .border(1.5.dp, Colours.ink, shape)
+            .clip(RoundedCornerShape(Type.radius))
+            .buttonLook(primary = false)
             .clickable(role = Role.Button, onClick = onClick)
             // A test finds it by its tag: a node with neither words nor an ID is not read off the screen (test/emulator.ts).
             .semantics { contentDescription = description }
@@ -298,6 +306,9 @@ internal fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 
     style = TextStyle(color = Colours.you, fontSize = size, lineHeight = Type.leadingSmall, fontWeight = Type.weightHeading, textDecoration = TextDecoration.Underline),
 )
 
+/** Between two buttons side by side ([SideBySide]), and between the two in the first frame of step 6's demonstration. */
+internal val SIDE_BY_SIDE_GAP = 12.dp
+
 /**
  * Two buttons side by side, each half the width, where both of their words fit on one line so; one under the other, each as
  * wide as the screen, where one's would not (a long account, the system's font made large), and where there are more than
@@ -306,7 +317,7 @@ internal fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 
  */
 @Composable
 internal fun SideBySide(modifier: Modifier = Modifier, firstOnRight: Boolean = false, narrow: Dp? = null, content: @Composable () -> Unit) = Layout(content, modifier) { measurables, constraints ->
-    val gap = 12.dp.roundToPx()
+    val gap = SIDE_BY_SIDE_GAP.roundToPx()
     val width = constraints.maxWidth
     val second = narrow?.roundToPx() ?: ((width - gap) / 2)
     val first = width - gap - second
