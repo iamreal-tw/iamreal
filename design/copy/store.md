@@ -8,7 +8,7 @@
 - 字數照 Google 的上限：簡短說明 80 字、完整說明 4,000 字，全形和半形一樣算一個字（[Add preview assets](https://support.google.com/googleplay/android-developer/answer/9859152)：「Character limits apply to both full-width and half-width characters.」）。程式碼區塊裡的字就是要貼的字，空一行是分段
 - 不寫排名和使用者的推薦，不重複關鍵字（[Metadata](https://support.google.com/googleplay/android-developer/answer/9898842)）
 - 主詞照原則「文字的寫法」的「主詞」：經營的人做的事寫「我們」，連經營的人也做不到的事寫「維護者」
-- `{site}` 是 app 連的網站：上線前是 `test.iamreal.tw`，上線起是 `iamreal.tw`（ADR-0036）。貼的時候換掉；上線那天和商店頁的網址一起改（#491）
+- `{site}` 是 app 連的網站：正式 app 連正式網站，貼的時候換成 `iamreal.tw`（ADR-0036），和商店頁的網址一起（#491）
 
 ## 1. 名稱
 
@@ -93,22 +93,12 @@ Google Play 的「完整說明」、App Store 的「描述」。
 - 「不用註冊，沒有廣告」：Android 不帶第三方的程式庫、拿掉 `AD_ID`（`android/README.md`「建置時的檢查」），iOS 沒有第三方的套件、不連結 `AdSupport`（`ios/README.md`）。商店自己收的安裝數和當機報告不是 app 裡的程式（`privacy/` 第 13 段）
 - 「我們收到的資料」：IP 位址那一條和 `privacy/` 第 2 段（主文）的「簽署時會留下哪些連線紀錄？」相同，那一條會改變要不要過卡。使用統計用「例如」，完整的清單在 `privacy/` 第 7 段；「臨時裝置編號」是過卡裝置編號對外的叫法（`GLOSSARY.md`），內容照同一段。同一支手機連得起來那一句和 `privacy/` 第 7 段「用自己的手機替家人過卡……」說的是同一件事：家人那一句寫在前面，這裡不寫，就是說得比實際多
 - 這一份改了使用統計、保存期限、手機上存的東西時，和 `privacy/` 一起改
-- 字數：1,771 字（換行也算一個字）；加上下面「上線之前」那一段是 1,839 字
-
-### 上線之前
-
-上線之前，正式 app 也連測試網站（ADR-0036），完整說明的最前面多這一段，上線那天拿掉，和 #491 同一天：
-
-```
-本 app 目前連線到測試網站 test.iamreal.tw。這段期間換到的島民證明，都寫入測試的證明紀錄，這份紀錄會不定期清空。
-
-```
-
-「測試網站」「測試的證明紀錄」照 `GLOSSARY.md`，不寫「測試版」；「不定期清空」和 `test-site.md` 的標示相同。上線前「會公開的內容」那幾句說的不能刪除，對測試的證明紀錄不成立，所以要有這一段。
+- 字數：1,771 字（換行也算一個字）
+- 正式 app 連測試網站的那段期間，完整說明的最前面多一段說它連測試網站、證明紀錄會清空；改連正式網站的同一個 PR 拿掉了，商店後台的那一段和 #491 同一天拿掉
 
 ## 4. 給審查人員的說明
 
-Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 4,462 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路）。Android 的實機過卡影片在封閉測試送審前就附（#585，改掉 #154「被退回才補影片」的結論），連結只放在「Play 的摘要」。之後 Apple 的審查備註也寫在這一段。
+Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 4,334 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路）。Android 的實機過卡影片在封閉測試送審前就附（#585，改掉 #154「被退回才補影片」的結論），連結只放在「Play 的摘要」。之後 Apple 的審查備註也寫在這一段。
 
 ### Google Play
 
@@ -117,7 +107,7 @@ This app cannot be used without three things: a Taiwan Citizen Digital Certifica
 
 The app is not made by, and not affiliated with, the government of Taiwan or its Ministry of the Interior. It uses the Ministry's public list of revoked certificates.
 
-What the app does: a cardholder taps the card on the phone to declare one Threads account for that card. The phone makes a zero-knowledge proof, and the server adds it to a public, append-only log (the proof log). The result is a public web page, {site}/p/ followed by 10 characters, that the cardholder links from their Threads profile. The page shows that a citizen card, valid when it signed, declared this account; it does not say who the cardholder is. The card's certificate, the PIN, the cardholder's name and the card's signatures stay on the phone. Before launch, the app talks to the test site test.iamreal.tw, whose proof log is cleared from time to time.
+What the app does: a cardholder taps the card on the phone to declare one Threads account for that card. The phone makes a zero-knowledge proof, and the server adds it to a public, append-only log (the proof log). The result is a public web page, {site}/p/ followed by 10 characters, that the cardholder links from their Threads profile. The page shows that a citizen card, valid when it signed, declared this account; it does not say who the cardholder is. The card's certificate, the PIN, the cardholder's name and the card's signatures stay on the phone.
 
 Without a card, you can see:
 - The home screen: what an island proof is for, the button 取得我的島民證明 (Get my island proof), what is needed, and a picture of an example. Two questions expand. 為什麼一定要實體的卡片？ (Why a physical card?) explains why the mobile version of the certificate cannot be used. 還沒有自然人憑證，怎麼申辦？ (No card yet?) explains how to get one; 找附近的戶政事務所 (Find a nearby household registration office) opens the phone's map app with that search, and the second link opens the Ministry's certificate authority site. At the end of the screen, 常見問題 (FAQ) and 隱私權說明 (Privacy) open the website in the browser.
@@ -143,7 +133,7 @@ Questions about the app: th33ts@gmail.com
 - 說到內政部，只寫一件事實：用的是內政部公開的廢止清冊（`privacy/` 第 13 段「內政部」）
 - 進行中畫面的計時照 `card-proof.md` 第 5 步的 app 段
 - 信箱和 `privacy/` 第 1 段相同
-- 「Before launch……」那一句上線那天拿掉，和完整說明的「上線之前」一起；`{site}` 和完整說明的相同
+- `{site}` 和完整說明的相同
 
 ### Play 的摘要
 

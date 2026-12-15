@@ -13,6 +13,40 @@ final class BuildTests: XCTestCase {
         XCTAssertEqual(Bundle.main.bundleIdentifier, "tw.iamreal.app.dev")
         XCTAssertEqual(AppEnvironment.site.absoluteString, "https://test.iamreal.tw")
         XCTAssertEqual(AppEnvironment.publicFiles.absoluteString, "https://test-data.iamreal.tw")
+        XCTAssertEqual(AppEnvironment.appLinkHost, "test-app.iamreal.tw")
+        XCTAssertTrue(AppEnvironment.onTestSite)
+    }
+
+    /// The production app, Release, is built for the production environment
+    /// (ADR-0036): its configuration is based on Config/Production.xcconfig,
+    /// whose condition compiles the branch of App/AppEnvironment.swift with
+    /// the production site, its app domain and the public proof log, and no
+    /// mark of the test site. The tests run in Debug, so this reads the
+    /// sources; check-app.sh sees the same in the app Release builds: the
+    /// production site's addresses and none of the test site's.
+    func testTheProductionAppIsBuiltForTheProductionEnvironment() throws {
+        let project = try Repository.text("ios/IamrealApp.xcodeproj/project.pbxproj")
+        let configurations = project.components(separatedBy: " /* Release */ = {").dropFirst().map { $0.components(separatedBy: "\n\t\t};").first ?? "" }
+        XCTAssertEqual(configurations.count, 3)
+        let projectLevel = try XCTUnwrap(configurations.first { $0.contains("SWIFT_ACTIVE_COMPILATION_CONDITIONS") })
+        XCTAssertTrue(projectLevel.contains("baseConfigurationReference = 1A00000000000000000000F1 /* Production.xcconfig */;"))
+        // The environment's condition alone: not DEBUG, not the test app's.
+        XCTAssertTrue(projectLevel.contains("SWIFT_ACTIVE_COMPILATION_CONDITIONS = \"$(IAMREAL_ENVIRONMENT)\";"))
+        XCTAssertFalse(configurations.contains { $0.contains("IAMREAL_ENVIRONMENT =") })
+        let environment = try Repository.text("ios/Config/Production.xcconfig")
+        XCTAssertTrue(environment.contains("\nIAMREAL_ENVIRONMENT = IAMREAL_ENV_PRODUCTION\n"))
+        XCTAssertTrue(environment.contains("\nIAMREAL_BUNDLE_IDENTIFIER = tw.iamreal.app\n"))
+        let source = try Repository.text("ios/App/AppEnvironment.swift")
+        let branch = try XCTUnwrap(source.components(separatedBy: "#elseif IAMREAL_ENV_PRODUCTION\n").dropFirst().first?.components(separatedBy: "#else").first)
+        for line in [
+            "static let site = URL(string: \"https://iamreal.tw\")!",
+            "static let appLinkHost = \"app.iamreal.tw\"",
+            "static let publicFiles = URL(string: \"https://data.iamreal.tw\")!",
+            "static let proofLog = DeviceCore.ProofLog.production",
+            "static let onTestSite = false",
+        ] { XCTAssertTrue(branch.contains(line), line) }
+        XCTAssertTrue(try Repository.productionScopeString().hasPrefix("iamreal:public:0"))
+        XCTAssertEqual(String(decoding: try DeviceCore.scopeString(.production), as: UTF8.self), try Repository.productionScopeString())
     }
 
     /// Only the production app opens a page in the App Store (#484): the test app is never there, and the development build is in no store.
@@ -83,7 +117,7 @@ final class BuildTests: XCTestCase {
         }
     }
 
-    /// The mark of the test site, on every screen, is the one design/copy/app.json gives.
+    /// The mark of the test site, on every screen of an app on the test site, is the one design/copy/app.json gives.
     func testTheWordsOnTheScreenAreInDesignCopy() throws {
         let appCopy = Copy(json: try Repository.data("design/copy/app.json"))
         XCTAssertEqual(ScreenCopy.testSite, appCopy("test_site.mark"))

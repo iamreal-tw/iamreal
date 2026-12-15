@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import tw.iamreal.app.Environment
 import tw.iamreal.app.ui.demo.DemoPlayer
 
 
@@ -626,19 +627,23 @@ internal fun StepBar(copy: Copy, place: Place) = Column(Modifier.fillMaxWidth(),
 
 /**
  * The mark of the test site, framed, above the header of every screen but the splash (design/copy/app.md,
- * "測試網站的標示"); the iPhone's is drawn the same way (ios/App/ReminderViews.swift, AppHeader).
+ * "測試網站的標示"); the iPhone's is drawn the same way (ios/App/ReminderViews.swift, AppHeader). Only an app on
+ * the test site draws it (Environment.kt): the production app has none.
  */
 @Composable
-internal fun TestSiteMark(mark: String) = BasicText(
-    mark,
-    Modifier.padding(start = Type.gutter, top = 12.dp)
-        .border(1.dp, Colours.ink, RoundedCornerShape(Type.radius))
-        .padding(horizontal = 8.dp, vertical = 2.dp)
-        .testTag("test-site-mark"),
-    style = TextStyle(color = Colours.ink, fontSize = Type.sizeSmall, fontWeight = Type.weightHeading),
-)
+internal fun TestSiteMark(mark: String) {
+    if (!Environment.ON_TEST_SITE) return
+    BasicText(
+        mark,
+        Modifier.padding(start = Type.gutter, top = 12.dp)
+            .border(1.dp, Colours.ink, RoundedCornerShape(Type.radius))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .testTag("test-site-mark"),
+        style = TextStyle(color = Colours.ink, fontSize = Type.sizeSmall, fontWeight = Type.weightHeading),
+    )
+}
 
-/** The app's header: the mark of the test site, then the mark and the service's name (design/copy/card-proof.md, "每一步都有的"). */
+/** The app's header: on the test site its mark, then the mark and the service's name (design/copy/card-proof.md, "每一步都有的"). */
 @Composable
 internal fun Header(mark: String, name: String, action: String? = null, onAction: () -> Unit = {}) = Column(Modifier.fillMaxWidth()) {
     TestSiteMark(mark)

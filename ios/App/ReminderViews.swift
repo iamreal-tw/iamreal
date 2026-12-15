@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The top of every screen: the mark of the test site, then the mark and
+/// The top of every screen: on the test site its mark, then the mark and
 /// the service's name, or the way back; on the right, a link.
 struct AppHeader: View {
     /// The service's name, where there is no way back.
@@ -11,12 +11,15 @@ struct AppHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(ScreenCopy.testSite)
-                .font(Theme.body(Theme.sizeSmall, Theme.weightHeading))
-                .foregroundColor(Theme.ink.color)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+            // The production app talks to the production site and has no mark (AppEnvironment).
+            if AppEnvironment.onTestSite {
+                Text(ScreenCopy.testSite)
+                    .font(Theme.body(Theme.sizeSmall, Theme.weightHeading))
+                    .foregroundColor(Theme.ink.color)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+            }
             HStack(spacing: 8) {
                 if let back {
                     SwiftUI.Button(action: back.action) {

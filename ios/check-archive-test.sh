@@ -11,9 +11,12 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 usage="usage: check-archive-test.sh [--test-app] <path to IamrealApp.xcarchive> <version> <build>"
 # The app archived, the other app that goes through a store, and the build number just out of the archived app's range (ADR-0036).
+# And the other site's address, the entitlements file the upload workflow signs the archive with, and its app domain.
 app_flag= identifier=tw.iamreal.app other=tw.iamreal.app.test out_of_range=1000000
+other_site=https://test.iamreal.tw other_site_name="test site" entitlements=IamrealAppProduction.entitlements app_domain=app.iamreal.tw
 if [ "${1-}" = --test-app ]; then
   app_flag=--test-app identifier=tw.iamreal.app.test other=tw.iamreal.app out_of_range=2000000
+  other_site=https://iamreal.tw other_site_name="production site" entitlements=IamrealApp.entitlements app_domain=test-app.iamreal.tw
   shift
 fi
 archive=${1:?$usage}
@@ -117,10 +120,10 @@ copy
 rm "$app/Assets.car"
 expect "no asset catalog" "Assets.car"
 
-# check-app.sh, as for that app's configuration: the test site, no library of the tests.
+# check-app.sh, as for that app's configuration: its own site and not the other, no library of the tests.
 copy
-printf 'https://iamreal.tw\0' >> "$app/IamrealApp"
-expect "the address of the production site" "https://iamreal.tw"
+printf '%s\0' "$other_site" >> "$app/IamrealApp"
+expect "the address of the other site" "the executable has the address of the $other_site_name, $other_site"
 copy
 printf 'idc_testing_session_open\0' >> "$app/IamrealApp"
 expect "the library of the tests" "idc_testing_session_open"
@@ -128,13 +131,17 @@ expect "the library of the tests" "idc_testing_session_open"
 copy
 rm -rf "$tmp/config"
 cp -R "$here/Config" "$tmp/config"
-plutil -remove com\\.apple\\.developer\\.associated-domains "$tmp/config/IamrealApp.entitlements"
+plutil -remove com\\.apple\\.developer\\.associated-domains "$tmp/config/$entitlements"
 export IAMREAL_CONFIG_DIR="$tmp/config"
-expect "no app domain in the entitlements the archive is signed with" "Config/IamrealApp.entitlements: the associated domains are none, not applinks:test-app.iamreal.tw"
+expect "no app domain in the entitlements the archive is signed with" "Config/$entitlements: the associated domains are none, not applinks:$app_domain"
+# The other app's entitlements in the place of this one's: the other site's app domain.
+cp -R "$here/Config/." "$tmp/config/"
+if [ "$entitlements" = IamrealApp.entitlements ]; then cp "$here/Config/IamrealAppProduction.entitlements" "$tmp/config/$entitlements"; else cp "$here/Config/IamrealApp.entitlements" "$tmp/config/$entitlements"; fi
+expect "the other app's app domain in the entitlements the archive is signed with" "Config/$entitlements: the associated domains are [\"applinks:"
 unset IAMREAL_CONFIG_DIR
 # Signed ad hoc as the upload workflows sign it, but with the development build's entitlements.
 copy
 codesign --force --sign - --timestamp=none --entitlements "$here/Config/IamrealAppDev.entitlements" "$app" 2>/dev/null
-expect "the archive signed with the development build's entitlements" "the entitlements of the app's signature: the associated domains are none, not applinks:test-app.iamreal.tw"
+expect "the archive signed with the development build's entitlements" "the entitlements of the app's signature: the associated domains are none, not applinks:$app_domain"
 
 exit $failed

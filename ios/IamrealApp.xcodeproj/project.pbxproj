@@ -34,6 +34,7 @@
 		1A0000000000000000000002 /* IamrealAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = IamrealAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000003 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		1A0000000000000000000004 /* Test.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Test.xcconfig; sourceTree = "<group>"; };
+		1A00000000000000000000F1 /* Production.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Production.xcconfig; sourceTree = "<group>"; };
 		1A0000000000000000000005 /* card_proof_rs2048.dat */ = {isa = PBXFileReference; lastKnownFileType = file; name = card_proof_rs2048.dat; path = build/core/resources/card_proof_rs2048.dat; sourceTree = SOURCE_ROOT; };
 		1A0000000000000000000006 /* card_proof_rs4096.dat */ = {isa = PBXFileReference; lastKnownFileType = file; name = card_proof_rs4096.dat; path = build/core/resources/card_proof_rs4096.dat; sourceTree = SOURCE_ROOT; };
 		1A0000000000000000000007 /* card_proof_rs2048.proving.key.gz */ = {isa = PBXFileReference; lastKnownFileType = file; name = card_proof_rs2048.proving.key.gz; path = build/core/resources/card_proof_rs2048.proving.key.gz; sourceTree = SOURCE_ROOT; };
@@ -102,6 +103,7 @@
 			children = (
 				1A0000000000000000000003 /* Shared.xcconfig */,
 				1A0000000000000000000004 /* Test.xcconfig */,
+				1A00000000000000000000F1 /* Production.xcconfig */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -298,7 +300,7 @@
 		};
 		1A0000000000000000000025 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 1A0000000000000000000004 /* Test.xcconfig */;
+			baseConfigurationReference = 1A00000000000000000000F1 /* Production.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -361,13 +363,13 @@
 		1A0000000000000000000028 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = Config/IamrealApp.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Config/IamrealAppProduction.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "島民證明 封測";
+				INFOPLIST_KEY_CFBundleDisplayName = "島民證明";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

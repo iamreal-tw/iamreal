@@ -14,6 +14,8 @@ import { WORKER_DIR } from "./build.ts";
 const CLEARED_ON = "2026-11-19";
 /** The test site's app domain (scripts/deploy-build-checks.ts, `APP_DOMAINS`). */
 const APP_HOST = "test-app.iamreal.tw";
+/** The production site's. */
+const PRODUCTION_APP_HOST = "app.iamreal.tw";
 const [G2, G3] = moduliInSpec();
 /** A build as the test site's is, as far as the checks look: its files, and what its scripts say. */
 const good: ProofPage = {
@@ -46,11 +48,14 @@ test("a build as the test site's is passes for a test log's site with that date"
 test("a production page uses the production domains and carries no test log mark", () => {
   const page = {
     ...good,
-    code: `const component="http://localhost:61161";const data="https://data.iamreal.tw";const provingKeyOrigin="https://keys.iamreal.tw";const keys=["${G2}","${G3}"];const site="iamreal.tw";`,
+    code: `const component="http://localhost:61161";const data="https://data.iamreal.tw";const provingKeyOrigin="https://keys.iamreal.tw";const keys=["${G2}","${G3}"];const site="iamreal.tw";const app="https://app.iamreal.tw/";`,
   };
-  checkProofPage(page, "production", null, null);
-  assert.throws(() => checkProofPage({ ...page, code: page.code.replace("keys.iamreal.tw", "test-keys.iamreal.tw") }, "production", null, null), /test-keys\.iamreal\.tw/);
-  assert.throws(() => checkProofPage({ ...page, code: `${page.code}const mark="測試的證明紀錄";` }, "production", null, null), /mark of a test log/);
+  checkProofPage(page, "production", null, PRODUCTION_APP_HOST);
+  assert.throws(() => checkProofPage({ ...page, code: page.code.replace("keys.iamreal.tw", "test-keys.iamreal.tw") }, "production", null, PRODUCTION_APP_HOST), /test-keys\.iamreal\.tw/);
+  assert.throws(() => checkProofPage({ ...page, code: `${page.code}const mark="測試的證明紀錄";` }, "production", null, PRODUCTION_APP_HOST), /mark of a test log/);
+  // The choice of a way (ADR-0036): the production site's app domain, and not the test site's.
+  assert.throws(() => checkProofPage({ ...page, code: page.code.replace('const app="https://app.iamreal.tw/";', "") }, "production", null, PRODUCTION_APP_HOST), /links to its app domain/);
+  assert.throws(() => checkProofPage({ ...page, code: page.code.replace("https://app.iamreal.tw/", "https://test-app.iamreal.tw/") }, "production", null, PRODUCTION_APP_HOST), /test-app\.iamreal\.tw/);
 });
 
 test("a build with a file missing or empty, or a file that is no part of the page, is turned away", () => {
@@ -104,7 +109,7 @@ test("a build of another target is turned away: the tests', the production log's
   for (const [name, page, message] of cases) assert.throws(() => checkProofPage(page, "test", CLEARED_ON, APP_HOST), message, name);
   // The date the build must carry is the one it is checked against.
   assert.throws(() => checkProofPage(good, "test", "2026-11-20", APP_HOST), /2026-11-20/);
-  assert.throws(() => checkProofPage(good, "production", null, null), /test-data\.iamreal\.tw/);
+  assert.throws(() => checkProofPage(good, "production", null, PRODUCTION_APP_HOST), /test-data\.iamreal\.tw/);
 });
 
 test("every environment's page is checked against its own kind of proof log and date; an environment without a page is turned away", () => {
@@ -135,7 +140,7 @@ test("the test site's build of web/ passes, with the date it was given; and chec
     buildProofPage(dir, "production", null);
     const production = readProofPage(dir);
     assert.ok(production !== null);
-    checkProofPage({ ...production, files: { ...artifacts, ...production.files } }, "production", null, null);
+    checkProofPage({ ...production, files: { ...artifacts, ...production.files } }, "production", null, PRODUCTION_APP_HOST);
     assert.equal(readProofPage(join(dir, "nothing-here")), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });

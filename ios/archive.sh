@@ -8,7 +8,7 @@
 # production app, upload-ios-test.yml for the test app) signs it by hand
 # with the maintainer's Apple Distribution certificate and the app's App
 # Store profile, and uploads it (#143); this job has no key, so nothing
-# here signs. The identifier is the configuration's (Config/Test.xcconfig),
+# here signs. The identifier is the configuration's (Config/Production.xcconfig, Config/Test.xcconfig),
 # not written here.
 #
 #   ./archive.sh [--test-app] <path of the archive to make> <build> [<version>]
