@@ -4,13 +4,28 @@ import { APP, check, emulator, waitUntil } from "./run.ts";
 
 export const onTop = async (): Promise<string> => (await emulator.shell("dumpsys activity activities")).split("\n").filter((l) => /mResumedActivity|^\s*Intent \{ act=android.intent.action.VIEW/.test(l)).join("\n");
 
+/**
+ * Whether `dumpsys activity <package>` has MainActivity itself reporting that onStop has run. Only MainActivity's sections
+ * are read, and each field on its own: another activity of the package, or an image of Android that writes the fields in
+ * another order, neither stops the wait early nor holds it until it runs out.
+ */
+function mainActivityStopped(dump: string): boolean {
+  const ours = dump.split(/\n(?=\s*(?:TASK|ACTIVITY) )/).filter((s) => s.trimStart().startsWith(`ACTIVITY ${APP}/tw.iamreal.app.MainActivity `));
+  const value = (section: string, name: string): string | undefined => new RegExp(`\\b${name}=(\\w+)`).exec(section)?.[1];
+  return ours.length > 0 && ours.every((s) => value(s, "mResumed") === "false" && value(s, "mStopped") === "true" && value(s, "mFinished") === "false");
+}
+
 /** Waits for the activity itself to report that onStop has run. The launcher can start before this happens. */
 export async function waitForAppToStop(): Promise<void> {
-  const stopped = await waitUntil(async () => /mResumed=false mStopped=true mFinished=false/.test(await emulator.shell(`dumpsys activity ${APP}`)));
+  const stopped = await waitUntil(async () => mainActivityStopped(await emulator.shell(`dumpsys activity ${APP}`)));
   if (!stopped) throw new Error("MainActivity did not stop while the app was away");
 }
 
-/** The app out of sight and back in front, where it was left. */
+/**
+ * The app out of sight and back in front, where it was left: MainActivity has stopped before it is started again, so it
+ * comes back through onResume, where the home screen asks the server's config again. Home and the start sent one right
+ * after the other can leave a busy emulator with the app never out of the front, and no new onResume.
+ */
 export async function awayAndBack(): Promise<void> {
   await emulator.shell("input keyevent KEYCODE_HOME");
   await waitForAppToStop();
@@ -35,10 +50,4 @@ export async function clockFromHere(): Promise<(seconds: number) => Promise<void
   return async (seconds) => {
     await emulator.shell(`date @${at + seconds + Math.round((Date.now() - since) / 1000)}`);
   };
-}
-
-/** The app in front again (MainActivity.onResume): the home screen asks the server's config again. */
-export async function bringBack(): Promise<void> {
-  await emulator.shell("input keyevent KEYCODE_HOME");
-  await emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
 }
