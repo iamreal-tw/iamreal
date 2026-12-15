@@ -121,10 +121,10 @@ test("the result says how many lines are public now and how many wait, and links
 });
 
 test("the form warns the maintainer once the redaction history uses 75% of its limit, pending lines included", async () => {
-  const warning = line("遮蔽紀錄已用到上限的");
+  const warning = line("遮蔽紀錄已達上限的");
   const at = Math.ceil(HISTORY_BYTE_LIMIT * 0.75);
   const shown = async (historyBytes: number) => squash(visibleText(await redactionsPage(frame, "test", { ...none, historyBytes })));
-  assert.ok(!(await shown(at - 1)).includes("遮蔽紀錄已用到上限的"));
+  assert.ok(!(await shown(at - 1)).includes("遮蔽紀錄已達上限的"));
   assert.ok((await shown(at)).includes(squash(warning.replace("{percent}", "75").replace("{used}", (at / MIB).toFixed(1)).replace("{limit}", String(HISTORY_BYTE_LIMIT / MIB)))));
-  assert.ok((await shown(HISTORY_BYTE_LIMIT)).includes("遮蔽紀錄已用到上限的100%"));
+  assert.ok((await shown(HISTORY_BYTE_LIMIT)).includes("遮蔽紀錄已達上限的100%"));
 });

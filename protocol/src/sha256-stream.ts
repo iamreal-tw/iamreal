@@ -1,5 +1,7 @@
-// SHA-256 (FIPS 180-4) fed a piece at a time. WebCrypto (`bytes.ts`, `sha256`) digests only an input held whole;
-// this one lets the redaction history be hashed line by line as it is read, with no copy of it (redactions.ts).
+// SHA-256 (FIPS 180-4) fed a piece at a time, for the redaction history (redactions.ts): it is hashed line by line as
+// it is read, with no copy of it, and a hash of a prefix is copied to be fed on (`copy`). WebCrypto (`bytes.ts`,
+// `sha256`) digests only an input held whole; Workers' `crypto.DigestStream` streams, but neither copies a hash
+// part way, and this module runs in Node too.
 // Only public data is hashed with it, so nothing here needs to run in constant time.
 
 const K = new Int32Array([

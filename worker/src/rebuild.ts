@@ -43,10 +43,7 @@ import { Sha256 } from "iamreal-protocol/sha256-stream.ts";
 import { RULES_VERSION, applyList, newCard } from "iamreal-protocol/record-rules.ts";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { CARD_TABLE, readCard, recordsOnDate, writeCard } from "./card-table.ts";
-import { FINGERPRINT_FILE, type FileBucket, PROOF_LOG_DIRECTORY, SUMMARY_DIRECTORY } from "./proof-log-files.ts";
-
-/** The redaction history's key in the data bucket. */
-export const REDACTIONS_FILE = PROOF_LOG_DIRECTORY + "redactions.jsonl";
+import { FINGERPRINT_FILE, type FileBucket, PROOF_LOG_DIRECTORY, REDACTIONS_FILE, SUMMARY_DIRECTORY } from "./proof-log-files.ts";
 import type { ProofLogKind } from "./settings.ts";
 import { VIEW_TABLES, viewOf, writeView } from "./views.ts";
 
@@ -272,14 +269,13 @@ async function* textOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string>
   yield decoder.decode();
 }
 
-/** The lines of `text`, each without its LF, and what follows the last LF if anything does. */
+/** The lines of `text`, each without its LF, one at a time: not an array of them all. */
 function* linesOf(text: string): Generator<string> {
   let at = 0;
   for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", at)) {
     yield text.slice(at, end);
     at = end + 1;
   }
-  if (at < text.length) yield text.slice(at);
 }
 
 /** The fingerprint file as the bucket has it: each line as read, null for one that is not a line written from the template; and whether the file ends with a line. */

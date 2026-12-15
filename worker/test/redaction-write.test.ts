@@ -71,12 +71,14 @@ test("a job appends its public lines once: a retry finds them written, and anyth
   const written = auditLine(job, entries[0]!) + "\n";
 
   const fresh = new RedactionLog(before, [1]);
-  assert.deepEqual(appendJob(fresh, job), [written.trimEnd()]);
+  assert.equal(appendJob(fresh, job), true);
   assert.equal(fresh.prefixHash(2), new RedactionLog(before + written).prefixHash(2));
   assert.equal(fresh.bytes, before.length + written.length);
 
-  assert.deepEqual(appendJob(new RedactionLog(before + written, [1]), job), []);
+  assert.equal(appendJob(new RedactionLog(before + written, [1]), job), false);
   assert.throws(() => appendJob(new RedactionLog(before + written.replace("first", "refresh"), [1]), job), /unexpected redaction history suffix/);
   assert.throws(() => appendJob(new RedactionLog(before.replace("seq\":3", "seq\":4"), [1]), job), /prefix changed/);
   assert.throws(() => appendJob(new RedactionLog(""), job), /prefix changed/);
+  // A job whose every record is still unpublished writes nothing now.
+  assert.equal(appendJob(new RedactionLog(before, [1]), { ...job, entries: [entries[1]!] }), false);
 });

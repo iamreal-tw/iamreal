@@ -29,6 +29,7 @@ function mismatch(): never {
  * and 2 for its kind.
  */
 const REDACTED = 1;
+const KIND_BITS = 6;
 const MIXED_KINDS = 8;
 const PLATFORM = 16;
 
@@ -113,7 +114,7 @@ export class RedactionLog {
     const kindBits = redact ? KINDS.indexOf(kind) << 1 : 0;
     let state = number * PLATFORM | (redact ? REDACTED : 0);
     if (before === undefined) state |= kindBits;
-    else state |= before & (6 | MIXED_KINDS) | (redact && (before & 6) !== kindBits ? MIXED_KINDS : 0);
+    else state |= before & (KIND_BITS | MIXED_KINDS) | (redact && (before & KIND_BITS) !== kindBits ? MIXED_KINDS : 0);
     this.#setState(seq, number, state);
     if (this.#count === this.#seqs.length) {
       const seqs = new Float64Array(this.#count * 2);
@@ -182,7 +183,7 @@ export class RedactionLog {
     const state = this.#lineStates[i]!;
     const seq = this.#seqs[i]!;
     const platform = this.#platforms[Math.floor(state / PLATFORM)]!;
-    return state & REDACTED ? { seq, platform, action: "redact", kind: KINDS[(state & 6) >> 1]! } : { seq, platform, action: "restore" };
+    return state & REDACTED ? { seq, platform, action: "redact", kind: KINDS[(state & KIND_BITS) >> 1]! } : { seq, platform, action: "restore" };
   }
 
   /** The SHA-256 of the first `count` lines, in lowercase hex: for the whole history, or a count asked for when it was read. */
@@ -265,7 +266,7 @@ export class RedactionLog {
       if (("commitment" in account) !== (state !== undefined && (state & REDACTED) !== 0)) mismatch();
       if (state !== undefined) {
         if (state & MIXED_KINDS) mismatch();
-        result.set(account.platform, KINDS[(state & 6) >> 1]!);
+        result.set(account.platform, KINDS[(state & KIND_BITS) >> 1]!);
       }
     }
     return result;

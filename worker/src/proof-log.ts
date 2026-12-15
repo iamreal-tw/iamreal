@@ -75,15 +75,16 @@ import {
   cardStateFileKey,
   deleteOldSummaries,
   lengthAndSha256,
+  REDACTIONS_FILE,
   readFullFile,
   summaryKey,
   writeAndReadBack,
   writeStreamAndReadBack,
 } from "./proof-log-files.ts";
 import { accountCommitment, validSalt } from "iamreal-protocol/declaration-code.ts";
-import { type Opening, type RedactionResult, type PlannedAccount, type RedactionTarget, type RedactionJob, appendJob, auditLine, fitsHistoryBudget, HISTORY_BYTE_LIMIT, editOf, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
+import { type Opening, type RedactionResult, type PlannedAccount, type RedactionTarget, type RedactionJob, appendJob, appendOnce, auditLine, fitsHistoryBudget, editOf, publicLines, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
 import type { RedactionLog, RedactionKind } from "iamreal-protocol/redactions.ts";
-import { REDACTION_LINES_TABLE, REDACTIONS_FILE, bucketHistory, deferredLines, localHistory, savedHistoryDigest, PUBLISHED_REDACTIONS_TABLE, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
+import { REDACTION_LINES_TABLE, bucketHistory, deferredLines, localHistory, savedHistoryDigest, PUBLISHED_REDACTIONS_TABLE, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
 import type { FaceProof } from "./studio-listing.ts";
 import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
@@ -1509,9 +1510,13 @@ export class ProofLog extends DurableObject<Env> {
 
   /** The bytes of the redaction history with the lines waiting for their records to be published: what `fitsHistoryBudget` counts against the limit. */
   redactionHistoryBytes(): number {
-    return this.ctx.storage.sql.exec<{ bytes: number }>(
-      "SELECT (SELECT COALESCE(SUM(length(line) + 1), 0) FROM redaction_lines) + (SELECT COALESCE(SUM(length(line) + 1), 0) FROM deferred_redactions) AS bytes",
-    ).one().bytes;
+    const { bytes } = this.ctx.storage.sql.exec<{ bytes: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS bytes FROM redaction_lines").one();
+    return bytes + this.#deferredRedactionBytes();
+  }
+
+  /** The bytes of the lines waiting for their records to be published, with their LFs. */
+  #deferredRedactionBytes(): number {
+    return this.ctx.storage.sql.exec<{ bytes: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS bytes FROM deferred_redactions").one().bytes;
   }
 
   missingRedactionRecords(): number[] {
@@ -1715,8 +1720,7 @@ export class ProofLog extends DurableObject<Env> {
     const unpublished = await this.#unpublished(entries.map(entry => entry.seq));
     for (const entry of entries) if (unpublished.has(entry.seq)) entry.deferred = true;
     const job: RedactionJob = { id: crypto.randomUUID(), target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: digest };
-    const { reserved } = sql.exec<{ reserved: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS reserved FROM deferred_redactions").one();
-    if (!fitsHistoryBudget(history.bytes, reserved, job)) return { overBudget: true };
+    if (!fitsHistoryBudget(history.bytes, this.#deferredRedactionBytes(), job)) return { overBudget: true };
     // Checks the lines the job will write: `#finishRedaction` writes them.
     appendJob(history, job);
     if (until !== lastSeq() || savedHistoryDigest(sql).digest !== digest || this.#pendingRedaction() || this.#rebuilding()) return { stale: true };
@@ -1767,9 +1771,8 @@ export class ProofLog extends DurableObject<Env> {
     const bucket = this.bucket();
     const sql = this.ctx.storage.sql;
     const { history, etag } = await bucketHistory(bucket, [job.previousCount]);
-    const appended = appendJob(history, job);
-    if (appended.length) await this.#writeHistory(etag, appended, history);
-    const publicLines = job.entries.filter(entry => !entry.deferred).map(entry => auditLine(job, entry));
+    const lines = publicLines(job);
+    if (appendJob(history, job)) await this.#writeHistory(etag, lines, history);
     const byFile = new Map<number, PlannedAccount[]>();
     for (const entry of job.entries) {
       const before = Math.floor((entry.seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
@@ -1783,7 +1786,7 @@ export class ProofLog extends DurableObject<Env> {
     const { target } = job;
     const args = [target.scopeString, target.scopedId, target.platform, target.username];
     this.ctx.storage.transactionSync(() => {
-      for (const [i, line] of publicLines.entries()) sql.exec("INSERT OR REPLACE INTO redaction_lines VALUES (?, ?)", job.previousCount + i + 1, line);
+      for (const [i, line] of lines.entries()) sql.exec("INSERT OR REPLACE INTO redaction_lines VALUES (?, ?)", job.previousCount + i + 1, line);
       for (const entry of job.entries) {
         if (!entry.deferred) continue;
         sql.exec("INSERT OR IGNORE INTO deferred_redactions (job, seq, line) VALUES (?, ?, ?)", job.id!, entry.seq, auditLine(job, entry));
@@ -2122,13 +2125,7 @@ export class ProofLog extends DurableObject<Env> {
     const written = history.count > saved.count;
     const date = written ? history.lastDate : formatDay(taiwanDay(now().getTime()));
     const lines = deferredLines(sql, saved.lastDate, before, last, date);
-    if (written) {
-      if (history.count !== saved.count + lines.length || history.hashAfter(saved.count, lines) !== history.prefixHash(history.count)) throw new Error("unexpected deferred redaction history");
-    } else {
-      if (lines.reduce((bytes, line) => bytes + line.length + 1, history.bytes) > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds its byte limit");
-      for (const line of lines) history.add(line);
-      await this.#writeHistory(etag, lines, history);
-    }
+    if (appendOnce(history, saved.count, lines)) await this.#writeHistory(etag, lines, history);
     this.ctx.storage.transactionSync(() => {
       for (const line of lines) sql.exec("INSERT INTO redaction_lines (line) VALUES (?)", line);
       sql.exec("DELETE FROM deferred_redactions WHERE seq > ? AND seq <= ?", before, last);

@@ -52,7 +52,8 @@ const append = (history: Log) => { for (const l of appended) history.add(l); };
 /** Each path, returning what it holds at its end so that none of it is let go before. */
 const PATHS: Record<string, (n: number) => Promise<unknown>> = {
   // 遮蔽一筆, at its largest a restoration (`#changeAccountRedaction`): the history read from the bucket, the digest of
-  // the table's rows, the number of lines of each seq, and the local history for the plan, at once.
+  // the table's rows, the number of lines of each seq, and the local history for the plan, at once; and, with all of
+  // them still held, `#finishRedaction`, which reads the history again and writes it back as a stream.
   redaction: async n => {
     const read = await RedactionLog.read(body(n));
     const saved = new Sha256();
@@ -62,15 +63,10 @@ const PATHS: Record<string, (n: number) => Promise<unknown>> = {
     for (const { seq } of read.accounts()) versions.set(seq, (versions.get(seq) ?? 0) + 1);
     const local = localHistory(n);
     append(read);
-    return [read, versions, local];
-  },
-  // `#finishRedaction`: the history read again, keeping the hash at the job's count, and written back as a stream.
-  finish: async n => {
     const finish = await RedactionLog.read(body(n), [n]);
-    finish.prefixHash(n);
     append(finish);
     if (await write(n, appended) !== finish.bytes) throw new Error("lengths differ");
-    return finish;
+    return [read, versions, local, finish];
   },
   // 延後公布 (`#publishDeferred`): the history read from the bucket, the deferred lines added, written back.
   deferred: async n => {

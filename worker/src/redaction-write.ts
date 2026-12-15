@@ -86,21 +86,31 @@ export function fitsHistoryBudget(publishedBytes: number, deferredBytes: number,
   return bytes <= HISTORY_BYTE_LIMIT;
 }
 
+/** The lines `job` writes to the public redaction history: one for each entry whose record is published. */
+export function publicLines(job: RedactionJob): string[] {
+  return job.entries.filter(entry => !entry.deferred).map(entry => auditLine(job, entry));
+}
+
 /**
- * The lines `job` appends to `history`, added to it and checked with every line before them; or none, when a retry
- * finds them already there. A retry can encounter either the untouched history or exactly the suffix this job wrote.
- * `history` must keep the hash of its first `job.previousCount` lines.
+ * Appends `lines` after the first `count` lines of `history`, each checked with every line before it, and returns
+ * whether there were any to write; or returns false when they are there already, as an earlier try of the same write left them. Throws for
+ * any other history, and for one that would pass `HISTORY_BYTE_LIMIT`. `history` must keep the hash of its first
+ * `count` lines.
  */
-export function appendJob(history: RedactionLog, job: RedactionJob): string[] {
-  if (history.count < job.previousCount || history.prefixHash(job.previousCount) !== job.previousDigest) throw new Error("redaction history prefix changed");
-  const lines = job.entries.filter(entry => !entry.deferred).map(entry => auditLine(job, entry));
-  if (history.count === job.previousCount) {
+export function appendOnce(history: RedactionLog, count: number, lines: readonly string[]): boolean {
+  if (history.count === count) {
     if (lines.reduce((bytes, line) => bytes + line.length + 1, history.bytes) > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds its byte limit");
     for (const line of lines) history.add(line);
-    return lines;
+    return lines.length > 0;
   }
-  if (history.count !== job.previousCount + lines.length || history.hashAfter(job.previousCount, lines) !== history.prefixHash(history.count)) throw new Error("unexpected redaction history suffix");
-  return [];
+  if (history.count !== count + lines.length || history.hashAfter(count, lines) !== history.prefixHash(history.count)) throw new Error("unexpected redaction history suffix");
+  return false;
+}
+
+/** `appendOnce` of the job's public lines, after the history the job was planned on. */
+export function appendJob(history: RedactionLog, job: RedactionJob): boolean {
+  if (history.count < job.previousCount || history.prefixHash(job.previousCount) !== job.previousDigest) throw new Error("redaction history prefix changed");
+  return appendOnce(history, job.previousCount, publicLines(job));
 }
 
 export function editOf(job: RedactionJob, entry: PlannedAccount): AccountRewrite {
