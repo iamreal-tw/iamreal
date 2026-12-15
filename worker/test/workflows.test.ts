@@ -2728,6 +2728,97 @@ read -r hash file
   }
 });
 
+const GMP_SCRIPT = "device-core/prover/native/build-gmp.sh";
+const GMP_SOURCE = { path: "${{ runner.temp }}/gmp-source", key: `gmp-source-\${{ hashFiles('${GMP_SCRIPT}') }}` };
+
+test("every iOS build of device-core/ restores the GMP source archive that cache-ios saves (#1752)", () => {
+  const builders: Record<string, readonly string[]> = {
+    [I]: ["ios-tests", "ios-builds", "ios-card-proof-build"],
+    [IOS_NIGHTLY_WORKFLOW]: ["ios-card-proof-build"],
+    [K]: ["cache-ios"],
+  };
+  for (const [file, text] of Object.entries(realFiles())) {
+    for (const [job, definition] of Object.entries(jobsIn(text))) {
+      const steps = (definition.steps ?? []) as Step[];
+      const sources = steps.filter((step) => (step.with as unknown as Cache | undefined)?.path === GMP_SOURCE.path);
+      const builds = steps.filter((step) => /\.\/build-core\.sh /.test(step.run ?? ""));
+      if (!builders[file]?.includes(job)) {
+        assert.deepEqual(sources, [], `${file}: ${job} restores the GMP source`);
+        continue;
+      }
+      assert.equal(sources.length, 1, `${file}: ${job}`);
+      const [source] = sources;
+      assert.equal(source!.uses, file === K ? `actions/cache@${ACTIONS["actions/cache"]!.sha}` : `actions/cache/restore@${ACTIONS["actions/cache/restore"]!.sha}`);
+      assert.deepEqual(source!.with, GMP_SOURCE, `${file}: ${job}`);
+      assert.ok(builds.length > 0, `${file}: ${job}`);
+      for (const build of builds) {
+        assert.ok(steps.indexOf(source!) < steps.indexOf(build), `${file}: ${job}: ${build.name}`);
+        assert.deepEqual(build.env, { GMP_SOURCE_CACHE: GMP_SOURCE.path }, `${file}: ${job}: ${build.name}`);
+      }
+    }
+  }
+});
+
+test("build-gmp.sh downloads GMP only on a cache miss, keeps the verified archive and stops on a different one (#1752)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-gmp-source-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const cache = join(dir, "gmp-source");
+  const cached = join(cache, "gmp-6.3.0.tar.xz");
+  const url = "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz";
+  const checksum = "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898";
+  for (const [name, body] of Object.entries({
+    curl: `while [ "$1" != --output ]; do shift; done
+out=$2
+shift 2
+echo "curl $*" >> "$LOG"
+[ "$*" = "${url}" ] || exit 99
+[ "$DOWNLOAD" = fail ] && exit 28
+printf '%s' "$DOWNLOAD" > "$out"`,
+    sleep: ":",
+    sha256sum: `if [ "$(cat "$1")" = authentic ]; then echo "${checksum}  $1"; else echo "0000  $1"; fi`,
+    tar: `while [ "$1" != -C ]; do shift; done
+printf '#!/bin/sh\\necho configure >> "$LOG"\\n' > "$2/configure"
+chmod +x "$2/configure"`,
+    make: 'echo "make $*" >> "$LOG"',
+  })) writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  let builds = 0;
+  const build = (download: string) => {
+    const log = join(dir, `log-${++builds}`);
+    writeFileSync(log, "");
+    const result = spawnSync("sh", [join(REPO, GMP_SCRIPT), join(dir, `build-${builds}`)], {
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH ?? ""}`, GMP_SOURCE_CACHE: cache, DOWNLOAD: download, LOG: log },
+    });
+    return { ...result, log: readFileSync(log, "utf8").trim().split("\n").filter(Boolean) };
+  };
+
+  const miss = build("authentic");
+  assert.equal(miss.status, 0, miss.stderr);
+  assert.deepEqual(miss.log, [`curl ${url}`, "configure", "make -j2", "make install"]);
+  assert.equal(readFileSync(cached, "utf8"), "authentic");
+  assert.deepEqual(readdirSync(cache), ["gmp-6.3.0.tar.xz"]);
+
+  const hit = build("fail");
+  assert.equal(hit.status, 0, hit.stderr);
+  assert.deepEqual(hit.log, ["configure", "make -j2", "make install"]);
+
+  writeFileSync(cached, "corrupt");
+  const corrupt = build("authentic");
+  assert.notEqual(corrupt.status, 0);
+  assert.deepEqual(corrupt.log, []);
+  assert.match(corrupt.stderr, /checksum differs from the pinned checksum/);
+  assert.equal(readFileSync(cached, "utf8"), "corrupt");
+
+  rmSync(cache, { recursive: true });
+  const tampered = build("tampered");
+  assert.notEqual(tampered.status, 0);
+  assert.deepEqual(tampered.log, [`curl ${url}`]);
+  assert.match(tampered.stderr, /checksum differs from the pinned checksum/);
+  assert.equal(existsSync(cache), false);
+});
+
 test("only Browser shards running the card flow prepare circuits and hits skip the native proof generator (#1379)", () => {
   const steps = stepsOf(B, "browser-tests");
   const restores = steps.filter(isCircuitArchive);

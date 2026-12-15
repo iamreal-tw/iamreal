@@ -34,7 +34,9 @@
 # checkout's spartan-verify and independent Go command.
 #
 # cargo's registry and device-core/target/ are restored from the caches
-# cache.yml saved on main, with exact key matches.
+# cache.yml saved on main, with exact key matches. So is the pinned GMP
+# source archive (#1752): build-gmp.sh checks its SHA-256 before each build
+# and downloads it only on a miss.
 # The target/ archive contains compiled dependencies. Cargo builds the two
 # workspace crates from this checkout (#1380). The uploads have cache-mode: none.
 #
@@ -266,6 +268,15 @@ jobs:
         if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-target) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gmp-source
+        with:
+          path: ${{ runner.temp }}/gmp-source
+          key: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gmp-source
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gmp-source) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -283,6 +294,8 @@ jobs:
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Build the app and run its tests in the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build test
@@ -345,6 +358,15 @@ jobs:
         if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-target) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gmp-source
+        with:
+          path: ${{ runner.temp }}/gmp-source
+          key: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gmp-source
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gmp-source) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -362,6 +384,8 @@ jobs:
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Build the release configuration, with its checks
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build -configuration Release build
@@ -373,6 +397,8 @@ jobs:
       - name: Build device-core/ for the iPhone
         working-directory: ios
         run: ./build-core.sh device
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Archive the production app as upload-ios.yml does
         working-directory: ios
         run: ./archive.sh build/IamrealApp.xcarchive 1 2026.1.1
@@ -426,6 +452,15 @@ jobs:
         if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-target) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gmp-source
+        with:
+          path: ${{ runner.temp }}/gmp-source
+          key: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gmp-source
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gmp-source) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -443,6 +478,8 @@ jobs:
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Build the app and its tests for the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build-for-testing
