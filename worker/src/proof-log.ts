@@ -381,12 +381,8 @@ const TABLES: readonly string[] = [
  * no code that carries tables from one version to the next; the way out is
  * a new object (docs/challenge-card-state-settings.md, "兩個版本號").
  *
- * Once the proof log can no longer be emptied, a table changes so
- * (docs/challenge-card-state-settings.md, "改已經存在的表", #118): a table
- * that can be computed again from the proof log is dropped and rebuilt from
- * it (rebuild.ts), with no code that carries its rows over; `records`, the
- * only copy of the records not in a full log file yet, only ever gains
- * columns. Neither is written yet: it comes with the first such change.
+ * How a table that already exists changes once the proof log can no longer
+ * be emptied: docs/challenge-card-state-settings.md, "改已經存在的表".
  *
  * It is not the version of the record rules (`rules_version`,
  * protocol/'s RULES_VERSION), which says what the stored state of the cards
