@@ -105,23 +105,22 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   assert.ok(await visible("#preview-contexts"), "comparison keeps the context switcher");
   assert.ok(await visible("#preview-zoom"), "comparison keeps zoom");
   await page.click('[name="preview"][value="long"]');
-  for (const view of ["desktop", "phone", "link", "small", "standard"]) {
+  for (const view of ["small", "comment", "standard"]) {
     await page.click('#preview-contexts input[value="' + view + '"]');
     for (const side of ["#picture-before", "#picture-after"]) {
       const part = side + ' [data-preview-part="' + view + '"]';
-      if (view === "small") {
-        for (const crop of [".preview-thumbnail:has(.current-face)", ".preview-comment-face"]) {
-          assert.ok(await visible(part + " " + crop + " .preview-mark"), side + " " + crop);
-          const src = await page.eval(`document.querySelector('${part} ${crop} img').src`);
-          if (side === "#picture-before") assert.equal(src, previous);
-          else assert.match(src, /picture=2$/);
-        }
+      if (view !== "standard") {
+        const crop = view === "small" ? ".preview-thumbnail:has(.current-face)" : ".preview-comment-face";
+        assert.ok(await visible(part + " " + crop + " .preview-mark"), side + " " + crop);
+        const src = await page.eval(`document.querySelector('${part} ${crop} img').src`);
+        if (side === "#picture-before") assert.equal(src, previous);
+        else assert.match(src, /picture=2$/);
       } else {
         assert.ok(await visible(part + " .preview-long .preview-mark"), side + " " + view);
         assert.ok(await visible(part + " .preview-long .ink-dark"));
       }
     }
-    if (view === "small") await shots("crops");
+    if (view === "comment") await shots("crops");
   }
 
   // Give the two windows classic scrollbars, even on a Mac with overlay scrollbars.

@@ -215,15 +215,15 @@ try {
     }
     await page.click("#preview-fit");
     await account("short");
-    for (const view of ["desktop", "phone", "link", "small"]) {
+    for (const view of ["small", "comment"]) {
       await context(view);
       await shot(page, width, view);
+      assert.deepEqual(await page.eval(`[...document.querySelectorAll("[data-preview-part]")]
+        .filter(part => part.getClientRects().length).map(part => part.dataset.previewPart)`), [view]);
       if (view === "small") {
         await marked(page, ".preview-thumbnails > *", 5);
-        await marked(page, ".preview-comment-face", 1);
       } else {
-        await marked(page, ".preview-card-stage .live-card", 1);
-        if (view !== "link") assert.ok((await page.text(".preview-face-credit")).endsWith("@" + owner));
+        await marked(page, ".preview-comment-face", 1);
       }
     }
   }

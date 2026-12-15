@@ -154,7 +154,13 @@ export function markedPreview(content: Html, classes: string): Html {
   return html`<div class="marked-preview ${classes}">${content}<span class="preview-band"><span class="preview-mark">預覽</span></span></div>`;
 }
 
-const PREVIEW_CONTEXTS = [
+const CANVAS_CONTEXTS = [
+  ["standard", "完整卡"],
+  ["small", "選卡縮圖"],
+  ["comment", "留言小卡"],
+] as const;
+
+const LISTED_CONTEXTS = [
   ["standard", "標準卡"],
   ["desktop", "網頁桌機"],
   ["phone", "網頁手機"],
@@ -171,15 +177,21 @@ const Marked = ({ content, classes }: { content: Html; classes: string }) => raw
 function SmallCardPreview({ work, at }: { work: Work; at: string }) {
   const thumb = (path: string, name: string, current = false) =>
     <Marked key={path} classes="preview-thumbnail" content={html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`} />;
-  return <div data-preview-part="small" hidden>
-    <p className="note">選卡面的清單裡，你的卡面會和其他卡面並排，大約這麼大</p>
-    <div className="preview-thumbnails">
-      {PREVIEW_FACES.map(({ code, name }) => thumb(`/guidelines/lily.png?artwork=${code}`, name))}
-      {thumb(`${at}/thumbnail.png?picture=${work.pictureVersion}`, nameOf(work), true)}
-    </div>
+  const comment = <>
     <p className="note">網頁的留言旁會顯示這種裁切後的小卡。</p>
     <Marked classes="preview-comment-face" content={html`<img src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`} />
-  </div>;
+  </>;
+  return <>
+    <div data-preview-part="small" hidden>
+      <p className="note">選卡面的清單裡，你的卡面會和其他卡面並排，大約這麼大</p>
+      <div className="preview-thumbnails">
+        {PREVIEW_FACES.map(({ code, name }) => thumb(`/guidelines/lily.png?artwork=${code}`, name))}
+        {thumb(`${at}/thumbnail.png?picture=${work.pictureVersion}`, nameOf(work), true)}
+      </div>
+      {work.listed ? comment : null}
+    </div>
+    {work.listed ? null : <div data-preview-part="comment" hidden>{comment}</div>}
+  </>;
 }
 
 /** Keep the two measurement accounts even when previewing a different signature. */
@@ -253,7 +265,7 @@ function Zoom({ listed }: { listed: boolean }) {
 
 /** The previews of a work: the review page's fixed PNGs side by side, or one card at a time with the choices of account and context. */
 function Previews({ work, at, switchable, live, owner }: { work: Work; at: string; switchable: boolean; live: boolean; owner: string | null }) {
-  const [short, long] = CHECK_ACCOUNTS;
+  const contexts = work.listed ? LISTED_CONTEXTS : CANVAS_CONTEXTS;
   const accounts = previewAccounts(owner);
   const each = accounts.map((choice) => <AccountPreview key={choice.which} work={work} at={at} choice={choice} switchable={switchable} live={live} />);
   return <>
@@ -264,7 +276,7 @@ function Previews({ work, at, switchable, live, owner }: { work: Work; at: strin
         <fieldset id="preview-contexts" hidden>
           <legend className="sr">預覽情境</legend>
           <div className="preview-context-options">
-            {PREVIEW_CONTEXTS.map(([context, title]) => <label key={context}><input name="preview-context" type="radio" value={context} autoComplete="off" defaultChecked={context === "standard"} />{` ${title}`}</label>)}
+            {contexts.map(([context, title]) => <label key={context}><input name="preview-context" type="radio" value={context} autoComplete="off" defaultChecked={context === "standard"} />{` ${title}`}</label>)}
           </div>
         </fieldset>
         <div id="preview-card-context" data-preview-part="standard">
@@ -272,19 +284,19 @@ function Previews({ work, at, switchable, live, owner }: { work: Work; at: strin
           <div className="preview-card-window">
             <div className="preview-card-stage">
               {each}
-              <p className="preview-face-credit">卡面：<span id="preview-face-name">{nameOf(work)}</span>{`　繪：@${owner ?? short}`}</p>
+              {work.listed ? <p className="preview-face-credit">{`卡面：${nameOf(work)}　繪：@${owner ?? CHECK_ACCOUNTS[0]}`}</p> : null}
             </div>
           </div>
-          <div className="preview-link-caption">
+          {work.listed ? <div className="preview-link-caption">
             <p className="note">示意</p>
             <p className="note">{`上次簽署距今未超過 90 天時，伺服器會依這個版面產生 ${IMAGE_WIDTH}×${IMAGE_HEIGHT} 像素的 PNG。`}</p>
-          </div>
+          </div> : null}
         </div>
         <SmallCardPreview work={work} at={at} />
       </> : each}
     </div>
-    <p className="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
-    {live ? <p className="note">{`你輸入的帳號只用於預覽。${work.listed ? "" : `送審的對比檢查固定使用 @${short} 和 @${long}。`}`}</p> : null}
+    {!live || work.listed ? <p className="note">卡上的帳號、「第 N 張」和日期都是例子。</p> : null}
+    {live && work.listed ? <p className="note">你輸入的帳號只用於預覽。</p> : null}
   </>;
 }
 
@@ -389,7 +401,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
         <SaveStatus problem={null} failed={words.failed} />
         <form className="desktop-only" id="work-submit" method="get" action={`/works/${work.id}/submit`}>
           <input type="hidden" name="revision" value={work.revision} />
-          <Tool type="submit">下一步</Tool>
+          <Tool type="submit">填寫投稿資料</Tool>
         </form>
       </> : null}
     </header>
@@ -430,6 +442,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
             <div className="work-check">
               {editable ? <p id="work-checking" role="status" data-pending="正在更新對比結果。" data-failed="對比未能更新。">正在更新對比結果。</p> : null}
               <div id="work-contrast">{raw(checks)}</div>
+              {editable ? <p className="note">{`送審的對比檢查固定使用 @${CHECK_ACCOUNTS[0]} 和 @${CHECK_ACCOUNTS[1]}。`}</p> : null}
             </div>
           </section>
           {editable ? <ReplacePart work={work} /> : submitted ? raw(submitted) : null}

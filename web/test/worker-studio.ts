@@ -364,6 +364,9 @@ async function previews(ctx: Workspace) {
     await visible(".work-settings #work-appearance"), "the canvas only has appearance, contrast and replacement controls");
   check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
     && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
+  const measurement = block("studio.md", "一件作品").find(line => line.startsWith("送審的對比檢查"))!;
+  check((await page.text(".work-check")).includes(measurement) && !(await page.text(".work-preview")).includes(measurement),
+    "the fixed accounts are explained with the readability result");
   await page.click("#work-contrast summary");
   check((await page.text("#work-contrast .problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "expanding the contrast shows which words cannot be read", await page.text("main"));
   await previewLoaded("short");
@@ -419,38 +422,32 @@ async function previews(ctx: Workspace) {
       document.adoptedStyleSheets.pop();
       return hasGutter && stage.offsetWidth === ${fitted};
     })()`), "fit immediately restores the full card after zoom adds scrollbars");
-    for (const context of ["standard", "desktop", "phone", "link", "small"]) {
-      await page.click(contextChoice(context));
+    for (const context of ["standard", "small", "comment"]) {
+      if (context === "standard") await page.click(contextChoice(context));
+      else await ctx.keyPress("ArrowRight", 39);
       check(await visible(`[data-preview-part="${context}"]`), `the ${context} preview is visible`);
       check(await page.eval<number>('[...document.querySelectorAll("[data-preview-part]")].filter((part) => part.getClientRects().length).length') === 1,
         "only the selected context occupies the large preview");
       check(await visible("#work-appearance") && await visible(customInput) && measured === await comparisonMeasurements(),
         `the ${context} preview preserves the comparison and account controls`);
-      if (context !== "small") check(await showsAccount(account), `the ${context} card uses the custom account`);
-      if (context === "desktop" || context === "phone") {
-        const cardWidth = await page.eval<number>('document.querySelector(".preview-short .proof-card").getBoundingClientRect().width');
-        check(cardWidth === (context === "desktop" ? 600 : 335) && await visible(".preview-face-credit"),
-          `the ${context} card uses the proof-page width and credit line`);
-      }
-      if (context === "link") {
-        check((await page.text('[data-preview-part="link"]')).includes(block("studio.md", "情境預覽", 1)[0]!),
-          "the link preview is labeled as an illustration");
-        const [frameWidth, frameHeight, inset] = await page.eval<[number, number, number]>(`(() => {
-          const frame = document.querySelector(".preview-card-window").getBoundingClientRect();
-          const card = document.querySelector(".preview-short .proof-card").getBoundingClientRect();
-          return [frame.width, frame.height, card.y - frame.y];
-        })()`);
-        const scale = frameWidth / contract.linkPreview.widthPx;
-        check(Math.abs(frameHeight - scale * contract.linkPreview.heightPx) < 1
-          && Math.abs(inset - scale * contract.linkPreview.verticalInsetPx) < 1,
-          "the link preview preserves the actual image ratio and vertical inset");
+      check(await visible("#preview-zoom") === (context === "standard"), "only the full card offers zoom");
+      if (context === "standard") check(await showsAccount(account), "the full card uses the custom account");
+      if (context === "comment") {
+        await page.waitFor('document.querySelector(".preview-comment-face img").naturalWidth > 0', "comment image");
+        check(await page.eval<boolean>(`(() => {
+          const frame = document.querySelector(".preview-comment-face").getBoundingClientRect();
+          const img = document.querySelector(".preview-comment-face img").getBoundingClientRect();
+          return frame.width === 60 && img.left < frame.left && img.top < frame.top
+            && Math.abs(img.right - frame.right) < 1 && img.bottom > frame.bottom;
+        })()`), "the comment card crops the right edge of the artwork");
       }
       if (context === "small") {
         await page.waitFor<boolean>(`Array.from(document.querySelectorAll('[data-preview-part="small"] img')).every((img) => img.naturalWidth > 0)`, "all small cards load");
         check(await page.eval<boolean>(`(() => {
           const images = [...document.querySelectorAll(".preview-thumbnails img")];
           return images.length === 5 && images.slice(0, 3).every((img) => img.naturalWidth === ${contract.thumbnailWidthPx})
-            && images.at(-1).matches(".current-face");
+            && images.at(-1).matches(".current-face") && images.at(-1).naturalWidth === ${contract.thumbnailWidthPx}
+            && images.at(-1).getBoundingClientRect().width === 108;
         })()`), "the three bundled posters, lily and the work appear side by side");
         check(!(await visible(".preview-short .proof-card")), "the artwork thumbnails replace the large card");
         check(await page.eval<boolean>(`document.querySelector(".preview-card-window").clientWidth === 0
@@ -460,12 +457,7 @@ async function previews(ctx: Workspace) {
       await shot(`studio-context-${context}.png`);
     }
     await width(TWO_COLUMNS);
-    await page.click(contextChoice("desktop"));
-    check(await sideways() === 0 && await page.eval<boolean>(`(() => {
-      const frame = document.querySelector(".preview-card-window");
-      return frame.scrollWidth > frame.clientWidth
-        && document.querySelector(".preview-short .proof-card").getBoundingClientRect().width === 600;
-    })()`), "a narrow workbench scrolls the desktop frame without shrinking its card");
+    check(await sideways() === 0, "the comment card fits the narrow workbench");
     await page.click(contextChoice("standard"));
     check(await page.eval<boolean>(`document.querySelector("#zoom-level").value ===
       Math.round(document.querySelector(".preview-card-stage").offsetWidth / ${contract.pageCopyWidthPx} * 100) + "%"`),
@@ -622,7 +614,6 @@ async function autosave(ctx: Workspace) {
   check(await here() === workUrl && await page.eval<boolean>(`(() => {
     const previews = [...document.querySelectorAll(".preview-thumbnails .current-face, .preview-comment-face img")];
     return previews.length === 2 && previews.every((img) => img.alt === "百合")
-      && document.querySelector("#preview-face-name").textContent === "百合"
       && !document.querySelector(".preview-short .contrast-frames rect");
   })()`), "the saved name and contrast survive returning to the canvas");
   check(await page.text("h1") === "百合", "the first tab's saved name survives the conflict");
@@ -1019,7 +1010,7 @@ async function readyForReview({ page, out, choose }: Workspace) {
   await loads(page, () => page.click('form[action="/works"] button[type=submit]'));
   await page.click('.appearance-option:has(input[value="ink"]) label');
   await loads(page, () => page.click('button[form="work-editor"]'));
-  await loads(page, () => page.clickButton("下一步"));
+  await loads(page, () => page.clickButton("填寫投稿資料"));
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
   await loads(page, () => page.click("#work-editor button"));
@@ -1029,7 +1020,7 @@ async function readyForReview({ page, out, choose }: Workspace) {
 
 async function submit(ctx: Workspace, work: string, first = false) {
   const { browser, page, both, baseline } = ctx;
-  await loads(page, () => page.clickButton("下一步"));
+  await loads(page, () => page.clickButton("填寫投稿資料"));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   check(await page.eval<boolean>("document.querySelector('#name').value === '百合' && document.querySelector('input[name=subject][value=plants]').checked"), "the saved name and topic are filled in");
   if (first) {

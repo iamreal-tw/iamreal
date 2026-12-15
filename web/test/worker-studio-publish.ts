@@ -50,7 +50,7 @@ await withStudio("worker-studio-publish", async ctx => {
   await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
   await page.waitFor('!document.querySelector("[data-upload-submit]").disabled', "the picture can be uploaded");
   await loads(page, () => page.click("[data-upload-submit]"));
-  await loads(page, () => page.clickButton("下一步"));
+  await loads(page, () => page.clickButton("填寫投稿資料"));
   assert.ok(await page.text("#work-submit-note"));
   await confirmation("missing");
   const draft = await workRevision(page);
@@ -88,7 +88,7 @@ await withStudio("worker-studio-publish", async ctx => {
   });
 
   await loads(page, () => page.click("[data-back]"));
-  await loads(page, () => page.clickButton("下一步"));
+  await loads(page, () => page.clickButton("填寫投稿資料"));
   assert.equal(await page.eval('document.querySelector("#name").value'), "夜晚");
   const reload = () => loads(page, async () => { await page.send("Page.reload"); });
   await page.send("Emulation.setScriptExecutionDisabled", { value: true });
