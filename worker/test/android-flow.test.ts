@@ -163,7 +163,7 @@ test("the shared Android flow passes each part's planned record kinds to the pro
 test("the optional no-records sections never require intake", () => {
   assert.deepEqual(NO_RECORD_PARTS.flat(), [
     "interruptions", "anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp",
-    "oldVersionAndNoNfc", "feedbackForms", "stoppedTakingCardProofs",
+    "oldVersionAndNoNfc", "feedbackForms", "earlyAccess", "stoppedTakingCardProofs",
   ]);
   for (const sections of NO_RECORD_PARTS) assert.deepEqual(plan(sections).proofs, []);
 });
@@ -181,7 +181,7 @@ test("every section runs once and the parts cover both paths from a visible rece
   assert.deepEqual(inParts.map((p) => p.name).sort(), [...whole.proofs, ...SECTIONS.recoverRedacted.leaves].map((p) => p.name).sort());
   // The reasons the counts are to say, as the flow of one phone had them.
   assert.deepEqual([...new Set(Object.values<Section>(SECTIONS).flatMap((s) => s.counts ?? []))].sort(), [
-    "action:tap_dropped:1", "action:tap_dropped:3", "retry:other_card", "retry:pin_maybe_received", "stop:app_too_old", "stop:card_locked", "stop:channel", "stop:idle", "stop:no_nfc", "stop:pin_incorrect", "stop:server_paused",
+    "action:tap_dropped:1", "action:tap_dropped:3", "retry:other_card", "retry:pin_maybe_received", "stop:app_too_old", "stop:card_locked", "stop:channel", "stop:idle", "stop:no_nfc", "stop:pin_incorrect", "stop:server_other", "stop:server_paused",
   ]);
   assert.throws(() => plan(["withdrawal", "newCard"]), /newCard begins with "@bob"/);
   assert.throws(() => plan(["reminderComes"]), /reminderComes begins with "withdrawn"/);

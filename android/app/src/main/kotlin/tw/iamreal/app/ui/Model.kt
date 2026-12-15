@@ -41,6 +41,7 @@ import tw.iamreal.app.faces.Failed
 import tw.iamreal.app.faces.Permit
 import tw.iamreal.app.flow.Blocked
 import tw.iamreal.app.flow.CardProof
+import tw.iamreal.app.flow.earlyAccessCodeOf
 import tw.iamreal.app.flow.Counts
 import tw.iamreal.app.flow.InterruptedProof
 import tw.iamreal.app.flow.MinApp
@@ -535,6 +536,54 @@ internal class Model(
     var starting by mutableStateOf(false)
         private set
 
+    // The early-access code (#1759) -------------------------------------------------------
+
+    /** What is typed in the field of the early-access code ([Step.EARLY_ACCESS]). */
+    var earlyAccessTyped by mutableStateOf("")
+
+    /** The server refused the code sent, or what was typed cannot be one: the screen says so. */
+    var earlyAccessRefused by mutableStateOf(false)
+        private set
+
+    /**
+     * The code card proofs send while the server asks for one: the one last typed. In memory only, for this run of the app: it
+     * is typed again once the app was closed, the server refused it, or a start found the server asking for none.
+     */
+    private var earlyAccessCode: String? = null
+
+    /** What the start the early-access code stopped was recovering (a hidden card's account): given back to it once the code is typed. */
+    private class Resume(val recovering: String?, val retrying: Boolean)
+
+    private var earlyAccessFor: Resume? = null
+
+    /** 下一步 of the early-access code: the card proof starts again with what was typed, for what was pressed before it. */
+    fun startWithEarlyAccess() {
+        if (step != Step.EARLY_ACCESS || starting) return
+        val code = earlyAccessCodeOf(earlyAccessTyped) ?: run {
+            earlyAccessRefused = true
+            return
+        }
+        earlyAccessCode = code
+        start(purpose)
+    }
+
+    /**
+     * A card proof stopped for its early-access code: none yet, or the server refused the one sent, which the app then forgets.
+     * Everything is dropped, and the code is asked for before anything else; the refusal is said only of a code that was sent,
+     * not when the server began to ask for one after the card proof started without. False for any other stop.
+     */
+    private fun asksEarlyAccess(stop: Stop): Boolean {
+        val refused = stop.code == "server" && stop.values["code"] == CardProof.EARLY_ACCESS
+        if (stop.code != CardProof.EARLY_ACCESS && !refused) return false
+        earlyAccessFor = Resume(flow?.recoveringCard, retryingRedactedAccount)
+        dropAll()
+        earlyAccessRefused = refused && earlyAccessCode != null
+        if (refused) earlyAccessCode = null
+        earlyAccessTyped = ""
+        step = Step.EARLY_ACCESS
+        return true
+    }
+
     /**
      * The server turned the start away as too many (`config?start`, docs/api/card-proof.md): the home screen says so above its button,
      * which stays, to be pressed again (design/copy/card-proof.md, "1. 開始之前", 人太多的時候).
@@ -797,6 +846,7 @@ internal class Model(
                 showStopped(Stop("idle"))
             }
             override val appBuild = wiring.appBuild
+            override val earlyAccessCode = this@Model.earlyAccessCode
             override val crlNumbers = this@Model.crlNumbers
             override val interruptedProof = this@Model.interruptedProof
             override val counts = this@Model.counts
@@ -891,11 +941,15 @@ internal class Model(
         }
         val afterRefusal = step == Step.PROGRESS && progressButton == ProgressButton.CHANGE_ACCOUNT && purpose == Purpose.Switch
         val fromRedactedChoice = step == Step.REDACTED
+        // From the early-access code: the start it stood in the way of, as it was.
+        val again = step == Step.EARLY_ACCESS
         val recovering = when {
+            again -> earlyAccessFor?.recovering
             fromRedactedChoice && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) -> redactedCard
             afterRefusal -> status?.card?.scopedId
             else -> null
         }
+        val retrying = if (again) earlyAccessFor?.retrying == true else afterRefusal || fromRedactedChoice
         // Nothing of a card proof from a screen that stands in the place of the home screen.
         if (gate != null) return
         dismissInterruptedProof()
@@ -905,10 +959,11 @@ internal class Model(
             return
         }
         // From the home screen, where a start turned away is said; 換了新的自然人憑證 stays until the server answered.
-        if (step != Step.HOME && step != Step.NEW_CARD) cancel()
+        if (step != Step.HOME && step != Step.NEW_CARD && step != Step.EARLY_ACCESS) cancel()
         dropAll()
         this.purpose = purpose
-        retryingRedactedAccount = afterRefusal || fromRedactedChoice
+        retryingRedactedAccount = retrying
+        earlyAccessFor = null
         notice = null
         withdrawn = emptyList()
         finished = null
@@ -928,6 +983,8 @@ internal class Model(
             {
                 starting = false
                 startConfig = f.startedWith
+                // The server asks for no code now: the one typed is dropped, and asked for again if it asks once more.
+                if (!f.earlyAccess) earlyAccessCode = null
                 // The page of faces a card proof to change the face began from is left behind.
                 facesPage = false
                 faceChoice = null
@@ -2474,6 +2531,8 @@ internal class Model(
      */
     fun leftApp() {
         if (attempt?.done == true) attempt = null
+        // Left: the early-access code is typed again (#1759).
+        earlyAccessCode = null
         withdrawn = emptyList()
         finished = null
         cardLands = false
@@ -2494,6 +2553,7 @@ internal class Model(
 
     /** A stop outside the lists: the card proof is over. The counts are told why, unless the flow told them already. */
     private fun stopped(stop: Stop) {
+        if (asksEarlyAccess(stop)) return
         flow?.end(stop)
         showStopped(stop)
     }
@@ -2513,9 +2573,11 @@ internal class Model(
 
     /**
      * A tap that found what stands in the place of the home screen: this build went past the server's minimum version since the home screen
-     * asked, or the phone has no NFC. Everything is dropped, back to the home screen, which is replaced ([gate]). False for any other stop.
+     * asked, or the phone has no NFC. Everything is dropped, back to the home screen, which is replaced ([gate]). A stop for the early-access
+     * code goes to its screen instead ([asksEarlyAccess]). False for any other stop.
      */
     private fun replacesHome(stop: Stop): Boolean {
+        if (asksEarlyAccess(stop)) return true
         when {
             stop.code == "min_app" -> minApp = MinApp.TooOld(stop.values.getValue("from"))
             stop.code == "card" && stop.values["reason"] == CardException.Reason.NO_NFC.name -> hasNfc = false
