@@ -551,9 +551,10 @@ export const PRODUCTION_EVIDENCE_SCRIPT = "production_evidence.py";
 const pairedWorkflow = "deploy-verified-test.yml";
 const deployEnv = { DEPLOY_SHA: "${{ inputs.verified_sha }}" };
 const deployGate = "github.workflow_ref == 'iamreal-tw/iamreal/.github/workflows/deploy-verified-test.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.run_attempt == 1";
+const deploySource: YamlMap = { name: "Check the deployment commit", id: "source", run: "test \"${#DEPLOY_SHA}\" = 40 && [[ \"$DEPLOY_SHA\" =~ ^[0-9a-f]+$ ]] && test \"$(git rev-parse HEAD)\" = \"$DEPLOY_SHA\"" };
 const deployCheckout: YamlMap[] = [
   { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" } },
-  { name: "Check the deployment commit", id: "source", run: "test \"${#DEPLOY_SHA}\" = 40 && [[ \"$DEPLOY_SHA\" =~ ^[0-9a-f]+$ ]] && test \"$(git rev-parse HEAD)\" = \"$DEPLOY_SHA\"" },
+  deploySource,
 ];
 
 const receiptSteps = (site: string): YamlMap[] => [
@@ -650,8 +651,8 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
     permissions: { actions: "read", contents: "read" },
     steps: [
       // Main's whole history, for S's place on main's first-parent chain.
-      { ...deployCheckout[0], with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ env.DEPLOY_SHA }}" } },
-      deployCheckout[1]!,
+      { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ env.DEPLOY_SHA }}" } },
+      deploySource,
       { name: "Require the tagged commit's full verification and both test sites' deployment of it", env: { GH_TOKEN: "${{ github.token }}" }, run: `bash .github/workflows/${TEST_DEPLOY_SUCCEEDED_SCRIPT}` },
     ],
   },

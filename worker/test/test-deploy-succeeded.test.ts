@@ -204,12 +204,10 @@ test("only the reviewed pairing entry on main counts as evidence", (t) => {
     { repository: { full_name: "mallory/iamreal" } },
     { event: "pull_request" },
     { event: "push" },
-    { run_attempt: 2 },
     { path: folder + "/deploy-test.yml" },
     { head_branch: "other" },
     { head_sha: f.before },
     { head_sha: f.side },
-    { status: "in_progress", conclusion: null },
   ];
   for (const over of sources) {
     const r = pairing(20, f.T, over);
@@ -261,6 +259,28 @@ test("a later failed pairing of S blocks the earlier success until S is paired a
   refused(f, /latest_pair_not_success/);
   const again = pairing(22, f.T, { event: "workflow_dispatch" });
   f.pair([[ok, pairJobs(ok, f.S)], [later, [job(later, 7, `Pair ${f.S} ${web} `, { conclusion: "failure" })]], [again, pairJobs(again, f.S)]]);
+  assert.equal(f.check().status, 0);
+});
+
+test("a re-run or a still running pairing of S cannot hide its first attempt", (t) => {
+  const f = fixture(t);
+  f.verify(f.S, [round(f.S)]);
+  const ok = pairing(20, f.S);
+  // The listing shows the latest attempt; the entry deploys only at attempt 1,
+  // whose failed Pair job is read from attempts/1.
+  const rerun = pairing(21, f.T, { event: "workflow_dispatch", run_attempt: 2 });
+  f.pair([[ok, pairJobs(ok, f.S)], [rerun, [job(rerun, 7, `Pair ${f.S} ${web} `, { conclusion: "failure" })]]]);
+  refused(f, /latest_pair_not_success/);
+  // A re-run of the only success: its listed result is not attempt 1's.
+  const again = pairing(20, f.S, { run_attempt: 2 });
+  f.pair([[again, pairJobs(again, f.S)]]);
+  refused(f, /latest_pair_not_success/);
+  // A newer pairing of S still running.
+  const running = pairing(22, f.T, { status: "in_progress", conclusion: null });
+  f.pair([[ok, pairJobs(ok, f.S)], [running, pairJobs(running, f.S, { status: "in_progress", conclusion: null })]]);
+  refused(f, /latest_pair_not_success/);
+  // A newer run still in its plan job has no Pair job yet: the success stands.
+  f.pair([[ok, pairJobs(ok, f.S)], [running, [job(running, 1, "plan", { status: "in_progress", conclusion: null })]]]);
   assert.equal(f.check().status, 0);
 });
 

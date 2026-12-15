@@ -101,10 +101,9 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 1. 維護者推送指向 S 的日期版號標籤（`vYYYY.MM.DD` 或 `vYYYY.MM.DD.N`）。`tested` 工作在建置前取出 S 和 `main` 的完整歷史，用唯讀的 [`production_evidence.py`](../../.github/workflows/production_evidence.py) 依序查：
    - S 在 `main` 的第一父系上、在配對入口啟用之後，且 S 的[完整驗證](../../.github/docs/verified-checklist.md#唯讀回查)現在仍然成功。`main` 已前進到 T 不影響結果，只查 S 自己的驗證。
-   - 列出 S 的提交時間起 7 天內建立的[配對部署](#兩站的部署紀錄)執行（退回舊標籤時也找得到），逐頁核對總數。只採用本程式庫 `main` 上、由驗證通知或手動觸發、第一次嘗試、所在提交在啟用之後的執行，其餘不算證據。重跑過的配對執行也不算。
-   - 在採用的已完成執行裡，找名稱以 `Pair <S>` 開頭的工作，看最新的一筆。它和整輪都要成功，名稱要寫出兩站的版本 ID。之後若有一筆 S 的配對失敗，就停下，等 S 重新配對成功。
+   - 在 S 的提交時間起 7 天內建立的[配對部署](#兩站的部署紀錄)執行裡（退回舊標籤時也找得到），找 S 最新的一筆 `Pair <S> <後端版本 ID> <後台版本 ID>`。它和整輪都要成功，而且整輪沒有重跑過。之後 S 又有一筆配對失敗、還在跑或被重跑，就停下，等 S 重新配對成功。7 天後才建立的配對不讀，既不算證據也不會擋。哪些執行算數，見程式和 [`test/test-deploy-succeeded.test.ts`](../test/test-deploy-succeeded.test.ts)。
 
-   任一項不符、查詢失敗或缺頁就停下，日誌寫出原因代碼。由維護者安排補驗 S，必要時重新部署並核對兩站。通過時，執行摘要列出 S、驗證和配對的執行、兩站的版本 ID 和查證時間 `checked_at`，維護者核准前照著回查。查證只在 `tested` 做一次：核准時離 `checked_at` 已久，或之後 S 有新的驗證或配對紀錄，就選 **Re-run all jobs** 重新查證。正式上傳工作使用 `production` environment，須由維護者核准。要重跑時選 **Re-run all jobs**：成品名稱帶執行次數，只重跑失敗的工作會找不到 `build` 的成品。
+   任一項不符、查詢失敗或缺頁就停下，日誌寫出原因代碼。標籤指到這項查證（#1607）合併之前的提交時，跑的是那個提交裡較舊的查證，S 的完整驗證要由維護者自己核對。由維護者安排補驗 S，必要時重新部署並核對兩站。通過時，執行摘要列出 S、驗證和配對的執行、兩站的版本 ID 和查證時間 `checked_at`，維護者核准前照著回查。查證只在 `tested` 做一次：核准時離 `checked_at` 已久，或之後 S 有新的驗證或配對紀錄，就選 **Re-run all jobs** 重新查證。正式上傳工作使用 `production` environment，須由維護者核准。要重跑時選 **Re-run all jobs**：成品名稱帶執行次數，只重跑失敗的工作會找不到 `build` 的成品。
 2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
 3. 同一個建置工作從原始碼重建金鑰，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts pack <重建目錄> <輸出目錄>`，把兩個 gzip 和 `gzip.sha256` 交給同一次執行的上傳工作。
 4. 正式工作核准後，僅在發布金鑰步驟讀取該環境的 R2 憑證與帳號編號，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts upload production <封裝目錄>`。
