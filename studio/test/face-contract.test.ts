@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import contract from "../../design/face-contract.json" with { type: "json" };
+import { REVIEW_TERMS_SHA256 } from "../../worker/src/studio-listing.ts";
 import { encodePng } from "../../worker/test/face-pictures.ts";
 import { readPng } from "../../worker/test/png.ts";
 import { startWithBackEnd } from "./harness.ts";
@@ -69,6 +70,35 @@ test("listing, Studio guidelines, and the downloadable template agree with the f
       }
     }
   }
+
+  // Simulate two historical codes sharing a PNG after warming the default crop.
+  await backEnd.faces.sharePictures(true);
+  const request = { id: "a".repeat(32), code: "bear", designer: "ds-7k2q9fm4", threads: "alice",
+    name: "測試卡面", categories: ["animals"], ink: "light", shade: "none", picture: encodePng(picture),
+    terms: REVIEW_TERMS_SHA256, crop: "0-0-150" };
+  assert.deepEqual(await backEnd.faces.listForStudio({ ...request, crop: "366-126-100" }), { came: "refused", why: "crop" });
+  assert.equal((await backEnd.faces.listForStudio(request)).came, "listed");
+  assert.equal((await backEnd.faces.listForStudio({ ...request, crop: "1-0-150" })).came, "refused");
+  const small = (suffix: string) => backEnd.fetch(`/face-img/${listed.face.sha256}.small${suffix}.png`);
+  const centre = async (suffix: string) => {
+    const response = await small(suffix);
+    assert.equal(response.status, 200);
+    const { rgb, width, height } = readPng(new Uint8Array(await response.arrayBuffer()));
+    const offset = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 3;
+    return [...rgb.slice(offset, offset + 3)];
+  };
+  const custom = "." + request.crop;
+  assert.equal((await small(".1-0-150")).status, 404);
+  assert.deepEqual(await centre(custom), [24, 24, 24]);
+  for (const action of ["stop", "resume"] as const) {
+    assert.equal(await backEnd.faces.changeOffering("bear", action), "done");
+    assert.deepEqual(await centre(custom), [24, 24, 24]);
+  }
+  assert.equal(await backEnd.faces.ban("bear"), "done");
+  assert.equal((await small(custom)).status, 404);
+  assert.deepEqual(await centre(""), [60, 15, 15]);
+  assert.equal(await backEnd.faces.unban("bear"), "done");
+  assert.deepEqual(await centre(custom), [24, 24, 24]);
 
   const { linkPreview, card } = contract;
   const sampleY = linkPreview.verticalInsetPx + 26;

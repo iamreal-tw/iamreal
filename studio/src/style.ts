@@ -40,6 +40,9 @@ export const PREVIEW_CSS = `
   font: 700 clamp(11px, 3.6cqw, 28px)/1.2 var(--font-body);
   letter-spacing: 0.08em;
 }
+.review-comment { width: 60px; overflow: hidden; border-radius: 3px; }
+.review-comment img { display: block; width: 100%; }
+.review-comment .preview-band { top: auto; bottom: 3px; transform: none; }
 .preview-png { max-width: ${linkPreview.widthPx}px; }
 /* PNGs include the link preview's two side margins. */
 .preview-png .preview-mark { margin-left: ${50 - (50 - 5.6) * linkCardWidth / linkPreview.widthPx}%; }
@@ -550,6 +553,9 @@ main.desk {
 .picture-crop::backdrop { background: color-mix(in srgb, var(--ink) 55%, transparent); }
 .picture-crop h2 { margin: 0; }
 .picture-crop p { margin: 8px 0 16px; }
+.picture-crop .preview-comment-face { margin-inline: auto; }
+.crop-frame .live-card { height: 100%; }
+[data-comment-crop] { margin-top: 16px; }
 .crop-stage { position: relative; overflow: hidden; background: var(--ink); }
 .crop-stage canvas { display: block; width: 100%; touch-action: none; cursor: grab; }
 .crop-stage canvas:active { cursor: grabbing; }

@@ -33,7 +33,7 @@ import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS, reviewListHeaders } from "../headers.ts";
 import { type Came, listingStatus, listWork } from "../listing.ts";
 import { sendMail } from "../mail.ts";
-import { previewOf } from "../picture.ts";
+import { commentPreview, previewOf } from "../picture.ts";
 import { reportReviewCounts } from "../review-counts.ts";
 import { PREVIEW_CSS } from "../style.ts";
 import { threadsOf } from "../threads.ts";
@@ -106,9 +106,11 @@ const ofWhatIsThere = (form: URLSearchParams, { work }: InReview): boolean => fo
 /** One of the pictures kept of a work in review, made into the image that is answered. */
 const pictureOf =
   (kind: PictureKind, made: (bytes: Uint8Array, work: Work) => Promise<Uint8Array> = async (bytes) => bytes) =>
-  async ({ env, work: id }: Asked): Promise<Response> => {
+  async ({ env, request, work: id }: Asked): Promise<Response> => {
     const kept = await accountsOf(env).pictureInReview(id, kind);
-    return kept === null ? text(404, "not found\n") : answer(200, { "Content-Type": "image/png" }, (await made(kept.bytes, kept.work)) as Uint8Array<ArrayBuffer>);
+    const version = new URL(request.url).searchParams.get("v");
+    if (!kept || version !== null && version !== String(kept.work.revision)) return text(404, "not found\n");
+    return answer(200, { "Content-Type": "image/png" }, (await made(kept.bytes, kept.work)) as Uint8Array<ArrayBuffer>);
   };
 const preview = (account: string): ((asked: Asked) => Promise<Response>) => pictureOf("copy", (copy, work) => previewOf(copy, work, work.contrasts, account));
 
@@ -215,6 +217,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
   "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /admin/works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
   "GET /admin/works/:work/thumbnail.png": pictureOf("thumbnail"),
+  "GET /admin/works/:work/small.png": pictureOf("copy", commentPreview),
   "POST /admin/works/:work/approve": ofWork(async (asked, found) => {
     const { request, env, setting, work } = asked;
     const form = await formOf(request);

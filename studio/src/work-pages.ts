@@ -311,6 +311,7 @@ function savedPreview(work: Work, topics: Topics, publish = false) {
     revision: work.revision,
     pictureVersion: work.pictureVersion,
     appearance: appearanceOf(work),
+    crop: work.crop ?? "",
     state: stateOf(work),
     contrast: guidelineChecks(work).text,
     frames: {
