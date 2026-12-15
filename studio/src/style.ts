@@ -376,8 +376,9 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 /* The designer's home. The editor and review lists keep their compact rows. */
 main.desk {
   --side-width: 248px;
+  --desk-bottom: 64px;
   max-width: none;
-  padding: 0 var(--gutter) 64px calc(var(--side-width) + var(--gutter));
+  padding: 0 var(--gutter) var(--desk-bottom) calc(var(--side-width) + var(--gutter));
   font-size: 14px;
   line-height: 1.65;
 }
@@ -412,9 +413,9 @@ main.desk {
 .desk .account-overview { max-width: 760px; }
 .desk-content:has(.account-overview) > h1 { padding-top: 28px; font-size: 24px; }
 .desk .note { font-size: 13px; }
-.wall { padding-top: 28px; min-width: 0; }
+.wall { position: relative; padding-top: 28px; min-width: 0; }
 .wall section { margin-top: 0; }
-.wall:has(.work-upload:not([open])) { position: relative; }
+.wall[data-upload-enhanced] { min-height: calc(100dvh - var(--desk-bottom)); }
 .wall:has(.work-upload:not([open])) header { padding-right: 120px; }
 .wall .work-upload:not([open]) { position: absolute; top: 28px; right: 0; }
 .wall header { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; margin-bottom: 16px; }
@@ -437,16 +438,38 @@ main.desk {
 .wall .work-upload p:last-child { margin-bottom: 0; }
 .wall .work-upload form { margin: 0 0 16px; }
 .wall .work-upload input { padding: 8px; background: var(--bg); margin-bottom: 8px; }
-.wall .work-upload[open]:has([data-enhanced]) { max-width: none; }
-[data-enhanced] .upload-drop {
+.wall [data-upload-pick] { margin-inline-start: auto; }
+.wall :is([data-upload-pick], [data-upload-empty], #picture, label[for="picture"])[hidden] { display: none; }
+.wall[data-upload-enhanced] .work-upload { max-width: none; margin: 0; padding: 0; background: transparent; }
+.wall[data-upload-enhanced] .work-upload form { margin: 0; }
+.wall[data-upload-enhanced] :is(.work-upload > summary, [data-upload-intro]) { display: none; }
+.wall[data-upload-enhanced]:not(:has([data-wall-empty])) [data-upload-help] { display: none; }
+[data-batch-upload]:not([hidden]) { margin-block-end: 16px; }
+.wall [data-upload-empty]:not([hidden]) {
+  width: 100%;
+  min-height: 220px;
   border: 1px dashed var(--line);
-  border-radius: var(--radius);
-  padding: 16px;
-  background: var(--bg);
+  white-space: normal;
 }
-.upload-drop.drag-over { border-color: var(--you); outline: 2px solid var(--you); }
-[data-enhanced] .upload-drop input { width: auto; max-width: 100%; margin: 4px 0; }
-[data-enhanced] .upload-drop p { margin: 4px 0 0; }
+.upload-drag-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border: 2px dashed var(--you);
+  border-radius: var(--radius);
+  text-align: center;
+  padding: 16px;
+}
+.upload-drag-layer span {
+  position: sticky;
+  top: 16px;
+  display: inline-block;
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  background: var(--you);
+  color: var(--bg);
+}
 .upload-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 16px; }
 .upload-actions p { margin: 0; flex: 1 1 220px; }
 [data-upload-summary], [data-upload-warning] { scroll-margin: 60px; margin: 12px 0; }
@@ -1163,8 +1186,10 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   .entry-intro { padding-block-start: 0; }
   .entry-panel { padding: 16px; }
   .desktop-only { display: none; }
+  .wall [data-upload-pick] { display: none; }
   .phone-only { display: block; }
   main.desk { padding: 12px var(--gutter-phone) 48px; }
+  .wall[data-upload-enhanced] { min-height: 0; }
   .desk-side:not(:popover-open) { display: none; }
   .desk-side:popover-open { --side-width: 310px; padding-top: 12px; }
   .desk:has(> .desk-side:popover-open) > :not(.desk-side) { interactivity: inert; }

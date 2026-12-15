@@ -132,12 +132,9 @@ export function ConvertedPicture({ id, confirm }: { id: string; confirm: string 
  */
 export function UploadForm({ full, batch = false, fullProblem }: { full: boolean; batch?: boolean; fullProblem?: Html }) {
   return <>
-    <p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
+    <p data-upload-intro={batch ? "" : undefined}>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
     {full ? null : <form id="new-picture-form" method="post" action="/works" encType="multipart/form-data">
-      {batch ? <div className="upload-drop" data-upload-drop="">
-        <PictureField id="picture" />
-        <p className="note" data-upload-hint="" hidden>{BATCH.drop}</p>
-      </div> : <PictureField id="picture" />}
+      <PictureField id="picture" />
       <div data-single-upload="">
         <Tool type="submit" className="mt-3">上傳</Tool>
         <p className="note picture-message" id="new-picture-status" role="status"></p>
@@ -170,7 +167,7 @@ export function UploadForm({ full, batch = false, fullProblem }: { full: boolean
         </template>
       </div> : null}
     </form>}
-    <p>已有圖片？可以先<a href="/trial">試作卡面</a>。從頭創作時，可以<a href="/guidelines#template-downloads">依工具選用 PSD、SVG 或透明 PNG 疊圖</a>。</p>
+    <p data-upload-help={batch ? "" : undefined}>已有圖片？可以先<a href="/trial">試作卡面</a>。從頭創作時，可以<a href="/guidelines#template-downloads">依工具選用 PSD、SVG 或透明 PNG 疊圖</a>。</p>
   </>;
 }
 

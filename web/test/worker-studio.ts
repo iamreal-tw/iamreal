@@ -149,7 +149,7 @@ async function accounts(ctx: StudioBrowser) {
     if (which === "desktop") {
       await page.send("Emulation.setScriptExecutionDisabled", { value: false });
       await page.goto(`${ORIGIN}/`);
-      await baseline("empty", { focus: "#picture" });
+      await baseline("empty", { focus: "[data-upload-empty]" });
       await page.send("Emulation.setScriptExecutionDisabled", { value: true });
     }
 
