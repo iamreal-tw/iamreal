@@ -15,6 +15,8 @@
 
 寫法和[管理後台的開關和公開檔](pause-and-resume.md#管理後台的開關和公開檔)相同（[`src/append-line.ts`](../src/append-line.ts)）：先寫那一行，寫得進去才改清單；寫不進去時清單不變，管理後台回 `503`。寫入的回應沒有回來時會重讀檔案，那一行在最後面就算寫成了。只有寫入在重讀之後才完成（儲存桶兩次都沒有及時回應）時，檔裡才會有一行對不到任何變動；維護者重試之後，同樣的兩行以後面那一行為準。這樣的一行是上架時，它的代號就留給那一行寫的卡面：用同樣的欄位和同一張圖重試會上架，換了欄位或圖的會被拒絕（代號用過），所以檔裡同一個代號不會對到兩張不同的卡面。
 
+上線前改寫過一次（[#1778](https://github.com/iamreal-tw/iamreal/issues/1778)）：測試網站清單裡官方卡面的署名從「島民證明提供」改成「島民證明」，只換每一行的 `credit`，後端的 `faces` 表跟著改（[`src/credit-rename.ts`](../src/credit-rename.ts)）。順序和追加一行時相同：檔寫成了才改表，因為重新上架寫進檔的那一行取自表。正式網站的清單沒有這樣改過。
+
 ### 設計師和系列
 
 格式在 [`docs/api/card-proof.md`](../../docs/api/card-proof.md)（`faces/index.jsonl`、`GET /api/v1/faces`），決定在 ADR-0043「設計師和系列」，設計師編號怎麼產生在 `studio/README.md`「設計師編號」；現在做的事在 [`src/faces.ts`](../src/faces.ts)，測試在 [`test/face-designers.test.ts`](../test/face-designers.test.ts)。
