@@ -13,7 +13,7 @@
 // apps' settings (design/copy/app.md).
 import { Fragment, type ReactNode } from "react";
 import type { Document } from "./layout.ts";
-import { OPENING, TITLE } from "./privacy/01-opening.ts";
+import { TITLE, opening } from "./privacy/01-opening.ts";
 import { SUMMARY } from "./privacy/02-summary.ts";
 import { ON_YOUR_DEVICE } from "./privacy/03-on-your-device.ts";
 import { SENT_AND_PUBLIC } from "./privacy/04-sent-and-public.ts";
@@ -82,7 +82,7 @@ function boldFirst(text: string, links: Readonly<Record<string, string>>): React
  * The paragraphs of a section: a paragraph whose lines all start with · is items of a list, and lists that follow one another
  * are one list; another paragraph's lines are lines of one paragraph.
  */
-function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Section, "heading" | "id">): ReactNode {
+function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Section, "heading" | "id" | "testLogParagraphs">): ReactNode {
   const out: ReactNode[] = [];
   let items: ReactNode[] = [];
   let bold = boldPoints;
@@ -111,18 +111,19 @@ function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Sec
   return out;
 }
 
-export async function privacyPage(): Promise<Document> {
+/** The statement, on a test log's site (`testLog`) or the production site: section 1 names the sites it also covers, and section 14 has a point of the test site's. */
+export async function privacyPage(testLog: boolean): Promise<Document> {
   const content = await fromReact(
     <>
       <section className="intro">
         <h1 className="title">{TITLE}</h1>
         <p className="small">{UPDATED}</p>
-        <Body paragraphs={OPENING} />
+        <Body paragraphs={opening(testLog)} />
       </section>
       {SECTIONS.map((s) =>
         <section key={s.heading} className="part">
           <h2 id={s.id}>{s.heading}</h2>
-          <Body {...s} />
+          <Body {...s} paragraphs={testLog ? [...s.paragraphs, ...(s.testLogParagraphs ?? [])] : s.paragraphs} />
         </section>)}
     </>,
   );
