@@ -310,10 +310,9 @@ fieldset .note { margin: 0 0 6px; }
 button + .note { margin-top: 12px; }
 .problem p { margin: 0; }
 .problem ul { margin: 8px 0; padding-left: 1.2em; font-weight: normal; }
-/* Why a work was returned, with the line breaks it was typed with; and the terms, set apart from the form around them. */
+/* Why a work was returned, with the line breaks it was typed with. */
 .works .reason { margin: 8px 0 0; white-space: pre-line; }
 form h2 { margin-top: 32px; }
-.terms { margin: 0 0 24px; padding: 16px 16px 0; border: 1px solid var(--line); border-radius: var(--radius); }
 .works { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .works > li { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .works > li > a { display: flex; align-items: center; gap: 16px; font-weight: var(--weight-heading); }
@@ -950,7 +949,13 @@ fieldset .topic > p.topic-note, .topic > p.topic-note { margin: 0 0 0 24px; }
 #work-subjects .topic { margin: 0; }
 .work-rights { border-top: 1px solid var(--line); padding-top: 22px; line-height: 1.75; }
 .work-rights ul { padding-left: 22px; }
-.work-rights .terms { max-height: 40dvh; overflow: auto; }
+.work-rights section.terms { max-inline-size: 42em; font-size: 1rem; }
+.work-rights .terms h3 { margin: 24px 0 8px; font-size: 1em; font-weight: var(--weight-heading); }
+.work-rights .terms li + li { margin-top: 8px; }
+.work-rights .publication-terms {
+  max-height: 40dvh; overflow: auto; margin: 0 0 24px; padding: 16px 16px 0;
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
 #work-submit-note { margin-top: 14px; color: var(--you); }
 #work-confirm #work-submit { margin: 12px 0 8px; }
 
