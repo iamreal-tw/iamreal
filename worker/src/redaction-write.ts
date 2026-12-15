@@ -1,7 +1,7 @@
 // The only edit a redaction or restoration can make to one canonical record.
 import { accountCommitment, validSalt } from "iamreal-protocol/declaration-code.ts";
 import { readRecordLine, recordHash, recordLine } from "iamreal-protocol/record.ts";
-import { RedactionLog, type RedactionKind } from "iamreal-protocol/redactions.ts";
+import type { RedactionLog, RedactionKind } from "iamreal-protocol/redactions.ts";
 import type { CardState, DeclaredValue } from "iamreal-protocol/record-rules.ts";
 import type { ProofLog } from "iamreal-protocol/scope.ts";
 
@@ -71,11 +71,12 @@ export function auditLine(job: RedactionJob, entry: PlannedAccount): string {
 }
 
 /**
- * The most bytes the redaction history may reach. The object holds the history about fifteen times over while it
- * writes a redaction (worker/docs/submit-record.md, "遮蔽紀錄"): at 4 MiB that is some 60 MiB of a Worker's 128 MB.
+ * The most bytes the redaction history may reach. The object reads the history as it comes and keeps what each line
+ * says, not the lines; only a rebuild's beginning holds the file whole (worker/docs/submit-record.md, "遮蔽紀錄"):
+ * at 16 MiB the most any of them holds is under half of a Worker's 128 MB.
  * The Go verifier reads up to 64 MiB (spec/record.md); this limit is lower, not the verifier's.
  */
-export const HISTORY_BYTE_LIMIT = 4 * 1024 * 1024;
+export const HISTORY_BYTE_LIMIT = 16 * 1024 * 1024;
 
 /** Canonical audit lines are ASCII, including the fixed-width date used when a deferred action is published. */
 export function fitsHistoryBudget(publishedBytes: number, deferredBytes: number, job: RedactionJob): boolean {
@@ -84,20 +85,21 @@ export function fitsHistoryBudget(publishedBytes: number, deferredBytes: number,
   return bytes <= HISTORY_BYTE_LIMIT;
 }
 
-/** A retry can encounter either the untouched history or exactly the suffix this job wrote. */
-export async function historyWithJob(content: string, job: RedactionJob): Promise<string> {
-  const history = new RedactionLog(content);
-  if (await history.prefixHash(job.previousCount) !== job.previousDigest) throw new Error("redaction history prefix changed");
-  const publicEntries = job.entries.filter(entry => !entry.deferred);
-  const suffix = publicEntries.map(entry => auditLine(job, entry) + "\n").join("");
+/**
+ * The lines `job` appends to `history`, added to it and checked with every line before them; or none, when a retry
+ * finds them already there. A retry can encounter either the untouched history or exactly the suffix this job wrote.
+ * `history` must keep the hash of its first `job.previousCount` lines.
+ */
+export function appendJob(history: RedactionLog, job: RedactionJob): string[] {
+  if (history.count < job.previousCount || history.prefixHash(job.previousCount) !== job.previousDigest) throw new Error("redaction history prefix changed");
+  const lines = job.entries.filter(entry => !entry.deferred).map(entry => auditLine(job, entry));
   if (history.count === job.previousCount) {
-    const next = content + suffix;
-    if (next.length > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds its byte limit");
-    new RedactionLog(next);
-    return next;
+    if (lines.reduce((bytes, line) => bytes + line.length + 1, history.bytes) > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds its byte limit");
+    for (const line of lines) history.add(line);
+    return lines;
   }
-  if (history.count !== job.previousCount + publicEntries.length || !content.endsWith(suffix)) throw new Error("unexpected redaction history suffix");
-  return content;
+  if (history.count !== job.previousCount + lines.length || history.hashAfter(job.previousCount, lines) !== history.prefixHash(history.count)) throw new Error("unexpected redaction history suffix");
+  return [];
 }
 
 export function editOf(job: RedactionJob, entry: PlannedAccount): AccountRewrite {

@@ -35,7 +35,7 @@ const PLATFORM = 16;
 /**
  * The redaction history, read a line at a time. It keeps what each line says of an account and the state of each
  * account, not the lines: a history read from a stream is never held whole (#1728). The SHA-256 of a prefix is
- * computed as it is read, and kept for the whole history and for the counts asked for before it is read.
+ * computed as it is read, and kept for the whole history, for no line, and for the counts asked for before it is read.
  */
 export class RedactionLog {
   readonly #platforms: string[] = [];
@@ -67,7 +67,8 @@ export class RedactionLog {
   }
 
   #feed(chunk: string): void {
-    const text = this.#rest + chunk;
+    // A whole history given as one text is read in place: joined to a rest, it would be copied once more.
+    const text = this.#rest === "" ? chunk : this.#rest + chunk;
     let at = 0;
     for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", at)) {
       this.add(text.slice(at, end));
@@ -199,6 +200,7 @@ export class RedactionLog {
   #prefix(count: number): Sha256 {
     if (!Number.isSafeInteger(count) || count < 0 || count > this.#count) mismatch();
     if (count === this.#count) return this.#hash;
+    if (count === 0) return new Sha256();
     const kept = this.#kept.get(count);
     if (!kept) throw new Error(`the hash of the first ${count} redaction lines was not kept`);
     return kept;

@@ -2,17 +2,21 @@
 import { scopeOf, type ProofLog as LogKind } from "iamreal-protocol/scope.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { isThreadsUsername } from "../face-list.ts";
-import type { Opening, RedactionResult, RedactionTarget } from "../redaction-write.ts";
+import { HISTORY_BYTE_LIMIT, type Opening, type RedactionResult, type RedactionTarget } from "../redaction-write.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout } from "./frame.tsx";
 
 export const REDACTIONS_PATH = "/admin/redactions";
 const kindNames = { first: "新宣告", refresh: "再次過卡", switch: "更換帳號", blocked: "達更換上限" };
 const title = "遮蔽帳號名稱";
+const MIB = 1024 * 1024;
 
-export function redactionsPage(frame: Frame, missing: number[], unmatched: { key: string; date: string }[] = []): Promise<string> {
+/** `historyBytes`: the redaction history's bytes with the lines waiting to be published, which the limit counts (`fitsHistoryBudget`). */
+export function redactionsPage(frame: Frame, missing: number[], unmatched: { key: string; date: string }[] = [], historyBytes = 0): Promise<string> {
+  const used = historyBytes / HISTORY_BYTE_LIMIT;
   return layout(title, frame, html`<h1>${title}</h1>
 ${missing.length ? html`<p>已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：${missing.join("、")}。</p>` : ""}
+${used >= 0.75 ? html`<p>遮蔽紀錄已用到上限的 ${Math.floor(used * 100)}%：${(historyBytes / MIB).toFixed(1)} MiB／${HISTORY_BYTE_LIMIT / MIB} MiB，含待公布的行。到上限後，就不能再遮蔽或恢復帳號名稱。</p>` : ""}
 ${unmatched.length ? html`<h2>重建後仍沒有對應指紋的日期檔</h2><ul>${unmatched.map(file => html`<li>${file.date} <code>${file.key}</code></li>`)}</ul>` : ""}
 <form method="post" action="${REDACTIONS_PATH}/preview">
 <label class="field">匿名編號<input name="scoped_id" required maxlength="52"></label>
@@ -40,7 +44,7 @@ export async function changeRedaction(change: Change, kind: LogKind, frame: Fram
     }
   }
   const result = await change(target, step, form.get("confirmation"), entries);
-  if (result.overBudget) return answer(400, "加上待公布的行後，遮蔽紀錄會超過 4 MiB 上限。");
+  if (result.overBudget) return answer(400, `加上待公布的行後，遮蔽紀錄會超過 ${HISTORY_BYTE_LIMIT / MIB} MiB 上限。`);
   if (result.publicationWaiting) return answer(409, "證明紀錄還沒公布完，請稍後再試。");
   if (result.waiting) return answer(409, "重建還沒完成，稍後再試。");
   if (result.stale) return answer(409, "受影響的紀錄已變更，請重新核對。");

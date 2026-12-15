@@ -39,10 +39,14 @@ import { type Day, formatDay, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, fingerprintLine, nextFingerprint, proofLogFileName, readRecordLine, recordHash } from "iamreal-protocol/record.ts";
 import { RedactionLog } from "iamreal-protocol/redactions.ts";
+import { Sha256 } from "iamreal-protocol/sha256-stream.ts";
 import { RULES_VERSION, applyList, newCard } from "iamreal-protocol/record-rules.ts";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { CARD_TABLE, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { FINGERPRINT_FILE, type FileBucket, PROOF_LOG_DIRECTORY, SUMMARY_DIRECTORY } from "./proof-log-files.ts";
+
+/** The redaction history's key in the data bucket. */
+export const REDACTIONS_FILE = PROOF_LOG_DIRECTORY + "redactions.jsonl";
 import type { ProofLogKind } from "./settings.ts";
 import { VIEW_TABLES, viewOf, writeView } from "./views.ts";
 
@@ -129,20 +133,32 @@ export const PUBLISHED_REDACTIONS_TABLE = "CREATE TABLE IF NOT EXISTS published_
 
 export const REDACTION_LINES_TABLE = "CREATE TABLE IF NOT EXISTS redaction_lines (line_number INTEGER PRIMARY KEY, line TEXT NOT NULL)";
 
-export function savedHistoryText(sql: SqlStorage, staged = false): string {
+/** The object's redaction history (with `staged`, the rebuild's): its lines, each read from the table when asked for. */
+function* savedLines(sql: SqlStorage, staged = false): Generator<string> {
   const table = staged ? STAGE + "redactions" : "redaction_lines";
-  const lines = sql.exec<{ line: string }>(`SELECT line FROM ${table} ORDER BY line_number`).toArray();
-  return lines.map(row => row.line + "\n").join("");
+  for (const row of sql.exec<{ line: string }>(`SELECT line FROM ${table} ORDER BY line_number`)) yield row.line;
+}
+
+/** What the object's redaction history is, without holding it: its number of lines, their SHA-256 (`RedactionLog.prefixHash`), and the date of the last line, "" for none. */
+export function savedHistoryDigest(sql: SqlStorage): { count: number; digest: string; lastDate: string } {
+  const hash = new Sha256();
+  let count = 0;
+  let last = "";
+  for (const line of savedLines(sql)) {
+    hash.update(line + "\n");
+    count++;
+    last = line;
+  }
+  return { count, digest: hash.hex(), lastDate: last ? JSON.parse(last).date as string : "" };
 }
 
 // Keep private actions in operation order. If another shard has since published a later
 // date, use the publication date so the append-only file stays in date order.
-export function deferredLines(sql: SqlStorage, content: string, before: number, last: number, publishDate?: string): string[] {
+// `previousDate` is the date of the history's last line, "" for none.
+export function deferredLines(sql: SqlStorage, previousDate: string, before: number, last: number, publishDate?: string): string[] {
   const rows = sql.exec<{ line: string }>(
     "SELECT line FROM deferred_redactions WHERE seq > ? AND seq <= ? ORDER BY id", before, last,
   );
-  const end = content.lastIndexOf("\n", content.length - 2);
-  let previousDate = content ? JSON.parse(content.slice(end + 1)).date as string : "";
   return Array.from(rows, ({ line }) => {
     const event = JSON.parse(line);
     if (event.date < previousDate) event.date = publishDate ?? previousDate;
@@ -151,10 +167,12 @@ export function deferredLines(sql: SqlStorage, content: string, before: number, 
   });
 }
 
+/** The object's redaction history (with `staged`, the rebuild's) followed by the actions that wait for their records to be published. */
 export function localHistory(sql: SqlStorage, staged = false): RedactionLog {
-  const content = savedHistoryText(sql, staged);
-  const lines = deferredLines(sql, content, 0, Number.MAX_SAFE_INTEGER);
-  return new RedactionLog(content + lines.map(line => line + "\n").join(""));
+  const history = new RedactionLog();
+  for (const line of savedLines(sql, staged)) history.add(line);
+  for (const line of deferredLines(sql, history.lastDate, 0, Number.MAX_SAFE_INTEGER)) history.add(line);
+  return history;
 }
 
 const OTHER_STAGED_TABLES: readonly string[] = [
@@ -226,17 +244,50 @@ function dropStaged(sql: SqlStorage): void {
   for (const name of STAGED_TABLE_NAMES) sql.exec(`DROP TABLE IF EXISTS ${name}`);
 }
 
-/** The lines of the fingerprint file as the bucket has it, or none without a file. Throws `RebuildRefused` for a file that is not lines written from the template, in order of date. */
-export async function redactionFile(bucket: FileBucket): Promise<string> {
-  const stored = await bucket.get(PROOF_LOG_DIRECTORY + "redactions.jsonl");
+/** The redaction history of the data bucket as one text, "" without a file: for a rebuild, which copies its lines. */
+async function redactionFile(bucket: FileBucket): Promise<string> {
+  const stored = await bucket.get(REDACTIONS_FILE);
   return stored === null ? "" : new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(await stored.arrayBuffer());
 }
 
-async function fingerprintFileLines(bucket: FileBucket, history: RedactionLog): Promise<FingerprintLine[]> {
+/**
+ * The redaction history of the data bucket, read as it comes and not held (`RedactionLog.read`), with the hash
+ * of each count of `hashAt` kept; and the ETag of the object read, null for no object. Throws `Error("redactions")`
+ * for a file that is not a redaction history.
+ */
+export async function bucketHistory(bucket: FileBucket, hashAt: Iterable<number> = []): Promise<{ history: RedactionLog; etag: string | null }> {
+  const stored = await bucket.get(REDACTIONS_FILE);
+  if (stored === null) return { history: new RedactionLog("", hashAt), etag: null };
+  try {
+    return { history: await RedactionLog.read(textOf(stored.body), hashAt), etag: stored.etag };
+  } catch (error) {
+    await stored.body.cancel().catch(() => undefined);
+    throw error;
+  }
+}
+
+async function* textOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
+  for await (const chunk of body) yield decoder.decode(chunk, { stream: true });
+  yield decoder.decode();
+}
+
+/** The lines of `text`, each without its LF, and what follows the last LF if anything does. */
+function* linesOf(text: string): Generator<string> {
+  let at = 0;
+  for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", at)) {
+    yield text.slice(at, end);
+    at = end + 1;
+  }
+  if (at < text.length) yield text.slice(at);
+}
+
+/** The fingerprint file as the bucket has it: each line as read, null for one that is not a line written from the template; and whether the file ends with a line. */
+async function readFingerprintFile(bucket: FileBucket): Promise<{ lines: (FingerprintLine | null)[]; whole: boolean }> {
   const stored = await bucket.get(FINGERPRINT_FILE);
-  if (stored === null) return [];
+  if (stored === null) return { lines: [], whole: true };
   const text = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(await stored.arrayBuffer());
-  const lines: FingerprintLine[] = [];
+  const lines: (FingerprintLine | null)[] = [];
   for (const piece of text.split("\n").slice(0, -1)) {
     let line: FingerprintLine | null = null;
     try {
@@ -247,17 +298,26 @@ async function fingerprintFileLines(bucket: FileBucket, history: RedactionLog): 
     } catch {
       line = null;
     }
+    lines.push(line);
+  }
+  return { lines, whole: text.endsWith("\n") || text === "" };
+}
+
+/** The lines of the fingerprint file, once each is checked in order. Throws `RebuildRefused` for a file that is not lines written from the template, in order of date, each consistent with `history`. */
+function checkedFingerprintLines(file: { lines: (FingerprintLine | null)[]; whole: boolean }, history: RedactionLog): FingerprintLine[] {
+  const lines: FingerprintLine[] = [];
+  for (const line of file.lines) {
     const before = lines.at(-1);
     if (line === null || (before !== undefined && (line.date <= before.date || line.count < before.count))) throw new RebuildRefused("the fingerprint file in the data bucket is not lines of the fingerprint file in order");
     if (line.redactions! < (before?.redactions ?? 0)) throw new RebuildRefused("redactions");
     try {
-      await history.checkPublication(line.count, line.redactions!, line.redactions_hash!);
+      history.checkPublication(line.count, line.redactions!, line.redactions_hash!);
     } catch {
       throw new RebuildRefused("redactions");
     }
     lines.push(line);
   }
-  if (!text.endsWith("\n") && text !== "") throw new RebuildRefused("the fingerprint file in the data bucket does not end with a line");
+  if (!file.whole) throw new RebuildRefused("the fingerprint file in the data bucket does not end with a line");
   return lines;
 }
 
@@ -274,18 +334,19 @@ export async function beginRebuild(storage: RebuildStorage, bucket: FileBucket, 
   const sql = storage.sql;
   const own = sql.exec<{ count: number; kept: number; files: number; lines: number }>("SELECT (SELECT count FROM proof_log WHERE id = 1) AS count, (SELECT COUNT(*) FROM records) AS kept, (SELECT COUNT(*) FROM full_files) AS files, (SELECT COUNT(*) FROM published) AS lines").one();
   const fromBucket = own.count === 0 && own.kept === 0 && own.files === 0 && own.lines === 0;
+  // Held whole, as one text: its lines are copied below, in one transaction. A rebuild is begun by hand, seldom.
   const content = await redactionFile(bucket);
+  const fingerprintFile = fromBucket ? await readFingerprintFile(bucket) : null;
+  const fixed = fromBucket ? [] : sql.exec<{ count: number; redactions: number; redactions_hash: string }>(
+    "SELECT count, redactions, redactions_hash FROM published JOIN published_redactions USING (date) ORDER BY date"
+  ).toArray();
+  const hashAt = fingerprintFile ? fingerprintFile.lines.flatMap(line => line ? [line.redactions!] : []) : fixed.map(row => row.redactions);
   let history;
-  try { history = new RedactionLog(content); } catch { throw new RebuildRefused("redactions"); }
-  const bucketLines = fromBucket ? await fingerprintFileLines(bucket, history) : [];
-  if (!fromBucket) {
-    const fixed = sql.exec<{ count: number; redactions: number; redactions_hash: string }>(
-      "SELECT count, redactions, redactions_hash FROM published JOIN published_redactions USING (date) ORDER BY date"
-    );
-    for (const row of fixed) {
-      try { await history.checkPublication(row.count, row.redactions, row.redactions_hash); }
-      catch { throw new RebuildRefused("redactions"); }
-    }
+  try { history = new RedactionLog(content, hashAt); } catch { throw new RebuildRefused("redactions"); }
+  const bucketLines = fingerprintFile ? checkedFingerprintLines(fingerprintFile, history) : [];
+  for (const row of fixed) {
+    try { history.checkPublication(row.count, row.redactions, row.redactions_hash); }
+    catch { throw new RebuildRefused("redactions"); }
   }
   const lastOwn = sql.exec<{ date: string; count: number; fingerprint: string }>("SELECT date, count, fingerprint FROM published ORDER BY date DESC LIMIT 1").toArray()[0];
   const last = fromBucket ? bucketLines.at(-1) : lastOwn === undefined ? undefined : { date: parseDay(lastOwn.date), count: lastOwn.count, fingerprint: lastOwn.fingerprint };
@@ -296,7 +357,8 @@ export async function beginRebuild(storage: RebuildStorage, bucket: FileBucket, 
     to.exec(CARD_TABLE);
     for (const statement of VIEW_TABLES) to.exec(statement);
     for (const statement of OTHER_STAGED_TABLES) sql.exec(statement);
-    for (const [i, line] of content.split("\n").slice(0, -1).entries()) sql.exec(`INSERT INTO ${STAGE}redactions VALUES (?, ?)`, i + 1, line);
+    let lineNumber = 0;
+    for (const line of linesOf(content)) sql.exec(`INSERT INTO ${STAGE}redactions VALUES (?, ?)`, ++lineNumber, line);
     for (const line of bucketLines) {
       if (line.redactions) sql.exec(`INSERT INTO ${STAGE}published_redactions VALUES (?, ?, ?)`, formatDay(line.date), line.redactions, line.redactions_hash!);
     }
