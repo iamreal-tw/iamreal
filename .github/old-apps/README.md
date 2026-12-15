@@ -61,8 +61,12 @@ node --experimental-strip-types ../.github/old-apps/android.ts <舊提交的 wor
 
 環境變數和 `android-flow.yml` 的 part 相同，寫在 [`android.ts`](android.ts) 的開頭。
 
-## 量到的時間（估計，待第一次在 main 上跑完補上實測）
+## 量到的時間
 
-- Android：舊 app 不靠快取建約 12–15 分（2026-12 的 `upload-android-test` build 12 分），加上這個提交的工具和金鑰，再跑一份約 10 分，一個 runner 合計 30–40 分
-- iOS：一個 macOS job，舊 app 冷建置約 18 分，加 first 案例約 10 分；Linux 的驗證約 7 分
+2026-12-15 第一次試跑（[run 49479522318](https://github.com/iamreal-tw/iamreal/actions/runs/49479522318)，舊提交和這個提交都是當天的 `main`，不靠快取）：
+
+- Android：一個 runner 28 分（舊 app 和它的電路冷建置、這個提交的金鑰和工具、跑一份）
+- iOS：一個 macOS job 31 分（舊的 `device-core/` 和 app 冷建置、跑首筆），Ubuntu 的 `ios-verify` 10 分
 - macOS 的負擔：每晚每一筆會跑的 iOS 紀錄一個 job。`push` 不跑 iOS，因為免費方案同時只有 5 個 macOS job，Verify main 已經會同時用到 3 個
+
+iOS 的首筆測試把最低版本的判斷注入成 `ok`，不讀 `config` 的 `min_app`：`config` 的 `min_app` 壞了只有 Android 抓得到（[#1774](https://github.com/iamreal-tw/iamreal/pull/1774) 的第一個提交）。
