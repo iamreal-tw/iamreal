@@ -43,21 +43,20 @@ val testAppBuild = "trial"
 // build to it.
 val ids = mapOf("release" to "tw.iamreal.app", testAppBuild to "tw.iamreal.app.test", "debug" to "tw.iamreal.app.dev", fakeBuild to "tw.iamreal.app.dev.fake")
 // The build types that talk to the test site and sign for the test log, and name nothing of production
-// (ADR-0036; checkApk, BuildTest): the test app and the development build always, the production app until
-// launch. The PR of launch day takes "release" out of this set, with its Environment.kt; the others stay.
-val onTestSite = setOf("release", testAppBuild, "debug", fakeBuild)
+// (ADR-0036; checkApk, BuildTest): the test app and the development build, always. The production app
+// ("release") is not here: it talks to the production site and names nothing of the test site.
+val onTestSite = setOf(testAppBuild, "debug", fakeBuild)
 // The build numbers (versionCode) each build type may have (ADR-0036, "測試網站的最低版本"; README.md,
 // "build 號碼"): the production app's are below 1,000,000, the test app's from 1,000,000 to below 2,000,000,
 // the development build's is 2,000,000. On launch day the test site's minimum version goes to 1,000,000 and
 // stops only the production app's builds from before launch. checkManifest holds each build to its range.
 val buildNumbers = mapOf("release" to 1..999_999, testAppBuild to 1_000_000..1_999_999, "debug" to 2_000_000..2_000_000, fakeBuild to 2_000_000..2_000_000)
-// The app domain each build type opens for (ADR-0036, "三種 app"; README.md, "app 網域"): the
-// production app and the test app, on the test site, the test site's; the development build none, so no
-// debug key's fingerprint is published. The two that have one take src/app-domain/AndroidManifest.xml
-// (sourceSets, below), whole host, any path, https only, with this host; checkManifest holds every build
-// type's merged manifest to this map. The PR of launch day gives "release" app.iamreal.tw here.
-val testSiteAppDomain = "test-app.iamreal.tw"
-val appDomains = mapOf("release" to testSiteAppDomain, testAppBuild to testSiteAppDomain)
+// The app domain each build type opens for (ADR-0036, "三種 app"; README.md, "app 網域"): the site's
+// the app talks to, so the production app the production site's and the test app the test site's; the
+// development build none, so no debug key's fingerprint is published. The two that have one take
+// src/app-domain/AndroidManifest.xml (sourceSets, below), whole host, any path, https only, with this
+// host; checkManifest holds every build type's merged manifest to this map.
+val appDomains = mapOf("release" to "app.iamreal.tw", testAppBuild to "test-app.iamreal.tw")
 // The build types whose build number is fixed, the one of their range, and that take no Gradle property.
 val fixedBuildNumber = setOf("debug", fakeBuild)
 // The build number of a build: the two uploads give theirs (upload-android.yml, upload-android-test.yml:
@@ -577,7 +576,7 @@ abstract class CheckApk : DefaultTask() {
     @get:Input abstract val id: Property<String>
     @get:Input abstract val allowed: ListProperty<String>
     @get:Input abstract val testing: Property<Boolean>
-    /** The build type is on the test site (onTestSite): it names the test site and nothing of production. */
+    /** The build type is on the test site (onTestSite): it names the test site and nothing of production. One that is not is the production app: it names the production site and nothing of the test site. */
     @get:Input abstract val testSite: Property<Boolean>
     /** design/'s files the installer carries as they are (designResources). */
     @get:InputFiles abstract val design: ConfigurableFileCollection
@@ -650,19 +649,24 @@ abstract class CheckApk : DefaultTask() {
                 if (!testing.get() && text.contains("iamreal-device-core:testing-issuer-keys")) problems += "$lib is the library of the tests: it trusts issuer keys other than MOICA's"
             }
             // A class, a method or a text the Kotlin code refers to is in the dex file as text.
-            // A build type on the test site talks to it (onTestSite, ADR-0036, Environment.kt): its address is in a
+            // A build type talks to its site (onTestSite, ADR-0036, Environment.kt): the site's address is in a
             // dex (in a release build, as the start of the addresses R8 put together). The fake build talks to this
             // machine instead.
-            val testSiteAddress = "https://test.iamreal.tw"
-            var talksToTestSite = false
+            val siteAddress = if (testSite.get()) "https://test.iamreal.tw" else "https://iamreal.tw"
+            // What the other site's build has and this one must not: the addresses of the other site (the test
+            // site's app domain with them) and the scope string of its proof log.
+            val otherSite = if (testSite.get()) {
+                listOf("//iamreal.tw", "//data.iamreal.tw", "iamreal:public:")
+            } else {
+                listOf("test.iamreal.tw", "test-data.iamreal.tw", "test-app.iamreal.tw", "iamreal-test:public:")
+            }
+            val (thisKind, otherKind) = if (testSite.get()) "on the test site" to "production" else "of the production app" to "the test site"
+            var talksToSite = false
             for (dex in names.filter { it.endsWith(".dex") }) {
                 val text = String(read(dex), Charsets.ISO_8859_1)
-                if (text.contains(testSiteAddress)) talksToTestSite = true
-                // And it signs for the test log only.
-                if (testSite.get()) {
-                    for (production in listOf("//iamreal.tw", "//data.iamreal.tw", "iamreal:public:")) {
-                        if (text.contains(production)) problems += "$dex holds $production: a build on the test site names nothing of production"
-                    }
+                if (text.contains(siteAddress)) talksToSite = true
+                for (other in otherSite) {
+                    if (text.contains(other)) problems += "$dex holds $other: a build $thisKind names nothing of $otherKind"
                 }
                 // The fake card and the session that trusts test keys are in the emulator test's build alone.
                 for (fake in listOf("Ltw/iamreal/app/fake/", "TestingCore")) {
@@ -678,7 +682,7 @@ abstract class CheckApk : DefaultTask() {
                 }.map { (owner, method) -> "$owner.$method" }.toSet()
                 if (writes.isNotEmpty()) problems += "$dex calls $writes: a release build writes no log"
             }
-            if (testSite.get() && !testing.get() && !talksToTestSite) problems += "no dex holds $testSiteAddress: a build on the test site talks to it"
+            if (!testing.get() && !talksToSite) problems += "no dex holds $siteAddress: the build talks to its site"
         }
         if (problems.isNotEmpty()) throw GradleException("$file:\n" + problems.joinToString("\n"))
     }

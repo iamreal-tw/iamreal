@@ -41,9 +41,14 @@ enum Repository {
     }
 
     /// The scope string of the test log, from spec/vectors/scope.json.
-    static func testScopeString() throws -> String {
+    static func testScopeString() throws -> String { try scopeString(of: "test") }
+
+    static func productionScopeString() throws -> String { try scopeString(of: "production") }
+
+    /// The scope string spec/vectors/scope.json accepts for that proof log.
+    private static func scopeString(of proofLog: String) throws -> String {
         let scopes = try XCTUnwrap(try vectors("scope.json")["scopes"] as? [[String: Any]])
-        let test = try XCTUnwrap(scopes.first { $0["proof_log"] as? String == "test" && $0["accepted"] as? Bool == true })
-        return try XCTUnwrap(test["scope_string"] as? String)
+        let accepted = try XCTUnwrap(scopes.first { $0["proof_log"] as? String == proofLog && $0["accepted"] as? Bool == true })
+        return try XCTUnwrap(accepted["scope_string"] as? String)
     }
 }

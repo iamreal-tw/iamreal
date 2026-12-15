@@ -115,7 +115,7 @@ const TEST_SCOPE = "iamreal-test:public:0__________";
  * Throws unless `page` is the card proof page of a site of that kind of
  * proof log, built with `clearedOn` as the date beside its mark, and with the
  * link of the site's app domain `appHost` (deploy-build-checks.ts,
- * `APP_DOMAINS`), or none where it has none. Only the test site currently has an app domain.
+ * `APP_DOMAINS`), or none where it has none (the page built for this computer).
  */
 export function checkProofPage(page: ProofPage | null, kind: ProofLogKind, clearedOn: string | null, appHost: string | null): void {
   assert.ok(page !== null, "there is no build of web/ under site/proof/: /proof would answer 404");

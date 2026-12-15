@@ -513,7 +513,7 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
     }
 }
 
-/** The bar at the top of a screen that goes back: the mark of the test site, then an arrow to the left and "返回" (design/copy/app.md, "設定"). */
+/** The bar at the top of a screen that goes back: on the test site its mark, then an arrow to the left and "返回" (design/copy/app.md, "設定"). */
 @Composable
 internal fun BackBar(mark: String, back: String, onBack: () -> Unit) = Column(Modifier.fillMaxWidth()) {
     TestSiteMark(mark)

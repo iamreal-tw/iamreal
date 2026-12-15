@@ -4,7 +4,7 @@
 
 | 工作流程 | app | 建置 | build 號碼 |
 |---|---|---|---|
-| [`workflows/upload-android.yml`](../workflows/upload-android.yml) | 正式 app `tw.iamreal.app`：上線前連測試網站、簽測試的證明紀錄的場合字串 | `bundleRelease` | 執行編號 |
+| [`workflows/upload-android.yml`](../workflows/upload-android.yml) | 正式 app `tw.iamreal.app`：連正式網站、簽正式的證明紀錄的場合字串 | `bundleRelease` | 執行編號 |
 | [`workflows/upload-android-test.yml`](../workflows/upload-android-test.yml) | 測試 app `tw.iamreal.app.test`：永遠連測試網站 | `bundleTrial` | 執行編號加 1,000,000 |
 
 兩個檔的工作除了上表和 artifact 的名稱（`android-bundle`、`android-test-bundle`，簽好的各加 `-signed`）、`play-upload.sh` 傳到哪個 app 以外完全相同，`worker/test/workflows.ts` 用同一個函式寫出兩份來比對。分成兩個檔，是讓兩個 app 的執行編號各自數，號碼不會交錯（ADR-0036 的版本號那一段）。下面寫的每一點兩個都適用。
@@ -16,7 +16,7 @@
 | 工作 | 拿得到什麼 | 做什麼 |
 |---|---|---|
 | `tested`（只有正式 app） | 沒有 secret；權杖能讀程式和執行紀錄 | 不在 `main` 上就停。確認給的提交在 `main` 的歷史裡、`upload-android-test.yml` 在它上面成功跑過，把完整的提交編號交給 `build`（[正式 app 只建上傳過測試 app 的提交](tested-commit.md)） |
-| `build` | 沒有 secret；權杖只能讀程式 | 不在 `main` 上就停。取出要建的提交：正式 app 是 `tested` 交下來的，測試 app 是最新的 `main`。用 [`android-version.sh`](../workflows/android-version.sh) 算版本。和 `checks.yml` 的 `android` 一樣裝 libc++、Rust、SDK、參數檔，再經過 `gradle-retry.sh` 跑 `./gradlew bundleRelease`（測試 app 是 `bundleTrial`），帶上版本（[Gradle 拿不到外掛或程式庫時重跑](gradle-retry.md)）。它會接著跑 bundle 的檢查（`checkBundle`、`checkManifest`、`checkLibraries`，[建置時的檢查](../../android/docs/build-checks.md)）：識別碼、build 號碼在這個 app 的範圍裡、宣告的 app 網域是 `test-app.iamreal.tw`、連測試網站、沒有正式網站和正式的證明紀錄的場合字串、沒有假卡片和測試的發證金鑰、沒有廣告編號的權限。檢查不過就停，不會上傳。簽哪一份證明紀錄的場合字串由 Kotlin 傳給核心的證明紀錄編號決定（各個 build type 的 `Environment.kt` 的 `PROOF_LOG`），編進 dex 時只是一個數字，bundle 的檢查找不到它；它由 `BuildTest` 的「an app on the test site talks to it and signs for the test log」看著，正式 app 和測試 app 各在自己的 build type 裡跑（`testReleaseUnitTest`、`testTrialUnitTest`），那是 `checks.yml` 的 `android` 每次都跑的單元測試，`main` 上的每個提交都在合併佇列裡跑過（[合併佇列](merge-queue.md)），所以這裡不再跑一次。沒有簽章的 `.aab` 留成 artifact |
+| `build` | 沒有 secret；權杖只能讀程式 | 不在 `main` 上就停。取出要建的提交：正式 app 是 `tested` 交下來的，測試 app 是最新的 `main`。用 [`android-version.sh`](../workflows/android-version.sh) 算版本。和 `checks.yml` 的 `android` 一樣裝 libc++、Rust、SDK、參數檔，再經過 `gradle-retry.sh` 跑 `./gradlew bundleRelease`（測試 app 是 `bundleTrial`），帶上版本（[Gradle 拿不到外掛或程式庫時重跑](gradle-retry.md)）。它會接著跑 bundle 的檢查（`checkBundle`、`checkManifest`、`checkLibraries`，[建置時的檢查](../../android/docs/build-checks.md)）：識別碼、build 號碼在這個 app 的範圍裡、宣告的 app 網域是這個 app 的（正式 app `app.iamreal.tw`，測試 app `test-app.iamreal.tw`）、連自己的網站、沒有另一個網站的網址和另一份證明紀錄的場合字串、沒有假卡片和測試的發證金鑰、沒有廣告編號的權限。檢查不過就停，不會上傳。簽哪一份證明紀錄的場合字串由 Kotlin 傳給核心的證明紀錄編號決定（各個 build type 的 `Environment.kt` 的 `PROOF_LOG`），編進 dex 時只是一個數字，bundle 的檢查找不到它；它由 `BuildTest` 的「an app talks to its site, reads the face links of its app domain and signs for its proof log」看著，正式 app 和測試 app 各在自己的 build type 裡跑（`testReleaseUnitTest`、`testTrialUnitTest`），那是 `checks.yml` 的 `android` 每次都跑的單元測試，`main` 上的每個提交都在合併佇列裡跑過（[合併佇列](merge-queue.md)），所以這裡不再跑一次。沒有簽章的 `.aab` 留成 artifact |
 | `upload` | environment `app-test` 的三個 secret | 不建置、不跑 Gradle。拿 `build` 留下的 `.aab`，用 [`android-sign.sh`](../workflows/android-sign.sh) 以上傳金鑰簽章，簽好的留成 artifact，再用 [`play-upload.sh`](../workflows/play-upload.sh) 傳到這個 app 的內部測試（app 的套件名稱由工作流程交給它，不寫在腳本裡） |
 
 - **金鑰只在 `upload`。** 兩個工作流程用 environment `app-test` 的同一組 secret（ADR-0036），名稱照 #162：`ANDROID_UPLOAD_KEYSTORE_BASE64`、`ANDROID_UPLOAD_KEYSTORE_PASSWORD` 只在簽章那一步的 `env`，`PLAY_SERVICE_ACCOUNT_JSON` 只在上傳那一步的 `env`。`app-test` 只把 secret 給 `main` 上的工作（#162 的設定），所以在別的分支上觸發時，`build`（正式 app 是更早的 `tested`）先停下來；就算它沒停，`upload` 也拿不到金鑰。
