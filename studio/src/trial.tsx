@@ -3,7 +3,6 @@
 // trial.js fills it in the browser and sends nothing.
 import type { ReactNode } from "react";
 import { CHECK_ACCOUNTS, checkWords } from "../../worker/src/face-check.ts";
-import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { html } from "../../worker/src/pages/html.ts";
 import { proofCard } from "../../worker/src/pages/proof-card.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
@@ -90,7 +89,7 @@ function Trial() {
           <strong>把圖檔拖到這裡</strong>
           <Tool id="choose" aria-describedby="formats" data-replace="換圖" disabled>選擇圖檔</Tool>
           <input id="picture" type="file" accept={SOURCE_IMAGE_TYPES} autoComplete="off" hidden />
-          <p className="note" id="formats">{SOURCE_IMAGE_COPY.note}<br />{`寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，或長寬比相同的較大尺寸。`}</p>
+          <p className="note" id="formats">{SOURCE_IMAGE_COPY.note}</p>
         </div>
         <p id="status" role="status" className="note"></p>
         <LiveProblem id="error" />
