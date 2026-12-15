@@ -919,6 +919,8 @@ test("a withdrawn submission cannot be approved or returned, including after it 
   const { path, at } = await submitted(alice);
   const approve = () => review(`${at}/approve`, PASS);
   const sendBack = () => review(`${at}/return`, { revision: PASS.revision, reason: "花太密。" });
+  const oldPreview = `${at}/small.png?v=${PASS.revision}`;
+  assert.equal((await review(oldPreview)).status, 200);
   assert.equal((await review(at)).status, 200);
   await studio.mails();
   assert.equal((await post(`${path}/withdraw`, { revision: PASS.revision }, alice)).status, 303);
@@ -929,6 +931,7 @@ test("a withdrawn submission cannot be approved or returned, including after it 
   }
   assert.equal((await review(at)).status, 404);
   assert.equal((await send(path, AGREED, alice)).status, 303);
+  assert.equal((await review(oldPreview)).status, 404);
   assert.equal((await post(`${path}/withdraw`, { revision: PASS.revision }, alice)).status, 409);
   for (const action of [approve, sendBack]) {
     const response = await action();

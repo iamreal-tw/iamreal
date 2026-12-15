@@ -36,6 +36,7 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "pict
   credit_url: "署名的連結",
   ink: "字的顏色",
   shade: "漸層",
+  crop: "留言小卡的取景",
   licence: "授權",
   designer: "設計師編號",
   series: "系列",

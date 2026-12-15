@@ -383,9 +383,12 @@ async function framePicture(bitmap, orientation, width, height, action, comment)
     view.restore();
   }
   function resize(cx, cy) {
-    const scale = maxScale - (maxScale - 1) * zoom.valueAsNumber / 100;
-    w = comment ? comment.width * 100 / zoom.valueAsNumber : Math.round(sourceImage.minWidthPx * scale);
-    h = comment ? comment.height * 100 / zoom.valueAsNumber : Math.round(sourceImage.minHeightPx * scale);
+    if (comment) [w, h] = comment.size(zoom.valueAsNumber);
+    else {
+      const scale = maxScale - (maxScale - 1) * zoom.valueAsNumber / 100;
+      w = Math.round(sourceImage.minWidthPx * scale);
+      h = Math.round(sourceImage.minHeightPx * scale);
+    }
     move(cx - w / 2, cy - h / 2);
   }
   function reset() {
@@ -417,12 +420,12 @@ async function framePicture(bitmap, orientation, width, height, action, comment)
   const cancel = () => dialog.close();
   dialog.querySelector("[data-crop-cancel]").onclick = cancel;
   confirm.onclick = () => dialog.close("apply");
-  reset();
-  if (comment?.value) {
-    const [left, top, percent] = comment.value.split("-").map(Number);
+  if (comment) {
+    const [left, top, percent] = comment.position;
     zoom.value = percent;
-    resize(left + comment.width * 50 / percent, top + comment.height * 50 / percent);
-  }
+    [w, h] = comment.size(percent);
+    move(left, top);
+  } else reset();
   document.body.append(dialog);
   addEventListener("pagehide", cancel);
   try {

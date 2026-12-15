@@ -530,11 +530,13 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Whether any listed face uses this picture. Several codes may share a hash. */
-  hasListedPicture(sha256: string, except = "", crop?: string | null): boolean {
-    if (crop !== undefined) {
-      return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND crop IS ? LIMIT 1", sha256, crop).toArray().length !== 0;
-    }
+  hasListedPicture(sha256: string, except = ""): boolean {
     return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND code != ? LIMIT 1", sha256, except).toArray().length !== 0;
+  }
+
+  /** A shared PNG does not make another face's crop available. */
+  hasListedCrop(sha256: string, crop: string | null): boolean {
+    return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND crop IS ? LIMIT 1", sha256, crop).toArray().length !== 0;
   }
 
   /** Public works and current attribution, read together from the list. */
@@ -1845,7 +1847,7 @@ export async function listStudioWork(env: Env, asked: StudioWork | Publication):
   if (shade === undefined) return refused("shade");
   // A designer's work names no series (#1697): an older studio's that does is refused.
   if ("series" in asked && (asked as { series: unknown }).series !== null) return refused("series");
-  if (asked.crop !== undefined && !validCrop(asked.crop)) return refused("code_taken");
+  if (asked.crop !== undefined && !validCrop(asked.crop)) return refused("crop");
   const work: WorkFields = { ...(asked.crop && { crop: asked.crop }), id, code: "code" in asked ? asked.code ?? null : null, name, threads, ink, shade, designer, terms: asked.terms };
   const faces = facesOf(env);
   // The fields as a face's: with a code the list would take, when there is none yet.

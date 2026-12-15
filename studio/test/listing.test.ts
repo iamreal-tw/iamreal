@@ -1142,7 +1142,7 @@ describe("with a stand-in for the back end", () => {
 
   test("each refusal has a sentence of its own or names the part that did not pass", async () => {
     const id = await submit(await designer());
-    const whys = ["unlisted", "picture_taken", "contrast", "size", "credit", "series", "official_only"] as const;
+    const whys = ["unlisted", "picture_taken", "contrast", "size", "crop", "credit", "series", "official_only"] as const;
     for (const why of whys) {
       await studio.setBackEnd({ came: "refused", why } satisfies StudioListing);
       const res = await approve(id, { revision: String((await stored()).revision) });

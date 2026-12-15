@@ -25,19 +25,20 @@ const newPictureForm = document.querySelector("#new-picture-form");
 if (newPictureForm && !batchUpload(newPictureForm)) newPicturePicker(newPictureForm);
 ${listedWorkScript(accountWidths, sizesByLength)}
 const commentFrame = ${JSON.stringify(contract.smallCard.cropUnits)};
+function commentSize(percent) {
+  return [commentFrame.width * 100 / percent, commentFrame.height * 100 / percent];
+}
+function commentPosition(value) {
+  return value ? value.split("-").map(Number) : [commentFrame.x, commentFrame.y, 100];
+}
 function showComment(image, x, y, percent) {
-  const width = commentFrame.width * 100 / percent;
-  const height = commentFrame.height * 100 / percent;
+  const [width, height] = commentSize(percent);
   image.style.width = 100 * ${contract.card.widthUnits} / width + "%";
   image.style.height = 100 * ${contract.card.heightUnits} / height + "%";
   image.style.left = -100 * x / width + "%";
   image.style.top = -100 * y / height + "%";
 }
-function displayCrop(image, crop) {
-  const { x, y } = commentFrame;
-  showComment(image, ...(crop ? crop.split("-").map(Number) : [x, y, 100]));
-}
-for (const image of document.querySelectorAll("img[data-crop-value]")) displayCrop(image, image.dataset.cropValue);
+for (const image of document.querySelectorAll("img[data-crop-value]")) showComment(image, ...commentPosition(image.dataset.cropValue));
 if (document.querySelector("#work-editor")) {
   const editor = document.querySelector("#work-editor");
   const options = document.querySelector("#work-appearance");
@@ -232,11 +233,11 @@ if (document.querySelector("#work-editor")) {
       if (replacing || !artwork.naturalWidth) return;
       const field = editor.elements.namedItem("crop");
       const crop = await framePicture(artwork, 1, ${contract.card.widthUnits}, ${contract.card.heightUnits}, null, {
-        ...commentFrame, ...${JSON.stringify(contract.smallCard.zoomPercent)}, value: field.value, show: showComment,
+        ...commentFrame, ...${JSON.stringify(contract.smallCard.zoomPercent)}, position: commentPosition(field.value), size: commentSize, show: showComment,
       });
       if (crop === null || crop === field.value) return;
       field.value = crop;
-      for (const image of dropTarget.querySelectorAll("img[data-crop-value]")) displayCrop(image, crop);
+      for (const image of dropTarget.querySelectorAll("img[data-crop-value]")) showComment(image, ...commentPosition(crop));
       changed();
     };
     // Use the live view on the right. The left uses the same account and

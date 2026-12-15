@@ -46,7 +46,7 @@ export function cardFacesOf(env: Env): CardFaces {
     now: () => facesOf(env).now(),
     designerWorks: (designer) => facesOf(env).designerWorks(designer),
     uses: () => proofLogOf(env).faceUses(),
-    hasListedPicture: (sha256, crop) => facesOf(env).hasListedPicture(sha256, "", crop),
+    hasListedPicture: (sha256, crop) => crop === undefined ? facesOf(env).hasListedPicture(sha256) : facesOf(env).hasListedCrop(sha256, crop),
     pageCopy: async (sha256) => {
       const object = await env.DATA.get(facePageCopyKey(sha256));
       return object === null ? null : new Uint8Array(await object.arrayBuffer());

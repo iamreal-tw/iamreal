@@ -76,6 +76,7 @@ test("listing, Studio guidelines, and the downloadable template agree with the f
   const request = { id: "a".repeat(32), code: "bear", designer: "ds-7k2q9fm4", threads: "alice",
     name: "測試卡面", categories: ["animals"], ink: "light", shade: "none", picture: encodePng(picture),
     terms: REVIEW_TERMS_SHA256, crop: "0-0-150" };
+  assert.deepEqual(await backEnd.faces.listForStudio({ ...request, crop: "366-126-100" }), { came: "refused", why: "crop" });
   assert.equal((await backEnd.faces.listForStudio(request)).came, "listed");
   assert.equal((await backEnd.faces.listForStudio({ ...request, crop: "1-0-150" })).came, "refused");
   const small = (suffix: string) => backEnd.fetch(`/face-img/${listed.face.sha256}.small${suffix}.png`);

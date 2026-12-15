@@ -41,7 +41,7 @@ export interface StudioWork {
  * `unlisted`: the face of this work was listed before and is
  * unlisted now. A retry cannot restore it. Not in it: `not_written`.
  */
-export type StudioRefusal = Exclude<ListRefusal, "not_written"> | Extract<keyof typeof contract.listingRefusals, "unlisted">;
+export type StudioRefusal = "crop" | Exclude<ListRefusal, "not_written"> | Extract<keyof typeof contract.listingRefusals, "unlisted">;
 
 /**
  * What asking came to. Listed: the face's code, where

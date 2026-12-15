@@ -106,9 +106,11 @@ const ofWhatIsThere = (form: URLSearchParams, { work }: InReview): boolean => fo
 /** One of the pictures kept of a work in review, made into the image that is answered. */
 const pictureOf =
   (kind: PictureKind, made: (bytes: Uint8Array, work: Work) => Promise<Uint8Array> = async (bytes) => bytes) =>
-  async ({ env, work: id }: Asked): Promise<Response> => {
+  async ({ env, request, work: id }: Asked): Promise<Response> => {
     const kept = await accountsOf(env).pictureInReview(id, kind);
-    return kept === null ? text(404, "not found\n") : answer(200, { "Content-Type": "image/png" }, (await made(kept.bytes, kept.work)) as Uint8Array<ArrayBuffer>);
+    const version = new URL(request.url).searchParams.get("v");
+    if (!kept || version !== null && version !== String(kept.work.revision)) return text(404, "not found\n");
+    return answer(200, { "Content-Type": "image/png" }, (await made(kept.bytes, kept.work)) as Uint8Array<ArrayBuffer>);
   };
 const preview = (account: string): ((asked: Asked) => Promise<Response>) => pictureOf("copy", (copy, work) => previewOf(copy, work, work.contrasts, account));
 
