@@ -14,13 +14,13 @@ import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_W
 import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import type { PictureFace } from "../../worker/src/pages/proof-card.ts";
 import { readPng } from "../../worker/src/png-read.ts";
-import { png } from "../../worker/src/raster.ts";
 import { UPLOADS_AT_ONCE, UPLOAD_LONGEST, Uploads } from "../src/uploads.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { REASON_MOST, WORKS_MOST, WORKS_MOST_ALL, UPLOADS_PER_DAY } from "../src/work.ts";
 import { WORK_PROBLEMS } from "../src/work-pages.ts";
 import { disableFields, confirmRegistration } from "./registration.ts";
 import { mailedCode, ORIGIN, type TestStudio, startStudio } from "./harness.ts";
+import { splitPicture } from "./contrast-fixtures.ts";
 import { AGREED, type WorkSettings, uploadFile, workInReview } from "./work-forms.ts";
 
 const COOKIE = "__Host-studio-session";
@@ -81,13 +81,6 @@ async function add(token: string, file: Uint8Array): Promise<string> {
   const path = res.headers.get("Location")!;
   assert.match(path, /^\/works\/[0-9a-f]{32}$/);
   return path;
-}
-
-/** A bright top behind the date and a black bottom behind the account. */
-function splitPicture(top: number): Promise<Uint8Array> {
-  const rgb = new Uint8Array(FACE_WIDTH * FACE_HEIGHT * 3);
-  rgb.fill(top, 0, rgb.length / 2);
-  return png({ width: FACE_WIDTH, height: FACE_HEIGHT, rgb });
 }
 
 async function selectStandard(path: string, token: string): Promise<void> {
