@@ -217,8 +217,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
   // The designers' studio's review pages, which the admin's sidebar and overview link to (src/admin/frame.tsx; ADR-0043). A link only.
   "https://${reviewStudioHost}/admin/${reviewDestination}",
   "https://${adminHost}${adminSectionPath}",
-  // The sign-up page of the designers' studio, which the FAQ links to, the test studio's on a test log's site (src/pages/faq.tsx). Links only.
-  "https://studio.iamreal.tw/signup",
+  // The sign-up page of the test designers' studio, which the FAQ links to on a test log's site (src/pages/faq.tsx). A link only.
   "https://test-studio.iamreal.tw/signup",
   // Production admin /admin/card-proofs: public log link only. The Worker sends no request.
   "https://data.iamreal.tw/card-proof-pauses.jsonl",

@@ -285,17 +285,19 @@ export function testSiteCardAddress(shortId: string): string {
 /**
  * An answer of faq.md as a test log's site writes it (design/copy/test-site.md,
  * 一天最多過卡幾次): the sentence of the limit of a day says the site's
- * number, `limit`, and the link to the sign-up page of the designers' studio goes
- * to the test studio's (設計師後台的註冊頁); everything else as faq.md writes it.
+ * number, `limit`, and 我想支持島民證明，可以做什麼？ is test-site.md's own block,
+ * with one more thing than faq.md's, the invitation to designers; everything
+ * else as faq.md writes it.
  */
 export function testSiteFaqAnswer(answer: readonly string[], limit: number): string[] {
   const lines = block("test-site.md", "一天最多過卡幾次");
   assert.equal(lines.length, 1);
   assert.equal(lines[0]!.split(" 20 ").length, 2, "test-site.md's example has the number 20 once");
   const production = lines[0]!.replace(" 20 ", " 3 ");
-  const signUp = block("test-site.md", "設計師後台的註冊頁");
-  assert.equal(signUp.length, 1);
-  return answer.map((l) => (l === production ? lines[0]!.replace(" 20 ", ` ${limit} `) : l).replace("(https://studio.iamreal.tw/signup)", `(${signUp[0]!})`));
+  // test-site.md's answer starts as faq.md's does after its first line, the count of the things.
+  const support = block("test-site.md", "我想支持島民證明，可以做什麼？");
+  if (answer.length > 1 && answer.length < support.length && answer.slice(1).every((l, i) => l === support[i + 1])) return support;
+  return answer.map((l) => (l === production ? lines[0]!.replace(" 20 ", ` ${limit} `) : l));
 }
 
 /** The sentence beside the mark of a test log (design/copy/test-site.md), with this date in it. */
