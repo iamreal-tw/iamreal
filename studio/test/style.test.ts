@@ -35,7 +35,7 @@ test("every colour written in the sheet is a token's", () => {
 });
 
 test("the editor uses the design breakpoints", () => {
-  assert.deepEqual([...STUDIO_CSS.matchAll(/@media \(([^)]*)\)/g)].map((m) => m[1]), [
+  assert.deepEqual([...STUDIO_CSS.matchAll(/@media \(([^)]*width[^)]*)\)/g)].map((m) => m[1]), [
     `min-width: ${TOKENS["--breakpoint"]}`,
     `min-width: ${TOKENS["--breakpoint-nav"]}`,
     `width < ${TOKENS["--breakpoint"]}`,

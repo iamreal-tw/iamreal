@@ -501,7 +501,7 @@ describe("a work", () => {
     assert.equal(stale.status, 409);
     assert.ok((await stale.text()).includes(WORK_PROBLEMS.delete_changed));
     assert.equal((await send(path, AGREED, alice)).status, 303);
-    assert.doesNotMatch(await (await get("/?state=draft", alice)).text(), /thumbnail.png/);
+    assert.doesNotMatch(await (await get("/?state=draft", alice)).text(), /copy\.png/);
     assert.equal((await remove("2")).status, 409);
     assert.equal((await post(`${path}/withdraw`, { revision: "3" }, alice)).status, 303);
     assert.equal((await remove("2")).status, 409);

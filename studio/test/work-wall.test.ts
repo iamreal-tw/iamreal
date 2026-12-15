@@ -16,7 +16,7 @@ function work(n: number, state: Work["state"] = "draft"): Work {
   };
 }
 
-test("an empty wall offers templates and upload; the wall is one flat list and keeps every thumbnail even past twenty", async () => {
+test("an empty wall offers templates and upload; the wall is one flat list and keeps every preview even past twenty", async () => {
   const empty = await deskPage(setting, alice, []);
   for (const entry of ["/account", 'href="/trial"', 'href="/guidelines#template-downloads"', 'action="/works"']) assert.ok(empty.includes(entry), entry);
   assert.doesNotMatch(empty, /\/designers\//);
@@ -29,8 +29,8 @@ test("an empty wall offers templates and upload; the wall is one flat list and k
   for (const count of [20, 25]) {
     const works = Array.from({ length: count }, (_, i) => work(i, i > 4 ? "listed" : "draft"));
     const home = await deskPage(setting, alice, works, null, new Map<string, WallStatus>(works.map(w => [w.id, "listed"])));
-    assert.equal(home.match(/\/thumbnail.png/g)?.length, count);
-    assert.doesNotMatch(home, /\/(original|short|long).png/);
+    assert.equal(home.match(/\/copy.png/g)?.length, count);
+    assert.doesNotMatch(home, /\/(original|short|long|thumbnail).png/);
     assert.doesNotMatch(home, /系列/, "the wall has no series headings");
     assert.ok(home.includes("https://iamreal.tw/designers/" + alice.designer));
     assert.ok(home.includes("還沒上架的作品：5 件，最多 10 件。"));
@@ -42,7 +42,7 @@ test("filters distinguish all current states and keep the quota independent of t
   const statuses = new Map<string, WallStatus>([[work(5).id, "listed"], [work(6).id, "unlisted"], [work(7).id, "unknown"]]);
   for (const [index, state] of ["draft", "returned", "in_review", "approved", "listed", "unlisted"].entries()) {
     const home = await deskPage(setting, alice, works, null, statuses, state);
-    assert.deepEqual([...home.matchAll(/src="\/works\/(\d+)\/thumbnail.png"/g)].map(m => Number(m[1])), [index + 1]);
+    assert.deepEqual([...home.matchAll(/src="\/works\/(\d+)\/copy\.png\?picture=1"/g)].map(m => Number(m[1])), [index + 1]);
     assert.ok(home.includes("還沒上架的作品：4 件，最多 10 件。"));
     assert.equal(home.includes('/withdraw"'), state === "in_review");
     assert.equal(home.includes('/delete"'), state === "draft" || state === "returned");
@@ -50,7 +50,7 @@ test("filters distinguish all current states and keep the quota independent of t
   const all = await deskPage(setting, alice, works, null, statuses, "unknown");
   assert.ok(all.includes(block("studio-publish.md", "發布結果")[1]!));
   assert.doesNotMatch(all, /state=unknown|上架狀態待確認/);
-  assert.equal(all.match(/\/thumbnail.png/g)?.length, works.length);
+  assert.equal(all.match(/\/copy.png/g)?.length, works.length);
   const past = await deskPage(setting, alice, works.slice(5), null, statuses);
   assert.doesNotMatch(past, /\/designers\//);
 });
@@ -64,10 +64,10 @@ test("legacy drafts keep the reason or guideline for the return under the draft 
   assert.equal(wall.match(/class="reason"/g)?.length, 2);
   assert.equal(wall.match(/\/delete"/g)?.length, 3);
   const returned = await deskPage(setting, alice, drafts, null, undefined, "returned");
-  assert.ok(!returned.includes(reason) && !returned.includes("/thumbnail.png"));
+  assert.ok(!returned.includes(reason) && !returned.includes("/copy.png"));
 });
 
-test("opening or dismissing the menu cannot carry confirmation into another attempt", async () => {
+test("opening or dismissing the confirmation cannot carry confirmation into another attempt", async () => {
   const draft = work(1);
   const home = await deskPage(setting, alice, [draft]);
   const menu = home.split(`action="/works/${draft.id}/delete"`)[1]!.split("</form>")[0]!;

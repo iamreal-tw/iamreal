@@ -176,7 +176,7 @@ test("browser conversion copy follows the designers' copy file", async () => {
   }
 });
 
-test("the wall, filters, empty states and delete menu follow the copy file", async () => {
+test("the wall, filters, empty states and delete confirmation follow the copy file", async () => {
   const section = "設計師的作品";
   const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
   const listed = work({ ...LISTED_WORK, id: "e".repeat(32) });

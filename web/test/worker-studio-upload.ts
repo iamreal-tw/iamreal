@@ -238,7 +238,7 @@ async function exercise(ctx: StudioBrowser) {
   // The site now has room for only one draft. Upload it in another tab
   // after the first tab checked its allowance, before its POST is read.
   await studio.fillWorks(499);
-  await page.goto(ORIGIN + "/");
+  await page.goto(ORIGIN + "/?state=approved");
   await page.click(".work-upload summary");
   await drop(page, [files[0]!, files[0]!]);
   await waitForRows(["ready", "ready"]);
@@ -304,6 +304,10 @@ async function exercise(ctx: StudioBrowser) {
   await page.click(row(2) + " [data-remove-upload]");
   await page.waitForFocus("#picture:focus", "removing the last queued item returns focus to file selection");
   assert.ok(!(await studio.askedOfBackEnd()).some(entry => entry.kind === "publish"));
+  assert.equal(await page.eval("location.search"), "?state=draft", "the batch shows its new drafts when the wall stays open");
+  await loads(page, () => page.click('.desk-side a[href="/account"]'));
+  await page.click('.desk-side nav a[href="/"]');
+  await page.waitFor('location.search === "?state=draft" && document.querySelectorAll("#wall-works .works > li").length === 3', "returning from account settings restores the refreshed draft filter");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await runUpload();

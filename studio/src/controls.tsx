@@ -32,7 +32,6 @@ export function Withdraw({ work }: { work: Work }) {
       <input type="hidden" name="revision" value={work.revision} />
       <Button type="submit" variant="outline" size="sm">撤回</Button>
     </form>
-    <p className="note desktop-only">要刪除這件作品，請先撤回，再刪除草稿。</p>
-    <p className="note phone-only">要刪除這件作品，請先撤回，再用電腦刪除草稿。</p>
+    <p className="note">要刪除這件作品，請先撤回，再刪除草稿。</p>
   </>;
 }

@@ -427,7 +427,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
     <header className="work-toolbar">
       {raw(HOME_MARK)}
       <div className="work-identity">
-        {editable ? <a href={`/#work-${work.id}`} data-back="">回到作品管理</a> : <a href="/">回到設計師後台</a>}
+        {editable ? <a href={`/#work-${work.id}`} data-back="">回到作品管理</a> : <a href={`/#work-${work.id}`}>回到設計師後台</a>}
         <h1>{nameOf(work)}</h1>
         <p className="note" id="current-work-state">{state}</p>
       </div>
@@ -452,7 +452,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
         {raw(statePart)}
         {raw(pieces.previews)}
       </div>
-      <div className={`work-settings${returned ? "" : " desktop-only"}`}>
+      <div className={`work-settings${returned || problem.text ? "" : " desktop-only"}`}>
         {returned ? <section className="work-return">
           <h2>退回理由</h2>
           {raw(returned)}
@@ -462,8 +462,8 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
           </p>
           {work.state === "returned" ? <p>修改之後，可以再次送審。</p> : null}
         </section> : null}
+        {raw(problem)}
         <div className="desktop-only">
-          {raw(problem)}
           {editable ? <>
             <form id="work-editor" method="post" action={`/works/${work.id}`} autoComplete="off">
               <input type="hidden" name="revision" value={work.revision} />

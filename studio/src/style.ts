@@ -442,10 +442,11 @@ main.desk {
 .upload-info p { margin: 2px 0 0 22px; }
 .upload-info p:empty { display: none; }
 .upload-row-actions { display: flex; justify-content: end; align-items: center; flex-wrap: wrap; gap: 8px; }
-.wall .works a:target { outline: 2px solid var(--you); outline-offset: 4px; scroll-margin: 56px; }
+.wall .works a:is(:target, [data-wall-current]) { outline: 2px solid var(--you); outline-offset: 4px; scroll-margin: 56px; }
+.wall .works:has(a[data-wall-current]) a:target:not([data-wall-current]) { outline-color: transparent; }
 .wall .works {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 252px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 28px 22px;
   margin: 0 0 32px;
   border: 0;
@@ -454,13 +455,21 @@ main.desk {
 .wall .works > li > a { display: block; color: var(--ink); text-decoration: none; }
 .wall .works > li > a:hover { text-decoration: underline; }
 .wall .works > li > a:focus-visible { outline-offset: -3px; outline-color: transparent; text-decoration: underline; }
-.wall .works > li > a:focus-visible img { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
-.wall .works img { display: block; width: 100%; height: auto; margin-bottom: 10px; background: var(--soft); }
-.wall .works a span { display: block; font-size: 16px; }
-.wall .works li:has(.desk-menu, form) :is(a span, .work-state) { padding-right: 68px; }
+.wall .works > li > a:focus-visible .proof-card { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
+.wall .works .wall-name { display: block; margin-top: 10px; font-size: 16px; overflow-wrap: anywhere; }
+.wall .works li:has(.wall-delete, > form) :is(.wall-name, .work-state) { padding-right: 68px; }
 .wall .works .note { margin-top: 2px; }
-.wall .works :is(.desk-menu, li > form) { position: absolute; top: calc((100cqw * ${contract.submission.heightPx / contract.submission.widthPx}) + 10px); right: 0; margin: 0; }
+.wall .works :is(.wall-delete, li > form) {
+  position: absolute;
+  top: calc((100cqw * ${contract.card.heightUnits / contract.card.widthUnits}) + 10px);
+  right: 0;
+  margin: 0;
+}
 .wall .works li { container-type: inline-size; }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .wall .works li:not(:hover, :focus-within) .wall-delete > button:not(:has(+ :popover-open)) { opacity: 0; }
+}
+.wall-delete button, .wall .works li > form button { min-height: var(--min-target); }
 
 .phone-only { display: none; }
 .work-page > .bar { display: none; }
@@ -1151,7 +1160,6 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   .desk-content:has(.account-overview) > h1 { padding-top: 12px; }
   .desk .account-overview a { display: inline-flex; align-items: center; min-height: var(--min-target); }
   .wall:has(.work-upload:not([open])) header { padding-right: 0; }
-  .wall .works li:has(.desk-menu) :is(a span, .work-state) { padding-right: 0; }
   .studio-workspace { --button-height: var(--min-target); padding: 0; }
   .studio-workspace a { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
   .work-toolbar { padding: 12px 16px; }

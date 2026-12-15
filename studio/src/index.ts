@@ -202,7 +202,7 @@ async function listingStatuses(env: Env, works: readonly Work[], view: { token: 
 async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const accounts = accountsOf(env);
   const time = now().getTime();
-  const works = await accounts.works(token, time);
+  const works = await accounts.works(token, time, "modified");
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
   const [statuses, order] = await Promise.all([listingStatuses(env, works, { token }), readOrder(env, designerOf(account))]);

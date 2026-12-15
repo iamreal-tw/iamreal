@@ -270,6 +270,7 @@ export class Accounts extends DurableObject<Env> {
     }
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'appearance_contrasts'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN appearance_contrasts TEXT");
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'picture_version'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN picture_version INTEGER NOT NULL DEFAULT 1");
+    if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'modified'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN modified INTEGER");
     if (!sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'crop'").toArray().length) sql.exec("ALTER TABLE works ADD COLUMN crop TEXT");
     // Version the image and invalidate its measurements even on releases that predate comparison.
     sql.exec("CREATE TRIGGER IF NOT EXISTS clear_appearance_contrasts AFTER DELETE ON pictures WHEN OLD.kind = 'whole' AND OLD.part = 0 BEGIN UPDATE works SET appearance_contrasts = NULL, picture_version = picture_version + 1 WHERE id = OLD.work; END");
@@ -767,10 +768,11 @@ export class Accounts extends DurableObject<Env> {
     return this.#sessionIdentity(session, time)?.designer ?? null;
   }
 
-  /** The works of a session's account, the newest first; none without a session of a confirmed one. */
-  async works(token: string, time: number): Promise<Work[]> {
+  /** The confirmed account's works. The portfolio uses modification time, falling back to dates kept on older works. */
+  async works(token: string, time: number, order: "uploaded" | "modified" = "uploaded"): Promise<Work[]> {
     const designer = this.#confirmed(await tokenHash(token), time);
-    return this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works w WHERE w.designer = ? ORDER BY w.made DESC, w.id`, designer).toArray().map(workOfRow);
+    const recent = order === "modified" ? "COALESCE(w.modified, w.listed, w.submitted, w.made) DESC, " : "";
+    return this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works w WHERE w.designer = ? ORDER BY ${recent}w.made DESC, w.id`, designer).toArray().map(workOfRow);
   }
 
   /** The work of this ID, if it is one of the session's account; null for any other, whether it is there or not. */
@@ -930,13 +932,14 @@ export class Accounts extends DurableObject<Env> {
       if (designer === null) return "changed";
       const sql = this.ctx.storage.sql;
       const { rowsWritten } = sql.exec(
-        "UPDATE works SET name = ?, ink = ?, shade = ?, crop = ?, subjects = ?, contrasts = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
+        "UPDATE works SET name = ?, ink = ?, shade = ?, crop = ?, subjects = ?, contrasts = ?, modified = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
         fields.name,
         fields.ink,
         SHADE_LEVELS[fields.shade].storedCode,
         fields.crop ?? null,
         JSON.stringify(fields.subjects),
         JSON.stringify(measurements[appearanceOf(fields)]),
+        time,
         of.id,
         designer,
         of.revision,
@@ -1008,7 +1011,7 @@ export class Accounts extends DurableObject<Env> {
         id, designer, operation, revision, terms, rights: true, agree: true, ...(work.crop && { crop: work.crop }), threads, name, ink, shade: ink === "dark" ? "none" : shade, categories: subjects,
       };
       sql.exec("INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?, 'pending')", operation, id, revision, time, terms, JSON.stringify(snapshot));
-      sql.exec("UPDATE works SET state = 'publishing' WHERE id = ?", id);
+      sql.exec("UPDATE works SET state = 'publishing', modified = ? WHERE id = ?", time, id);
       return { ...snapshot, picture: this.#picture(id, "whole") };
     });
   }
@@ -1026,7 +1029,7 @@ export class Accounts extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
       if (sql.exec("UPDATE publications SET result = 'refused' WHERE operation = ? AND work = ? AND revision = ? AND result = 'pending'", operation, id, revision).rowsWritten) {
-        sql.exec("UPDATE works SET state = 'draft', revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'publishing'", id, revision);
+        sql.exec("UPDATE works SET state = 'draft', modified = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'publishing'", now().getTime(), id, revision);
       }
     });
   }
@@ -1046,7 +1049,7 @@ export class Accounts extends DurableObject<Env> {
       if (!mayChange(work)) return "locked";
       if (work.revision !== of.revision) return "changed";
       if (missingOf(work).length > 0) return "missing";
-      sql.exec("UPDATE works SET state = 'in_review', submitted = ?, terms = ?, told = 0, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", time, terms, of.id);
+      sql.exec("UPDATE works SET state = 'in_review', submitted = ?, modified = ?, terms = ?, told = 0, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", time, time, terms, of.id);
       return "submitted";
     });
   }
@@ -1054,7 +1057,7 @@ export class Accounts extends DurableObject<Env> {
   /** Returns the designer's submission at this revision to draft, keeping its settings and last submission. */
   async withdrawWork(token: string, of: Pick<Work, "id" | "revision">, time: number): Promise<boolean> {
     const designer = this.#confirmed(await tokenHash(token), time);
-    return this.ctx.storage.sql.exec("UPDATE works SET state = 'draft', revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state = 'in_review'", of.id, designer, of.revision).rowsWritten > 0;
+    return this.ctx.storage.sql.exec("UPDATE works SET state = 'draft', modified = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state = 'in_review'", time, of.id, designer, of.revision).rowsWritten > 0;
   }
 
   /** A draft with a last submission is a withdrawn work, for an old review form. */
@@ -1083,7 +1086,7 @@ export class Accounts extends DurableObject<Env> {
   /** Approves the work in review the maintainer saw (`revision`), as they said it is. Whether it did: not for one that was approved, returned or deleted since, nor for one submitted under other terms than these (terms.ts). */
   async approveWork(id: string, revision: number, said: Approval): Promise<boolean> {
     return (
-      this.ctx.storage.sql.exec("UPDATE works SET state = 'approved', subjects = ?, code = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review' AND terms = ?", JSON.stringify(said.subjects), said.code, id, revision, TERMS_SHA256).rowsWritten > 0
+      this.ctx.storage.sql.exec("UPDATE works SET state = 'approved', subjects = ?, code = ?, modified = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review' AND terms = ?", JSON.stringify(said.subjects), said.code, now().getTime(), id, revision, TERMS_SHA256).rowsWritten > 0
     );
   }
 
@@ -1124,7 +1127,7 @@ export class Accounts extends DurableObject<Env> {
           recovery.operation, id, row.revision).rowsWritten) return null;
       }
       if (typeof recovery === "number" && (row.state !== "approved" || row.revision !== recovery)) return null;
-      sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
+      sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, modified = ?, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, time, id);
       sql.exec("DELETE FROM pictures WHERE work = ? AND kind = 'whole'", id);
       return { email: row.email };
     });
@@ -1132,7 +1135,7 @@ export class Accounts extends DurableObject<Env> {
 
   /** The back end refused the approved work as it was at `revision`: it is in review again, and what the maintainer said of it, the subjects apart, is for them to say again. Whether it did: not if another press of the button came to something first. */
   async notListed(id: string, revision: number): Promise<boolean> {
-    return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', code = NULL, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", id, revision).rowsWritten > 0;
+    return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', code = NULL, modified = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", now().getTime(), id, revision).rowsWritten > 0;
   }
 
   /** Whether the work is listed. */
@@ -1149,7 +1152,7 @@ export class Accounts extends DurableObject<Env> {
   async returnWork(id: string, revision: number, reason: string | null, rules: readonly string[]): Promise<string | null> {
     const [found] = await this.inReview(id);
     if (found === undefined) return null;
-    return this.ctx.storage.sql.exec("UPDATE works SET state = 'returned', reason = ?, reason_rules = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", reason, rules.length === 0 ? null : JSON.stringify(rules), id, revision).rowsWritten > 0 ? found.email : null;
+    return this.ctx.storage.sql.exec("UPDATE works SET state = 'returned', reason = ?, reason_rules = ?, modified = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", reason, rules.length === 0 ? null : JSON.stringify(rules), now().getTime(), id, revision).rowsWritten > 0 ? found.email : null;
   }
 
   async listed(): Promise<Listing> {

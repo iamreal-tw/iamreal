@@ -102,7 +102,8 @@ export const DESK_SCRIPT = String.raw`
       }
       workUrl = location.href;
       trigger = link;
-      history.replaceState({ deskScroll: window.scrollY }, "");
+      work.dispatchEvent(new Event("desk:hide"));
+      history.replaceState({ ...history.state, deskScroll: window.scrollY }, "");
       history.pushState(null, "", url);
       showReading(url.hash);
     } else if (work.hidden && nav.contains(link) && url.pathname === workLink.pathname) {
@@ -121,8 +122,10 @@ export const DESK_SCRIPT = String.raw`
     // Switching panes changes the page height, so restore the saved offset
     // after the browser has handled the history entry's fragment.
     const scroll = event.state?.deskScroll ?? (toReading ? readScroll : workScroll);
-    if (toReading) showReading(location.hash, false);
-    else showWork(false);
+    if (toReading) {
+      work.dispatchEvent(new Event("desk:hide"));
+      showReading(location.hash, false);
+    } else showWork(false);
     const address = location.href;
     requestAnimationFrame(() => {
       if (location.href === address) window.scrollTo(0, scroll);
