@@ -84,7 +84,8 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await screenshot("android-tablet-desktop-mode", prod);
     await sleep(1000);
     check(browser.requests.slice(beforeTablet).every(r => !/\.wasm(?:$|\?)|\/popupForm/.test(r.url)), "Android desktop mode: no WASM or component requests");
-    // A Linux laptop with a touch screen and a touchpad: the same user agent and touch points, and a fine pointer (#1359).
+    // A Linux laptop with a touch screen and a touchpad: the same user agent and touch points, and a fine pointer (#1359),
+    // the mouse every test browser is launched with (cdp.ts).
     await prod.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     const touchScreen = (await prod.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 10 })`,
