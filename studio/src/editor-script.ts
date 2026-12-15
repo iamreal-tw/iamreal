@@ -24,6 +24,47 @@ if (reloadWork) history.replaceState(null, "", reloadWork.href);
 const newPictureForm = document.querySelector("#new-picture-form");
 if (newPictureForm && !batchUpload(newPictureForm)) newPicturePicker(newPictureForm);
 ${listedWorkScript(accountWidths, sizesByLength)}
+const guidelinesDrawer = document.querySelector("#work-guidelines-template")?.content.firstElementChild;
+if (typeof guidelinesDrawer?.showModal === "function") {
+  const drawer = guidelinesDrawer;
+  const reading = drawer.querySelector(".work-guidelines-reading");
+  for (const link of reading.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href");
+    // Keep chapter links shareable and linked resources from replacing the canvas.
+    if (href.startsWith("#")) link.setAttribute("href", "/guidelines" + href);
+    else link.target = "_blank";
+  }
+  let opener;
+  const usesCurrentPage = event => !event.defaultPrevented && event.button === 0
+    && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+  const goToSection = hash => {
+    const target = reading.querySelector("#" + CSS.escape(hash.slice(1)));
+    if (!target) return;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  };
+  for (const link of document.querySelectorAll('.work-toolbar a[href="/guidelines"], .canvas .work-return a[href^="/guidelines#"]')) {
+    link.setAttribute("aria-haspopup", "dialog");
+    link.addEventListener("click", event => {
+      if (!usesCurrentPage(event)) return;
+      event.preventDefault();
+      opener = link;
+      if (!drawer.isConnected) document.body.append(drawer);
+      drawer.showModal();
+      if (link.hash) goToSection(link.hash);
+      else reading.scrollTop = 0;
+    });
+  }
+  reading.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="/guidelines#"]');
+    if (!link || !usesCurrentPage(event)) return;
+    event.preventDefault();
+    goToSection(link.hash);
+  });
+  drawer.addEventListener("close", () => opener.focus({ preventScroll: true }));
+}
+
 if (document.querySelector("#work-editor")) {
   const editor = document.querySelector("#work-editor");
   const options = document.querySelector("#work-appearance");

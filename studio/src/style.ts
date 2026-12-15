@@ -124,13 +124,40 @@ p { margin: 0 0 16px; }
 
 /* Guidelines take the same reading measure inside and outside the desk. */
 body:has(main > .guidelines) .bar-in, main:has(> .guidelines) { max-width: 1280px; }
-main:has(> .guidelines), .desk-guidelines {
+main:has(> .guidelines), .desk-guidelines, .work-guidelines-reading {
   container: guideline-page / inline-size;
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
 .desk-guidelines { padding-block-start: 24px; }
 :is(main:has(> .guidelines), .desk-guidelines) > h1 { margin-block-end: 16px; }
+#work-guidelines-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  padding: 0;
+  inline-size: min(100%, 38rem);
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: none;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+#work-guidelines-drawer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+#work-guidelines-drawer::backdrop { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+#work-guidelines-drawer > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 8px var(--gutter-phone);
+  border-bottom: 1px solid var(--line);
+}
+#work-guidelines-title { margin: 0; font-size: var(--size-h3-phone); }
+#work-guidelines-drawer button { width: auto; min-height: var(--min-target); margin: 0; }
+.work-guidelines-reading { overflow: auto; overscroll-behavior: contain; padding: 16px var(--gutter-phone) 48px; }
+.work-guidelines-reading .guideline-rules li:focus { background: var(--soft); }
 .guideline-outline {
   align-self: start;
   padding-block: 8px;

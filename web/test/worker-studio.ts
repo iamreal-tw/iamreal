@@ -1156,8 +1156,31 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   check(await page.eval<boolean>(`document.querySelector(".work-return").lastElementChild.textContent === "修改之後，可以再次送審。"
     && !document.querySelector(".work-preview").textContent.includes("修改之後，可以再次送審。")`), "the resubmission message closes the return box");
   await both("work-returned");
+  const citation = '.work-return a[href="/guidelines#text-contrast"]';
+  await page.click('input[name="preview"][value="custom"]');
+  await page.type("#preview-account", "alice.preview");
+  await page.click('input[name="preview-context"][value="comment"]');
+  const canvasURL = await page.eval("location.href");
+  await page.eval(`document.querySelector(${JSON.stringify(citation)}).focus()`);
+  await ctx.keyPress("Enter", 13);
+  await page.waitForFocus("#work-guidelines-drawer[open] #text-contrast");
+  check(await page.eval<boolean>(`(() => {
+    const reading = document.querySelector(".work-guidelines-reading").getBoundingClientRect();
+    const rule = document.activeElement.getBoundingClientRect();
+    return rule.top >= reading.top && rule.top < reading.bottom;
+  })()`), "the cited rule is in view in the drawer");
+  await ctx.keyPress("Escape", 27);
+  await page.waitForFocus(citation);
+  check(await page.eval("location.href") === canvasURL, "the canvas URL stays in place");
+  check(await page.eval<boolean>(`document.querySelector("#preview-account").value === "alice.preview"
+    && document.querySelector('input[name="preview-context"][value="comment"]').checked`), "the custom account and preview context survive reading");
   await width(PHONE);
   check(await plainReasonShown(curation!) && !await visible(".work-guidelines, #work-editor"), "phone: the curation reason stays visible with the editor hidden");
+  await page.click(citation);
+  await page.waitForFocus("#work-guidelines-drawer[open] #text-contrast");
+  check(await page.eval<boolean>(`document.querySelector("#work-guidelines-drawer").getBoundingClientRect().width === innerWidth`), "phone: the drawer fits the viewport");
+  await page.click("#work-guidelines-drawer button");
+  await page.waitForFocus(citation);
   await width(DESKTOP);
   await submit(ctx, work);
   await reviewer.goto(`${ORIGIN}/admin${work}`);
@@ -1264,7 +1287,9 @@ async function legacy(ctx: StudioBrowser) {
   await review(workspace, reviewer, work);
 
   if (scenario !== "all") return;
-  const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
+  // Which guideline illustrations load depends on the drawer's reading position.
+  const asked = browser.requests.filter((r) => /^https?:/.test(r.url)
+    && !(r.method === "GET" && /^\/guidelines\/(?:assurance\.svg|low-contrast\.svg|(?:none|light|standard|deep)\.png)$/.test(new URL(r.url).pathname)));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
   check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/review.js", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /desk.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "GET /works/upload", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));

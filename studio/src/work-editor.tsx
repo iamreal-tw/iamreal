@@ -21,7 +21,7 @@ import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
 import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
-import { HOME_MARK } from "./pages.ts";
+import { GUIDELINES_LINK, HOME_MARK } from "./pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { APPEARANCES, type Appearance, type Work, appearanceOf, wordsForAppearance } from "./work.ts";
@@ -423,6 +423,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
       </div>
       {editable ? <>
         <SaveStatus problem={null} failed={words.failed} />
+        {raw(GUIDELINES_LINK)}
         <form className="desktop-only" id="work-submit" method="get" action={`/works/${work.id}/submit`}>
           <input type="hidden" name="revision" value={work.revision} />
           <Tool type="submit">填寫投稿資料</Tool>
