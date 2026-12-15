@@ -42,7 +42,7 @@ const saysEntryProblem = (page: string, problem: string): boolean => {
 
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
+const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /desk.js", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
 /** The routes that change something. */
 const CHANGING = ["POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "POST /order"];
 
@@ -162,6 +162,12 @@ test("sign-up shows a Threads message and blocks work until confirmation", async
   assert.match(html, /我申請成為島民證明設計師，代碼：[A-HJ-NP-Z2-9]{6}/);
   assert.doesNotMatch(html, /action="\/works"/);
   const cookie = tokenOf(session);
+  const guidelines = await get("/guidelines", { cookie });
+  assert.equal(guidelines.status, 200);
+  const reading = await guidelines.text();
+  assert.doesNotMatch(reading, /id="desk-nav"/);
+  assert.match(reading, /id="template-downloads"/);
+  assert.match(reading, /href="\/trial#guidelines"/);
   for (const path of ["/works", `/works/${"a".repeat(32)}`, `/works/${"a".repeat(32)}/submit`]) {
     const blocked = await post(path, {}, { cookie });
     assert.equal(blocked.status, 303);
@@ -378,6 +384,21 @@ test("quick start offers direct trial before the six optional template downloads
       assert.equal(bytes.readUInt32BE(20), heightPx);
     }
   }
+});
+
+test("a confirmed designer can open the guidelines in the desk directly", async () => {
+  const cookie = await confirmedSignUp();
+  const host = "studio.iamreal.tw";
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host, site: "iamreal.tw", data: "data.iamreal.tw" } });
+  const response = await get("/guidelines", { cookie, host: `https://${host}` });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("X-Robots-Tag"), "noindex");
+  const body = await response.text();
+  assert.match(body, /<aside[^>]*id="desk-nav"/);
+  assert.ok(tagWith(body, ['href="/guidelines"', 'aria-current="page"']));
+  assert.ok(tagWith(body, ['id="trial-entry"', 'tabindex="-1"']));
+  assert.match(body, /id="text-contrast"/);
+  assert.match(body, /href="\/trial#guidelines"/);
 });
 
 test("the guidelines can only be indexed with the production settings", async () => {

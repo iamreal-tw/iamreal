@@ -122,39 +122,45 @@ h1 { color: var(--ink); font-size: var(--size-h3); font-weight: var(--weight-hea
 p { margin: 0 0 16px; }
 .note { color: var(--mute); font-size: var(--size-small); line-height: var(--leading-small); }
 
-/* The public guidelines. */
-body:has(.guidelines) .bar-in { max-width: 1480px; }
-main:has(> .guidelines) {
-  --guideline-sidebar: 220px;
-  --guideline-gap: clamp(24px, 3vw, 48px);
-  max-width: 1480px;
-  font-size: 14px;
-  line-height: 1.7;
+/* Guidelines take the same reading measure inside and outside the desk. */
+body:has(main > .guidelines) .bar-in, main:has(> .guidelines) { max-width: 1280px; }
+main:has(> .guidelines), .desk-guidelines {
+  container: guideline-page / inline-size;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
 }
-main:has(> .guidelines) > h1 { font-size: 24px; margin-block-end: 8px; }
-.guideline-outline { align-self: start; padding: 8px; border-inline-end: 1px solid var(--line); }
+.desk-guidelines { padding-block-start: 24px; }
+:is(main:has(> .guidelines), .desk-guidelines) > h1 { margin-block-end: 16px; }
+.guideline-outline {
+  align-self: start;
+  padding-block: 8px;
+  border-block: 1px solid var(--line);
+  font-size: var(--size-body-phone);
+  line-height: 1.5;
+  margin-block-end: 20px;
+}
 .guideline-outline ul { list-style: none; padding: 0; margin: 0; }
 .guideline-outline ul ul { padding-inline-start: 16px; }
 .guideline-outline a {
   display: flex;
   align-items: center;
-  min-block-size: 34px;
-  padding: 3px 8px;
+  min-block-size: var(--min-target);
+  padding: 4px 8px;
   border-radius: var(--radius);
   color: var(--ink);
   text-decoration: none;
 }
 .guideline-outline > ul > li > a { font-weight: var(--weight-heading); }
 .guideline-outline a:hover, .guideline-outline a:focus-visible { background: var(--soft); text-decoration: underline; }
-.guideline-content { min-width: 0; container: guideline-content / inline-size; }
-.guideline-date { color: var(--mute); font-size: 13px; }
+.guideline-content { min-width: 0; max-width: 40em; container: guideline-content / inline-size; }
+.guideline-date { color: var(--mute); font-size: var(--size-small); }
 .guideline-chapter { margin: 36px 0 0; padding-block-start: 24px; border-block-start: 1px solid var(--line); }
 .guideline-chapter:first-of-type { margin: 0; }
-.guideline-chapter h2 { font-size: 20px; }
-.guideline-chapter h3 { margin: 24px 0 8px; font-size: 16px; }
+.guideline-chapter h2 { margin: 0 0 12px; font-size: 1.35em; line-height: 1.45; }
+.guideline-chapter h3 { margin: 24px 0 8px; font-size: 1.1em; line-height: 1.5; }
 .guideline-chapter [id] { scroll-margin-block-start: 24px; }
 .guideline-chapter :is(h2, h3):focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 3px; }
-.guideline-chapter p, .guideline-rules { max-width: 76ch; }
+.guideline-chapter p, .guideline-rules { max-width: var(--measure); }
 .guideline-rules { margin-block: 8px 20px; padding-inline-start: 2em; }
 .guideline-rules li { margin-block-end: 12px; padding-inline-start: 4px; }
 .guideline-rules li:target { background: var(--soft); }
@@ -170,17 +176,17 @@ a[href="/guidelines"] {
 .guideline-download {
   display: inline-flex;
   align-items: center;
-  min-block-size: 36px;
-  padding: 3px 10px;
+  min-block-size: var(--min-target);
+  padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   font-weight: var(--weight-heading);
   text-decoration: none;
 }
 .guideline-download:hover { border-color: var(--you-hover); text-decoration: underline; }
-.guideline-specs { width: 100%; max-width: 76ch; border-collapse: collapse; text-align: start; }
+.guideline-specs { width: 100%; max-width: var(--measure); border-collapse: collapse; text-align: start; }
 .guideline-specs th, .guideline-specs td {
-  padding: 8px 12px;
+  padding: 8px clamp(6px, 2cqi, 12px);
   border-block-end: 1px solid var(--line);
   vertical-align: top;
   text-align: start;
@@ -197,7 +203,7 @@ a[href="/guidelines"] {
 .guideline-examples figure { margin: 0; }
 .guideline-examples figure:only-child { max-width: 320px; }
 .guideline-examples img { display: block; width: 100%; height: auto; }
-.guideline-examples figcaption { margin-block-start: 4px; color: var(--mute); font-size: 13px; }
+.guideline-examples figcaption { margin-block-start: 8px; color: var(--mute); font-size: var(--size-body-phone); line-height: 1.5; }
 .guideline-comment-crop {
   position: relative;
   aspect-ratio: ${cropUnits.width} / ${cropUnits.height};
@@ -344,7 +350,7 @@ main.desk {
   font-size: 14px;
   line-height: 1.65;
 }
-.desk:has(.wall) > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.desk-content:has(.wall) > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .desk .wall button:where(:not([data-slot])) { width: auto; min-height: 32px; margin: 0; padding: 4px 14px; }
 /* One native popover. Keep it in view even when closed on wide screens. */
 .desk-side {
@@ -373,7 +379,7 @@ main.desk {
 .desk-side form button:hover { background: var(--bg); }
 .desk button.drawer-toggle { display: none; }
 .desk .account-overview { max-width: 760px; }
-.desk:has(.account-overview) > h1 { padding-top: 28px; font-size: 24px; }
+.desk-content:has(.account-overview) > h1 { padding-top: 28px; font-size: 24px; }
 .desk .note { font-size: 13px; }
 .wall { padding-top: 28px; min-width: 0; }
 .wall section { margin-top: 0; }
@@ -1009,20 +1015,30 @@ fieldset .topic > p.topic-note, .topic > p.topic-note { margin: 0 0 0 24px; }
 #work-submit-note { margin-top: 14px; color: var(--you); }
 #work-confirm #work-submit { margin: 12px 0 8px; }
 
-@media (min-width: 760px) {
-${LISTED_CSS}
-  main:has(> .guidelines) > h1 { margin-inline-start: calc(var(--guideline-sidebar) + var(--guideline-gap)); }
+@container guideline-page (min-width: 20rem) and (width < 50rem) {
+  .guideline-outline > ul { columns: 2; column-gap: 12px; }
+  .guideline-outline > ul > li { break-inside: avoid; }
+}
+
+@container guideline-page (min-width: 50rem) {
   .guidelines {
     display: grid;
-    grid-template-columns: var(--guideline-sidebar) minmax(0, 1fr);
-    gap: var(--guideline-gap);
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: clamp(24px, 3cqi, 48px);
   }
   .guideline-outline {
     position: sticky;
     top: 24px;
     max-height: calc(100dvh - 48px);
     overflow-y: auto;
+    border-block: 0;
+    border-inline-end: 1px solid var(--line);
+    margin: 0;
   }
+}
+
+@media (min-width: 760px) {
+${LISTED_CSS}
   .work-page { overflow: hidden; }
   .studio-workspace { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
   .work-toolbar { max-height: 28dvh; overflow: auto; }
@@ -1116,8 +1132,17 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
     background: transparent;
     color: var(--ink);
   }
+  .desk:has(> .desk-guidelines:not([hidden])) > .drawer-toggle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .desk-guidelines .guideline-chapter [id] { scroll-margin-block-start: calc(var(--min-target) + 8px); }
   .desk-side .drawer-toggle { align-self: end; }
-  .desk:has(.account-overview) > h1 { padding-top: 12px; }
+  .desk-content:has(.account-overview) > h1 { padding-top: 12px; }
   .desk .account-overview a { display: inline-flex; align-items: center; min-height: var(--min-target); }
   .wall:has(.work-upload:not([open])) header { padding-right: 0; }
   .wall .works li:has(.desk-menu) :is(a span, .work-state) { padding-right: 0; }

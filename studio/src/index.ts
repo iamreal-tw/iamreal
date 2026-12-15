@@ -38,7 +38,9 @@ import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isFaceCode, isWords } fro
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, formOf, hasSeriesField, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
-import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
+import { deskNavigation } from "./desk.tsx";
+import { DESK_SCRIPT } from "./desk-script.ts";
+import { ASSURANCE, GUIDELINES_CONTENT, GUIDELINES_TITLE, LOW_CONTRAST } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { trialPage } from "./trial.tsx";
@@ -49,7 +51,7 @@ import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { type PublicationResult, listingStatus, publishWork } from "./listing.ts";
 import { sendMail } from "./mail.ts";
-import { changeThreadsPage, codePage, completeThreadsPage, contactNoticePage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
+import { changeThreadsPage, codePage, completeThreadsPage, contactNoticePage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage, page as renderPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
 import { noticeNew } from "./notice.ts";
 import { reportReviewCounts } from "./review-counts.ts";
@@ -88,6 +90,9 @@ function page(status: number, body: Promise<string>): Promise<Response>;
 function page(status: number, body: string | Promise<string>): Response | Promise<Response> {
   const html = (text: string) => answer(status, { "Content-Type": "text/html; charset=utf-8" }, text);
   return typeof body === "string" ? html(body) : body.then(html);
+}
+async function deskResponse(status: number, body: string | Promise<string>): Promise<Response> {
+  return answer(status, { ...COPY_HEADERS, "Content-Type": "text/html; charset=utf-8" }, await body);
 }
 const json = (status: number, body: object): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(body));
 const seeOther = (location: string, more: Record<string, string> = {}): Response => answer(303, { Location: location, ...more }, null);
@@ -202,9 +207,7 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const query = new URL(request.url).searchParams;
   const [statuses, order] = await Promise.all([listingStatuses(env, works, { token }), readOrder(env, designerOf(account))]);
   const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order === null ? null : order.some((f) => f.shown));
-  return hasNewPictureForm(works)
-    ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
-    : page(status, body);
+  return answer(status, { ...(hasNewPictureForm(works) ? EDITOR_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
 async function showDetails(
@@ -428,7 +431,7 @@ async function orderItems(env: Env, token: string, order: readonly { code: strin
 async function showOrder({ env, setting }: Asked, { token, account }: Designer, note: OrderNote | null = null, status = 200): Promise<Response> {
   const order = await readOrder(env, designerOf(account));
   const items = order === null ? null : await orderItems(env, token, order);
-  return page(order === null ? 503 : status, await orderPage(setting, account, { items, previous: order?.map((f) => f.code) ?? [], note }));
+  return deskResponse(order === null ? 503 : status, orderPage(setting, account, { items, previous: order?.map((f) => f.code) ?? [], note }));
 }
 
 /**
@@ -542,7 +545,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (registration === undefined) return showDesk(asked, designer);
     return answer(200, { ...(registration.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS), "Content-Type": "text/html; charset=utf-8" }, await registrationPage(setting, threads, registration));
   },
-  "GET /account": forDesigner(async ({ setting }, { account }) => page(200, accountSettingsPage(setting, account))),
+  "GET /account": forDesigner(async ({ setting }, { account }) => deskResponse(200, accountSettingsPage(setting, account))),
   "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
   "POST /account/email": forDesigner(async ({ request, env, setting, limits, ctx }, { token }) => {
     const form = await formOf(request);
@@ -577,7 +580,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (changed === "code") return page(400, emailChangeCodePage(setting, email, changed));
     if (changed === "email_taken") return page(409, emailChangePage(setting, email, changed));
     if (!(await sendMail(env, setting, changed.previousEmail, { kind: "email_changed" }))) {
-      return page(200, accountSettingsPage(setting, { ...account, email }, "notice_failed"));
+      return deskResponse(200, accountSettingsPage(setting, { ...account, email }, "notice_failed"));
     }
     return seeOther("/account");
   }),
@@ -872,9 +875,15 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
   "GET /order": forDesigner(async (asked, designer) => showOrder(asked, designer, new URL(asked.request.url).searchParams.has("saved") ? "saved" : null)),
   "POST /order": forDesigner(changeOrder),
-  "GET /guidelines": async ({ setting }) => {
+  "GET /guidelines": async (asked) => {
+    const { setting } = asked;
+    const designer = await loggedIn(asked);
+    if (designer !== null && hasConfirmedThreads(designer.account)) {
+      const desk = await deskNavigation(setting.host, designer.account, "/guidelines");
+      return deskResponse(200, renderPage(setting, GUIDELINES_TITLE, GUIDELINES_CONTENT, { desk, reading: true }));
+    }
     const indexable = setting.host === "studio.iamreal.tw";
-    const body = guidelinesPage(setting, indexable);
+    const body = renderPage(setting, GUIDELINES_TITLE, GUIDELINES_CONTENT, { indexable, trialFrom: "guidelines" });
     if (!indexable) return page(200, body);
     return new Response(body, { headers: { ...GUIDELINES_HEADERS, "Content-Type": "text/html; charset=utf-8" } });
   },
@@ -894,6 +903,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /trial": async ({ setting }) => answer(200, { ...TRIAL_HEADERS, "Content-Type": "text/html; charset=utf-8" }, await trialPage(setting)),
   "GET /trial.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, TRIAL_SCRIPT),
   "GET /trial.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, TRIAL_CSS),
+  "GET /desk.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, DESK_SCRIPT),
   "GET /editor.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, EDITOR_SCRIPT),
 };
 

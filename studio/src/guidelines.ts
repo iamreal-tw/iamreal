@@ -5,11 +5,9 @@ import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../../worker/src/pages/card-image.ts";
 import { GUIDELINES } from "./guidelines-assets.ts";
-import { page } from "./pages.ts";
-import type { StudioSetting } from "./setting.ts";
 
 const [heading, ...lines] = GUIDELINES.split("\n");
-const title = heading!.slice(2);
+export const GUIDELINES_TITLE = heading!.slice(2);
 const chapterHeading = /^## \{#([a-z-]+)\} (.+)$/;
 const subheading = /^### (?:\{#([a-z-]+)\} )?(.+)$/;
 const rule = /^(\d+)\. \{#([a-z-]+)\} ([^。]+)。(.*)$/;
@@ -121,7 +119,7 @@ function renderChapter({ id, label, blocks }: typeof chapters[number]): Html {
   return html`<section class="guideline-chapter">${heading}${blocks.map(renderBlock)}</section>`;
 }
 
-const body = html`<div class="guidelines">
+export const GUIDELINES_CONTENT = html`<div class="guidelines">
   <nav class="guideline-outline" aria-label="章節目錄">
     <ul>${chapters.map(({ id, label, blocks }) => {
       const subsections = blocks.flatMap((block) => {
@@ -136,8 +134,6 @@ const body = html`<div class="guidelines">
     ${chapters.map(renderChapter)}
   </article>
 </div>`;
-
-export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable, trialFrom: "guidelines" });
 
 const { widthUnits: sketchWidth, heightUnits: sketchHeight, cornerRadiusWidthPercent } = contract.card;
 const sketchRadius = Math.round(sketchWidth * cornerRadiusWidthPercent / 100);
