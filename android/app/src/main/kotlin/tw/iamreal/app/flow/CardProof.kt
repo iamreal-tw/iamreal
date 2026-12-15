@@ -136,6 +136,12 @@ class CardProof(
         /** The app's own build, the `versionCode` (spec/min-app.md). */
         val appBuild: Int
 
+        /**
+         * The early-access code the cardholder typed (#1759), which the app keeps in memory only; null: none. Sent only while the
+         * config says `early_access`.
+         */
+        val earlyAccessCode: String? get() = null
+
         val crlNumbers: CrlNumbers
 
         /** The counts of this run of the app: the card proof device ID of the submission. */
@@ -377,6 +383,16 @@ class CardProof(
     /** The challenge [connect] asked for, which the first screen does not wait for. */
     private var asking: FutureTask<Held?>? = null
 
+    /** The early-access code this card proof sends with its challenges and its record; null while the config does not ask for one. */
+    private var earlyCode: String? = null
+
+    /** The config of [connect] says `early_access`: the card proof sends [earlyCode]. */
+    @Volatile var earlyAccess = false
+        private set
+
+    /** The early challenge was refused for [earlyCode] (`403` `early_access`): the start stops there. */
+    @Volatile private var earlyRefused: ServerException? = null
+
     /** This card proof's counts. */
     private val attempt = deps.attempt
 
@@ -427,8 +443,9 @@ class CardProof(
         val day = today()
         asking = FutureTask {
             try {
-                Held(deps.backend.challenge(), askedAt, day)
+                Held(deps.backend.challenge(earlyCode), askedAt, day)
             } catch (e: ServerException) {
+                if (e.code == EARLY_ACCESS) earlyRefused = e
                 null
             }
         }.also { thread(name = "challenge", isDaemon = true) { it.run() } }
@@ -605,7 +622,20 @@ class CardProof(
         // The minimum app version (spec/min-app.md): the home screen looked too, at the answer it had.
         checkMinApp(config)
         this.config = config
-        askEarly()
+        // Only those with an early-access code may start (#1759): the code is asked for, and the server's answer to it known,
+        // before anything touches the card. Without one, the screen asks for it.
+        earlyAccess = earlyAccessIn(config)
+        if (earlyAccess) {
+            val code = deps.earlyAccessCode?.let(::earlyAccessCodeOf) ?: fail(Stop(EARLY_ACCESS))
+            earlyCode = code
+            askEarly()
+            // Waited for here, unlike without a code: refused or taken, it is known before the first screen.
+            try { asking?.get() } catch (e: ExecutionException) { }
+            live()
+            earlyRefused?.let { fail(Stop.server(it)) }
+        } else {
+            askEarly()
+        }
     }
 
     /**
@@ -901,7 +931,7 @@ class CardProof(
             challenge = usableHeld() ?: try {
                 val askedAt = deps.now()
                 val day = today()
-                deps.backend.challenge().also { held = Held(it, askedAt, day) }
+                deps.backend.challenge(earlyCode).also { held = Held(it, askedAt, day) }
             } catch (e: ServerException) {
                 live()
                 // Too many people: nothing was signed, the PIN was not sent. Called again, this asks for a challenge again.
@@ -1346,7 +1376,7 @@ class CardProof(
         keep { handedOver = true }
         unsent = null
         val answer = try {
-            deps.backend.submit(deps.counts.deviceIdOrNull()?.let { withDeviceId(record.record, it) } ?: record.record)
+            deps.backend.submit(deps.counts.deviceIdOrNull()?.let { withDeviceId(record.record, it) } ?: record.record, earlyCode)
         } catch (e: ServerException) {
             live()
             // Not at the limit when the card's state was asked, and at it now: the screen says the limit the state had.
@@ -1506,6 +1536,15 @@ class CardProof(
             return PauseReason.of(reason)
         }
 
+        /** The server takes card proofs only with an early-access code (`early_access`, #1759); absent or anything but `true`: it does not. */
+        fun earlyAccessIn(config: ByteArray): Boolean = RawJson.member(config, "early_access")?.toString(Charsets.UTF_8) == "true"
+
+        /**
+         * The stop of an early-access code: none was typed yet ([Stop.code]), or the server refused the one sent (a `server` stop
+         * with the code `early_access`). Either way the screen asks for the code.
+         */
+        const val EARLY_ACCESS = "early_access"
+
         private fun pausedStop(config: ByteArray): Stop =
             Stop("server", mapOf("code" to "paused", "pause_reason" to checkNotNull(pauseReasonIn(config)).code))
 
@@ -1555,6 +1594,8 @@ class CardProof(
  *   date_mismatch   the challenge is not dated today by the phone's clock
  *   idle            [CardProof.IDLE_MS] passed after the tap without the confirmation, or too little of them is left for another tap
  *   min_app         this build is older than the server's minimum app version, since `from`
+ *   early_access    the server takes card proofs only with an early-access code, and none was typed yet (#1759); one it
+ *                   refused is a `server` stop with the code `early_access`
  *   clock           the phone's clock is outside the years the core takes
  *   cancelled, state
  */
@@ -1625,6 +1666,13 @@ sealed interface MinApp {
 /** A list that cannot be signed (spec/list-consequence.md): `username`, `empty`, `switch_limit`, `daily_limit`. The cardholder changes the list. */
 class Blocked(val reason: String, val platform: String?) : Exception(reason)
 
+
+/**
+ * The early-access code in what was typed (#1759): without the spaces around it, as the server takes it (upper and lower case
+ * are different codes). Null when nothing is left, or when it has a character no header carries as it is, which no code has:
+ * the screen says it is not one, and nothing is sent.
+ */
+fun earlyAccessCodeOf(typed: String): String? = typed.trim().takeIf { code -> code.isNotEmpty() && code.length <= 200 && code.all { it in '!'..'~' } }
 
 internal fun systemAccountRandom(bytes: ByteArray) = java.security.SecureRandom().nextBytes(bytes)
 

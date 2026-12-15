@@ -137,6 +137,7 @@ import { anotherAccountWithoutImage } from "./sections/another-account-typed.ts"
 import { anotherCardThenCancel } from "./sections/another-card-then-cancel.ts";
 import { anotherListTooLate } from "./sections/another-list-too-late.ts";
 import { atDailyLimit } from "./sections/at-daily-limit.ts";
+import { earlyAccess } from "./sections/early-access.ts";
 import { facesFromHome } from "./sections/faces-from-home.ts";
 import { facesOfferingAndBan } from "./sections/faces-offering-and-ban.ts";
 import { feedbackForms } from "./sections/feedback-forms.ts";
@@ -186,6 +187,7 @@ const RUN: Record<SectionName, () => Promise<void>> = {
   oldVersionAndNoNfc,
   feedbackForms,
   stoppedTakingCardProofs,
+  earlyAccess,
   firstProof,
   reminderFromHome: () => reminderFromHome(island.shortId),
   settingsWithProof,

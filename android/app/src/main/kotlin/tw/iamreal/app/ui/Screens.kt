@@ -160,6 +160,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                             Gate.TOO_OLD -> TooOld(m, (m.minApp as MinApp.TooOld).from, outside)
                             null -> HangFromHome(m, outside)
                         }
+                        Step.EARLY_ACCESS -> EarlyAccess(m)
                         Step.NEW_CARD -> NewCard(m)
                         Step.CARD -> FirstCard(m, outside)
                         Step.READ -> Read(m, outside)
@@ -319,6 +320,22 @@ private fun NewCard(m: Model) {
     for (key in listOf("same_account", "link", "old_stays", "renewed")) Point(c.say("app_new_card.$key", platform))
     Actions { Button(c.say("app_new_card.button"), Modifier.fillMaxWidth().testTag("new-card"), primary = true, enabled = !m.starting) { m.start(Purpose.NewCard) } }
     Cancel(c.say("common.cancel"), enabled = !m.starting) { m.cancel() }
+}
+
+/** The early-access code (#1759): asked for before anything else of a card proof while the server takes none without one. */
+@Composable
+private fun EarlyAccess(m: Model) {
+    val c = m.copy
+    val open = !m.starting
+    Title(c.say("early_access.title"))
+    Body(c.say("early_access.lead"))
+    Subhead(c.say("early_access.label"))
+    CodeField(m.earlyAccessTyped, c.say("early_access.label"), enabled = open, tag = "early-access-code", modifier = Modifier.fillMaxWidth()) { m.earlyAccessTyped = it }
+    if (m.earlyAccessRefused) Problem(c.say("early_access.refused"), Modifier.testTag("early-access-refused"))
+    Actions {
+        Button(c.say("early_access.next"), Modifier.fillMaxWidth().testTag("early-access-next"), primary = true, enabled = open && m.earlyAccessTyped.isNotBlank()) { m.startWithEarlyAccess() }
+    }
+    Cancel(c.say("common.cancel"), enabled = open) { m.cancel() }
 }
 
 /** An update was signed by a card that never had an island proof. Nothing was sent, and nothing is until the confirmation. */

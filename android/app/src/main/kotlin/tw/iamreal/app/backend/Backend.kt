@@ -41,13 +41,14 @@ class Backend(private val site: String, private val data: String) : FaceServer {
     fun cardState(body: ByteArray): ByteArray = request("POST", "$site/api/v1/card-state", body, API_TIMEOUT_MS, MAX_ANSWER)
 
     /**
-     * `POST /api/v1/challenges`: the challenge, as the server issued it. Sent once more when the first went out and
+     * `POST /api/v1/challenges`: the challenge, as the server issued it. With [earlyAccessCode], the code in the header
+     * `Early-Access-Code` (#1759), as it is with [submit]: no other request carries it. Sent once more when the first went out and
      * the first line of an answer did not come (issue #404): the connection the app kept from an earlier
      * request may have gone dead while the cardholder was on steps 4 and 5, and asking again costs nothing but a
      * challenge the server issued for no one. The only request that is: a submission is never sent twice by itself.
      */
-    fun challenge(): String {
-        val answer = request("POST", "$site/api/v1/challenges", null, API_TIMEOUT_MS, MAX_ANSWER, again = true)
+    fun challenge(earlyAccessCode: String? = null): String {
+        val answer = request("POST", "$site/api/v1/challenges", null, API_TIMEOUT_MS, MAX_ANSWER, again = true, earlyAccessCode = earlyAccessCode)
         return try {
             JSONObject(String(answer, Charsets.UTF_8)).getString("challenge")
         } catch (e: org.json.JSONException) {
@@ -60,7 +61,8 @@ class Backend(private val site: String, private val data: String) : FaceServer {
      * status. A `201` is a record in the proof log whatever follows it (spec/records-response.md): a body that
      * does not arrive whole is no bytes, not a failure.
      */
-    fun submit(body: ByteArray): ByteArray = request("POST", "$site/api/v1/records", body, API_TIMEOUT_MS, MAX_ANSWER, created = true)
+    fun submit(body: ByteArray, earlyAccessCode: String? = null): ByteArray =
+        request("POST", "$site/api/v1/records", body, API_TIMEOUT_MS, MAX_ANSWER, created = true, earlyAccessCode = earlyAccessCode)
 
     /**
      * `POST /api/v1/counts` with [body], the core's (`idc_count`). Its answer says nothing and is not read; a count that
@@ -142,13 +144,13 @@ class Backend(private val site: String, private val data: String) : FaceServer {
      * [again]: a request that went out and got no first line of an answer is made once more. The system's client has
      * dropped the connection that failed, so the second goes on another: a new one, unless it kept a second one to the server.
      */
-    private fun request(method: String, url: String, body: ByteArray?, timeoutMs: Int, most: Int, created: Boolean = false, again: Boolean = false, contentType: String = "application/json"): ByteArray =
+    private fun request(method: String, url: String, body: ByteArray?, timeoutMs: Int, most: Int, created: Boolean = false, again: Boolean = false, contentType: String = "application/json", earlyAccessCode: String? = null): ByteArray =
         try {
-            once(method, url, body, timeoutMs, most, created, contentType)
+            once(method, url, body, timeoutMs, most, created, contentType, earlyAccessCode)
         } catch (e: Unanswered) {
             if (!again) throw ServerException(NETWORK, 0, null)
             try {
-                once(method, url, body, timeoutMs, most, created, contentType)
+                once(method, url, body, timeoutMs, most, created, contentType, earlyAccessCode)
             } catch (e: Unanswered) {
                 throw ServerException(NETWORK, 0, null)
             }
@@ -157,7 +159,7 @@ class Backend(private val site: String, private val data: String) : FaceServer {
     /** The request went out, or may have, and the first line of an answer did not come: the connection was closed, or the time limit ran out. */
     private class Unanswered : Exception()
 
-    private fun once(method: String, url: String, body: ByteArray?, timeoutMs: Int, most: Int, created: Boolean, contentType: String): ByteArray {
+    private fun once(method: String, url: String, body: ByteArray?, timeoutMs: Int, most: Int, created: Boolean, contentType: String, earlyAccessCode: String?): ByteArray {
         val connection = try {
             URL(url).openConnection() as HttpURLConnection
         } catch (e: IOException) {
@@ -169,6 +171,7 @@ class Backend(private val site: String, private val data: String) : FaceServer {
             connection.readTimeout = timeoutMs
             // In place of Android's own, which names the phone's model and its version of Android.
             connection.setRequestProperty("User-Agent", USER_AGENT)
+            earlyAccessCode?.let { connection.setRequestProperty(EARLY_ACCESS_HEADER, it) }
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             if (method == "POST") {
@@ -241,6 +244,9 @@ class Backend(private val site: String, private val data: String) : FaceServer {
     companion object {
         /** What every request calls itself: the same for every phone and every version of the app. */
         const val USER_AGENT = "iamreal"
+
+        /** The header of the early-access code (#1759). */
+        const val EARLY_ACCESS_HEADER = "Early-Access-Code"
 
         /** The code of a request that got no answer: no connection, a time limit, a body cut short or too long. */
         const val NETWORK = "network"

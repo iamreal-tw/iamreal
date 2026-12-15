@@ -32,6 +32,7 @@
 - **卡片簽完滿 5 分鐘還沒按確認**：從感應算起，不因為多感應一次重算。app 清除簽章和還留著的 PIN，回到主畫面，最上面寫原因。最後半分鐘不開始多感應的那一次，還在等卡片的面板收起來，一樣回到主畫面（`flow/CardProof.kt` 的 `LAST_TAP_MS`）。過卡流程每秒看一次時間（`flow/HeldWatch.kt`），回到前景時再看一次；時間同時照手機的時鐘和開機後經過的時間算，先到的算數，所以手機的時鐘往回調不會延長。按下「確認」的按鈕之後就不再計時，算證明和送出會做完
 - **「確認」剛出現的 0.6 秒內，按鈕按了沒有作用**（感應的面板還蓋著時不算，面板收起來才開始算）：「確認」之後不用卡片，按下去就公開；在前一個畫面連按兩下、或畫面自己換過來時正好按著，都不會變成送出（`ui/Model.kt` 的 `CONFIRM_MS`）
 - **最低版本**（`config` 的 `min_app`，ADR-0035、`spec/min-app.md`）：怎麼判斷在核心（`idc_min_app`），拿 app 自己的 `versionCode` 和手機的時鐘去問。打開 app、每次回到主畫面都看：比最低版本舊、還沒到起算日，主畫面最上面提醒，照常過卡；起算日當天起整個主畫面換掉，只剩開 Google Play 的按鈕（開這個 app 自己的商店頁；開發用 build 沒有這個按鈕，[三種 app](docs/three-apps.md#三種-app)）。每一次感應之前各再看一次（`flow/CardProof.kt` 的 `checkMinApp`）：過卡做到一半到了起算日，也在等卡片之前停下。這一欄讀不懂時不往下，和平台表讀不懂相同
+- **邀請碼**（[#1759](https://github.com/iamreal-tw/iamreal/issues/1759)）：`config` 的 `early_access` 是 `true` 時，按下開始過卡的按鈕之後、讀卡之前，先問邀請碼（`design/copy/card-proof.md` 的 `early_access`）。輸入的碼去掉前後的空白，放在 `Early-Access-Code` 標頭，只跟著題目和送出紀錄這兩個請求（`flow/CardProof.kt`、`backend/Backend.kt`），不寫進使用統計和其他請求。連線時就帶碼拿一次題目並等它的回應，所以碼不對在讀卡之前就知道。碼只記在記憶體（`ui/Model.kt` 的 `earlyAccessCode`），不存到手機：app 開著時不再問，app 被結束之後重新輸入；之後任何一步收到 `403` `early_access`，app 忘記這個碼，回到輸入邀請碼的畫面，寫「這個邀請碼不正確」那一句。`early_access` 不是 `true` 時沒有這個畫面，開始過卡時丟掉記著的碼、不送標頭（`EarlyAccessTest`）
 - **沒有 NFC 的手機**：整個主畫面換掉。NFC 只是關著的，在輸入 PIN 碼的欄位下面就說，按鈕換成開系統設定的：去開 NFC 會離開 app，PIN 會清掉，所以不等輸入完才說
 
 還沒有的：

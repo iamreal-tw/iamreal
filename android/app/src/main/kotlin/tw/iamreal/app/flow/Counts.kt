@@ -222,7 +222,8 @@ class Counts(private val deps: Deps) {
          */
         fun reasonOf(stop: Stop): String? = when (stop.code) {
             "redacted_current", "unknown_redacted_platform" -> "server_other"
-            "cancelled" -> null
+            // The cardholder is asked for an early-access code: nothing failed.
+            "cancelled", "early_access" -> null
             "card" -> when (stop.values["reason"]) {
                 CardException.Reason.CANCELLED.name -> "tap_cancelled"
                 CardException.Reason.NO_TAP.name -> "no_tap"

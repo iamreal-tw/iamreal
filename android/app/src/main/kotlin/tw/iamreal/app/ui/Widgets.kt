@@ -575,6 +575,24 @@ internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: 
 }
 
 /**
+ * A field for a code that is typed as it is given (the early-access code): no capitals put in, nothing corrected; [label] is
+ * what a screen reader says of it.
+ */
+@Composable
+internal fun CodeField(value: String, label: String, enabled: Boolean, tag: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) = Field(enabled, modifier) {
+    BasicTextField(
+        value,
+        { typed -> onChange(typed.filter { it != '\n' }) },
+        Modifier.weight(1f).testTag(tag).semantics { contentDescription = label },
+        enabled = enabled,
+        singleLine = true,
+        textStyle = TextStyle(color = Colours.ink, fontSize = 18.sp, fontFamily = Type.mono),
+        cursorBrush = SolidColor(Colours.ink),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+    )
+}
+
+/**
  * The PIN's field. What it holds is a row of marks, drawn as dots: each character typed
  * goes into [pin], which the app overwrites, and never into the field's
  * text. [open] is asked at each change too: a key can come after the field
