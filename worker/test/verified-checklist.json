@@ -25,7 +25,7 @@
     "checks-ios.yml": {
       "changes": ["Which checks the changed paths call for"],
       "ios-circuits": ["Stage only the verified proving keys and witness files"],
-      "ios-tests": ["Verify and install the circuit inputs for build-core.sh", "Build the app and run its tests in the simulator", "check-app.sh turns away what it should"],
+      "ios-tests": ["Verify and install the circuit inputs for build-core.sh", "Build the app and run its tests in the simulator"],
       "ios-builds": [
         "Verify and install the circuit inputs for build-core.sh",
         "Build the release configuration, with its checks",

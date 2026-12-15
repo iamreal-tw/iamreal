@@ -1,5 +1,8 @@
 # Daily iOS regression with the local Worker and fake cards (#1377).
 # The two Mac jobs build and record, and Linux verifies the full proof log.
+# After the flow, the proof job also runs check-app-test.sh, the reverse test
+# of check-app.sh, on the simulator's Debug app it restored (#1789). It comes
+# last so that its failure leaves the flow's evidence to the Linux job.
 # GitHub Actions sends its usual failure notification for scheduled runs.
 # worker/test/workflows.test.ts checks that both workflows use the same
 # build, recording and verification steps apart from the cases selected.
@@ -124,6 +127,10 @@ jobs:
         env:
           IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
         run: python3 ../ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/runner-memory.jsonl" node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -xctestrun ../ios/build/Build/Products/*.xctestrun -resultBundlePath "$RUNNER_TEMP/ios-flow" -destination "platform=iOS Simulator,name=iPhone 17" -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown
+      # checks-ios.yml runs this on main only when the push changes its list (#1789).
+      - name: check-app.sh turns away what it should
+        working-directory: ios
+        run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

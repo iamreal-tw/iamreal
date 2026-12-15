@@ -196,7 +196,7 @@ test("the actual finalizer checks every Android shard, other children and both s
     ["part (1)", "Verify both generations of proofs from the fake app"],
     ["part (8)", "This part of the card proof flow"], ["build-tools", "Verify Android checkout"],
     ["android-flow", "The parts are the whole flow"], ["circuits", "Rebuild Spartan2 keys"],
-    ["browser-tests (test:ui:1)", "Check the release WASM entries"], ["ios-tests", "check-app.sh"],
+    ["browser-tests (test:ui:1)", "Check the release WASM entries"], ["ios-builds", "check-archive.sh turns away what it should"],
     ["typescript", "Require all four candidate parts"],
     ["typescript-parts (studio, studio:typecheck studio:test)", "The other checks of this part"],
   ] as const) {
@@ -206,6 +206,11 @@ test("the actual finalizer checks every Android shard, other children and both s
     assert.notEqual(finish().status, 0, stepName);
     s.conclusion = "success";
   }
+  // On main the reverse test of check-app.sh follows the paths the push changed; a skipped one is not missing (#1789).
+  const reverse = all.find(j => j.name.endsWith(" / ios-tests"))!.steps.find(s => s.name === "check-app.sh turns away what it should")!;
+  reverse.conclusion = "skipped";
+  assert.equal(finish().status, 0);
+  reverse.conclusion = "success";
   const part = all.find(j => j.name.endsWith(" / part (7)"))!;
   part.name = "android-flow.yml / part (8)";
   assert.notEqual(finish().status, 0);
