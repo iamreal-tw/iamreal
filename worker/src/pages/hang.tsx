@@ -151,7 +151,7 @@ function Demo({ site, account, short }: { site: Site; account: string; short: st
           <div className="demo-row" aria-hidden="true">
             <div className="shot s0" data-box="s0"><p className="heading"><span>把島民證明放到</span><span className="cut"><span className="clip">@{account}</span> 的個人檔案</span></p>
               <p className="address">{address}</p>
-              <p className="pair"><span className={MAIN} data-box="copy"><span className="swap"><span data-off="copied">複製連結</span><span className="over" data-on="copied">已複製</span></span>{MARK}{PRESS}</span><span className={SECOND} data-box="open">打開 Threads{MARK}{PRESS}</span></p>
+              <p className="pair"><span data-box="copy"><span className={MAIN}><span className="swap"><span data-off="copied">複製連結</span><span className="over" data-on="copied">已複製</span></span></span>{MARK}{PRESS}</span><span data-box="open"><span className={SECOND}>打開 Threads</span>{MARK}{PRESS}</span></p>
               <p className="lines"><span className="blank"></span><span className="blank"></span><span className="blank"></span><span className="blank"></span></p>
             </div>
             <div className="shot s1" data-box="s1"><p className="who"><span><span className="blank name"></span><span className="handle clip">@{account}</span></span><span className="avatar"></span></p>

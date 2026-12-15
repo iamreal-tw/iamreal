@@ -327,11 +327,11 @@ private class Drawn(val player: HangDemoPlayer, val c: Copy) {
             Target("copy", button.buttonLook(primary = true), corner = Type.radius) {
                 // The button's words change where they are: one over the other.
                 val label = buttonWords(primary = true, size)
-                Line(c.say("hang.copy"), label, Modifier.align(Alignment.Center).graphicsLayer { alpha = 1 - changed("copied") })
-                Line(c.say("done.copied"), label, Modifier.align(Alignment.Center).graphicsLayer { alpha = changed("copied") })
+                Line(c.say("hang.copy"), label, Modifier.align(Alignment.Center).padding(horizontal = 16.dp).graphicsLayer { alpha = 1 - changed("copied") })
+                Line(c.say("done.copied"), label, Modifier.align(Alignment.Center).padding(horizontal = 16.dp).graphicsLayer { alpha = changed("copied") })
             }
             Target("open", button.buttonLook(primary = false), corner = Type.radius) {
-                Line(words.openProfile, buttonWords(primary = false, size), Modifier.align(Alignment.Center).padding(horizontal = 8.dp))
+                Line(words.openProfile, buttonWords(primary = false, size), Modifier.align(Alignment.Center).padding(horizontal = 16.dp))
             }
         }
         Column(Modifier.padding(top = 34.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

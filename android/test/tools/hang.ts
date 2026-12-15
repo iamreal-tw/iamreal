@@ -73,7 +73,7 @@ const RECORD = process.env.IAMREAL_RECORD;
  * small words, 停止播放 while it plays and 再看一次 otherwise. It does not start by itself: 播放教學, in the middle of its first frame, plays it,
  * and the small words are there from then on; 停止播放 goes straight to its last frame.
  * Leaves it stopped, at its last frame. `record`: with IAMREAL_RECORD set, it is played once more from its start and recorded.
- * `name`: the screenshot of its first frame, whose two buttons are drawn as the step's own (#1803).
+ * `name`: the step's, in the name of the screenshot of its first frame, whose two buttons are drawn as the step's own (#1803).
  */
 async function demonstration(name: string, record: boolean): Promise<void> {
   const picture = await find((n) => n.id === "hang-demo", "the demonstration of step 6");

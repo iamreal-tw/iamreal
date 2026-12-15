@@ -1010,7 +1010,7 @@ struct ButtonLook: ViewModifier {
     /// A button's words. `scaled`: they follow the phone's text size; the
     /// demonstration's, a picture, do not.
     static func words(scaled: Bool = true) -> Font {
-        scaled ? Theme.body(Theme.sizeBody, Theme.weightHeading) : .system(size: Theme.sizeBody.value, weight: Font.Weight(css: Theme.weightHeading.value))
+        Theme.body(Theme.sizeBody, Theme.weightHeading, scaled: scaled)
     }
 
     func body(content: Content) -> some View {
