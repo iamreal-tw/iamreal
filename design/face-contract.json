@@ -12,6 +12,8 @@
   },
   "sourceImage": {
     "formats": { "png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp" },
+    "minWidthPx": 1011,
+    "minHeightPx": 638,
     "maxBytes": 25165824,
     "maxPixels": 12000000,
     "maxSidePx": 8192

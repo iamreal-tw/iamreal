@@ -9,6 +9,8 @@ const values = new Map<string, number | string>([
   ["submissionHeightPx", submission.heightPx],
   ["submissionMaxMiB", submission.maxBytes / (1024 * 1024)],
   ["sourceFormats", Object.keys(sourceImage.formats).map((format) => format === "webp" ? "WebP" : format.toUpperCase()).join("、")],
+  ["sourceMinWidthPx", sourceImage.minWidthPx],
+  ["sourceMinHeightPx", sourceImage.minHeightPx],
   ["sourceMaxMiB", sourceImage.maxBytes / (1024 * 1024)],
   ["sourceMaxPixels", sourceImage.maxPixels.toLocaleString("zh-TW")],
   ["sourceMaxSidePx", sourceImage.maxSidePx],
