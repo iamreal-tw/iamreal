@@ -329,9 +329,10 @@ private fun EarlyAccess(m: Model) {
     val open = !m.starting
     Title(c.say("early_access.title"))
     Body(c.say("early_access.lead"))
+    // A refused code: said above its field (design/copy/card-proof/early-access.md).
+    if (m.earlyAccessRefused) Problem(c.say("early_access.refused"), Modifier.testTag("early-access-refused"))
     Subhead(c.say("early_access.label"))
     CodeField(m.earlyAccessTyped, c.say("early_access.label"), enabled = open, tag = "early-access-code", modifier = Modifier.fillMaxWidth()) { m.earlyAccessTyped = it }
-    if (m.earlyAccessRefused) Problem(c.say("early_access.refused"), Modifier.testTag("early-access-refused"))
     Actions {
         Button(c.say("early_access.next"), Modifier.fillMaxWidth().testTag("early-access-next"), primary = true, enabled = open && m.earlyAccessTyped.isNotBlank()) { m.startWithEarlyAccess() }
     }

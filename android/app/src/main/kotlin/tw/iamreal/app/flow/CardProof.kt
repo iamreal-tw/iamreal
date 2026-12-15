@@ -17,6 +17,7 @@ import tw.iamreal.app.core.ProofBudget
 import tw.iamreal.app.core.ProofFiles
 import java.time.Instant
 import java.time.ZoneOffset
+import java.text.Normalizer
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
@@ -384,14 +385,14 @@ class CardProof(
     private var asking: FutureTask<Held?>? = null
 
     /** The early-access code this card proof sends with its challenges and its record; null while the config does not ask for one. */
-    private var earlyCode: String? = null
+    private var accessCode: String? = null
 
-    /** The config of [connect] says `early_access`: the card proof sends [earlyCode]. */
+    /** The config of [connect] says `early_access`: the card proof sends [accessCode]. */
     @Volatile var earlyAccess = false
         private set
 
-    /** The early challenge was refused for [earlyCode] (`403` `early_access`): the start stops there. */
-    @Volatile private var earlyRefused: ServerException? = null
+    /** The early challenge was refused for [accessCode] (`403` `early_access`): the start stops there. */
+    @Volatile private var accessRefused: ServerException? = null
 
     /** This card proof's counts. */
     private val attempt = deps.attempt
@@ -443,9 +444,9 @@ class CardProof(
         val day = today()
         asking = FutureTask {
             try {
-                Held(deps.backend.challenge(earlyCode), askedAt, day)
+                Held(deps.backend.challenge(accessCode), askedAt, day)
             } catch (e: ServerException) {
-                if (e.code == EARLY_ACCESS) earlyRefused = e
+                if (e.code == EARLY_ACCESS) accessRefused = e
                 null
             }
         }.also { thread(name = "challenge", isDaemon = true) { it.run() } }
@@ -625,16 +626,13 @@ class CardProof(
         // Only those with an early-access code may start (#1759): the code is asked for, and the server's answer to it known,
         // before anything touches the card. Without one, the screen asks for it.
         earlyAccess = earlyAccessIn(config)
+        if (earlyAccess) accessCode = deps.earlyAccessCode?.let(::earlyAccessCodeOf) ?: fail(Stop(EARLY_ACCESS))
+        askEarly()
         if (earlyAccess) {
-            val code = deps.earlyAccessCode?.let(::earlyAccessCodeOf) ?: fail(Stop(EARLY_ACCESS))
-            earlyCode = code
-            askEarly()
             // Waited for here, unlike without a code: refused or taken, it is known before the first screen.
             try { asking?.get() } catch (e: ExecutionException) { }
             live()
-            earlyRefused?.let { fail(Stop.server(it)) }
-        } else {
-            askEarly()
+            accessRefused?.let { fail(Stop.server(it)) }
         }
     }
 
@@ -931,7 +929,7 @@ class CardProof(
             challenge = usableHeld() ?: try {
                 val askedAt = deps.now()
                 val day = today()
-                deps.backend.challenge(earlyCode).also { held = Held(it, askedAt, day) }
+                deps.backend.challenge(accessCode).also { held = Held(it, askedAt, day) }
             } catch (e: ServerException) {
                 live()
                 // Too many people: nothing was signed, the PIN was not sent. Called again, this asks for a challenge again.
@@ -1376,7 +1374,7 @@ class CardProof(
         keep { handedOver = true }
         unsent = null
         val answer = try {
-            deps.backend.submit(deps.counts.deviceIdOrNull()?.let { withDeviceId(record.record, it) } ?: record.record, earlyCode)
+            deps.backend.submit(deps.counts.deviceIdOrNull()?.let { withDeviceId(record.record, it) } ?: record.record, accessCode)
         } catch (e: ServerException) {
             live()
             // Not at the limit when the card's state was asked, and at it now: the screen says the limit the state had.
@@ -1668,11 +1666,12 @@ class Blocked(val reason: String, val platform: String?) : Exception(reason)
 
 
 /**
- * The early-access code in what was typed (#1759): without the spaces around it, as the server takes it (upper and lower case
- * are different codes). Null when nothing is left, or when it has a character no header carries as it is, which no code has:
- * the screen says it is not one, and nothing is sent.
+ * The early-access code in what was typed (#1759), as the web's: full-width letters and digits made half-width (NFKC), the
+ * spaces around it taken away; upper and lower case are different codes. Null when nothing is left, or when a character is
+ * not visible ASCII, which a header cannot carry and no code has: the screen says it is refused, and nothing is sent.
  */
-fun earlyAccessCodeOf(typed: String): String? = typed.trim().takeIf { code -> code.isNotEmpty() && code.length <= 200 && code.all { it in '!'..'~' } }
+fun earlyAccessCodeOf(typed: String): String? =
+    Normalizer.normalize(typed, Normalizer.Form.NFKC).trim().takeIf { code -> code.isNotEmpty() && code.all { it in '!'..'~' } }
 
 internal fun systemAccountRandom(bytes: ByteArray) = java.security.SecureRandom().nextBytes(bytes)
 

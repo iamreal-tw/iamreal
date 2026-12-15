@@ -42,7 +42,7 @@ async function pastCode(where: string): Promise<void> {
  */
 export async function earlyAccess(): Promise<void> {
   console.log("\nthe early-access code");
-  await setCodes("7K2Q9FM4XD");
+  await setCodes("INVITE-1");
   try {
     await emulator.shell(`am force-stop ${APP}`);
     await emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
@@ -58,7 +58,7 @@ export async function earlyAccess(): Promise<void> {
     await shot("early-access-refused");
 
     // Typed with spaces around it: taken as the code, and 感應卡片 comes up.
-    await typeCode(" 7K2Q9FM4XD ");
+    await typeCode(" INVITE-1 ");
     await pastCode("the code taken");
 
     // The app still running: not asked for again.

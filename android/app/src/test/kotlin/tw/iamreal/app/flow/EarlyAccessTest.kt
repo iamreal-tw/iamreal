@@ -35,7 +35,7 @@ class EarlyAccessTest : VectorCardProofFixture() {
     @Test
     fun `off - nothing carries a code, also one typed before`() {
         val server = server(early = false)
-        val f = flow(server, VectorCard(), earlyAccessCode = "7K2Q9FM4XD")
+        val f = flow(server, VectorCard(), earlyAccessCode = "INVITE-1")
         f.connected()
         f.whole()
         assertTrue(server.codes().all { it.second == null })
@@ -56,18 +56,18 @@ class EarlyAccessTest : VectorCardProofFixture() {
     @Test
     fun `on with a code - the challenge and the record carry it, trimmed, and nothing else does`() {
         val server = server(early = true)
-        val f = flow(server, VectorCard(), earlyAccessCode = "  7K2Q9FM4XD ")
+        val f = flow(server, VectorCard(), earlyAccessCode = "  INVITE-1 ")
         f.connect()
         assertTrue(f.earlyAccess)
         // Known before the first screen: the challenge was answered within connect.
         assertEquals("POST /api/v1/challenges", server.answered.last())
-        assertEquals(listOf(challenges to "7K2Q9FM4XD"), server.codes().filter { it.second != null && it.first == challenges })
+        assertEquals(listOf(challenges to "INVITE-1"), server.codes().filter { it.second != null && it.first == challenges })
         f.whole()
         val carried = server.codes().filter { it.second != null }
         assertEquals(setOf(challenges, records), carried.map { it.first }.toSet())
-        assertTrue(carried.all { it.second == "7K2Q9FM4XD" })
+        assertTrue(carried.all { it.second == "INVITE-1" })
         // Nor in any body: the count, the card's state, the record.
-        assertTrue(server.requests.none { "7K2Q9FM4XD" in it.second })
+        assertTrue(server.requests.none { "INVITE-1" in it.second })
     }
 
     @Test
@@ -86,17 +86,17 @@ class EarlyAccessTest : VectorCardProofFixture() {
     fun `on, the early challenge turned away for another reason - the start goes on, and the tap asks again with the code`() {
         val server = server(early = true)
         server.away(challenges, 429, "rate_limited")
-        val f = flow(server, VectorCard(), earlyAccessCode = "7K2Q9FM4XD")
+        val f = flow(server, VectorCard(), earlyAccessCode = "INVITE-1")
         f.connect()
         f.whole()
-        assertEquals(listOf("7K2Q9FM4XD", "7K2Q9FM4XD"), server.codes().filter { it.first == challenges }.map { it.second })
+        assertEquals(listOf("INVITE-1", "INVITE-1"), server.codes().filter { it.first == challenges }.map { it.second })
     }
 
     @Test
     fun `the code refused at the record - the stop is early_access, and the same record is not sent again`() {
         val server = server(early = true)
         server.away(records, 403, "early_access")
-        val f = flow(server, VectorCard(), earlyAccessCode = "7K2Q9FM4XD")
+        val f = flow(server, VectorCard(), earlyAccessCode = "INVITE-1")
         f.connect()
         f.signBoth(typed(), mapOf("threads" to "alice"), events)
         val stop = runCatching { f.declare(events) }.exceptionOrNull() as Stop
@@ -106,8 +106,8 @@ class EarlyAccessTest : VectorCardProofFixture() {
     }
 
     @Test
-    fun `what was typed - trimmed, and nothing a header cannot carry as it is`() {
-        assertEquals("7K2Q9FM4XD", earlyAccessCodeOf(" 7K2Q9FM4XD\t"))
+    fun `what was typed - made half-width and trimmed, and nothing but visible ASCII`() {
+        assertEquals("INVITE-1", earlyAccessCodeOf(" INVITE-1\t"))
         assertEquals("aBc-1_2", earlyAccessCodeOf("aBc-1_2"))
         for (typed in listOf("", "   ", "邀請碼", "a b", "a b", "x".repeat(201))) assertNull(typed, earlyAccessCodeOf(typed))
     }

@@ -546,6 +546,11 @@ internal class Model(
      */
     private var earlyAccessCode: String? = null
 
+    /** What the start the early-access code stopped was recovering (a hidden card's account): given back to it once the code is typed. */
+    private class Resume(val recovering: String?, val retrying: Boolean)
+
+    private var earlyAccessFor: Resume? = null
+
     /** 下一步 of the early-access code: the card proof starts again with what was typed, for what was pressed before it. */
     fun startWithEarlyAccess() {
         if (step != Step.EARLY_ACCESS || starting) return
@@ -559,14 +564,16 @@ internal class Model(
 
     /**
      * A card proof stopped for its early-access code: none yet, or the server refused the one sent, which the app then forgets.
-     * Everything is dropped, and the code is asked for before anything else. False for any other stop.
+     * Everything is dropped, and the code is asked for before anything else; the refusal is said only of a code that was sent,
+     * not when the server began to ask for one after the card proof started without. False for any other stop.
      */
     private fun asksEarlyAccess(stop: Stop): Boolean {
         val refused = stop.code == "server" && stop.values["code"] == CardProof.EARLY_ACCESS
         if (stop.code != CardProof.EARLY_ACCESS && !refused) return false
+        earlyAccessFor = Resume(flow?.recoveringCard, retryingRedactedAccount)
         dropAll()
+        earlyAccessRefused = refused && earlyAccessCode != null
         if (refused) earlyAccessCode = null
-        earlyAccessRefused = refused
         earlyAccessTyped = ""
         step = Step.EARLY_ACCESS
         return true
@@ -929,11 +936,15 @@ internal class Model(
         }
         val afterRefusal = step == Step.PROGRESS && progressButton == ProgressButton.CHANGE_ACCOUNT && purpose == Purpose.Switch
         val fromRedactedChoice = step == Step.REDACTED
+        // From the early-access code: the start it stood in the way of, as it was.
+        val again = step == Step.EARLY_ACCESS
         val recovering = when {
+            again -> earlyAccessFor?.recovering
             fromRedactedChoice && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) -> redactedCard
             afterRefusal -> status?.card?.scopedId
             else -> null
         }
+        val retrying = if (again) earlyAccessFor?.retrying == true else afterRefusal || fromRedactedChoice
         // Nothing of a card proof from a screen that stands in the place of the home screen.
         if (gate != null) return
         dismissInterruptedProof()
@@ -946,7 +957,8 @@ internal class Model(
         if (step != Step.HOME && step != Step.NEW_CARD && step != Step.EARLY_ACCESS) cancel()
         dropAll()
         this.purpose = purpose
-        retryingRedactedAccount = afterRefusal || fromRedactedChoice
+        retryingRedactedAccount = retrying
+        earlyAccessFor = null
         notice = null
         withdrawn = emptyList()
         finished = null
@@ -2514,6 +2526,8 @@ internal class Model(
      */
     fun leftApp() {
         if (attempt?.done == true) attempt = null
+        // Left: the early-access code is typed again (#1759).
+        earlyAccessCode = null
         withdrawn = emptyList()
         finished = null
         cardLands = false

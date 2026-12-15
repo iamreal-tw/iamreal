@@ -562,35 +562,27 @@ private fun Field(enabled: Boolean, modifier: Modifier = Modifier, content: @Com
 @Composable
 internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) = Field(enabled, modifier) {
     BasicText(prefix, Modifier.padding(end = 2.dp), style = TextStyle(color = Colours.mute, fontSize = 18.sp))
-    BasicTextField(
-        value,
-        { typed -> onChange(typed.filter { it != '\n' }) },
-        Modifier.weight(1f).testTag(tag),
-        enabled = enabled,
-        singleLine = true,
-        textStyle = TextStyle(color = Colours.ink, fontSize = 18.sp),
-        cursorBrush = SolidColor(Colours.ink),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
-    )
+    AsTyped(value, enabled, Modifier.weight(1f).testTag(tag), onChange)
 }
 
-/**
- * A field for a code that is typed as it is given (the early-access code): no capitals put in, nothing corrected; [label] is
- * what a screen reader says of it.
- */
+/** A field for a code that is typed as it is given (the early-access code); [label] is what a screen reader says of it. */
 @Composable
 internal fun CodeField(value: String, label: String, enabled: Boolean, tag: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) = Field(enabled, modifier) {
-    BasicTextField(
-        value,
-        { typed -> onChange(typed.filter { it != '\n' }) },
-        Modifier.weight(1f).testTag(tag).semantics { contentDescription = label },
-        enabled = enabled,
-        singleLine = true,
-        textStyle = TextStyle(color = Colours.ink, fontSize = 18.sp, fontFamily = Type.mono),
-        cursorBrush = SolidColor(Colours.ink),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
-    )
+    AsTyped(value, enabled, Modifier.weight(1f).testTag(tag).semantics { contentDescription = label }, onChange)
 }
+
+/** One line of what is typed as it is: no capitals put in, nothing corrected. */
+@Composable
+private fun AsTyped(value: String, enabled: Boolean, modifier: Modifier, onChange: (String) -> Unit) = BasicTextField(
+    value,
+    { typed -> onChange(typed.filter { it != '\n' }) },
+    modifier,
+    enabled = enabled,
+    singleLine = true,
+    textStyle = TextStyle(color = Colours.ink, fontSize = 18.sp),
+    cursorBrush = SolidColor(Colours.ink),
+    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+)
 
 /**
  * The PIN's field. What it holds is a row of marks, drawn as dots: each character typed
