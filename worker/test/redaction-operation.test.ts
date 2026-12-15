@@ -77,6 +77,8 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   const template = copy.split("\n").find(line => line.includes("{seq}") && line.includes("{kind}"))!;
   for (const [i, entry] of entries.entries()) assert.ok(html.includes(template.replace("{seq}", String(entry.seq)).replace("{kind}", i === 0 ? "新宣告" : "再次過卡")));
   assert.ok(html.includes("<p>匿名編號：" + card + "</p>"));
+  // Both records went into the public proof log at the publication of 2026-11-21.
+  assert.ok(html.includes(`受影響的紀錄：共 ${entries.length} 筆，已公布 ${entries.length} 筆，待公布 0 筆。`), html);
   const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(html)![1]!;
   const stateKey = "proof-log/card-state/2026-11-21.jsonl";
   await worker.proofLog.holdAlarm(true);
@@ -527,7 +529,11 @@ test("three actions survive an object rebuild and delayed first publication", as
     return body;
   };
   const redact = async () => {
-    const match = /name="confirmation" value="([a-f0-9]{64})"/.exec(await post("preview"));
+    const preview = await post("preview");
+    // The record is not yet published: its redaction lines wait for it.
+    assert.ok(preview.includes("受影響的紀錄：共 1 筆，已公布 0 筆，待公布 1 筆。"), preview);
+    assert.ok(preview.includes("待公布</span>"));
+    const match = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview);
     assert.ok(match);
     await post("confirm", { confirmation: match[1]! });
   };

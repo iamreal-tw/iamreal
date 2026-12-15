@@ -72,7 +72,7 @@ import { caseAddress, faceDetailsAddress, patrolPage, staleCasePage } from "./pa
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
 import { proofLogOf } from "../proof-log.ts";
-import { changeRedaction, REDACTIONS_PATH, redactionsPage } from "./redactions.ts";
+import { changeRedaction, REDACTIONS_PATH, redactionsPage, type Waiting } from "./redactions.ts";
 import { DISPLAY_STOPS_PATH, type Places, REPLY_PROBLEMS, type StopForm, officialForm, singleChoiceStopCount } from "./display-stops.ts";
 import { officialDonePage, officialPreviewPage, officialStopsPage } from "./display-stops-page.tsx";
 import { changeFromReply, proofId } from "./owner-settings.ts";
@@ -671,8 +671,14 @@ async function redact(asked: Asked, step: "preview" | "confirm" | "restore"): Pr
   const form = await formOf(asked.request, step === "restore" ? 64 * 1024 * 1024 : MAX_FORM_BYTES);
   if (!form) return notForm(asked, REDACTIONS_PATH);
   const log = proofLogOf(asked.env);
-  const result = await changeRedaction((...args) => log.changeAccountRedaction(...args), proofLogSettingsOf(asked.env).kind, await frameOf(asked), form, step);
+  const result = await changeRedaction((...args) => log.changeAccountRedaction(...args), proofLogSettingsOf(asked.env).kind, await frameOf(asked), form, step, await redactionWaiting(asked.env));
   return page(result.status, result.body);
+}
+
+/** What a redaction waits on, which the form says (redactions-page.tsx, `Waiting`). */
+async function redactionWaiting(env: Env): Promise<Waiting> {
+  const log = proofLogOf(env);
+  return { missing: await log.missingRedactionRecords(), unmatched: (await log.rebuildStatus())?.unmatchedFiles ?? [], historyBytes: await log.redactionHistoryBytes() };
 }
 
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
@@ -879,8 +885,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
   "POST /admin/card-proofs/change-reason": (asked) => turnSwitch(asked, "change_reason"),
   "GET /admin/redactions": async asked => {
-    const proofLog = proofLogOf(asked.env);
-    return page(200, redactionsPage(await frameOf(asked), await proofLog.missingRedactionRecords(), (await proofLog.rebuildStatus())?.unmatchedFiles, await proofLog.redactionHistoryBytes()));
+    return page(200, redactionsPage(await frameOf(asked), proofLogSettingsOf(asked.env).kind, await redactionWaiting(asked.env), asked.url.searchParams));
   },
   "POST /admin/redactions/preview": asked => redact(asked, "preview"),
   "POST /admin/redactions/confirm": asked => redact(asked, "confirm"),

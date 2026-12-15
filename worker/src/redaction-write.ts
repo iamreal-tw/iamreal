@@ -43,7 +43,8 @@ export type Opening = { seq: number; salt: string; history: number; username?: s
 export type RedactionResult = {
   overBudget?: boolean; publicationWaiting?: boolean; waiting?: boolean; stale?: boolean; conflict?: number; missing?: number; invalid?: number;
   withheld?: { seq: number; history: number }[];
-  rows?: { seq: number; kind: RedactionKind }[]; confirmation?: string;
+  /** Each record of the preview, `pending` when it is not yet in the published proof log. */
+  rows?: { seq: number; kind: RedactionKind; pending: boolean }[]; confirmation?: string;
   published?: number; deferred?: number; skipped?: number;
 };
 
