@@ -70,14 +70,15 @@ function updateAccount() {
 
 let worker;
 let choices;
-let manual = false;
+// Keep a manual choice or the first successful recommendation across replacements.
+let keepAppearance = false;
 
 function stopCheck() {
   worker?.terminate();
   worker = undefined;
 }
 
-function checkPicture(file, first) {
+function checkPicture(file) {
   stopCheck();
   choices = undefined;
   const status = preview.querySelector("#contrast [role=status]");
@@ -93,8 +94,9 @@ function checkPicture(file, first) {
     choices = result.choices;
     for (const input of preview.querySelectorAll("[name=appearance]")) {
       input.closest(".appearance-option").querySelector(".appearance-result").textContent = choices[input.value].summary;
-      if (first && !manual && input.value === result.first) input.checked = true;
+      if (!keepAppearance && input.value === result.first) input.checked = true;
     }
+    keepAppearance = true;
     status.textContent = "";
     showAppearance();
   }
@@ -120,10 +122,8 @@ function showAppearance() {
   if (!choices) return;
   const result = choices[selected.querySelector("input").value];
   const details = preview.querySelector("#contrast details");
-  const faint = new Set();
   for (const { account, block, ratio, failed } of result.cells) {
     const cell = details.querySelector('[data-account="' + account + '"][data-block="' + block + '"]');
-    if (failed) faint.add(cell.parentElement.querySelector("th").textContent);
     cell.textContent = ratio;
     if (failed) {
       const strong = document.createElement("strong");
@@ -131,13 +131,13 @@ function showAppearance() {
       cell.append(strong);
     }
   }
-  details.querySelector("summary").textContent = [result.summary, ...faint].join(" · ");
+  details.querySelector("summary").textContent = [result.summary, ...result.faint].join(" · ");
   details.hidden = false;
 }
 
 preview.addEventListener("input", ({ target }) => {
   if (target.name === "appearance") {
-    manual = true;
+    keepAppearance = true;
     return showAppearance();
   }
   if (target.name !== "context") return updateAccount();
@@ -166,7 +166,7 @@ async function select(files) {
       preview.append(cards);
       showAppearance();
     }
-    checkPicture(prepared.file, cards !== preview);
+    checkPicture(prepared.file);
     choose.textContent = choose.dataset.replace;
     report(prepared.before ? imageWords.converted : "");
   } catch (error) {
@@ -202,7 +202,7 @@ addEventListener("pagehide", () => {
   generation++;
   stopCheck();
   choices = undefined;
-  manual = false;
+  keepAppearance = false;
   preview.replaceChildren();
   if (url) URL.revokeObjectURL(url);
   url = undefined;

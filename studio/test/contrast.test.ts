@@ -112,6 +112,7 @@ test("the trial reports the same 3:1 boundary for each fixed account and identif
   assert.equal(result.first, "light");
   assert.equal(result.choices.light.summary, passed!.replace("N", "3.00"));
   assert.equal(result.choices.none.summary, failed!.replace("N", "2.99"));
+  assert.deepEqual(result.choices.none.faint, [block("studio.md", "一件作品", 2)[5]]);
   assert.deepEqual(result.choices.none.cells.filter(cell => cell.failed), [
     { account: CHECK_ACCOUNTS[1], block: "account", ratio: "2.99:1", failed: true },
   ]);

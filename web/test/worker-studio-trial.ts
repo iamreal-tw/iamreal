@@ -255,6 +255,10 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   assert.deepEqual(stored.works, []);
   assert.deepEqual(stored.pictures, []);
   await enter("waiting");
+  await page.eval("window.savedWorker = Worker; window.Worker = undefined");
+  await pick("first-failure.png", await darkPicture());
+  await page.waitFor('document.querySelector("#contrast [role=status]")?.textContent === ' + JSON.stringify(fallback), "first check failed");
+  await page.eval("window.Worker = window.savedWorker");
   await pick("alice.png", await darkPicture());
   await page.waitFor('!!document.querySelector("#stage .card-account")', "pending preview");
   assert.equal(await page.text("#stage .card-account"), "@alice");

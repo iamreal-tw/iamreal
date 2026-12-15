@@ -1,4 +1,4 @@
-import { type BlockContrast, CONTRAST_LEAST, completeCheck, contrastShown } from "../../worker/src/face-check.ts";
+import { type BlockContrast, CONTRAST_LEAST, completeCheck, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import type { WordBlock } from "../../worker/src/pages/card-image.ts";
 import { APPEARANCES, type Appearance, type AppearanceContrasts, firstAppearance } from "./work.ts";
 
@@ -13,6 +13,7 @@ export function contrastSummary(results: readonly BlockContrast[] | undefined): 
 export function trialResults(measurements: AppearanceContrasts) {
   const choice = (results: readonly BlockContrast[]) => ({
     summary: contrastSummary(results),
+    faint: tooFaint(leastOf(results)).map(({ block }) => BLOCKS[block]),
     cells: results.map(({ account, block, contrast }) => ({
       account, block, ratio: `${contrastShown(contrast)}:1`, failed: contrast < CONTRAST_LEAST,
     })),
