@@ -1374,7 +1374,6 @@ final class ScreensTests: XCTestCase {
         pages.openSettings()
         XCTAssertEqual(pages.settings.proof?.withdraw, "停用 @alice 的島民證明")
         XCTAssertEqual(pages.settings.proof?.newCard, appCopy("settings.new_card"))
-        XCTAssertEqual(pages.settings.proof?.newCardMeans, appCopy("settings.new_card_means"))
         pages.changeKeptProof(.switchAccount)
         XCTAssertEqual(pages.pages, [])
         pages.openSettings()

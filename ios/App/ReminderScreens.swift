@@ -102,14 +102,8 @@ struct SettingsScreen: Equatable {
         /// The heading over the three rows.
         var title: String
         var switchAccount: String
-        /// Under it, the account it is now.
-        var switchAccountNow: String?
         var newCard: String
-        /// Under it, what it is for.
-        var newCardMeans: String
         var withdraw: String
-        /// Under it, what it does.
-        var withdrawMeans: String
         var forget: String
         /// Under it, once forgetting could not delete the file: that it is to be done again (#1299).
         var forgetFailed: String?
@@ -204,11 +198,8 @@ struct ReminderScreens {
             proof = SettingsScreen.Proof(
                 title: appCopy("settings.proof"),
                 switchAccount: appCopy("settings.switch_account"),
-                switchAccountNow: kept.hiddenBy != nil ? nil : appCopy("settings.switch_account_now", ["account": account]),
                 newCard: appCopy("settings.new_card"),
-                newCardMeans: appCopy("settings.new_card_means"),
                 withdraw: kept.hiddenBy != nil ? Copy.bundled()("confirm.button_withdraw_all") : appCopy("settings.withdraw", ["account": account]),
-                withdrawMeans: appCopy("settings.withdraw_means"),
                 forget: appCopy("settings.forget"),
                 forgetFailed: forgetFailed ? appCopy("settings.forget_failed") : nil,
                 forgetAsk: appCopy("settings.forget_title"),
