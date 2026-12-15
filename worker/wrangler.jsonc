@@ -199,24 +199,17 @@
         // (scripts/deploy-build-checks.ts, `checkAppDomains`).
         // - "apple_team_id": the team of the Apple developer account, in front of each app's identifier in
         //   apple-app-site-association. Not a key: every signed app shows it.
-        // - "apps": the apps that open the domain. Before launch both connect to the test site, so both are
-        //   here; the development build never is. On launch day the production app goes (ADR-0036).
+        // - "apps": the apps that open the domain: the ones that connect to this site (ADR-0036). The test
+        //   app; the production app connects to the production site and is on its app domain (the production
+        //   environment, below); the development build never is.
         // - "android_sha256": the SHA-256 of the signing keys Google made for the app, as Play Console's App
-        //   signing page shows them, which assetlinks.json lists. The production app's: the key in use (the
-        //   classic one, not the post-quantum one) and the earlier one, both until a phone shows which one the
-        //   app is signed with (#534). The test app is not in Play Console yet (#479): none until it is, and
-        //   until then it is in apple-app-site-association only.
+        //   signing page shows them, which assetlinks.json lists. The test app's is not written here yet: none
+        //   until it is, and until then it is in apple-app-site-association only (scripts/deploy-build-checks.ts,
+        //   APPS_NOT_ON_GOOGLE_PLAY_YET).
         "APP_DOMAIN": {
           "host": "test-app.iamreal.tw",
           "apple_team_id": "Z59T4S2753",
           "apps": [
-            {
-              "id": "tw.iamreal.app",
-              "android_sha256": [
-                "22:D5:4D:E9:CB:EB:94:9C:B4:A1:E8:0D:B5:4D:4E:98:1D:B9:CF:5C:E2:43:C8:90:79:1F:AF:42:D9:B1:4A:7F",
-                "66:06:64:3B:B7:90:85:B0:CC:DD:42:1A:AF:51:E1:59:1B:A4:54:D0:30:8E:1D:DC:B9:BA:59:70:A9:44:94:9B"
-              ]
-            },
             { "id": "tw.iamreal.app.test", "android_sha256": [] }
           ]
         },
@@ -290,6 +283,23 @@
         "CARD_PROOF_STARTS_PER_MINUTE": "60",
         "FEEDBACK_PER_DAY": "200",
         "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
+        // The production site's app domain (ADR-0036; README.md, "app 網域"), as the test environment's above:
+        // a custom domain of this Worker, set in the dashboard. It opens the production app and no other. Its
+        // "android_sha256": the key in use (the classic one, not the post-quantum one) and the earlier one, both
+        // until a phone shows which one the app is signed with (#534).
+        "APP_DOMAIN": {
+          "host": "app.iamreal.tw",
+          "apple_team_id": "Z59T4S2753",
+          "apps": [
+            {
+              "id": "tw.iamreal.app",
+              "android_sha256": [
+                "22:D5:4D:E9:CB:EB:94:9C:B4:A1:E8:0D:B5:4D:4E:98:1D:B9:CF:5C:E2:43:C8:90:79:1F:AF:42:D9:B1:4A:7F",
+                "66:06:64:3B:B7:90:85:B0:CC:DD:42:1A:AF:51:E1:59:1B:A4:54:D0:30:8E:1D:DC:B9:BA:59:70:A9:44:94:9B"
+              ]
+            }
+          ]
+        },
         "ADMIN": {
           "host": "admin.iamreal.tw",
           "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",

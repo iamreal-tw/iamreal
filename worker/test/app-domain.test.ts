@@ -3,8 +3,9 @@
 // domain gets the two files a phone's system reads (Android App Links, iOS
 // Universal Links) and, for every other path, the page for a phone without
 // the app (design/copy/app-domain.md); a request to the test site gets
-// neither file. And the check of a deploy build that the configuration
-// gives the test environment that app domain with the two apps it opens.
+// neither file. The production environment's app domain has its own page.
+// And the check of a deploy build that the configuration gives each
+// environment its app domain with the one app it opens.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { type ConfiguredAppDomain, checkAppDomains, configuredAppDomains } from "../scripts/deploy-build-checks.ts";
@@ -20,7 +21,8 @@ const SITE = "https://test.iamreal.tw";
  * The SHA-256 of the production app's two signing keys Google made, as Play
  * Console's App signing page shows them (#528): the key in use, the classic
  * one, and the earlier one. Both are listed until a phone shows which one the
- * app is signed with (#534). The test app is not in Play Console yet (#479).
+ * app is signed with (#534). They are on the production site's app domain;
+ * the test app's key is not written in wrangler.jsonc yet.
  */
 const PRODUCTION_APP_KEYS = [
   "22:D5:4D:E9:CB:EB:94:9C:B4:A1:E8:0D:B5:4D:4E:98:1D:B9:CF:5C:E2:43:C8:90:79:1F:AF:42:D9:B1:4A:7F",
@@ -54,21 +56,16 @@ function ownHeaders(res: Response): Record<string, string> {
 }
 
 describe("the two files on the app domain", () => {
-  test("/.well-known/assetlinks.json lets the production app handle every address, with both of its signing keys; no other app", async () => {
+  test("/.well-known/assetlinks.json names no app yet: the test app's signing key is not written, and the production app is not on the test site's app domain", async () => {
     const res = await get(`${APP}/.well-known/assetlinks.json`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), [
-      {
-        relation: ["delegate_permission/common.handle_all_urls"],
-        target: { namespace: "android_app", package_name: "tw.iamreal.app", sha256_cert_fingerprints: PRODUCTION_APP_KEYS },
-      },
-    ]);
+    assert.deepEqual(await res.json(), []);
   });
 
-  test("/.well-known/apple-app-site-association lets the production app and the test app open every path, not the development build", async () => {
+  test("/.well-known/apple-app-site-association lets the test app open every path, not the production app or the development build", async () => {
     const res = await get(`${APP}/.well-known/apple-app-site-association`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { applinks: { details: [{ appIDs: [`${TEAM}.tw.iamreal.app`, `${TEAM}.tw.iamreal.app.test`], components: [{ "/": "*" }] }] } });
+    assert.deepEqual(await res.json(), { applinks: { details: [{ appIDs: [`${TEAM}.tw.iamreal.app.test`], components: [{ "/": "*" }] }] } });
   });
 
   for (const path of ["/.well-known/assetlinks.json", "/.well-known/apple-app-site-association"]) {
@@ -211,6 +208,69 @@ describe("the page for a phone without the app", () => {
   });
 });
 
+describe("the production site's app domain", () => {
+  const HOST = "app.iamreal.tw";
+  const PRODUCTION = `https://${HOST}`;
+  const lines = block("app-domain.md", "正式網站");
+  const links = lines.flatMap((l) => [...l.matchAll(/\[\s*([^\]]*?)\s*\]\((https:\/\/[^)\s]+)\)/g)].map((m) => ({ words: m[1]!, href: m[2]! })));
+  before(async () => {
+    // As wrangler.jsonc gives the production environment (the check of a deploy build, below, holds it to this).
+    await worker.setSettings({ PROOF_LOG_KIND: "production", PROOF_LOG_OBJECT_NAME: "proof-log-app-domain", APP_DOMAIN: configuredAppDomains().production!.appDomain });
+  });
+  after(async () => {
+    await worker.setSettings({ TEST_PROOF_LOG_CLEARED_ON: clearedOn });
+  });
+
+  test("the two files name the production app, with both of its signing keys, and no other app", async () => {
+    const android = await get(`${PRODUCTION}/.well-known/assetlinks.json`);
+    assert.equal(android.status, 200);
+    assert.deepEqual(await android.json(), [
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: { namespace: "android_app", package_name: "tw.iamreal.app", sha256_cert_fingerprints: PRODUCTION_APP_KEYS },
+      },
+    ]);
+    const apple = await get(`${PRODUCTION}/.well-known/apple-app-site-association`);
+    assert.equal(apple.status, 200);
+    assert.deepEqual(await apple.json(), { applinks: { details: [{ appIDs: [`${TEAM}.tw.iamreal.app`], components: [{ "/": "*" }] }] } });
+    // The files are for whoever fetches them: no noindex header, which only a test log's site sends with everything.
+    assert.deepEqual(ownHeaders(apple), { "content-type": "application/json", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" });
+  });
+
+  for (const path of ["/", "/anything", "/p/7K2Q9FM4XD", "/api/v1/config"]) {
+    test(`${path}: the production page of app-domain.md, word for word, 200, with no mark of a test log`, async () => {
+      const res = await get(`${PRODUCTION}${path}`);
+      assert.equal(res.status, 200);
+      const page = await res.text();
+      wantLines(page, copyLines(lines));
+      assert.equal(squash(visibleText(page)), squash(copyLines(lines).join("")));
+      assert.ok(!page.includes("測試"), "nothing of the test site");
+    });
+  }
+
+  test("the title is its first line; its links are the copy file's, in order: the two stores as buttons, and back to the production site", async () => {
+    const page = await (await get(`${PRODUCTION}/`)).text();
+    assert.match(page, new RegExp(`<title>${lines[0]}｜島民證明</title>`));
+    assert.match(page, new RegExp(`<h1 class="title">${lines[0]}</h1>`));
+    assert.ok(page.includes('<meta name="robots" content="noindex">'));
+    assert.doesNotMatch(page, /<\s*script/i, "no script");
+    assert.deepEqual(links, [
+      { words: "在 App Store 下載", href: "https://apps.apple.com/app/id6837606453" },
+      { words: "在 Google Play 下載", href: "https://play.google.com/store/apps/details?id=tw.iamreal.app" },
+      { words: "回到 iamreal.tw", href: "https://iamreal.tw/" },
+    ]);
+    const onPage = [...page.matchAll(/<a\s([^>]*)>([^<]*)<\/a>/g)].map((m) => ({ attrs: m[1]!, words: m[2]! }));
+    assert.deepEqual(onPage.map((a) => ({ words: a.words, href: /href="([^"]*)"/.exec(a.attrs)![1] })), links);
+    assert.deepEqual(onPage.map((a) => /class="([^"]*)"/.exec(a.attrs)?.[1] ?? null), ["button", "button", null]);
+  });
+
+  test("the production site itself has neither file", async () => {
+    const res = await get("https://iamreal.tw/.well-known/assetlinks.json");
+    assert.equal(res.status, 404);
+    await res.body?.cancel();
+  });
+});
+
 describe("the app domain's setting, as the Worker reads it", () => {
   test("a setting that is not right: the app domain answers 500, the test site goes on", async () => {
     await worker.setSettings({ TEST_PROOF_LOG_CLEARED_ON: clearedOn, APP_DOMAIN: { host: APP_HOST, apple_team_id: TEAM, apps: [{ id: "tw.iamreal.app", android_sha256: ["22:d5"] }] } });
@@ -246,44 +306,53 @@ describe("the app domain's setting, as the Worker reads it", () => {
 describe("the check of a deploy build", () => {
   const good = configuredAppDomains();
 
-  test("wrangler.jsonc gives the test app domain to both apps and leaves the production app domain unset", () => {
+  type Domain = { host: string; apple_team_id: string; apps: { id: string; android_sha256: string[] }[] };
+
+  test("wrangler.jsonc gives the test site's app domain to the test app and the production site's to the production app", () => {
     assert.deepEqual(Object.keys(good).sort(), ["production", "test"]);
     assert.equal(good.test!.kind, "test");
-    assert.deepEqual(good.production, { kind: "production", appDomain: undefined });
+    assert.equal(good.production!.kind, "production");
+    assert.deepEqual(good.test!.appDomain, { host: APP_HOST, apple_team_id: TEAM, apps: [{ id: "tw.iamreal.app.test", android_sha256: [] }] });
+    assert.deepEqual(good.production!.appDomain, { host: "app.iamreal.tw", apple_team_id: TEAM, apps: [{ id: "tw.iamreal.app", android_sha256: PRODUCTION_APP_KEYS }] });
     checkAppDomains(good);
   });
 
-  const testEnv = good.test!;
-  const domain = testEnv.appDomain as { host: string; apple_team_id: string; apps: { id: string; android_sha256: string[] }[] };
-  const withDomain = (appDomain: unknown): Record<string, ConfiguredAppDomain> => ({ test: { kind: "test", appDomain } });
+  // The cases below alter the production environment's domain, whose app has signing keys, and the test environment's.
+  const domain = good.production!.appDomain as Domain;
+  const testDomain = good.test!.appDomain as Domain;
+  const withDomain = (appDomain: unknown): Record<string, ConfiguredAppDomain> => ({ production: { kind: "production", appDomain } });
   const withApps = (apps: unknown): Record<string, ConfiguredAppDomain> => withDomain({ ...domain, apps });
+  const withTestApps = (apps: unknown): Record<string, ConfiguredAppDomain> => ({ test: { kind: "test", appDomain: { ...testDomain, apps } } });
   const production = domain.apps.find((a) => a.id === "tw.iamreal.app")!;
-  const testApp = domain.apps.find((a) => a.id === "tw.iamreal.app.test")!;
+  const testApp = testDomain.apps.find((a) => a.id === "tw.iamreal.app.test")!;
 
   const bad: [string, Record<string, ConfiguredAppDomain>][] = [
     ["no app domain", withDomain(undefined)],
-    ["an app domain that is not an object", withDomain("test-app.iamreal.tw")],
-    ["another host", withDomain({ ...domain, host: "app.iamreal.tw" })],
-    ["a host with a path", withDomain({ ...domain, host: "test-app.iamreal.tw/" })],
+    ["an app domain that is not an object", withDomain("app.iamreal.tw")],
+    ["the test site's host on the production environment", withDomain({ ...domain, host: "test-app.iamreal.tw" })],
+    ["the production site's host on the test environment", { test: { kind: "test", appDomain: { ...testDomain, host: "app.iamreal.tw" } } }],
+    ["a host with a path", withDomain({ ...domain, host: "app.iamreal.tw/" })],
     ["no team ID", withDomain({ host: domain.host, apps: domain.apps })],
     ["a team ID in lowercase", withDomain({ ...domain, apple_team_id: "z59t4s2753" })],
     ["a team ID one character short", withDomain({ ...domain, apple_team_id: "Z59T4S275" })],
-    ["one app fewer: no test app", withApps([production])],
-    ["one app fewer: no production app", withApps([testApp])],
-    ["one app more: the development build", withApps([production, testApp, { id: "tw.iamreal.app.dev", android_sha256: [] }])],
-    ["the same app twice", withApps([production, production, testApp])],
-    ["another app in place of the test app", withApps([production, { ...testApp, id: "tw.iamreal.app.tests" }])],
-    ["a fingerprint in lowercase", withApps([{ ...production, android_sha256: [production.android_sha256[0]!.toLowerCase()] }, testApp])],
-    ["a fingerprint without the colons", withApps([{ ...production, android_sha256: [production.android_sha256[0]!.replaceAll(":", "")] }, testApp])],
-    ["a fingerprint a byte short", withApps([{ ...production, android_sha256: [production.android_sha256[0]!.slice(3)] }, testApp])],
-    ["a SHA-1 fingerprint", withApps([{ ...production, android_sha256: ["14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42"] }, testApp])],
-    ["the same fingerprint twice", withApps([{ ...production, android_sha256: [production.android_sha256[0]!, production.android_sha256[0]!] }, testApp])],
-    ["the production app with no fingerprint", withApps([{ ...production, android_sha256: [] }, testApp])],
-    ["the test app with a fingerprint before it is in Play Console (#479)", withApps([production, { ...testApp, android_sha256: [production.android_sha256[0]!] }])],
-    ["fingerprints that are not a list", withApps([{ ...production, android_sha256: production.android_sha256[0] }, testApp])],
-    ["an app with another key", withApps([{ ...production, sha256: production.android_sha256 }, testApp])],
+    ["no app", withApps([])],
+    ["the test app on the production site's app domain, with the production app", withApps([production, testApp])],
+    ["the test app in place of the production app", withApps([testApp])],
+    ["the production app on the test site's app domain, with the test app", withTestApps([production, testApp])],
+    ["the production app in place of the test app", withTestApps([production])],
+    ["one app more: the development build", withApps([production, { id: "tw.iamreal.app.dev", android_sha256: [] }])],
+    ["the same app twice", withApps([production, production])],
+    ["another app in place of the test app", withTestApps([{ ...testApp, id: "tw.iamreal.app.tests" }])],
+    ["a fingerprint in lowercase", withApps([{ ...production, android_sha256: [production.android_sha256[0]!.toLowerCase()] }])],
+    ["a fingerprint without the colons", withApps([{ ...production, android_sha256: [production.android_sha256[0]!.replaceAll(":", "")] }])],
+    ["a fingerprint a byte short", withApps([{ ...production, android_sha256: [production.android_sha256[0]!.slice(3)] }])],
+    ["a SHA-1 fingerprint", withApps([{ ...production, android_sha256: ["14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42"] }])],
+    ["the same fingerprint twice", withApps([{ ...production, android_sha256: [production.android_sha256[0]!, production.android_sha256[0]!] }])],
+    ["the production app with no fingerprint", withApps([{ ...production, android_sha256: [] }])],
+    ["the test app with a fingerprint while it is on the list of apps without one", withTestApps([{ ...testApp, android_sha256: [production.android_sha256[0]!] }])],
+    ["fingerprints that are not a list", withApps([{ ...production, android_sha256: production.android_sha256[0] }])],
+    ["an app with another key", withApps([{ ...production, sha256: production.android_sha256 }])],
     ["another key on the app domain", withDomain({ ...domain, ios: true })],
-    ["an app domain on a production log's environment", { production: { kind: "production", appDomain: domain } }],
   ];
   for (const [what, configured] of bad) {
     test(`does not pass: ${what}`, () => {
@@ -291,11 +360,9 @@ describe("the check of a deploy build", () => {
     });
   }
 
-  test("a production log's environment with no app domain passes, until launch day (ADR-0036)", () => {
-    checkAppDomains({ production: { kind: "production", appDomain: undefined } });
-  });
 });
 
 test("app-domain.md has the one section the page is made from", () => {
   assert.match(copySection("app-domain.md", "測試網站"), /test-app\.iamreal\.tw/);
+  assert.match(copySection("app-domain.md", "正式網站"), /`app\.iamreal\.tw`/);
 });

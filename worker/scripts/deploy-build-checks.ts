@@ -10,8 +10,8 @@
 // time a round of the CRL mirror counts on (`checkCpuLimit`), and has
 // Cloudflare send the files of site/ itself, with the headers of the
 // environment's kind of proof log (`checkSiteFiles`), and a test log's
-// site has a date to say it was last cleared on (`checkClearedOn`), and the
-// test site's app domain opens the apps that connect to it and no other
+// site has a date to say it was last cleared on (`checkClearedOn`), and
+// each site's app domain opens the app that connects to it and no other
 // (`checkAppDomains`), and the admin's domain is the one site/_headers names
 // (`checkAdmins`), and the mail of new feedback goes to the one address its
 // setting names, from a subdomain (`checkFeedbackNotices`).
@@ -162,8 +162,9 @@ export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAM
  *     and 15): its own history on GitHub, and the privacy policies of
  *     Cloudflare, Apple and Google. Links only.
  *   - The page of the app domain for a phone without the app
- *     (design/copy/app-domain.md): the store's test (src/pages/no-app.ts)
- *     and the site's home page or the same card face, in the site's own
+ *     (design/copy/app-domain.md): on the test site the store's test
+ *     (src/pages/no-app.ts), on the production site the two store pages a
+ *     card face page links to too, and the site's home page or the same card face, in the site's own
  *     domain. A card face page links to the same face on the app domain.
  *     Links only.
  *   - /developers and /llms.txt (design/copy/developers.md): the developer
@@ -476,19 +477,18 @@ export function configuredAppDomains(): Record<string, ConfiguredAppDomain> {
 /**
  * The app domain of each kind of proof log's site, and the apps it opens
  * (ADR-0036, "app 網域跟著連的網站"): the apps that connect to that site, and
- * never the development build. Before launch the production app connects
- * to the test site, so the test site's opens both; the production log's
- * site has none until launch day, when the production app moves to it
- * (README.md, "app 網域", 上線那天).
+ * never the development build. The production app connects to the
+ * production site and the test app to the test site, so each site's app
+ * domain opens its one app (README.md, "app 網域").
  */
-export const APP_DOMAINS: Readonly<Record<"production" | "test", { readonly host: string; readonly apps: readonly string[] } | null>> = {
-  production: null,
-  test: { host: "test-app.iamreal.tw", apps: ["tw.iamreal.app", "tw.iamreal.app.test"] },
+export const APP_DOMAINS: Readonly<Record<"production" | "test", { readonly host: string; readonly apps: readonly string[] }>> = {
+  production: { host: "app.iamreal.tw", apps: ["tw.iamreal.app"] },
+  test: { host: "test-app.iamreal.tw", apps: ["tw.iamreal.app.test"] },
 };
 
 /**
- * The apps not on Google Play yet, which have no signing key to list: the
- * test app until it is made in Play Console (#479). An app here must have no
+ * The apps whose signing key on Google Play is not written here yet: the
+ * test app's. An app here must have no
  * fingerprint, and every other app at least one; taking it off this list is
  * the same change as writing its fingerprint into wrangler.jsonc.
  */
@@ -496,7 +496,7 @@ export const APPS_NOT_ON_GOOGLE_PLAY_YET: readonly string[] = ["tw.iamreal.app.t
 
 /**
  * In every environment the app domain is the one of its kind of proof log
- * (`APP_DOMAINS`), or none where that kind has none; its setting has the form
+ * (`APP_DOMAINS`); its setting has the form
  * the Worker reads (src/app-domain-setting.ts, `appDomainProblem`): a team ID,
  * fingerprints written as Play Console writes them, each once; and it opens
  * exactly the apps of that site, each once, each with a signing key unless it
@@ -509,10 +509,6 @@ export function checkAppDomains(configured: Readonly<Record<string, ConfiguredAp
   for (const [env, { kind, appDomain }] of Object.entries(configured)) {
     assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
     const want = APP_DOMAINS[kind];
-    if (want === null) {
-      assert.equal(appDomain, undefined, `the ${env} environment, of a ${kind} log, has no app domain yet`);
-      continue;
-    }
     assert.equal(appDomainProblem(appDomain), null, `APP_DOMAIN of the ${env} environment has the form src/app-domain.ts reads`);
     const d = appDomain as AppDomain;
     assert.equal(d.host, want.host, `the app domain of the ${env} environment is ${want.host}`);
@@ -829,7 +825,7 @@ export function checkProofPages(pages: Readonly<Record<string, ConfiguredProofPa
     assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
     assert.ok(clearedOn === undefined || typeof clearedOn === "string", `TEST_PROOF_LOG_CLEARED_ON of the ${env} environment is text`);
     try {
-      checkProofPage(page, kind, clearedOn ?? null, APP_DOMAINS[kind]?.host ?? null);
+      checkProofPage(page, kind, clearedOn ?? null, APP_DOMAINS[kind].host);
     } catch (e) {
       throw new assert.AssertionError({ message: `the ${env} environment: ${(e as Error).message}` });
     }

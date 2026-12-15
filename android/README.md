@@ -17,7 +17,7 @@
 
 過卡的提醒和設定頁（[#297](https://github.com/iamreal-tw/iamreal/issues/297)，[過卡提醒](docs/reminder.md#過卡提醒)）：提醒從主畫面打開（[#742](https://github.com/iamreal-tw/iamreal/issues/742)），設定裡沒有它，由手機自己排本機通知；「設定」在主畫面的頁首，過卡的畫面上沒有「設定」。字來自 `design/copy/app.json` 和 `card-proof.json`。
 
-除了啟動畫面，每個畫面最上面都有「測試網站」的標示（`design/copy/app.md`「測試網站的標示」，[#638](https://github.com/iamreal-tw/iamreal/issues/638)），樣式和 iOS app 的標示相同。
+連測試網站的 build（測試 app、開發用 build），除了啟動畫面，每個畫面最上面都有「測試網站」的標示（`design/copy/app.md`「測試網站的標示」，[#638](https://github.com/iamreal-tw/iamreal/issues/638)），樣式和 iOS app 的標示相同。
 
 過卡被打斷時（[#171](https://github.com/iamreal-tw/iamreal/issues/171)），句子都在 `design/copy/card-proof.md` 各步的「app」，哪一個原因說哪一句在 `ui/Messages.kt`：
 

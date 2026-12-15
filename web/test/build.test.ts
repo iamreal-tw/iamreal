@@ -90,7 +90,8 @@ function realCardOnly(code: string, mode: string, fileOrigins: readonly string[]
 
 test("a production build holds nothing of the tests, and signs the public proof log's scope string", async () => {
   const code = await codeOf("production");
-  realCardOnly(code, "production", ["https://data.iamreal.tw", "https://keys.iamreal.tw"]);
+  realCardOnly(code, "production", ["https://data.iamreal.tw", "https://keys.iamreal.tw"], "https://app.iamreal.tw/");
+  assert.ok(!code.includes("test-app.iamreal.tw"), "not the test site's app domain");
   assert.ok(code.includes("iamreal:public:0_______________"), "the public proof log's scope string");
   // The test log's second platform is not in it (src/presentations/test-example.ts).
   assert.ok(!code.includes("Example (no real service)"), "the production build has test-example's definition");
@@ -198,9 +199,12 @@ test("the test site's target uses the test data and proving key domains and link
   assert.equal(`${site.SITE_DOMAIN}/${cardPath("7K2Q9FM4XD")}`, written);
   const production = await import("../src/target.ts");
   assert.deepEqual([site.SITE_DOMAIN, production.SITE_DOMAIN, local.SITE_DOMAIN], ["test.iamreal.tw", "iamreal.tw", "iamreal.tw"]);
-  // The app domain (ADR-0036): the test site's, as design/copy/app-domain.md names it, with no path; none before the
-  // production site has one (app.iamreal.tw, at launch), and none on this computer's server, which no app connects to.
-  const appDomain = /\n## 測試網站（`([a-z.-]+)`）/.exec(readFileSync(join(web, "..", "design", "copy", "app-domain.md"), "utf8"))?.[1];
+  // The app domain (ADR-0036): each site's, as design/copy/app-domain.md names it, with no path; none on this computer's
+  // server, which no app connects to.
+  const appDomains = readFileSync(join(web, "..", "design", "copy", "app-domain.md"), "utf8");
+  const appDomain = /\n## 測試網站（`([a-z.-]+)`）/.exec(appDomains)?.[1];
+  const productionAppDomain = /\n## 正式網站（`([a-z.-]+)`）/.exec(appDomains)?.[1];
   assert.equal(appDomain, "test-app.iamreal.tw");
-  assert.deepEqual([site.APP_LINK, production.APP_LINK, local.APP_LINK], [`https://${appDomain}/`, null, null]);
+  assert.equal(productionAppDomain, "app.iamreal.tw");
+  assert.deepEqual([site.APP_LINK, production.APP_LINK, local.APP_LINK], [`https://${appDomain}/`, `https://${productionAppDomain}/`, null]);
 });
