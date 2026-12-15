@@ -37,6 +37,7 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   const chosen = () => page.eval('document.querySelector("[name=appearance]:checked").value');
   const choices = () => page.eval<string[]>(`[...document.querySelectorAll(".appearance-result")].map(label => label.textContent)`);
   const [passes, fails] = block("studio.md", "組合的對比");
+  const withoutRatio = (result: string) => result.replace(/\d+\.\d{2}(?=:1)/, "N");
   const shown = () => page.eval(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     return card.matches(".ink-dark") ? "ink" : card.querySelector(".shade-deep") ? "deep"
@@ -52,8 +53,8 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   assert.equal(await chosen(), "ink");
   const initialResults = await choices();
   assert.equal(initialResults.length, 5);
-  assert.ok(initialResults.every(result => /^最低對比 \d+\.\d{2}:1 · (通過|未通過)$/.test(result)));
-  assert.ok(initialResults.at(-1)?.endsWith(passes!.split(" · ")[1]!));
+  assert.ok(initialResults.every(result => [passes, fails].includes(withoutRatio(result))));
+  assert.equal(withoutRatio(initialResults[4]!), passes);
   await page.waitFor(`[...document.querySelectorAll(".appearance-short img")].filter(img => img.complete && img.naturalWidth > 0).length === 5`, "five thumbnails of the uploaded work");
   for (const value of ["none", "light", "standard", "deep", "ink"]) {
     await move('.appearance-option:has(input[value="' + value + '"])');
@@ -216,7 +217,7 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await page.click('[data-jump="short"][data-block="account"]');
   assert.ok((await page.text("#work-contrast")).includes(copy[8]!));
   assert.ok(!await ctx.visible("[data-apply]"));
-  assert.ok((await choices()).every(result => result.endsWith(fails!.split(" · ")[1]!)));
+  assert.deepEqual((await choices()).map(withoutRatio), Array(5).fill(fails));
   await shots("no-solution");
   await select("deep");
   await waitForWorkSave(page, previous + 1, "save even with no passing combination");

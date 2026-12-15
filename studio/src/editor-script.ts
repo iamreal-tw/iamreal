@@ -637,23 +637,20 @@ if (document.querySelector("#work-editor")) {
   }
   // Finish a pending save before either navigation, without leaving on failure.
   async function leave(event) {
-    if (replacing) { event.preventDefault(); return; }
+    const target = event.currentTarget;
+    if (replacing || (target === submit && canvas?.pictureIsUncertain())) {
+      event.preventDefault();
+      return;
+    }
     if (edit === savedEdit) return;
     event.preventDefault();
     if (!error.hidden) { retry.focus(); return; }
-    const target = event.currentTarget;
     if (!await flush() || replacing) return;
     if (target === submit) submit.requestSubmit();
     else location.assign(target.href);
   }
   for (const link of document.querySelectorAll("[data-back], [data-leave]")) link.addEventListener("click", leave);
-  if (!confirmation) submit.addEventListener("submit", event => {
-    if (canvas?.pictureIsUncertain()) {
-      event.preventDefault();
-      return;
-    }
-    void leave(event);
-  });
+  if (!confirmation) submit.addEventListener("submit", leave);
   if (edit !== savedEdit) {
     retry.hidden = false;
     canvas?.showCheck(true);
