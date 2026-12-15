@@ -2,11 +2,12 @@
 // page is written on the server with the shared components (work-editor.tsx);
 // trial.js fills it in the browser and sends nothing.
 import type { ReactNode } from "react";
-import { CHECK_ACCOUNTS, checkWords } from "../../worker/src/face-check.ts";
+import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, checkWords } from "../../worker/src/face-check.ts";
 import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { html } from "../../worker/src/pages/html.ts";
 import { proofCard } from "../../worker/src/pages/proof-card.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
+import { BLOCKS } from "./contrast.ts";
 import { page } from "./pages.ts";
 import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
@@ -62,10 +63,26 @@ function Cards() {
           return <div key={appearance} className="appearance-option">
             <div aria-hidden="true">{raw(markedPreview(proofCard(checkWords(short), { face, picturePath: "" }), "live-card"))}</div>
             <Choice name="appearance" value={appearance} checked={appearance === TRIAL_APPEARANCE}><span className="appearance-name">{name}</span></Choice>
+            <span className="appearance-result note"></span>
           </div>;
         })}
       </div>
     </fieldset>
+    <div id="contrast" className="note">
+      <p role="status"></p>
+      <details hidden>
+        <summary></summary>
+        <table>
+          <caption>{`各區最低對比（門檻 ${CONTRAST_LEAST}:1）`}</caption>
+          <thead><tr><th scope="col">區域</th><th scope="col">短帳號</th><th scope="col">30 個字元</th></tr></thead>
+          <tbody>{WORD_BLOCKS.map(block => <tr key={block}>
+            <th scope="row">{BLOCKS[block]}</th>
+            {CHECK_ACCOUNTS.map(account => <td key={account} data-account={account} data-block={block}></td>)}
+          </tr>)}</tbody>
+        </table>
+      </details>
+      <p>{`試作和投稿都用 @${short} 和 @${long} 檢查對比。`}</p>
+    </div>
   </template>;
 }
 
@@ -74,7 +91,7 @@ function Trial() {
     <aside>
       <p>試作的圖檔、轉檔結果、自訂帳號和設定只在這個瀏覽器中使用，不會傳送到伺服器。</p>
       <p><strong>離開試作頁後不會留下草稿。</strong></p>
-      <p>試作只供預覽，不檢查文字對比，也不會用掉上傳次數。</p>
+      <p>試作不會用掉上傳次數。</p>
       <p>投稿前，請先完成 Threads 帳號確認。要投稿，請另行上傳圖檔。</p>
       <div id="return">
         <a id="login" href="/login#trial-entry">返回</a>
