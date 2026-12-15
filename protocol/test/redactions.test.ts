@@ -26,10 +26,10 @@ function replay(log: RedactionLog, lists: PublishedAccount[][]) {
 
 test("a redacted refresh replaces both commitments and withdrawal preserves the latest", async () => {
   const log = new RedactionLog(lines(pair.redactions));
-  assert.equal(await log.prefixHash(2), pair.redactions_hash);
+  assert.equal(log.prefixHash(2), pair.redactions_hash);
   assert.deepEqual(replay(log, pair.redacted_lists), pair.redacted_slots);
-  const restored = new RedactionLog(lines([...pair.redactions, ...pair.restorations]));
-  assert.equal(await restored.prefixHash(2), pair.redactions_hash);
+  const restored = new RedactionLog(lines([...pair.redactions, ...pair.restorations]), [2]);
+  assert.equal(restored.prefixHash(2), pair.redactions_hash);
   const slots = replay(restored, pair.full_lists);
   assert.deepEqual(slots[1], pair.restored_refresh_slot);
   assert.deepEqual(slots[2], pair.restored_withdraw_slot);
@@ -63,13 +63,13 @@ for (const c of v.slot_cases) {
   });
 }
 
-test("a tail line waits for its record, a fixed line must already have a published record", async () => {
+test("a tail line waits for its record, a fixed line must already have a published record", () => {
   const c = v.publication;
-  const log = new RedactionLog(lines(c.lines));
+  const log = new RedactionLog(lines(c.lines), c.snapshots.map((s: { redactions: number }) => s.redactions));
   for (const s of c.snapshots) {
-    const checked = log.checkPublication(s.count, s.redactions, s.redactions_hash);
-    if (s.code) await assert.rejects(checked, /^Error: redactions$/);
-    else assert.equal(await checked, s.pending_redactions);
+    const checked = () => log.checkPublication(s.count, s.redactions, s.redactions_hash);
+    if (s.code) assert.throws(checked, /^Error: redactions$/);
+    else assert.equal(checked(), s.pending_redactions);
   }
 });
 
@@ -105,8 +105,56 @@ for (const c of v.publication_prefixes) {
 }
 
 
-test("the redaction log checks the exact bytes of each history line", () => {
-  for (const text of v.invalid_history_text) assert.throws(() => new RedactionLog(text), /^Error: redactions$/);
+test("the redaction log checks the exact bytes of each history line", async () => {
+  for (const text of v.invalid_history_text) {
+    assert.throws(() => new RedactionLog(text), /^Error: redactions$/);
+    await assert.rejects(RedactionLog.read([...text]), /^Error: redactions$/);
+  }
+});
+
+const full = lines([...pair.redactions, ...pair.restorations]);
+
+test("read in pieces, the history is the same as read whole", async () => {
+  const whole = new RedactionLog(full, [0, 1, 2, 3]);
+  for (const step of [1, 7, 100, full.length]) {
+    const pieces = Array.from({ length: Math.ceil(full.length / step) }, (_, i) => full.slice(i * step, (i + 1) * step));
+    const read = await RedactionLog.read((async function* () { yield* pieces; })(), [0, 1, 2, 3]);
+    assert.equal(read.count, whole.count);
+    for (const count of [0, 1, 2, 3, whole.count]) assert.equal(read.prefixHash(count), whole.prefixHash(count));
+    assert.deepEqual([...read.accounts()], [...whole.accounts()]);
+  }
+  assert.equal(whole.prefixHash(2), pair.redactions_hash);
+  assert.equal(whole.prefixHash(0), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+});
+
+test("a history that does not end with a line is not one", async () => {
+  await assert.rejects(RedactionLog.read([full.slice(0, -1)]), /^Error: redactions$/);
+  assert.throws(() => new RedactionLog(full.slice(0, -1)), /^Error: redactions$/);
+  assert.equal(new RedactionLog("").count, 0);
+});
+
+test("the history knows its size, its last date and each line's account, and keeps no prefix hash it was not asked for", () => {
+  const log = new RedactionLog(full);
+  assert.equal(log.bytes, full.length);
+  assert.equal(log.lastDate, pair.restorations.at(-1).date);
+  assert.equal(new RedactionLog("").lastDate, "");
+  assert.deepEqual([...log.accounts()].map(({ seq, platform, action }) => `${action}:${seq}:${platform}`),
+    [...pair.redactions, ...pair.restorations].map((line: { seq: number; platform: string; action: string }) => `${line.action}:${line.seq}:${line.platform}`));
+  assert.throws(() => log.prefixHash(1), (error: Error) => error.message !== "redactions");
+  assert.throws(() => log.prefixHash(log.count + 1), /^Error: redactions$/);
+  assert.throws(() => log.prefixHash(-1), /^Error: redactions$/);
+});
+
+test("a line added is checked against the lines before it, as if it had been read with them", () => {
+  const head = lines(pair.redactions);
+  const log = new RedactionLog(head, [pair.redactions.length]);
+  const rest = [...pair.restorations].map(line => JSON.stringify(line));
+  assert.equal(log.hashAfter(pair.redactions.length, rest), new RedactionLog(full).prefixHash(pair.redactions.length + rest.length));
+  for (const line of rest) log.add(line);
+  assert.equal(log.prefixHash(log.count), new RedactionLog(full).prefixHash(log.count));
+  assert.equal(log.bytes, full.length);
+  // A second restore of the same account is out of order.
+  assert.throws(() => log.add(rest[0]!), /^Error: redactions$/);
 });
 
 test("a blocked platform still checks another platform's recorded kind", () => {

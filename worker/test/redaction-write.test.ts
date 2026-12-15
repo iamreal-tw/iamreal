@@ -61,3 +61,24 @@ test("the history budget reserves every promised LF-terminated action before acc
     assert.equal(fitsHistoryBudget(used, 101, job), false);
   }
 });
+
+test("a job appends its public lines once: a retry finds them written, and anything else written is refused", async () => {
+  const { appendJob, auditLine } = await import("../src/redaction-write.ts");
+  const { RedactionLog } = await import("iamreal-protocol/redactions.ts");
+  const before = JSON.stringify({ date: "2026-11-20", action: "redact", seq: 3, platform: "threads", reason: "law", kind: "first" }) + "\n";
+  const entries = [{ seq: 1, kind: "first" as const, commitment: "" }, { seq: 2, kind: "refresh" as const, commitment: "", deferred: true }];
+  const job = { action: "redact" as const, date: "2026-11-21", target: { scopeString: "test", scopedId: "", username: "alice", platform: "threads" }, entries, previousCount: 1, previousDigest: new RedactionLog(before).prefixHash(1) };
+  const written = auditLine(job, entries[0]!) + "\n";
+
+  const fresh = new RedactionLog(before, [1]);
+  assert.equal(appendJob(fresh, job), true);
+  assert.equal(fresh.prefixHash(2), new RedactionLog(before + written).prefixHash(2));
+  assert.equal(fresh.bytes, before.length + written.length);
+
+  assert.equal(appendJob(new RedactionLog(before + written, [1]), job), false);
+  assert.throws(() => appendJob(new RedactionLog(before + written.replace("first", "refresh"), [1]), job), /unexpected redaction history suffix/);
+  assert.throws(() => appendJob(new RedactionLog(before.replace("seq\":3", "seq\":4"), [1]), job), /prefix changed/);
+  assert.throws(() => appendJob(new RedactionLog(""), job), /prefix changed/);
+  // A job whose every record is still unpublished writes nothing now.
+  assert.equal(appendJob(new RedactionLog(before, [1]), { ...job, entries: [entries[1]!] }), false);
+});

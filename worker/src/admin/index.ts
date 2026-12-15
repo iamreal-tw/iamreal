@@ -678,7 +678,7 @@ async function redact(asked: Asked, step: "preview" | "confirm" | "restore"): Pr
 /** What a redaction waits on, which the form says (redactions-page.tsx, `Waiting`). */
 async function redactionWaiting(env: Env): Promise<Waiting> {
   const log = proofLogOf(env);
-  return { missing: await log.missingRedactionRecords(), unmatched: (await log.rebuildStatus())?.unmatchedFiles ?? [] };
+  return { missing: await log.missingRedactionRecords(), unmatched: (await log.rebuildStatus())?.unmatchedFiles ?? [], historyBytes: await log.redactionHistoryBytes() };
 }
 
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */

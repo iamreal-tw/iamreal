@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changeRedaction, redactionsPage } from "../src/admin/redactions.ts";
+import { HISTORY_BYTE_LIMIT } from "../src/redaction-write.ts";
 import { block, notOnPage, squash, visibleText, wantLines } from "./copy.ts";
 
 const frame = { host: "admin.example", section: "redactions", newFeedback: null, pendingFeedback: null, readAt: "2026-12-06T03:14:00.000Z", patrol: { enabled: false, pending: null }, cardProofs: "taken" } as const;
@@ -14,9 +15,11 @@ const line = (start: string) => copy.find(l => l.startsWith(start))!;
 const none = { missing: [], unmatched: [] };
 const PUBLIC_LOG = 'href="https://test-data.iamreal.tw/proof-log/redactions.jsonl"';
 
+const MIB = 1024 * 1024;
+
 test("the redaction form, confirmations, results and errors use the approved copy", async () => {
   const key = "proof-log/card-state/2026-11-21.jsonl";
-  const html = [await redactionsPage(frame, "test", { missing: [11, 15], unmatched: [{ key, date: "2026-11-21" }] })];
+  const html = [await redactionsPage(frame, "test", { missing: [11, 15], unmatched: [{ key, date: "2026-11-21" }], historyBytes: HISTORY_BYTE_LIMIT * 0.8 })];
   assert.ok(html[0]!.includes(key));
   assert.ok(!(await redactionsPage(frame, "test", none)).includes("重建後仍沒有對應指紋的日期檔"));
   async function check(result: Result, step: Step = "preview", fields: Record<string, string> = {}) {
@@ -33,7 +36,8 @@ test("the redaction form, confirmations, results and errors use the approved cop
   await check({}, "restore", { reason: "error" });
   await check({ published: 3, deferred: 2 }, "restore", { reason: "error", openings: JSON.stringify([{ seq: 7, history: 1, salt: "test" }]) });
   await check({}, "preview", { username: "" });
-  const values: Record<string, string> = { scoped_id: scopedId, seqs: "11、15", seq: "7", kind: "新宣告", history: "3", username: "alice", published: "3", deferred: "2", skipped: "4", total: "1", records_published: "1", records_pending: "0" };
+  const values: Record<string, string> = { scoped_id: scopedId, seqs: "11、15", seq: "7", kind: "新宣告", history: "3", username: "alice", published: "3", deferred: "2", skipped: "4", total: "1", records_published: "1", records_pending: "0",
+    percent: "80", used: (HISTORY_BYTE_LIMIT * 0.8 / MIB).toFixed(1), limit: String(HISTORY_BYTE_LIMIT / MIB) };
   const text = html.map(page => squash(visibleText(page)));
   for (const template of copy) {
     const expected = squash(template.replace(/\{(\w+)\}/g, (_, field: string) => values[field]!));
@@ -114,4 +118,15 @@ test("the result says how many lines are public now and how many wait, and links
   wantLines(response.body, ["已遮蔽帳號名稱。", "已寫入公開的遮蔽紀錄：1 筆。下一次公布時寫入：1 筆。", "查看公開的遮蔽紀錄", "回到遮蔽帳號名稱"]);
   assert.ok(response.body.includes(PUBLIC_LOG));
   assert.ok(response.body.includes('href="/admin/redactions"'));
+});
+
+test("the form warns the maintainer once the redaction history uses 75% of its limit, pending lines included", async () => {
+  const warning = line("遮蔽紀錄已達上限的");
+  const at = Math.ceil(HISTORY_BYTE_LIMIT * 0.75);
+  const shown = async (historyBytes: number) => squash(visibleText(await redactionsPage(frame, "test", { ...none, historyBytes })));
+  assert.ok(!(await shown(at - 1)).includes("遮蔽紀錄已達上限的"));
+  assert.ok((await shown(at)).includes(squash(warning.replace("{percent}", "75").replace("{used}", (at / MIB).toFixed(1)).replace("{limit}", String(HISTORY_BYTE_LIMIT / MIB)))));
+  assert.ok((await shown(HISTORY_BYTE_LIMIT)).includes("遮蔽紀錄已達上限的100%"));
+  // Both numbers are rounded down: just under the limit is not shown as the limit.
+  assert.ok((await shown(HISTORY_BYTE_LIMIT - 1)).includes(squash(`99%：${(HISTORY_BYTE_LIMIT / MIB - 0.1).toFixed(1)} MiB`)));
 });

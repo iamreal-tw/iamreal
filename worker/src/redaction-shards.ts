@@ -58,7 +58,7 @@ export const REDACTION_SHARDS_TABLE = `CREATE TABLE IF NOT EXISTS redaction_shar
  * `seq`; or null when this run did not see every file as one version, because it would have to read more than
  * `reads` of them or a file changed after it was listed. `directory` is the log directory's key prefix. What it read is kept either way.
  *
- * The history is append-only (`historyWithJob`), so the lines a summary counted are the first lines of `history`.
+ * The history is append-only (`appendJob`), so the lines a summary counted are the first lines of `history`.
  * Throws if a log file is missing or does not hold its records.
  */
 export async function prefixAccounts(
@@ -66,9 +66,10 @@ export async function prefixAccounts(
 ): Promise<Map<number, PrefixAccount[]> | null> {
   const named = new Set<string>();
   const lastNamed = new Map<number, number>();
-  for (const [i, { seq, platform }] of history.accounts.entries()) {
+  let lineNumber = 0;
+  for (const { seq, platform } of history.accounts()) {
     named.add(`${seq}:${platform}`);
-    lastNamed.set(fileOf(seq), i + 1);
+    lastNamed.set(fileOf(seq), ++lineNumber);
   }
   const listed = new Map<string, string>();
   let cursor: string | undefined;
