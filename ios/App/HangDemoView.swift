@@ -179,6 +179,9 @@ struct HangDemoView: View {
     }
 
     /// The app's own screen: this step's title, the link, the two buttons.
+    /// The buttons are the step's own, side by side (ButtonRow): as high,
+    /// as wide as each other, and drawn with the same look (ButtonLook),
+    /// their words a fixed size.
     private func own(_ state: HangState) -> some View {
         let copied = state.states["copied"] ?? 0
         return shot(.s0, state) {
@@ -188,23 +191,23 @@ struct HangDemoView: View {
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.soft.color)
-            HStack(spacing: 8) {
+            HStack(spacing: SideBySide.spacing) {
                 ZStack {
                     Text(demo.words.copy).opacity(1 - copied)
                     Text(demo.words.copied).opacity(copied)
                 }
-                .font(.system(size: 14, weight: .bold)).foregroundColor(Theme.bg.color).lineLimit(1)
+                .font(ButtonLook.words(scaled: false)).lineLimit(1)
                 .padding(.horizontal, 12)
-                .frame(height: 44)
-                .background(Theme.you.color)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .frame(maxWidth: .infinity)
+                .frame(height: Theme.buttonHeight.value)
+                .modifier(ButtonLook(main: true))
                 .modifier(box(.copy, state))
-                Text(demo.words.open).font(.system(size: 14, weight: .bold)).foregroundColor(Theme.ink.color)
+                Text(demo.words.open).font(ButtonLook.words(scaled: false))
                     .lineLimit(1).truncationMode(.tail)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.ink.color, lineWidth: 1.5))
+                    .frame(height: Theme.buttonHeight.value)
+                    .modifier(ButtonLook(main: false))
                     .modifier(box(.open, state))
             }
             VStack(alignment: .leading, spacing: 10) {

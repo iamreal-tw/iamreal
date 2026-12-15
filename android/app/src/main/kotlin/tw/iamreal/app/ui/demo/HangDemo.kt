@@ -58,7 +58,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import tw.iamreal.app.ui.Colours
 import tw.iamreal.app.ui.Copy
+import tw.iamreal.app.ui.SIDE_BY_SIDE_GAP
 import tw.iamreal.app.ui.Type
+import tw.iamreal.app.ui.buttonLook
+import tw.iamreal.app.ui.buttonWords
 
 // The demonstration of step 6 (design/copy/card-proof.md, "示範"; design/copy/hang.md, "五個示意畫面"): five
 // screens in a row, the app's own and four of Threads drawn by hand, and a picture of 4:5 that looks at a part of
@@ -310,21 +313,25 @@ private class Drawn(val player: HangDemoPlayer, val c: Copy) {
         }
     }
 
-    /** The first screen: the app's own step 6, with its words. */
+    /**
+     * The first screen: the app's own step 6, with its words. Its two buttons are the step's own, side by side ([SideBySide]):
+     * as high, as wide as each other, and drawn with the same look ([buttonLook], [buttonWords]), their words a fixed size.
+     */
     @Composable
     fun Own(words: HangDemoWords) = Shot("s0") {
         BasicText(words.title, Modifier.padding(top = 20.dp, bottom = 18.dp), style = style(25.dp, weight = Type.weightHeading, family = Type.display), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Line(words.link, style(14.dp, family = Type.mono), Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(8.dp)).padding(12.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val button = Modifier.weight(1f).height(52.dp)
-            Target("copy", button.background(Colours.you, RoundedCornerShape(Type.radius)), corner = Type.radius) {
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(SIDE_BY_SIDE_GAP)) {
+            val button = Modifier.weight(1f).height(Type.buttonHeight)
+            val size = with(LocalDensity.current) { Type.sizeBody.value.dp.toSp() }
+            Target("copy", button.buttonLook(primary = true), corner = Type.radius) {
                 // The button's words change where they are: one over the other.
-                val label = style(14.dp, Colours.bg, Type.weightHeading, align = TextAlign.Center)
-                Line(c.say("hang.copy"), label, Modifier.align(Alignment.Center).graphicsLayer { alpha = 1 - changed("copied") })
-                Line(c.say("done.copied"), label, Modifier.align(Alignment.Center).graphicsLayer { alpha = changed("copied") })
+                val label = buttonWords(primary = true, size)
+                Line(c.say("hang.copy"), label, Modifier.align(Alignment.Center).padding(horizontal = 16.dp).graphicsLayer { alpha = 1 - changed("copied") })
+                Line(c.say("done.copied"), label, Modifier.align(Alignment.Center).padding(horizontal = 16.dp).graphicsLayer { alpha = changed("copied") })
             }
-            Target("open", button.border(1.5.dp, ink, RoundedCornerShape(Type.radius)), corner = Type.radius) {
-                Line(words.openProfile, style(14.dp, weight = Type.weightHeading, align = TextAlign.Center), Modifier.align(Alignment.Center).padding(horizontal = 8.dp))
+            Target("open", button.buttonLook(primary = false), corner = Type.radius) {
+                Line(words.openProfile, buttonWords(primary = false, size), Modifier.align(Alignment.Center).padding(horizontal = 16.dp))
             }
         }
         Column(Modifier.padding(top = 34.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

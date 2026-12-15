@@ -2533,23 +2533,22 @@ body.hang .shot .pair {
   margin-top: 16px;
 }
 
+/* The page's own two buttons, side by side and as wide as each other. Each box holds a button with the buttons' classes
+   (hang.tsx, MAIN and SECOND), so its look is the page's; the box has no frame of its own, so a mark is as far outside a
+   framed button as outside the other. A press on them is the picture's, and they do not change under the pointer. */
 body.hang .shot .pair > span {
-  flex: 1;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 46px;
+  flex: 1 1 0;
+  min-width: 0;
   border-radius: var(--radius);
-  font-weight: 700;
+  pointer-events: none;
 }
 
-body.hang .shot .pair .main {
-  background: var(--you);
-  color: var(--bg);
-}
-
-body.hang .shot .pair .second {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+body.hang .shot .pair > span > span:first-child {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 body.hang .shot .swap {
