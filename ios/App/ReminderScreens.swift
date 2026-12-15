@@ -93,7 +93,7 @@ struct SettingsScreen: Equatable {
     var about: String
     var version: Row
     /// The rows under the version, each with what it opens: the feedback,
-    /// and the pages the browser opens (the questions, the privacy notice).
+    /// and the pages the browser opens (the questions, the terms, the privacy notice).
     var links: [Link]
 
     /// The rows of the island proof kept: the card proofs that change its
@@ -121,7 +121,7 @@ struct SettingsScreen: Equatable {
     }
 
     struct Link: Equatable {
-        enum Opens: Equatable { case feedback, faq, privacy }
+        enum Opens: Equatable { case feedback, faq, terms, privacy }
         var label: String
         var opens: Opens
     }
@@ -225,6 +225,7 @@ struct ReminderScreens {
             links: [
                 .init(label: appCopy("settings.feedback"), opens: .feedback),
                 .init(label: appCopy("settings.faq"), opens: .faq),
+                .init(label: appCopy("settings.terms"), opens: .terms),
                 .init(label: appCopy("settings.privacy"), opens: .privacy),
             ])
     }

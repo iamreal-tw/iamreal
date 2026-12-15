@@ -164,6 +164,7 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
             Centred(a.say("home.not_official"), Colours.mute)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
                 SitePage(a.say("settings.faq"), "home-faq") { outside.open("${m.site}/faq") }
+                SitePage(a.say("settings.terms"), "home-terms") { outside.open("${m.site}/terms") }
                 SitePage(a.say("settings.privacy"), "home-privacy") { outside.open("${m.site}/privacy") }
             }
         }

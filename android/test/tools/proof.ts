@@ -518,7 +518,7 @@ async function introduction(): Promise<void> {
   await check(picture.description === app("home.picture_told"), `the home screen's picture reads as its one sentence ("${picture.description.slice(0, 20)}…")`);
   await toTop();
   const s = await wholeScreen();
-  await shows(s, "the home screen", [say("common.service_name"), HOME_TITLE, app("home.lede"), HOME_GET, app("home.need"), say("before.why_physical"), say("before.how_to_get"), app("home.not_official"), app("settings.faq"), app("settings.privacy")]);
+  await shows(s, "the home screen", [say("common.service_name"), HOME_TITLE, app("home.lede"), HOME_GET, app("home.need"), say("before.why_physical"), say("before.how_to_get"), app("home.not_official"), app("settings.faq"), app("settings.terms"), app("settings.privacy")]);
   await check(!anyStep(s) && ![say("common.back"), say("common.next"), say("before.title"), say("before.duration")].some((x) => s.includes(x)), "the home screen has no step, no 上一步, no 下一步 and nothing of the old the home screen");
   await check(!s.includes(say("before.why_physical_card")) && !s.includes(say("before.find_office")), "the home screen: the two questions are closed");
   // The two questions, opened: the second has the two ways out of the app, for someone without a card yet.

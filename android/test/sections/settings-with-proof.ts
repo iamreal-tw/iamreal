@@ -19,7 +19,7 @@ export async function settingsWithProof(): Promise<void> {
     const s = await wholeScreen();
     await shows(s, "the settings", [
       app("test_site.mark"), app("settings.title"), app("settings.about"), app("settings.version"), app("settings.faq"),
-      app("settings.privacy"), app("settings.proof"), app("settings.switch_account"), app("settings.switch_account_now", { account: "@alice" }), app("settings.withdraw", { account: "@alice" }), app("settings.withdraw_means"), app("settings.forget"),
+      app("settings.terms"), app("settings.privacy"), app("settings.proof"), app("settings.switch_account"), app("settings.switch_account_now", { account: "@alice" }), app("settings.withdraw", { account: "@alice" }), app("settings.withdraw_means"), app("settings.forget"),
     ]);
     await check(!s.some((x) => x.includes("提醒") || x.includes(weeksAfter(today, 12)) || x.includes(NINE)), "the settings say nothing of the reminder");
     await check((await field("version")).text === "dev", `the settings show the build's version: ${(await field("version")).text}`);
@@ -27,6 +27,10 @@ export async function settingsWithProof(): Promise<void> {
   await press(app("settings.faq"));
   await sleep(2_000);
   await check((await onTop()).includes(`dat=http://${SITE}/faq`), "the settings: 常見問題 opens the site's /faq in the browser");
+  await emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await press(app("settings.terms"));
+  await sleep(2_000);
+  await check((await onTop()).includes(`dat=http://${SITE}/terms`), "the settings: 使用條款 opens the site's /terms in the browser");
   await emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await pressBar(app("settings.back"));
   await atHome("the home screen again, from the settings", 10_000);
