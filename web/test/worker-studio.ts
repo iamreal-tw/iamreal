@@ -2,7 +2,7 @@
 // scenario with: node --experimental-strip-types test/worker-studio.ts [account|editor|review]
 // A focused run gets its own directory and never replaces the full set
 // of screenshots under test-output/worker-studio/screens/.
-import { cpSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, readdirSync, truncateSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -1263,8 +1263,10 @@ if (process.argv[3] === "--legacy") {
   if (runEditor) {
     const screens = join(web, "test-output", suite, "screens");
     const accountScreens = scenario === "all" ? ["worker-studio-account-menu", "worker-studio-account-delete"] : [];
+    // File by file: since Node 26, cpSync throws when a target directory already exists, even with only new files to add.
     for (const child of [...editorScripts, ...accountScreens]) {
-      cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
+      const from = join(web, "test-output", child, "screens");
+      for (const file of readdirSync(from)) cpSync(join(from, file), join(screens, file), { force: false, errorOnExist: true });
     }
     if (scenario === "all") checkScreens("studio", screens);
   }
