@@ -75,18 +75,19 @@ export function PreviewAccountField({ count = "" }: { count?: string }) {
 }
 
 /** Inert until a source needs framing. The card and mark never enter the bitmap. */
-export function CropTemplate() {
+export function CropTemplate({ comment = false }: { comment?: boolean }) {
   const face = { name: "crop", ink: "light", art: html`` } as const;
-  return <template data-crop="">
+  return <template data-crop={comment ? "comment" : ""}>
     <dialog className="picture-crop" aria-labelledby="crop-title">
       <h2 id="crop-title">調整取景</h2>
-      <p id="crop-help">{`拖曳圖片或用方向鍵移動。框內的圖片會轉成 ${FACE_WIDTH}×${FACE_HEIGHT} 像素的 PNG。`}</p>
+      <p id="crop-help">{comment ? "拖曳圖片或用方向鍵移動。" : `拖曳圖片或用方向鍵移動。框內的圖片會轉成 ${FACE_WIDTH}×${FACE_HEIGHT} 像素的 PNG。`}</p>
       <div className="crop-stage">
         <canvas tabIndex={0} aria-labelledby="crop-title" aria-describedby="crop-help" />
         <div className="crop-frame" aria-hidden="true">
-          {raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), { face }), "live-card"))}
+          {comment ? raw(markedPreview(html``, "live-card")) : raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), { face }), "live-card"))}
         </div>
       </div>
+      {comment && <Marked classes="preview-comment-face" content={html`<img alt="留言小卡">`} />}
       <div className="tool-row">
         <label>縮放<input type="range" min="0" max="100" defaultValue="0" /></label>
         <Tool quiet data-crop-reset="">重設</Tool>
@@ -203,7 +204,7 @@ function SmallCardPreview({ work, at }: { work: Work; at: string }) {
     <Marked key={path} classes="preview-thumbnail" content={html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`} />;
   const comment = <>
     <p className="note">網頁的留言旁會顯示這種裁切後的小卡。</p>
-    <Marked classes="preview-comment-face" content={html`<img src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`} />
+    <Marked classes="preview-comment-face" content={html`<img data-crop-value="${work.crop ?? ""}" src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`} />
   </>;
   return <>
     <div data-preview-part="small" hidden>
@@ -214,7 +215,11 @@ function SmallCardPreview({ work, at }: { work: Work; at: string }) {
       </div>
       {work.listed ? comment : null}
     </div>
-    {work.listed ? null : <div data-preview-part="comment" hidden>{comment}</div>}
+    {work.listed ? null : <div data-preview-part="comment" hidden>
+      {comment}
+      <Tool quiet data-comment-crop="">調整取景</Tool>
+      <p className="note">上架後，留言小卡的取景不能再更改。</p>
+    </div>}
   </>;
 }
 
@@ -317,7 +322,12 @@ function Previews({ work, at, switchable, live, owner }: { work: Work; at: strin
           </div> : null}
         </div>
         <SmallCardPreview work={work} at={at} />
-      </> : each}
+      </> : <>{each}
+        {!switchable && <figure>
+          <Marked classes="review-comment" content={html`<img src="${at}/small.png?v=${work.revision}" alt="">`} />
+          <figcaption className="note">留言小卡</figcaption>
+        </figure>}
+      </>}
     </div>
     {!live || work.listed ? <p className="note">卡上的帳號、「第 N 張」和日期都是例子。</p> : null}
     {live && work.listed ? <p className="note">你輸入的帳號只用於預覽。</p> : null}
@@ -458,7 +468,9 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
             <form id="work-editor" method="post" action={`/works/${work.id}`} autoComplete="off">
               <input type="hidden" name="revision" value={work.revision} />
               <input type="hidden" name="step" value="canvas" />
+              <input type="hidden" name="crop" value={work.crop ?? ""} />
             </form>
+            <CropTemplate comment />
             <AppearanceChoices work={work} owner={owner} results={results} />
           </> : null}
           <section className="work-guidelines">

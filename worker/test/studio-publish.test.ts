@@ -75,6 +75,7 @@ test("checks each grant, edition, permitted fields, topics and actual PNG before
     { code: "sika" }, { sha256: digest(dark) }, { licence: "repository" }, { designer: "official" }, { name: "" },
     { categories: [] }, { categories: ["plants", "official"] },
     { categories: ["plants", "plants"] }, { categories: ["politics"] }, { ink: "dark", shade: "deep" },
+    { crop: "366-126-100" }, { crop: "0-231-100" }, { crop: "0-0-157" }, { crop: "00-0-100" },
     { picture: light }, { picture: dark.subarray(0, 20) }, { shade: true },
   ]) {
     assert.equal((await publish({ ...(await work()), ...change } as Publication)).came, "refused", Object.keys(change).join(","));
@@ -87,15 +88,16 @@ test("checks each grant, edition, permitted fields, topics and actual PNG before
 });
 
 test("one operation owns a fresh code, and no other work takes its PNG", async () => {
-  const asked = { ...(await work()), categories: ["plants", "animals"] };
+  const asked = { ...(await work()), crop: "0-0-150", categories: ["plants", "animals"] };
   const [a, b] = await Promise.all([publish(asked), publish(asked)]);
   assert.ok(a.came === "listed");
   assert.deepEqual(a, b);
   assert.equal(a.picture, faceKey(digest(asked.picture)));
   const file = await history();
   assert.equal(facesOfLines(file).length, 1);
+  assert.equal(facesOfLines(file)[0]?.crop, asked.crop);
   assert.ok(!file.includes(asked.operation) && !file.includes(asked.id) && !file.includes(terms));
-  for (const change of [{ revision: 1 }, { name: "山" }, { operation: id() }, { shade: "deep" }, { picture: light, ink: "dark" }, { categories: ["plants"] }, { id: id() }]) {
+  for (const change of [{ crop: "1-0-150" }, { revision: 1 }, { name: "山" }, { operation: id() }, { shade: "deep" }, { picture: light, ink: "dark" }, { categories: ["plants"] }, { id: id() }]) {
     assert.equal((await publish({ ...asked, ...change } as Publication)).came, "refused");
   }
   assert.equal(await history(), file);

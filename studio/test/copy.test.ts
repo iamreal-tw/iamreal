@@ -264,6 +264,7 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   }
   assert.equal((editor.match(/name="preview-context"/g) ?? []).length, 3);
   assert.ok(listed.includes('id="preview-zoom" type="checkbox"'));
+  for (const line of block(COPY, "留言小卡取景")) assert.ok(text.includes(shown([line])), line);
   const [picker, ...artwork] = small;
   const crop = artwork.pop();
   for (const line of [...controls, picker!, crop!]) assert.ok(text.includes(shown([line])), line);

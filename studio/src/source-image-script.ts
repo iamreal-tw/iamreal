@@ -350,23 +350,30 @@ async function pictureThumbnail(bitmap, orientation) {
 
 // Keep the original pixels separate from the display, including its dimmed
 // margins. Only the selected integer pixel rectangle is resampled for upload.
-async function framePicture(bitmap, orientation, width, height, action) {
-  const dialog = document.querySelector("template[data-crop]").content.firstElementChild.cloneNode(true);
+async function framePicture(bitmap, orientation, width, height, action, comment) {
+  const template = document.querySelector(comment ? 'template[data-crop="comment"]' : 'template[data-crop=""]');
+  const dialog = template.content.firstElementChild.cloneNode(true);
   const canvas = dialog.querySelector("canvas");
   const view = canvas.getContext("2d");
   const zoom = dialog.querySelector("input");
   const confirm = dialog.querySelector("[data-crop-confirm]");
   if (action) confirm.textContent = action;
   const maxScale = Math.min(width / sourceImage.minWidthPx, height / sourceImage.minHeightPx);
-  zoom.disabled = maxScale === 1;
+  const preview = dialog.querySelector(".preview-comment-face img");
+  if (comment) {
+    zoom.min = comment.min;
+    zoom.max = comment.max;
+    preview.src = bitmap.src;
+  } else zoom.disabled = maxScale === 1;
   const inset = ${CROP_INSET};
   const fraction = 1 - 2 * inset;
-  canvas.width = submission.widthPx;
-  canvas.height = submission.heightPx;
+  canvas.width = comment ? comment.width * 2 : submission.widthPx;
+  canvas.height = comment ? comment.height * 2 : submission.heightPx;
   let x, y, w, h;
   function move(left, top) {
-    x = Math.max(0, Math.min(width - w, left));
-    y = Math.max(0, Math.min(height - h, top));
+    x = Math.max(0, Math.min(Math.floor(width - w), comment ? Math.round(left) : left));
+    y = Math.max(0, Math.min(Math.floor(height - h), comment ? Math.round(top) : top));
+    if (comment) comment.show(preview, x, y, zoom.valueAsNumber);
     view.clearRect(0, 0, canvas.width, canvas.height);
     view.save();
     view.translate(canvas.width * inset, canvas.height * inset);
@@ -376,14 +383,18 @@ async function framePicture(bitmap, orientation, width, height, action) {
     view.restore();
   }
   function resize(cx, cy) {
-    const scale = maxScale - (maxScale - 1) * zoom.valueAsNumber / 100;
-    w = Math.round(sourceImage.minWidthPx * scale);
-    h = Math.round(sourceImage.minHeightPx * scale);
+    if (comment) [w, h] = comment.size(zoom.valueAsNumber);
+    else {
+      const scale = maxScale - (maxScale - 1) * zoom.valueAsNumber / 100;
+      w = Math.round(sourceImage.minWidthPx * scale);
+      h = Math.round(sourceImage.minHeightPx * scale);
+    }
     move(cx - w / 2, cy - h / 2);
   }
   function reset() {
-    zoom.value = "0";
-    resize(width / 2, height / 2);
+    zoom.value = comment ? "100" : "0";
+    if (comment) resize(comment.x + comment.width / 2, comment.y + comment.height / 2);
+    else resize(width / 2, height / 2);
   }
   zoom.oninput = () => resize(x + w / 2, y + h / 2);
   dialog.querySelector("[data-crop-reset]").onclick = reset;
@@ -409,13 +420,20 @@ async function framePicture(bitmap, orientation, width, height, action) {
   const cancel = () => dialog.close();
   dialog.querySelector("[data-crop-cancel]").onclick = cancel;
   confirm.onclick = () => dialog.close("apply");
-  reset();
+  if (comment) {
+    const [left, top, percent] = comment.position;
+    zoom.value = percent;
+    [w, h] = comment.size(percent);
+    move(left, top);
+  } else reset();
   document.body.append(dialog);
   addEventListener("pagehide", cancel);
   try {
     dialog.showModal();
     await new Promise(resolve => { dialog.onclose = resolve; });
     if (dialog.returnValue !== "apply") return null;
+    if (comment) return x === comment.x && y === comment.y && zoom.valueAsNumber === 100
+      ? "" : [x, y, zoom.value].join("-");
     const region = imageCanvas({ alpha: false });
     region.canvas.width = w;
     region.canvas.height = h;
