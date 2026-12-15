@@ -151,6 +151,7 @@ extension Screens {
             notOfficial: appCopy("home.not_official"),
             pages: [
                 Button(label: appCopy("settings.faq"), action: .openFAQ),
+                Button(label: appCopy("settings.terms"), action: .openTerms),
                 Button(label: appCopy("settings.privacy"), action: .openPrivacy),
             ])
         // Under the picture, closed: why the card, how to apply.

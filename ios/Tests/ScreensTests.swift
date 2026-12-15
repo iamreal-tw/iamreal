@@ -224,6 +224,7 @@ final class ScreensTests: XCTestCase {
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
             "島民證明不是 Threads 或政府發的認證。",
             "常見問題",
+            "使用條款",
             "隱私權說明",
         ])
         // The way on above the picture and the questions, which can be skipped (card-proof.md, step 1).

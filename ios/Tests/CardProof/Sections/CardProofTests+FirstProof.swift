@@ -115,6 +115,7 @@ extension CardProofTests {
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
             "島民證明不是 Threads 或政府發的認證。",
             "常見問題",
+            "使用條款",
             "隱私權說明",
         ])
         // The two ways to a card: the phone's map, and MOICA's page on applying. Nothing of the app goes with them.
@@ -122,9 +123,11 @@ extension CardProofTests {
         XCTAssertEqual(opened.last?.absoluteString.removingPercentEncoding, "https://maps.apple.com/?q=戶政事務所")
         try await press("內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）", in: model)
         XCTAssertEqual(opened.last?.absoluteString, "https://moica.nat.gov.tw/rac.html")
-        // The site's two pages at the end of the screen.
+        // The site's three pages at the end of the screen, in the order of its footer.
         model.perform(.openFAQ)
         XCTAssertEqual(opened.last?.path, "/faq")
+        model.perform(.openTerms)
+        XCTAssertEqual(opened.last?.path, "/terms")
         model.perform(.openPrivacy)
         XCTAssertEqual(opened.last?.path, "/privacy")
         XCTAssertEqual(model.screen.step, .home)

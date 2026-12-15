@@ -641,7 +641,7 @@ final class HomeTests: XCTestCase {
         guard case .intro(let intro) = screen.home else { return XCTFail("not the introduction") }
         XCTAssertEqual(intro.title, ["在 Threads 上", "證明你是台灣人"])
         XCTAssertEqual(intro.need, "需要自然人憑證的實體卡片和 PIN 碼")
-        XCTAssertEqual(intro.pages.map(\.action), [.openFAQ, .openPrivacy])
+        XCTAssertEqual(intro.pages.map(\.action), [.openFAQ, .openTerms, .openPrivacy])
         XCTAssertEqual(intro.picture.link, "iamreal.tw/p/7K2Q9FM4XD")
         XCTAssertEqual(screen.buttons.map(\.label), ["取得我的島民證明"])
         XCTAssertEqual(screen.buttons.first?.action, .start(.get))
@@ -713,7 +713,7 @@ final class HomeTests: XCTestCase {
     /// No island proof kept and the reminder on: its row is under the introduction; off, there is none, and nothing is asked.
     func testTheIntroductionHasTheReminderOnlyWhileItIsOn() {
         let on = screens.home(nil, state(reminder: HomeReminder(on: true, day: Day(2027, 2, 8))))
-        XCTAssertEqual(Array(on.texts.suffix(5)), ["提醒我更新", "2027-02-08", appCopy("home.not_official"), "常見問題", "隱私權說明"])
+        XCTAssertEqual(Array(on.texts.suffix(6)), ["提醒我更新", "2027-02-08", appCopy("home.not_official"), "常見問題", "使用條款", "隱私權說明"])
         for reminder in [HomeReminder(), HomeReminder(ask: true)] {
             let off = screens.home(nil, state(reminder: reminder))
             XCTAssertFalse(off.texts.contains("提醒我更新"))
