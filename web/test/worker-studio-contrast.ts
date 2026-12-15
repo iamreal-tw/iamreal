@@ -144,9 +144,14 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await shots("checking");
   assert.ok(!await ctx.visible("#work-contrast summary"));
   assert.ok(await page.eval('!!document.querySelector("#work-contrast summary[data-guideline-rules]")'), "a superseded response never replaces the last displayed check");
+  await page.click('.work-toolbar a[href="/guidelines"]');
+  await page.waitForFocus("#work-guidelines-drawer[open] button");
   await page.send("Fetch.continueRequest", { requestId: latest });
   await page.send("Fetch.disable");
   await waitForWorkSave(page, beforeApply + 2, "latest result");
+  assert.ok(await ctx.visible("#work-guidelines-drawer[open]"), "the save completes while reading the guidelines");
+  await page.click("#work-guidelines-drawer button");
+  await page.waitForFocus('.work-toolbar a[href="/guidelines"]');
 
   const other = await browser.newPage();
   await other.goto(url);

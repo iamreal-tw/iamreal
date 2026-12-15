@@ -247,6 +247,11 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const toolbar = /<header class="work-toolbar">([\s\S]*?)<\/header>/.exec(editor)![1]!;
   assert.ok(toolbar.includes(`data-failed="${failed}" data-pending="${pending}" data-saved="${saved}">${saved}</p>`));
   assert.match(toolbar, new RegExp(`id="work-save-retry" hidden="">${shown([retry!])}</button>`));
+  const [guidelines, closeGuidelines] = block(COPY, "畫布的規範抽屜");
+  assert.ok(toolbar.includes(`href="/guidelines">${shown([guidelines!])}</a>`));
+  const guidelinesDrawer = /<dialog id="work-guidelines-drawer"[\s\S]*?<\/dialog>/.exec(editor)?.[0];
+  assert.ok(guidelinesDrawer);
+  assert.ok(textOf(guidelinesDrawer).includes(shown([guidelines!, closeGuidelines!])));
   const words = block(COPY, "一件作品");
   const text = textOf(editor);
   for (const line of words) assert.ok(text.includes(shown([line])), line);
@@ -409,7 +414,7 @@ test("only pages with work forms load the local editor script; work pages have n
       ...(/id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []),
     ]);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
-    const shownPage = page.replace(/<template id="desk-guidelines">[\s\S]*?<\/template>/, "");
+    const shownPage = page.replace(/<template id="(?:desk-guidelines|work-guidelines-template)">[\s\S]*?<\/template>/g, "");
     assert.ok([...shownPage.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
       src === "/editor.js" || src === "/desk.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle-2|p-temple|p-hsr|lily)$/.test(src!)));
     const others = [...shownPage.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
