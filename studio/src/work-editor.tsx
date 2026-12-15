@@ -29,12 +29,6 @@ import { APPEARANCES, type Appearance, type Work, appearanceOf, wordsForAppearan
 /** The most a picture may be, in MiB. */
 export const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
 
-/** Where the template for a face's artist is (design/face-template/, #724): the PSD to be downloaded, and the directory with the other files and what they are. */
-export const TEMPLATE = {
-  psd: "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd",
-  all: "https://github.com/iamreal-tw/iamreal/tree/main/design/face-template",
-} as const;
-
 /** A button of a tool: the main one raspberry red, a quiet one a thin grey frame (the admin's and the review page's). */
 export function Tool({ quiet = false, className, type = "button", ...props }: ComponentProps<"button"> & { quiet?: boolean }) {
   return <Button type={type} size="sm" variant={quiet ? "outline" : "default"} className={cn("text-[length:inherit]", className)} {...props} />;
@@ -151,7 +145,7 @@ export function UploadForm({ full, batch = false, fullProblem }: { full: boolean
         </template>
       </div> : null}
     </form>}
-    <p>還沒開始畫？請下載樣板：<a href={TEMPLATE.psd}>分層的 PSD</a>、<a href={TEMPLATE.all}>其他格式和說明</a></p>
+    <p>已有圖片？可以先<a href="/trial">試作卡面</a>。從頭創作時，可以<a href="/guidelines#template-downloads">依工具選用 PSD、SVG 或透明 PNG 疊圖</a>。</p>
   </>;
 }
 
