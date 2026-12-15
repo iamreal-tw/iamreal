@@ -8,8 +8,9 @@
 # With no arguments, reads from the environment (the env of the changes job):
 #   EVENT_NAME          the event's name
 #   BASE_SHA, HEAD_SHA  on pull_request: the tip of the base branch and the
-#                       pull request's head; on candidate-by-path: HEAD_SHA
-#                       only, the commit of main
+#                       pull request's head; on candidate-by-path: main before
+#                       the push (empty when the run was not started by a
+#                       push) and the commit of main
 #   CHECKS              the names of what is decided, separated by spaces,
 #                       each of lowercase letters and `-`: the required
 #                       checks in checks.yml; in checks-ios.yml
@@ -24,9 +25,10 @@
 #   GITHUB_OUTPUT       where `<check>=true` or `<check>=false` is written
 #
 # On pull_request, diff BASE...HEAD to compare the PR's head with its merge
-# base, as GitHub's paths filter does. On candidate-by-path, which only the
-# changes job of checks-ios.yml passes for a commit of main, diff HEAD with
-# its first parent: main before the merge (#1789). Only an entirely
+# base, as GitHub's paths filter does. candidate-by-path, which only the
+# changes job of checks-ios.yml passes for a commit of main, compares the
+# same way with main before the push, every merge of the push included
+# (#1789); without that commit every check runs. Only an entirely
 # backoffice diff overrides the usual path lists. Renames count under both
 # names. Merge groups skip the heavy checks (#1652). Other events, the
 # candidates of checks.yml among them, run them all.
@@ -116,10 +118,10 @@ for check in $checks; do
   esac
 done
 
-# Only PRs and candidate-by-path need a diff. The merge queue reports the
-# same required jobs via their existing skip conditions. Full verification
-# runs on main.
-if [ "$EVENT_NAME" != pull_request ] && [ "$EVENT_NAME" != candidate-by-path ]; then
+# Only PRs and candidate-by-path with main before the push need a diff. The
+# merge queue reports the same required jobs via their existing skip
+# conditions. Other events run every check.
+if [ "$EVENT_NAME" != pull_request ] && { [ "$EVENT_NAME" != candidate-by-path ] || [ -z "${BASE_SHA-}" ]; }; then
   for check in $checks; do
     if [ "$EVENT_NAME" = merge_group ]; then
       echo "$check=false" >> "$GITHUB_OUTPUT"
@@ -146,11 +148,7 @@ path_matches() {
   return 1
 }
 
-if [ "$EVENT_NAME" = pull_request ]; then
-  range="${BASE_SHA:?}...${HEAD_SHA:?}"
-else
-  range="${HEAD_SHA:?}^1..$HEAD_SHA"
-fi
+range="${BASE_SHA:?}...${HEAD_SHA:?}"
 changed=$(mktemp)
 trap 'rm -f -- "$changed"' EXIT
 git diff --name-only --no-renames -z --end-of-options "$range" -- > "$changed"

@@ -2500,17 +2500,20 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
     ["needs.changes.outputs.reverse-tests != 'false' || inputs.candidate != ''", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
     ["needs.changes.outputs.reverse-tests != 'false' || inputs.candidate != ''", "./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001"],
   ]);
-  // The nightly run runs check-app-test.sh on the Debug app it built, whatever changed (#1789).
-  const nightly = stepsOf(IOS_NIGHTLY_WORKFLOW, "ios-card-proof-build");
-  const build = nightly.findIndex((s) => s.name === "Build the app and its tests for the simulator");
+  // The nightly run runs check-app-test.sh on the Debug app it restored, whatever changed, after the flow:
+  // its failure does not skip the flow, and the Linux job still verifies the flow's evidence (#1789).
+  const nightly = stepsOf(IOS_NIGHTLY_WORKFLOW, "ios-card-proof");
+  const flow = nightly.findIndex((s) => s.name === "Run the full card proof flow with the local Worker");
   const reverse = nightly.findIndex((s) => s.run === "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app");
-  assert.ok(build >= 0 && reverse === build + 1, "the nightly build runs check-app-test.sh right after building the app");
+  assert.ok(flow >= 0 && reverse === flow + 1, "the nightly proof job runs check-app-test.sh right after the flow");
+  assert.equal(jobsOf(IOS_NIGHTLY_WORKFLOW)["ios-card-proof-verify"]!.if, "always() && (needs.ios-card-proof.result == 'success' || needs.ios-card-proof.result == 'failure')");
   assert.deepEqual(nightly[reverse], { name: "check-app.sh turns away what it should", "working-directory": "ios", run: "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app" });
   const always = builds.filter((s) => s.if === undefined).map((s) => s.run ?? "");
   assert.equal(always.filter((r) => /^xcodebuild .* -configuration Release build$/.test(r)).length, 1);
   assert.deepEqual(always.filter((r) => r.startsWith("./archive.sh ")).map((r) => r.includes("--test-app")), [false, true]);
   assert.match(readFileSync(join(REPO, "ios/archive.sh"), "utf8"), /^"\$here\/check-archive\.sh" /m);
   assert.equal((jobs[CHANGES_JOB]!.env as Job).EVENT_NAME, "${{ inputs.candidate && 'candidate-by-path' || github.event_name }}");
+  assert.equal((jobs[CHANGES_JOB]!.env as Job).BASE_SHA, "${{ github.event.pull_request.base.sha || github.event.before }}");
   assert.equal((jobs[CHANGES_JOB]!.env as Job).HEAD_SHA, "${{ github.event.pull_request.head.sha || inputs.candidate }}");
   assert.deepEqual(jobs[CHANGES_JOB]!.outputs, { [IOS_REVERSE_TESTS]: "${{ steps.paths.outputs.reverse-tests }}" });
 
@@ -3529,7 +3532,7 @@ test("main verification runs every iOS job, whatever files the PR paths leave ou
     assert.ok(passed.includes(`jobs.${id}.result == 'success'`), `passed requires ${id}`);
     assert.ok(conditions.has(job.if as string | undefined), `${id}: ${String(job.if)}`);
     // A step may read what the changes job decided only to run unless it said false. On a candidate it
-    // compares the commit with its first parent, and only check-app-test.sh follows that (#1789); every other
+    // compares the commit with main before its push, and only check-app-test.sh follows that (#1789); every other
     // such step runs on a candidate whatever it said.
     for (const step of (job.steps ?? []) as Step[]) {
       if (!step.if?.includes("changes.outputs")) continue;
@@ -4168,8 +4171,8 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
   // When started by hand, and for the candidates of checks.yml, they always run; `head` here changes nothing of the list.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "false" });
   for (const event of ["candidate", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
-  // On main (#1789): a commit against its first parent, main before the merge. A change of the list in an
-  // earlier commit, or on the merged branch before its last merge of main, does not count.
+  // On main (#1789): the commit against main before the push, every merge of the push included. A change of the
+  // list before the push does not count. A run not started by a push (a retry by hand) has no such commit and runs them.
   git("checkout", "--quiet", "--force", "-B", "main-line", base);
   write("ios/check-app.sh", "changed earlier\n");
   const earlier = commit("an earlier commit of main changes the list");
@@ -4187,13 +4190,20 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
   commit("main moves on");
   git("merge", "--quiet", "--no-ff", "--no-edit", "topic");
   const onList = git("rev-parse", "HEAD");
-  for (const [what, sha, runs] of [["the merge of a branch off the list", offList, false], ["the merge of a branch on the list", onList, true], ["a commit that changes the list", earlier, true]] as const) {
-    const r = run({ EVENT_NAME: "candidate-by-path", BASE_SHA: "", HEAD_SHA: sha }, iosLists);
+  const pushes: [string, string, string, boolean][] = [
+    ["a push of the merge of a branch off the list", earlier, offList, false],
+    ["a push of the merge of a branch on the list", offList, onList, true],
+    ["a push of two commits, the last off the list and the first on it", base, offList, true],
+    ["a push of a commit that changes the list", base, earlier, true],
+    ["a retry by hand, with no push", "", offList, true],
+  ];
+  for (const [what, before, sha, runs] of pushes) {
+    const r = run({ EVENT_NAME: "candidate-by-path", BASE_SHA: before, HEAD_SHA: sha }, iosLists);
     assert.equal(r.status, 0, `${what}: ${r.log}`);
     assert.deepEqual(r.outputs, { [IOS_REVERSE_TESTS]: String(runs) }, `${what}: ${r.log}`);
   }
-  // No commit, or one without a parent, fails the changes job. The job conditions then skip ios-tests and ios-builds.
-  for (const sha of ["", git("rev-list", "--max-parents=0", "HEAD")]) assert.notEqual(run({ EVENT_NAME: "candidate-by-path", BASE_SHA: "", HEAD_SHA: sha }, iosLists).status, 0, sha);
+  // A missing commit fails the changes job. The job conditions then skip ios-tests and ios-builds.
+  for (const [before, sha] of [[earlier, ""], ["0123456789abcdef0123456789abcdef01234567", offList]]) assert.notEqual(run({ EVENT_NAME: "candidate-by-path", BASE_SHA: before!, HEAD_SHA: sha! }, iosLists).status, 0, `${before} ${sha}`);
   git("checkout", "--quiet", "--force", "-B", "pr", fork);
   git("clean", "--quiet", "-fd");
 

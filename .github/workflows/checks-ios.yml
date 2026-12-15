@@ -10,16 +10,18 @@
 # The reverse tests run check-app-test.sh on the simulator's Debug build
 # and check-archive-test.sh on each archive. On pull requests, the changes
 # job selects these steps by path (#1084). On main it selects
-# check-app-test.sh by the same list, comparing the commit with its first
-# parent, and ios-card-proof-nightly.yml runs it every night (#1789); the
-# archive tests always run there. When started by hand all three run. The
+# check-app-test.sh by the same list, comparing the commit with main before
+# its push, and ios-card-proof-nightly.yml runs it every night (#1789); the
+# archive tests always run there. When started by hand, or retried by hand
+# on main, all three run. The
 # checks on the actual simulator builds and archives run every time the
 # workflow runs.
 #
 # PRs run on app, circuit, protocol, app API, iOS test tool and cache input changes.
 # The site's pages and the face data behind the API are left out (#1709,
 # .github/docs/README.md).
-# checks-verified-main.yml calls the full suite regardless of paths.
+# checks-verified-main.yml calls every job regardless of paths; only the
+# reverse test of check-app.sh follows the commits of the push (#1789).
 
 # The same rules as checks.yml, but not on merge_group: this does not run in
 # the merge queue (#180). Triggered by pull_request, never
@@ -150,7 +152,7 @@ jobs:
       reverse-tests: ${{ steps.paths.outputs.reverse-tests }}
     env:
       EVENT_NAME: ${{ inputs.candidate && 'candidate-by-path' || github.event_name }}
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.candidate }}
       CHECKS: "reverse-tests"
       REVERSE_TESTS_PATHS: "ios/check-app.sh ios/check-app-test.sh ios/check-proving-key.py ios/check-archive.sh ios/check-archive-test.sh ios/archive.sh ios/Config/** ios/IamrealApp.xcodeproj/** ios/App/PrivacyInfo.xcprivacy ios/App/Bridge.h ios/Tests/Bridge.h device-core/prover/src/lib.rs device-core/include/iamreal_device_core_testing.h .github/workflows/checks-ios.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts"
