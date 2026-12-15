@@ -45,8 +45,6 @@ final class CardProofModel: ObservableObject {
         var accountDisplay: ((String) async -> OwnerDisplay)? = nil
         /// Keeps the phone from locking by itself: while a card is read and what it signed goes on its way.
         var keepAwake: (Bool) -> Void = { _ in }
-        /// The early-access code, the one the back end sends (EarlyAccess).
-        var earlyAccess = EarlyAccess()
     }
 
     /// How long a permit to choose a face lasts from the record (docs/api/card-proof.md, `card-face`).
@@ -388,22 +386,6 @@ final class CardProofModel: ObservableObject {
     /// Whether the card's signatures are in memory: for tests.
     var holdsSignatures: Bool { flow?.signed ?? false }
 
-    /// What the early-access code's field holds, as typed.
-    private var codeText = ""
-    /// The server refused the code the card proof before was asked with: the code's screen says so.
-    private var codeRefused = false
-    /// What the card proof waiting for the code is for.
-    private var codeFor: Intent?
-    /// How many times 取消 of the code's screen was pressed: a start under way with the code typed before goes no further.
-    private var codeCancels = 0
-
-    /// What the cardholder typed in the field of the early-access code.
-    func typeCode(_ text: String) {
-        guard screen.step == .earlyAccess, work == nil else { return }
-        codeText = text
-        screen = screens.earlyAccess(code: codeText, refused: codeRefused)
-    }
-
     /// What the cardholder typed in the field of `platform`.
     func type(_ text: String, on platform: String) {
         guard screen.step == .accounts, work == nil else { return }
@@ -433,7 +415,6 @@ final class CardProofModel: ObservableObject {
             reset()
             screen = screens.newCard()
         case .getWithThisCard: getWithThisCard()
-        case .enterCode: enterCode()
         case .pinAgain: run { await self.pinAgain() }
         case .back: back()
         case .readFirst: run { await self.readFirst() }
@@ -724,20 +705,10 @@ final class CardProofModel: ObservableObject {
         } else {
             askConfigAgain()
         }
-        await connectAndBegin()
-    }
-
-    /// The rest of the start, once its `config` was asked for: also after the early-access code was typed.
-    private func connectAndBegin() async {
-        let cancels = codeCancels
         let flow: CardProofFlow
         do {
             flow = try await connect()
-        } catch is NeedsCode {
-            return askCode(refused: false)
         } catch {
-            // 取消 of the code's screen meanwhile: nothing more to say.
-            guard cancels == codeCancels else { return }
             if let stop = error as? CardProofFlow.Stop {
                 if stop.tooMany {
                     startTurnedAway = true
@@ -749,17 +720,6 @@ final class CardProofModel: ObservableObject {
             notStarted()
             return
         }
-        if EarlyAccess.asked(flow.config) {
-            // The challenge asked with the code: before anything touches the card, whether the server takes the code.
-            do {
-                try await flow.checkCode()
-            } catch {
-                flow.cancel()
-                guard cancels == codeCancels else { return }
-                return codeRefusedOnTheWay()
-            }
-        }
-        guard cancels == codeCancels else { return flow.cancel() }
         reset()
         take(flow)
         flow.recoveringCard = recoveringCard
@@ -813,48 +773,6 @@ final class CardProofModel: ObservableObject {
     /// This version can no longer do a card proof: the home screen says so (`version`).
     private struct TooOld: Error {}
 
-    /// The server asks for an early-access code, and none is typed or kept: the code's screen comes first.
-    private struct NeedsCode: Error {}
-
-    /// The early-access code's screen, the first of the card proof, before anything touches the card (#1759). Whatever
-    /// was under way is dropped; the button goes on with the code typed, for what the card proof was for.
-    private func askCode(refused: Bool) {
-        codeFor = starting ?? route?.intent ?? codeFor
-        starting = nil
-        reset()
-        route = nil
-        codeRefused = refused
-        codeText = ""
-        screen = screens.earlyAccess(code: codeText, refused: refused)
-    }
-
-    /// The server refused the code, at the start or on the way: forgotten, and the code's screen says so. Refused
-    /// without one (the server began to ask for one after this card proof started): the code's screen, saying nothing of it.
-    private func codeRefusedOnTheWay() {
-        let sent = deps.earlyAccess.code != nil
-        deps.earlyAccess.forget()
-        askCode(refused: sent)
-        // The config kept may say no code is asked for (the server began to ask meanwhile): asked again, or the code typed
-        // next would be dropped by it.
-        askConfigAgain()
-    }
-
-    /// The button of the code's screen: the card proof starts again with the code typed, without asking for `config` with
-    /// the mark of a start a second time.
-    private func enterCode() {
-        let code = EarlyAccess.tidy(codeText)
-        guard screen.step == .earlyAccess, work == nil, let intent = codeFor, !code.isEmpty else { return }
-        // Not one of the maintainer's, and it cannot go in a header: refused here, as the server would.
-        guard EarlyAccess.sendable(code) else {
-            codeRefused = true
-            screen = screens.earlyAccess(code: codeText, refused: true)
-            return
-        }
-        deps.earlyAccess.use(code)
-        starting = intent
-        run { await self.connectAndBegin() }
-    }
-
     /// A new card proof, as far as it goes without a card or a PIN: the
     /// server's `config`, whether it takes card proofs, the lowest version
     /// that may do one, the platforms, and a challenge (CardProofFlow.connect).
@@ -885,12 +803,6 @@ final class CardProofModel: ObservableObject {
             }
             // Step 1 says so from now on.
             pauseReason = Screens.PauseReason.fromConfig(config)
-            // A code is sent only while the server asks for one: kept no longer once it does not.
-            if !EarlyAccess.asked(config) {
-                deps.earlyAccess.forget()
-            } else if deps.earlyAccess.code == nil {
-                throw NeedsCode()
-            }
             let flow = try CardProofFlow(deps.flow, config: config, attempt: attempt)
             // A challenge, which the first screen does not wait for.
             flow.connect()
@@ -898,8 +810,6 @@ final class CardProofModel: ObservableObject {
         } catch let stop as CardProofFlow.Stop {
             if let reason = Counts.reason(of: stop) { attempt?.stop(reason) }
             throw stop
-        } catch let needs as NeedsCode {
-            throw needs
         } catch {
             attempt?.stop("app_too_old")
             throw error
@@ -1296,8 +1206,6 @@ final class CardProofModel: ObservableObject {
         } catch {
             // 取消 was pressed meanwhile.
             guard number == workNumber else { return }
-            // The server began to ask for an early-access code: its screen first.
-            if error is NeedsCode { return askCode(refused: false) }
             // This version can no longer do a card proof: in the place of the home screen.
             guard let stop = error as? CardProofFlow.Stop else { return goHome() }
             switch from {
@@ -1526,7 +1434,6 @@ final class CardProofModel: ObservableObject {
     /// The tap of 感應卡片, or what comes before and after it, stopped: where that is said, and the way on
     /// (card-proof.md, app：每個畫面).
     private func readStopped(_ stop: CardProofFlow.Stop) {
-        if EarlyAccess.refused(stop) { return codeRefusedOnTheWay() }
         // A redacted Threads read with a platform the app does not know: the receipt is hidden, and the stop said as it is.
         if case .unknownRedactedPlatform(let card?, let left?) = stop {
             guard hideKept(shortID: String(card.prefix(10)), left: left) else { return }
@@ -1741,7 +1648,6 @@ final class CardProofModel: ObservableObject {
     /// The tap for another list, or what comes before it, stopped: what the PIN's screen says of it, and the way on.
     /// `before`: the screen 感應卡片 or 再感應一次 was pressed on.
     private func pinStopped(_ stop: CardProofFlow.Stop, before: Screen? = nil) {
-        if EarlyAccess.refused(stop) { return codeRefusedOnTheWay() }
         // What came into the field while the tap was prepared or under way is no PIN.
         pinText = ""
         let why = screens.message(stop, tap: 3)
@@ -2003,8 +1909,6 @@ final class CardProofModel: ObservableObject {
         } catch {
             guard self.flow === flow else { return }
             let stop = error as? CardProofFlow.Stop ?? .state
-            // The code no longer taken (the maintainer changed the codes): the card proof starts again from the code's screen.
-            if EarlyAccess.refused(stop) { return codeRefusedOnTheWay() }
             if case .server(let failure) = stop, failure.code == "account_redacted" {
                 redactedCard = flow.displayScopedID
             }
@@ -2345,11 +2249,6 @@ final class CardProofModel: ObservableObject {
 
     /// 完成: the home screen, once the card it puts down is here. After 放到 Threads 個人檔案 the button says that it waits.
     private func finish() {
-        // 取消 of the early-access code's screen: the start that may be under way with the code typed goes no further.
-        if screen.step == .earlyAccess {
-            starting = nil
-            codeCancels += 1
-        }
         // 取消 while something waits for the server: what it comes to changes the screen no more. Not a start, which goes on over the home
         // screen while 放到 Threads 個人檔案 is shown from there.
         if finished == nil, starting == nil { dropWork() }

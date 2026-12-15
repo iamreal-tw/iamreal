@@ -74,9 +74,7 @@ struct BackendFailure: Error, Equatable {
 /// No request carries a cookie or a cache, and nothing is stored: the
 /// session is ephemeral. Of the device, only the counts and the submission
 /// carry anything: the card proof device ID, and in a count the system's
-/// version, the app's and the phone's model (spec/counts.md; ADR-0039). While the server asks for an
-/// early-access code, the request for a challenge and the submission carry
-/// the code, one the maintainer gave to many (EarlyAccess). Two headers the system
+/// version, the app's and the phone's model (spec/counts.md; ADR-0039). Two headers the system
 /// would fill with what differs from phone to phone are fixed: User-Agent
 /// (the system's has the app's build and the system's version) and
 /// Accept-Language (the system's is the phone's list of languages). The
@@ -85,20 +83,12 @@ struct BackendFailure: Error, Equatable {
 struct HTTPBackend: Backend, FeedbackBackend {
     let site: URL
     let publicFiles: URL
-    /// The early-access code, which the challenge request and the submission carry while there is one (EarlyAccess).
-    let earlyAccess: EarlyAccess?
     private let session: URLSession
 
-    init(site: URL, publicFiles: URL, earlyAccess: EarlyAccess? = nil) {
+    init(site: URL, publicFiles: URL) {
         self.site = site
         self.publicFiles = publicFiles
-        self.earlyAccess = earlyAccess
         session = Self.newSession()
-    }
-
-    /// The early-access code in its header, if there is one: only the two requests the server asks it of (EarlyAccess).
-    private func withCode(_ request: inout URLRequest) {
-        if let code = earlyAccess?.code { request.setValue(code, forHTTPHeaderField: EarlyAccess.header) }
     }
 
     /// A session of its own: no cookie, no cache, nothing stored, and no
@@ -188,7 +178,6 @@ struct HTTPBackend: Backend, FeedbackBackend {
     private func challengeOnce(on session: URLSession) async throws -> Data {
         var request = URLRequest(url: site.appendingPathComponent("api/v1/challenges"))
         request.httpMethod = "POST"
-        withCode(&request)
         let bytes: URLSession.AsyncBytes
         let response: HTTPURLResponse
         do {
@@ -225,7 +214,6 @@ struct HTTPBackend: Backend, FeedbackBackend {
         var request = URLRequest(url: site.appendingPathComponent("api/v1/records"))
         request.httpMethod = "POST"
         request.httpBody = body
-        withCode(&request)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // The status first, then the body: a 201 is a record in the proof log
         // whatever follows it (spec/records-response.md), so a body that

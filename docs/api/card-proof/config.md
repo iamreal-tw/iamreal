@@ -18,7 +18,7 @@
 - Response `200`:
 
   ```
-  {"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}],"min_app":{"android":{"build":12,"from":"2027-03-01"},"ios":{"build":9,"from":"2027-03-01"}},"early_access":false}
+  {"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}],"min_app":{"android":{"build":12,"from":"2027-03-01"},"ios":{"build":9,"from":"2027-03-01"}}}
   ```
 
   - `paused` is `true` while the maintainer has stopped taking card proofs,
@@ -49,11 +49,6 @@
     (`build`) and the date in Taiwan that bound starts on (`from`). The
     production site and the test site each have their own values. The Go
     backend does not send it.
-  - `early_access` is `true` while the maintainer has set early-access
-    codes: a card proof's `challenges` and `records` then need one of them
-    ("Rules for every endpoint", "Early access"), and the device asks the
-    cardholder for it before the card is read. A device reads its absence
-    as `false`.
 
 The device asks for it at every card proof, before it shows the list.
 

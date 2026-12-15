@@ -11,9 +11,6 @@ import tw.iamreal.app.home.KeptProof
 internal enum class Step {
     HOME,
 
-    /** The early-access code, before anything else of a card proof while the server asks for one (#1759). */
-    EARLY_ACCESS,
-
     /** 換了新的自然人憑證, opened from the settings: what a new card means, before its card proof starts. */
     NEW_CARD,
 
@@ -175,7 +172,7 @@ internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, endin
         Step.CONFIRM, Step.PROGRESS -> Place(confirm, last)
         Step.FACES -> Place(confirm + 1, last)
         Step.HANG -> Place(last, last)
-        Step.HOME, Step.EARLY_ACCESS, Step.NEW_CARD, Step.ANOTHER_CARD, Step.REDACTED, Step.RECORDED, Step.WITHDRAWN -> null
+        Step.HOME, Step.NEW_CARD, Step.ANOTHER_CARD, Step.REDACTED, Step.RECORDED, Step.WITHDRAWN -> null
     }
 }
 

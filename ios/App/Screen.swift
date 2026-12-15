@@ -14,8 +14,6 @@ struct Screen: Equatable {
         /// card proof, this phone cannot read a card.
         case unavailable
         case home
-        /// The early-access code, before anything touches the card, while the server asks for one (EarlyAccess).
-        case earlyAccess
         /// 感應卡片, the first of a first island proof: the card is read, without a PIN.
         case card
         /// 用自然人憑證簽署: what is signed, and the PIN.
@@ -428,8 +426,6 @@ enum Block: Equatable {
     /// The field the PIN is typed in.
     /// `open`: whether a PIN can be typed: only while one is asked for.
     case pinField(label: String, open: Bool)
-    /// The field of the early-access code, with what it holds.
-    case codeField(label: String, text: String)
     /// Why a step stopped, or what is wrong with what was typed.
     case message(String)
     /// A row of the card's list the cardholder can change.
@@ -472,7 +468,7 @@ enum Block: Equatable {
                     (item.workingDetail.map { [$0] } ?? []) + item.why + (item.report.map { [$0.label] } ?? [])
             }
         case .proofElapsed(let template, let time): return [time.text(template, at: time.startedAt ?? 0)]
-        case .pinField(let label, _), .codeField(let label, _): return [label]
+        case .pinField(let label, _): return [label]
         case .account(let row): return [row.name] + (row.preview.map { [$0.label] } ?? []) + row.lines + (row.error.map { [$0] } ?? [])
         case .row(let name, let account, let lines): return [name, account] + lines
         case .pair(let label, let value): return [label, value]
@@ -609,8 +605,6 @@ enum Action: Equatable {
     case otherCard
     /// 下一步 once the card was read: the account.
     case toAccount
-    /// The button of the early-access code's screen: the card proof goes on with the code typed.
-    case enterCode
     /// The button of 用自然人憑證簽署: the tap with the PIN of the field.
     case toRead
     /// The same tap again: the card is checked, and signs.

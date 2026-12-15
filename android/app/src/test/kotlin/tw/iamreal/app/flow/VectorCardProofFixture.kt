@@ -72,9 +72,6 @@ abstract class VectorCardProofFixture {
      */
     protected inner class Server {
         val requests = CopyOnWriteArrayList<Pair<String, String>>()
-
-        /** Every request that came, with its head: the request line and the header lines. */
-        val heads = CopyOnWriteArrayList<Pair<String, String>>()
         val turnAway = ConcurrentHashMap<String, ConcurrentLinkedQueue<Answer>>()
         private val socket = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
         val site = "http://127.0.0.1:${socket.localPort}"
@@ -131,14 +128,13 @@ abstract class VectorCardProofFixture {
             val body = String(ByteArray(length) { input.read().toByte() }, Charsets.UTF_8)
             val request = head.lineSequence().first().substringBeforeLast(" ")
             requests += request to body
-            heads += request to head.toString()
             if (disconnectNext == request) {
                 disconnectNext = null
                 return
             }
             val answer = turnAway[request]?.poll() ?: answers(request, body) ?: answer(request)
             val bytes = answer.body
-            val reason = mapOf(200 to "OK", 201 to "Created", 403 to "Forbidden", 404 to "Not Found", 429 to "Too Many Requests", 503 to "Service Unavailable")[answer.status]
+            val reason = mapOf(200 to "OK", 201 to "Created", 404 to "Not Found", 429 to "Too Many Requests", 503 to "Service Unavailable")[answer.status]
             val extra = if (answer.status == 429 || answer.status == 503) "Retry-After: 60\r\nX-Request-Id: 0123456789abcdef\r\n" else ""
             c.getOutputStream().apply {
                 write("HTTP/1.1 ${answer.status} $reason\r\nContent-Type: application/json\r\n${extra}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
@@ -219,7 +215,6 @@ abstract class VectorCardProofFixture {
         heldExpired: (CardProof) -> Unit = {},
         interruptedProof: InterruptedProof? = null,
         proofRequest: ((Long) -> ByteArray)? = null,
-        earlyAccessCode: String? = null,
     ) = CardProof(
         object : CardProof.Deps {
             override fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
@@ -238,7 +233,6 @@ abstract class VectorCardProofFixture {
             override fun scheduleHeld(ms: Long, look: (() -> Unit)?) = scheduleHeld.invoke(ms, look)
             override fun heldExpired(f: CardProof) = heldExpired.invoke(f)
             override val appBuild = 1
-            override val earlyAccessCode = earlyAccessCode
             override val crlNumbers = object : CardProof.CrlNumbers {
                 private val numbers = mutableMapOf<String, String>()
                 override fun get(issuer: String) = numbers[issuer]

@@ -58,7 +58,6 @@ export const SECTIONS = {
   oldVersionAndNoNfc: { from: "new", to: "new", counts: ["stop:app_too_old", "stop:no_nfc"] },
   feedbackForms: { from: "new", to: "new" },
   stoppedTakingCardProofs: { from: "new", to: "new", counts: ["stop:server_paused"] },
-  earlyAccess: { from: "new", to: "new", counts: ["stop:server_other"] },
   firstProof: { from: "new", to: "asks", leaves: [{ name: "first", kind: "first", cardFirst: true, asks: "page and image" }] },
   reminderFromHome: { from: "asks", to: "@alice" },
   settingsWithProof: { from: "@alice", to: "@alice" },
@@ -94,7 +93,7 @@ export type SectionName = keyof typeof SECTIONS;
 export const PARTS: readonly (readonly SectionName[])[] = [
   ["interruptions", "anotherCardThenCancel"],
   ["noSecureChannel", "noClockOfThePin", "leavingTheApp", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate", "pinTypedAgainForTheThirdTap"],
-  ["oldVersionAndNoNfc", "feedbackForms", "earlyAccess"],
+  ["oldVersionAndNoNfc", "feedbackForms"],
   ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof", "leftAnUpdate"],
   ["updateTurnedAway", "facesOfferingAndBan", "facesFromHome", "atDailyLimit", "pullDown"],
   ["forgetFromSettings", "firstWithTheCardsAccount", "anotherAccountTyped", "switchAccount"],

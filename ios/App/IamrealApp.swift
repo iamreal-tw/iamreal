@@ -105,8 +105,7 @@ extension CardProofModel {
     /// AppEnvironment, the core's own session (MOICA's keys), the files
     /// the app carries.
     static func ofThisBuild(copy: Copy, appCopy: Copy, reminders: Reminders, pages: ReminderPages, kept: KeptProofs) -> CardProofModel {
-        let earlyAccess = EarlyAccess()
-        let backend = HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles, earlyAccess: earlyAccess)
+        let backend = HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles)
         let flow = CardProofFlow.Dependencies(
             proofLog: AppEnvironment.proofLog,
             backend: backend,
@@ -136,8 +135,7 @@ extension CardProofModel {
             kept: kept,
             faces: backend,
             accountDisplay: backend.accountDisplay,
-            keepAwake: { UIApplication.shared.isIdleTimerDisabled = $0 },
-            earlyAccess: earlyAccess))
+            keepAwake: { UIApplication.shared.isIdleTimerDisabled = $0 }))
     }
 
     /// The system can give the request time to finish if the phone is locked. It can take that time

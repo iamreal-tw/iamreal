@@ -220,11 +220,6 @@ export interface FlowDeps {
    * many (429, or 503 `busy`) the card proof goes on with this one (ADR-0026).
    */
   startConfig?: Config | null;
-  /**
-   * The early-access code the cardholder typed (#1759), which the challenge and the submission carry; null for none.
-   * The server refusing it (`early_access`) stops the flow before the PIN when the early challenge meets it.
-   */
-  earlyAccessCode?: string | null;
   /** Runs `f` after `ms` milliseconds; returns a function that cancels it. setTimeout in the page; tests replace it with the clock. */
   setTimer?: (ms: number, f: () => void) => () => void;
   /**
@@ -897,21 +892,17 @@ export class CardProofFlow {
    * (spec/revocation-tree.md, "Who checks what"). A challenge asked for
    * before the device read the index is that, whenever the list changes
    * after. Any failure leaves none: proceed() asks then, as it would have.
-   * It is checked when it is used, before the card signs. But an early-access
-   * code the server refused (`early_access`) stops the flow here, before the
-   * PIN: proceed() would meet the same answer after it.
+   * It is checked when it is used, before the card signs.
    */
   private async askEarly(): Promise<HeldChallenge | null> {
     const askedAt = this.deps.clock();
     const day = this.today();
     try {
-      return { challenge: await requestChallenge(this.deps.fetch, this.work.signal, this.deps.earlyAccessCode ?? null), askedAt, day };
-    } catch (e) {
-      if (e instanceof ServerError && e.code === "early_access") throw e;
+      return { challenge: await requestChallenge(this.deps.fetch, this.work.signal), askedAt, day };
+    } catch {
       return null;
     }
   }
-
 
   /**
    * The challenge of readCard(), if the first signature was made within
@@ -1170,7 +1161,7 @@ export class CardProofFlow {
     const held = this.usableEarlyChallenge(this.today());
     let challenge: unknown;
     try {
-      challenge = held ? held.challenge : await requestChallenge(this.deps.fetch, undefined, this.deps.earlyAccessCode ?? null);
+      challenge = held ? held.challenge : await requestChallenge(this.deps.fetch);
     } catch (e) {
       this.live();
       if (tooMany(e)) {
@@ -1315,7 +1306,7 @@ export class CardProofFlow {
   private async submit(): Promise<Done> {
     const s = this.submission!;
     try {
-      const accepted = await this.timed("submit", submitRecord(this.deps.fetch, s, this.deps.counts?.deviceId() ?? null, this.deps.earlyAccessCode ?? null));
+      const accepted = await this.timed("submit", submitRecord(this.deps.fetch, s, this.deps.counts?.deviceId() ?? null));
       this.live();
       return this.done(s, { seq: accepted.seq, recordHash: accepted.recordHash, ordinal: accepted.ordinal, cardImageVersion: accepted.cardImageVersion, facePermit: accepted.facePermit, kinds: accepted.kinds });
     } catch (e) {
