@@ -796,9 +796,11 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
 
   // At maximum zoom only the rightmost 1011 × 638 pixels are green.
   const landscape = join(out, "landscape.png");
-  writeFileSync(landscape, await canvasFixture("image/png", 2400, 1200,
-    'ctx.fillStyle = "#f00"; ctx.fillRect(0, 0, 2400, 1200);'
-    + 'ctx.fillStyle = "#187834"; ctx.fillRect(1389, 281, 1011, 638);'));
+  const vertical = await canvasFixture("image/png", 1200, 2400,
+    'ctx.fillStyle = "#f00"; ctx.fillRect(0, 0, 1200, 2400);'
+    + 'ctx.fillStyle = "#187834"; ctx.fillRect(281, 0, 638, 1011);');
+  // The PNG eXIf chunk takes just the TIFF data from the JPEG APP1 above.
+  writeFileSync(landscape, Buffer.concat([vertical.subarray(0, 33), pngChunk("eXIf", exif.subarray(10)), vertical.subarray(33)]));
   await drag(dropZone, landscape);
   await page.waitFor('document.querySelector("dialog[open]")', "landscape crop");
   const maximize = async () => {
@@ -819,7 +821,12 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   }
   await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 100, y: point.y, button: "left" });
   await shot("studio-replace-cropped.png");
-  await page.waitFor('document.querySelector("dialog canvas").getContext("2d").getImageData(200, 200, 1, 1).data[1] === 120', "drag reaches the right edge", 3000);
+  check(await page.eval(`(() => {
+    const canvas = document.querySelector("dialog canvas");
+    const view = canvas.getContext("2d");
+    return [0.2, 0.8].every(x => [0.2, 0.8].every(y =>
+      view.getImageData(canvas.width * x, canvas.height * y, 1, 1).data[1] === 120));
+  })()`), "drag reaches the right edge and the framed area is green");
   await page.click("[data-crop-confirm]");
   await waitForCopy("#picture-status", replaced);
   const expected = new Canvas(FACE_WIDTH, FACE_HEIGHT, [24, 120, 52]);
