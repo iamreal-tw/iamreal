@@ -35,11 +35,11 @@ use serde_json::json;
 
 use crate::json::Json;
 use crate::records_response::{mismatches, read_answer, read_shown_rows};
-use crate::server_state::{read_card_state, read_platforms};
+use crate::server_state::{UnknownRedacted, read_card_state, read_platforms};
 
 /// The version of the C functions: the number the header gives as
 /// `IDC_ABI_VERSION`. It goes up when a function changes or goes away.
-pub const IDC_ABI_VERSION: u32 = 8;
+pub const IDC_ABI_VERSION: u32 = 9;
 
 /// The function did what it is for.
 pub const IDC_OK: i32 = 0;
@@ -54,8 +54,7 @@ pub const IDC_ERR_INTERNAL: i32 = 3;
 pub const IDC_ERR_REFUSED: i32 = 4;
 /// Device account randomness was missing, all zero or repeated within a list.
 pub const IDC_ERR_SALT: i32 = 5;
-/// A current account on an unknown platform cannot be preserved in a new signed list.
-pub const IDC_ERR_UNKNOWN_REDACTED_PLATFORM: i32 = 6;
+// 6 was taken out in version 9 and is not used again.
 
 /// The production log.
 pub const IDC_PROOF_LOG_PRODUCTION: u32 = 0;
@@ -257,6 +256,9 @@ struct Answers {
     state: ReadState,
     /// The rows of the platforms offered.
     offered: Vec<record_rules::Platform>,
+    /// The redacted current declarations on platforms the device does not
+    /// know. No list can carry them.
+    unknown_redacted: Vec<UnknownRedacted>,
 }
 
 /// `IDC_ERR_INPUT` when the table or the state cannot be read, the known
@@ -280,14 +282,12 @@ fn read_answers(
     let json = Json::parse(card_state_json).ok_or(IDC_ERR_INPUT)?;
     let (state, offered, unknown_redacted) =
         read_card_state(&json, &table, today).ok_or(IDC_ERR_INPUT)?;
-    if unknown_redacted {
-        return Err(IDC_ERR_UNKNOWN_REDACTED_PLATFORM);
-    }
     Ok(Answers {
         today,
         table,
         state,
         offered,
+        unknown_redacted,
     })
 }
 
@@ -443,7 +443,8 @@ pub unsafe extern "C" fn idc_declaration_code(
 /// offered for signing.
 ///
 /// `IDC_ERR_INPUT` when the table or the state cannot be read, when the
-/// list names a platform that is not offered or is not in the shape above
+/// state has a redacted current on a platform the device does not know (no
+/// list can carry it), when the list names a platform that is not offered or is not in the shape above
 /// (`not_offered` in spec/vectors/list-consequence.json: a mistake of the
 /// app, but one the core sees only in the bytes), when the known platforms
 /// are not in the shape above, or when `now` is outside the years 2000 to
@@ -480,9 +481,15 @@ pub unsafe extern "C" fn idc_list_consequence(
             today,
             state,
             offered,
+            unknown_redacted,
             ..
         } = read_answers(platforms_json, card_state_json, known_platforms_json, now)
             .map_err(|_| IDC_ERR_INPUT)?;
+        // A list without them would withdraw them; one with them cannot be
+        // signed (spec/list-consequence.md, "Reading the card's state").
+        if !unknown_redacted.is_empty() {
+            return Err(IDC_ERR_INPUT);
+        }
         let list = accounts_of(accounts_json)?;
         let consequence =
             list_consequence(&offered, &state, &list, today).map_err(|_| IDC_ERR_INPUT)?;
@@ -529,7 +536,9 @@ pub unsafe extern "C" fn idc_list_consequence(
 /// as shown"): JSON in `*out`.
 ///
 /// `platforms_json`, `card_state_json`, `known_platforms_json` and `now`
-/// are those of [`idc_list_consequence`], and are read the same way.
+/// are those of [`idc_list_consequence`], and are read the same way, except
+/// that a state with a redacted current on a platform the device does not
+/// know is read here (its row below) and refused there.
 ///
 /// ```text
 /// {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,
@@ -553,7 +562,9 @@ pub unsafe extern "C" fn idc_list_consequence(
 ///   offered (`known` true: the entry's `current`, `last_declared` and
 ///   `switch_count`, and the switches left by the rules), and one
 ///   for every kept account (`known` false: `current`, shown as it is and
-///   not changed).
+///   not changed). A redacted current on a platform the device does not
+///   know is a row with `known` false and `current` `{"commitment":"…"}`:
+///   no list can carry it, so the app stops and asks the holder to update.
 ///
 /// `IDC_ERR_INPUT` when the table or the state cannot be read, when the
 /// known platforms are not a JSON array of platform IDs, none twice, or
@@ -587,6 +598,7 @@ pub unsafe extern "C" fn idc_card_status(
             table,
             state,
             offered,
+            unknown_redacted,
         } = read_answers(platforms_json, card_state_json, known_platforms_json, now)?;
         let card = &state.card;
         let mut rows: Vec<(&str, serde_json::Value)> = offered
@@ -616,6 +628,14 @@ pub unsafe extern "C" fn idc_card_status(
                     "current": account.username,
                 });
                 (account.platform.as_str(), value)
+            }))
+            .chain(unknown_redacted.iter().map(|r| {
+                let value = json!({
+                    "platform": r.platform,
+                    "known": false,
+                    "current": {"commitment": r.commitment},
+                });
+                (r.platform.as_str(), value)
             }))
             .collect();
         rows.sort_by(|a, b| a.0.cmp(b.0));

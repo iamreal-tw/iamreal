@@ -131,7 +131,9 @@ final class CardProofFlow {
         /// The card's signature is not the certificate's over the message.
         case cardSignature
         case redactedCurrent(card: String, switchesLeft: Int)
-        case unknownRedactedPlatform
+        /// No list can carry a redacted current on a platform the app does not know. `card` and `switchesLeft` are those of
+        /// a redacted Threads the core read with it, for the receipt kept to be hidden; nil when Threads is not redacted.
+        case unknownRedactedPlatform(card: String?, switchesLeft: Int?)
         case server(BackendFailure)
         /// A file a proof needs is not the one written into the core.
         case artifact
@@ -918,7 +920,10 @@ final class CardProofFlow {
         try live()
         try checkHeld()
         let status = try status(of: state)
-        if status.rows.contains(where: { $0.currentRedacted && $0.platform != Platform.threads.id }) { throw Stop.unknownRedactedPlatform }
+        if status.rows.contains(where: { $0.currentRedacted && $0.platform != Platform.threads.id }) {
+            let threads = status.rows.first { $0.currentRedacted && $0.platform == Platform.threads.id }
+            throw Stop.unknownRedactedPlatform(card: threads.map { _ in scopedID }, switchesLeft: threads?.switchesLeft)
+        }
         if let hidden = status.rows.first(where: { $0.currentRedacted }),
            (recoveringCard != scopedID && recoveringCard != status.shortID) || (hidden.switchesLeft == 0 && !(intended?[hidden.platform] ?? "").isEmpty) {
             throw Stop.redactedCurrent(card: scopedID, switchesLeft: hidden.switchesLeft)
@@ -1075,8 +1080,6 @@ final class CardProofFlow {
         let answer: Data
         do {
             answer = try DeviceCore.cardStatus(platforms: platforms, cardState: state, knownPlatforms: knownPlatforms, now: deps.clock())
-        } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_UNKNOWN_REDACTED_PLATFORM {
-            throw Stop.unknownRedactedPlatform
         } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_INPUT {
             // The table or the state cannot be read: no list can be built from it.
             throw Stop.server(BackendFailure(code: "malformed_response", requestID: nil))
