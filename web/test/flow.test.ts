@@ -127,6 +127,8 @@ async function setup(o: {
   onTreeSignal?: (signal: AbortSignal) => void;
   /** How long the flow's clock moves while each timed step runs, in milliseconds; not at all by default. */
   takes?: { crl?: number; tree?: number; proved?: number };
+  /** The early-access code the cardholder typed (#1759); none by default. */
+  earlyAccessCode?: string;
 } = {}): Promise<Setup> {
   const w = o.world ?? (await makeWorld());
   const crlFiles = new Map<string, Uint8Array>();
@@ -235,6 +237,7 @@ async function setup(o: {
         };
       },
       onBackgroundStop: onStop,
+      earlyAccessCode: o.earlyAccessCode ?? null,
       ...(o.omitOnIdle ? {} : { onIdle: (s: Stop) => idleStops.push(s) }),
       onProgress: (p) => progress.push(p),
       counts,
@@ -426,6 +429,41 @@ describe("the maintainer stopped taking card proofs (config's paused, #105)", ()
       const s = await setup({ backend: { config } });
       assert.equal(await readAndWait(s), null, JSON.stringify(config));
     }
+  });
+});
+
+describe("the early-access code (#1759)", () => {
+  const codesOn = (s: Setup, path: string) => s.backend.earlyAccessCodes.filter((r) => r.path === path).map((r) => r.code);
+
+  test("the challenges and the submission carry the code typed, and no other request does", async () => {
+    const s = await setup({ echoPublicInputs: true, earlyAccessCode: "7K2Q9FM4XD-alice" });
+    const cq = await toChosen(s);
+    await s.flow.proceed(cq.accounts);
+    assert.ok(codesOn(s, "/api/v1/challenges").length >= 1);
+    assert.deepEqual([...new Set(codesOn(s, "/api/v1/challenges"))], ["7K2Q9FM4XD-alice"]);
+    assert.deepEqual(codesOn(s, "/api/v1/records"), ["7K2Q9FM4XD-alice"]);
+    for (const r of s.backend.earlyAccessCodes) if (r.path !== "/api/v1/challenges" && r.path !== "/api/v1/records") assert.equal(r.code, null, r.path);
+  });
+
+  test("without a code, no request carries the header", async () => {
+    const s = await setup({ echoPublicInputs: true });
+    const cq = await toChosen(s);
+    await s.flow.proceed(cq.accounts);
+    assert.deepEqual(s.backend.earlyAccessCodes.filter((r) => r.code !== null), []);
+  });
+
+  test("the early challenge refused as early_access stops the flow while the card is read: before the PIN, nothing signed, no card-state", async () => {
+    const s = await setup({ earlyAccessCode: "wrong", backend: { challenge: () => ({ status: 403, body: { error: "early_access" } }) } });
+    assert.deepEqual(await readAndWait(s), { code: "server", server: "early_access", status: 403 });
+    assert.equal(s.card.signed.length, 0);
+    assertNoCardState(s);
+  });
+
+  test("refused at the submission: the flow stops with early_access", async () => {
+    const s = await setup({ echoPublicInputs: true, earlyAccessCode: "removed", backend: { submit: () => ({ status: 403, body: { error: "early_access" } }) } });
+    const cq = await toChosen(s);
+    const stop = await stopOf(s.flow.proceed(cq.accounts));
+    assert.equal(stop.code === "server" && stop.server, "early_access");
   });
 });
 

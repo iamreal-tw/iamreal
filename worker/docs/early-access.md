@@ -25,6 +25,6 @@
 
 ### 關掉
 
-刪掉這個 secret（或把值清成空的），按 Deploy。`config` 改回 `"early_access": false`，網頁和 app 不再問邀請碼，裝置記得的碼也不再送出；不用部署程式、不用發新版的 app。確認：`curl -s https://test.iamreal.tw/api/v1/config` 的回答裡有 `"early_access":false`。
+刪掉這個 secret（或把值清成空的），按 Deploy。`config` 改回 `"early_access": false`，網頁和 app 不再問邀請碼，也不再送出（裝置只把碼記在記憶體，關掉 app 或重新整理就沒有了）；不用部署程式、不用發新版的 app。確認：`curl -s https://test.iamreal.tw/api/v1/config` 的回答裡有 `"early_access":false`。
 
 舊版的 app 不認得 `early_access` 時當作 `false`：開關打開時，舊版的 app 不會問碼，過卡會停在 `403`。開之前先確認測試版的 app 已經是會問碼的版本。

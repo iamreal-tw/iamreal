@@ -89,6 +89,8 @@ function cardOf(answer: Record<string, unknown>): CountedCard {
 
 export class FakeBackend {
   readonly log: LoggedRequest[] = [];
+  /** The early-access code each request carried (`Early-Access-Code`; #1759), by path, in the order of `log`; null for none. */
+  readonly earlyAccessCodes: { path: string; code: string | null }[] = [];
   readonly submissions: Record<string, unknown>[] = [];
   readonly opts: BackendOptions;
   /** The proof log of its own: one card. */
@@ -216,7 +218,8 @@ export class FakeBackend {
   }
 
   /** The device's fetch, answered by this backend. */
-  fetch = async (path: string, init?: { method: "GET" | "POST"; body?: string }): Promise<Response> => {
+  fetch = async (path: string, init?: { method: "GET" | "POST"; body?: string; headers?: Readonly<Record<string, string>> }): Promise<Response> => {
+    this.earlyAccessCodes.push({ path, code: init?.headers?.["Early-Access-Code"] ?? null });
     const a = await this.handle(init?.method ?? "GET", path, init?.body ?? "");
     return new Response(a.bytes as BodyInit, { status: a.status, headers: { "Content-Type": a.type } });
   };
