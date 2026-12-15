@@ -34,7 +34,7 @@
 | `studio-upload-selection-1024.png`、`studio-upload-selection-1440.png`、`studio-upload-selection-1920.png` | 六張圖的縮圖、尺寸、轉檔和檢查結果，焦點在第二張的「確認轉檔」 | 實作版 |
 | `studio-upload-results-1024.png`、`studio-upload-results-1440.png`、`studio-upload-results-1920.png` | 批次上傳後，保留逐張結果並在作品管理顯示新增的草稿 | 實作版 |
 | `studio-upload-no-room-1024.png`、`studio-upload-no-room-1440.png`、`studio-upload-no-room-1920.png` | 另一分頁用完剩餘上傳額度，這次未建立草稿 | 實作版 |
-| `studio-upload-failed-1024.png`、`studio-upload-failed-1440.png`、`studio-upload-failed-1920.png` | 未收到上傳回覆，提示重新整理 | 實作版 |
+| `studio-upload-failed-1024.png`、`studio-upload-failed-1440.png`、`studio-upload-failed-1920.png` | 未能確認上傳結果，提示勾選後再上傳 | 實作版 |
 | `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
 | `studio-publish-details-1024.png`、`studio-publish-details-1440.png`、`studio-publish-details-1920.png` | 自行發布前的作品資料、署名和分類 | 實作版 |
 | `studio-publish-missing-1024.png`、`studio-publish-missing-1440.png`、`studio-publish-missing-1920.png` | 發布前尚未填寫名稱和分類的提示 | 實作版 |

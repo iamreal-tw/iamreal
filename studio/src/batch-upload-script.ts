@@ -7,7 +7,10 @@ function batchUpload(form) {
       typeof URL.createObjectURL !== "function") return false;
   const copy = ${JSON.stringify(BATCH_UPLOAD_COPY)};
   const input = form.elements.namedItem("picture");
-  const drop = form.querySelector("[data-upload-drop]");
+  const wall = form.closest("#works");
+  const picker = wall.querySelector("[data-upload-pick]");
+  const emptyPicker = wall.querySelector("[data-upload-empty]");
+  const dragHint = wall.querySelector("[data-upload-hint]");
   const rows = controls.querySelector(".upload-queue");
   const template = controls.querySelector("#upload-row");
   const studioFull = controls.querySelector("#upload-full-problem");
@@ -30,20 +33,24 @@ function batchUpload(form) {
   input.required = false;
   if (converts) {
     input.accept = Object.values(sourceImage.formats).join(",");
-    form.querySelector("#picture-note").textContent = imageWords.note;
+    form.querySelector("#picture-note").hidden = true;
   } else {
     form.querySelector("#picture-fallback").hidden = false;
   }
+  input.hidden = true;
+  form.querySelector('label[for="picture"]').hidden = true;
   form.querySelector("[data-single-upload]").hidden = true;
-  form.dataset.enhanced = "";
-  form.querySelector("[data-upload-hint]").hidden = false;
-  controls.hidden = false;
+  wall.dataset.uploadEnhanced = "";
+  form.closest("details").open = true;
+  picker.hidden = false;
 
   function paint() {
     const queued = [...items.values()];
     const chosen = selectedItems(queued);
     const places = quota ? Math.min(quota.drafts, quota.today) : 0;
-    input.disabled = busy;
+    controls.hidden = queued.length === 0;
+    emptyPicker.hidden = !wall.querySelector("#wall-works").hasAttribute("data-wall-empty");
+    input.disabled = picker.disabled = emptyPicker.disabled = busy;
     submit.disabled = busy || readingQuota || queued.some(item => item.phase === "checking")
       || chosen.length === 0 || chosen.length > places;
     quotaNote.textContent = readingQuota ? copy.checkingQuota : quota === null ? copy.quotaUnavailable
@@ -127,18 +134,18 @@ function batchUpload(form) {
   // reader. Refresh the wall at its own URL and keep its filter in history.
   let wallUrl = new URL(location.href);
   wallUrl.pathname = "/"; // A native upload error can show the wall at POST /works.
-  const hasOpenedGuidelines = () => !!document.querySelector(".desk-guidelines");
+  const readingGuidelines = () => !!document.querySelector(".desk-guidelines:not([hidden])");
 
   async function updateWall() {
     const address = new URL(wallUrl);
     const filter = address.searchParams.get("state");
-    const switchToDrafts = filter && filter !== "all" && filter !== "draft" && !hasOpenedGuidelines();
+    const switchToDrafts = filter && filter !== "all" && filter !== "draft" && !readingGuidelines();
     if (switchToDrafts) address.searchParams.set("state", "draft");
     try {
       const response = await request(address, { redirect: "error" });
       if (!response.ok) throw new Error();
       const wall = new DOMParser().parseFromString(await response.text(), "text/html");
-      if (switchToDrafts && hasOpenedGuidelines()) return updateWall();
+      if (switchToDrafts && readingGuidelines()) return updateWall();
       const works = wall.querySelector("#wall-works");
       if (!works) throw new Error();
       document.querySelector("#wall-works").replaceWith(works);
@@ -174,7 +181,7 @@ function batchUpload(form) {
       }
       await loadQuota();
       const saved = chosen.filter(item => item.phase === "saved");
-      if (items.size === 1 && saved.length === 1) {
+      if (items.size === 1 && saved.length === 1 && !readingGuidelines()) {
         location.assign(saved[0].link.href);
         return;
       }
@@ -187,7 +194,7 @@ function batchUpload(form) {
     } finally {
       busy = false;
       paint();
-      focus.focus();
+      if (!readingGuidelines()) focus.focus();
     }
   }
 
@@ -267,7 +274,7 @@ function batchUpload(form) {
         if (item.url) URL.revokeObjectURL(item.url);
         items.delete(row);
         row.remove();
-        (next ?? input).focus();
+        (next ?? picker).focus();
         paint();
       });
       rows.append(row);
@@ -282,20 +289,24 @@ function batchUpload(form) {
     addFiles(input.files);
     input.value = "";
   });
-  drop.addEventListener("dragover", event => {
-    if (!event.dataTransfer.types.includes("Files")) return;
+  for (const button of [picker, emptyPicker]) button.addEventListener("click", () => input.click());
+
+  wall.addEventListener("dragover", event => {
+    if (!event.dataTransfer.types.includes("Files") || !picker.getClientRects().length) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = busy ? "none" : "copy";
-    drop.classList.toggle("drag-over", !busy);
+    dragHint.hidden = busy;
   });
-  drop.addEventListener("dragleave", event => {
-    if (!drop.contains(event.relatedTarget)) drop.classList.remove("drag-over");
+  wall.addEventListener("dragleave", event => {
+    if (!wall.contains(event.relatedTarget)) dragHint.hidden = true;
   });
-  drop.addEventListener("drop", event => {
+  wall.addEventListener("drop", event => {
+    if (!event.dataTransfer.types.includes("Files") || !picker.getClientRects().length) return;
     event.preventDefault();
-    drop.classList.remove("drag-over");
+    dragHint.hidden = true;
     addFiles(event.dataTransfer.files);
   });
+  wall.closest(".desk-content").addEventListener("desk:hide", () => { dragHint.hidden = true; });
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (submit.disabled) return;

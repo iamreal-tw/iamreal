@@ -271,7 +271,7 @@ export class Page {
   }
 
   /** Subscribe before the action, including when the event precedes its return. */
-  async during(event: "Page.loadEventFired" | "Fetch.requestPaused", act: () => Promise<unknown>, timeoutMs = 15_000): Promise<Json> {
+  async during(event: "Page.loadEventFired" | "Page.fileChooserOpened" | "Fetch.requestPaused", act: () => Promise<unknown>, timeoutMs = 15_000): Promise<Json> {
     let off: (() => void) | undefined;
     const received = new Promise<Json>(resolve => {
       off = this.browser.on((method, params, session) => {
