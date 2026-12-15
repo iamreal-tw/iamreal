@@ -16,13 +16,23 @@ api() {
 
 # Use the checked-out commit, including when the tag is annotated.
 sha=$(git rev-parse HEAD)
-if ! runs=$(api "actions/workflows/deploy-verified-test.yml/runs?branch=main&status=success&per_page=100"); then
-  echo "::error::could not read deploy-verified-test.yml runs from GitHub"
-  exit 1
-fi
-if ! ids=$(jq -er '.workflow_runs | if type == "array" then .[] | select(.head_branch == "main" and .conclusion == "success") | .id else error end' <<< "$runs"); then
-  ids=""
-fi
+# The Pair job for S follows S's own verification, so only runs created within
+# 7 days of S's commit time are read; an older tag (a rollback) is found too.
+since=$(git show -s --format=%ct HEAD)
+range=$(jq -rn --argjson t "$since" '"\($t | todate)..\($t + 7 * 86400 | todate)"')
+ids=""
+for page in 1 2 3 4 5 6 7 8 9 10; do
+  if ! runs=$(api "actions/workflows/deploy-verified-test.yml/runs?branch=main&status=success&created=$range&per_page=100&page=$page"); then
+    echo "::error::could not read deploy-verified-test.yml runs from GitHub"
+    exit 1
+  fi
+  if ! found=$(jq -r '.workflow_runs | if type == "array" then .[] | select(.head_branch == "main" and .conclusion == "success") | .id else error("no list of runs") end' <<< "$runs"); then
+    echo "::error::unexpected reply listing deploy-verified-test.yml runs"
+    exit 1
+  fi
+  ids+="$found"$'\n'
+  [[ $(jq '.workflow_runs | length' <<< "$runs") -lt 100 ]] && break
+done
 
 for id in $ids; do
   [[ $id =~ ^[0-9]+$ ]] || { echo "::error::unexpected run id"; exit 1; }
@@ -36,5 +46,5 @@ for id in $ids; do
   fi
 done
 
-echo "::error::no successful Pair job for $sha in the latest 100 successful deploy-verified-test.yml runs on main"
+echo "::error::no successful Pair job for $sha in successful deploy-verified-test.yml runs on main created $range"
 exit 1

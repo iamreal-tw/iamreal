@@ -159,7 +159,7 @@ export function checkProofPage(page: ProofPage | null, kind: ProofLogKind, clear
     assert.ok(text.includes(MARK), "the card proof page has the mark of a test log");
     assert.deepEqual(marks, [{ clearedOn, scope: TEST_SCOPE }], `the card proof page's mark has the date ${clearedOn} and says the build signs ${TEST_SCOPE}`);
   } else {
-    assert.ok(!text.includes(MARK) && marks.length === 0, "the production card proof page contains the mark of a test log");
+    assert.ok(!text.includes(MARK) && marks.length === 0, "the production card proof page has no mark of a test log");
   }
   // The link of the last screen: the card's page on this proof log's site, and not on the other's. The site's name
   // in the header (design/copy/card-proof.json, common.site_name) is iamreal.tw on every site

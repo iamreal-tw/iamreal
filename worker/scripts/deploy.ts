@@ -3,8 +3,9 @@
 //
 // 1. `buildSite()`: the card proof page, the selected site's build of web/, put
 //    into site/proof/ beside wrangler.jsonc and checked (proof-page.ts),
-//    after building and checking the WASM it carries. CI writes the
-//    production headers into its production checkout.
+//    after building and checking the WASM it carries. For production it
+//    also writes that site's site/_headers over the committed test ones, so
+//    it runs in a checkout of its own (the production workflow's build job).
 // 2. `buildDeploy(outDir)`: the deploy build of the Worker, bundled into a
 //    directory by a wrangler dry run, with no token, then checked
 //    (deploy-build-checks.ts). `bundleWorker` under it is the only place a
@@ -61,7 +62,11 @@ export function wranglerSafeFlags(): string[] {
   return ["--experimental-provision=false", "--env-file=/dev/null"];
 }
 
-/** The arguments after `wrangler` that bundle the deploy build into `outDir` and upload nothing. */
+/**
+ * The arguments after `wrangler` that bundle the deploy build into `outDir` and upload nothing.
+ * `--config wrangler.jsonc`: that file and no other; without it wrangler would follow a
+ * `.wrangler/deploy/config.json` to another one. `--env`: the site's environment, test or production.
+ */
 export const buildArgs = (outDir: string, kind: ProofLogKind = "test"): string[] =>
   ["deploy", "--config", "wrangler.jsonc", "--env", kind, ...wranglerSafeFlags(), "--dry-run", "--containers-rollout=none", "--outdir", outDir];
 
