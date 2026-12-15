@@ -217,6 +217,7 @@ if (document.querySelector("#work-editor")) {
   function startCanvas() {
     const contrast = document.querySelector("#work-contrast");
     const checking = document.querySelector("#work-checking");
+    const detailsButton = submit.querySelector("button");
     const currentState = document.querySelector("#current-work-state");
     const frames = {
       short: document.querySelector(".preview-short .contrast-frames"),
@@ -469,6 +470,7 @@ if (document.querySelector("#work-editor")) {
       contrast.parentElement.toggleAttribute("data-checking", hideSaved);
       currentState.hidden = hideSaved || !converted.hidden;
       options.toggleAttribute("data-checking", replacing || uncertainPicture);
+      detailsButton.disabled = uncertainPicture;
       for (const frame of Object.values(frames)) frame.classList.toggle("outdated", hideSaved);
     }
 
@@ -518,6 +520,9 @@ if (document.querySelector("#work-editor")) {
       currentState.textContent = result.state;
       const detailsOpen = contrast.querySelector("details")?.open;
       contrast.innerHTML = result.contrast;
+      for (const choice of choices) {
+        choice.closest(".appearance-option").querySelector(".appearance-result").textContent = result.appearances[choice.value];
+      }
       enableActions();
       const details = contrast.querySelector("details");
       if (details && detailsOpen && !details.querySelector("summary[data-guideline-rules]")) details.open = true;
@@ -602,9 +607,6 @@ if (document.querySelector("#work-editor")) {
         if (restoring) displayPicture(dropTarget, copy, pictureAddress("thumbnail", result.pictureVersion));
         else displayPicture(dropTarget, pictureAddress("original", result.pictureVersion));
         for (const image of options.querySelectorAll("img.face")) image.src = copy;
-        for (const choice of options.querySelectorAll(".appearance-option")) {
-          choice.querySelector(".appearance-result").textContent = result.appearances[choice.querySelector("input").value];
-        }
         applySavedPreview(result);
         if (original && generation === pageGeneration) {
           previousPicture = original;
@@ -693,7 +695,7 @@ if (document.querySelector("#work-editor")) {
     drawPreviewContext();
     contextChoices.hidden = false;
     draw();
-    return { draw, showCheck, refresh, matches };
+    return { draw, showCheck, refresh, matches, pictureIsUncertain: () => uncertainPicture };
   }
 
   const canvas = options ? startCanvas() : null;
@@ -706,11 +708,14 @@ if (document.querySelector("#work-editor")) {
   }
   // Finish a pending save before either navigation, without leaving on failure.
   async function leave(event) {
-    if (replacing) { event.preventDefault(); return; }
+    const target = event.currentTarget;
+    if (replacing || (target === submit && canvas?.pictureIsUncertain())) {
+      event.preventDefault();
+      return;
+    }
     if (edit === savedEdit) return;
     event.preventDefault();
     if (!error.hidden) { retry.focus(); return; }
-    const target = event.currentTarget;
     if (!await flush() || replacing) return;
     if (target === submit) submit.requestSubmit();
     else location.assign(target.href);

@@ -318,6 +318,7 @@ function savedPreview(work: Work, topics: Topics, publish = false) {
       short: previewFrames(work.contrasts, CHECK_ACCOUNTS[0]).map((frame) => frame.text).join(""),
       long: previewFrames(work.contrasts, CHECK_ACCOUNTS[1]).map((frame) => frame.text).join(""),
     },
+    appearances: appearanceResults(work),
     subjects: subjectBoxes(work.subjects, topics).text,
     canSubmit,
     submitNote: note.text,
@@ -333,10 +334,7 @@ export function savedSettings(work: Work, topics: Topics, publish = false) {
 
 /** Checks and addresses for the replacement that was committed. */
 export function savedPicture(work: Work, topics: Topics) {
-  return {
-    ...savedPreview(work, topics),
-    appearances: appearanceResults(work),
-  };
+  return savedPreview(work, topics);
 }
 
 /** Keep the submission snapshot intact even when displaying live memberships. */
