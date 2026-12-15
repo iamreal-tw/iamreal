@@ -953,7 +953,7 @@ test("the trial is public, with local pictures only, no forms or connections, an
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Set-Cookie"), null);
   assert.equal(response.headers.get("Content-Security-Policy"),
-    "default-src 'none'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'none'; worker-src 'none'");
+    "default-src 'none'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'none'; worker-src blob:");
   const html = await response.text();
   assert.doesNotMatch(html, /<form|<style|\sstyle=|\son[a-z]+=|通過/);
   assert.deepEqual([...html.matchAll(/<script[^>]*>/g)].map(m => m[0]), ['<script src="/trial.js" defer>']);

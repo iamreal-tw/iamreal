@@ -39,7 +39,7 @@ export const PICTURE_FORM_HEADERS: Readonly<Record<string, string>> = {
 // Trial pictures are local blobs. No form or connection can send them.
 export const TRIAL_HEADERS: Readonly<Record<string, string>> = {
   ...STUDIO_HEADERS,
-  "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'none'; worker-src 'none'",
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'none'; worker-src blob:",
 };
 export const EDITOR_HEADERS: Readonly<Record<string, string>> = {
   ...PICTURE_FORM_HEADERS,

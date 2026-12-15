@@ -411,7 +411,9 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 作品管理、帳號設定、排序與登入後的規範頁載入同源的 `/desk.js`，切換內容和還原閱讀位置只用瀏覽器本身的功能。等待確認頁及編輯頁另有同源程式，標頭和用途見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 
-只有 `/trial` 載入 `/trial.js`。這一頁允許同源程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。試作不需要連線、送表單或另開背景程式，因此 `connect-src`、`form-action` 和 `worker-src` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
+只有 `/trial` 載入 `/trial.js`。這一頁允許同源程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。為了讓檢查對比時仍能操作預覽，`worker-src blob:` 只允許從本機產生的網址啟動背景程式。程式由 `scripts/ui-assets.ts` 打包進 `/trial.js`，選圖後不用另行下載。`connect-src` 和 `form-action` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
+
+2026-12-16 在 macOS 的無頭 Chrome 158 量測。用 Canvas 各輸出一張 2022 × 1276 的純色 PNG（灰階 0、148、149、255），把同一份位元組交給瀏覽器背景程式與 Node 的 `measureKept`。五種外觀、兩個帳號、六區共 240 筆原始數值完全相同。從建立背景程式到收到結果，每張 273–311 毫秒；主執行緒每 10 毫秒的計時器在這段期間各執行 27–30 次，最長間隔 12.6 毫秒。這是這台電腦的量測，不含選圖和轉檔。瀏覽器無法啟動背景程式或量測不完整時，只提供預覽。
 
 頁面的字逐字照 `design/copy/studio.md`（`test/copy.test.ts`）。樣式表（[`src/style.ts`](src/style.ts)）用 `design/tokens.json` 的數值、系統的字體，不帶字型檔（[`test/style.test.ts`](test/style.test.ts)）。
 

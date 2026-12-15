@@ -5,6 +5,7 @@ import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import { Canvas } from "../../worker/src/raster.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { block } from "../../worker/test/copy.ts";
+import { trialResults } from "../src/contrast.ts";
 import { measureKept, takePicture } from "../src/picture.ts";
 import { checked, savedSettings } from "../src/work-pages.ts";
 import { type Work, missingOf } from "../src/work.ts";
@@ -101,4 +102,18 @@ test("only five complete failures call for changing the picture. Incomplete resu
   const missing = savedSettings({ ...work, contrasts: fail.slice(0, -1) }, [{ code: "plants", name: "植物", description: "", position: 1 }]);
   assert.equal(missing.canSubmit, false);
   assert.ok(missing.contrast.includes(copy[9]!));
+});
+
+test("the trial reports the same 3:1 boundary for each fixed account and identifies the failing block", () => {
+  const pass = draft().contrasts;
+  const fail = draft(2.999).contrasts;
+  const result = trialResults({ none: fail, light: pass, standard: pass, deep: pass, ink: fail });
+  const [passed, failed] = block("studio.md", "組合的對比");
+  assert.equal(result.first, "light");
+  assert.equal(result.choices.light.summary, passed!.replace("N", "3.00"));
+  assert.equal(result.choices.none.summary, failed!.replace("N", "2.99"));
+  assert.deepEqual(result.choices.none.faint, [block("studio.md", "一件作品", 2)[5]]);
+  assert.deepEqual(result.choices.none.cells.filter(cell => cell.failed), [
+    { account: CHECK_ACCOUNTS[1], block: "account", ratio: "2.99:1", failed: true },
+  ]);
 });

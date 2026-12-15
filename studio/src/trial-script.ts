@@ -2,6 +2,7 @@
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
+import { TRIAL_WORKER } from "./trial-assets.ts";
 import { sourceImageScript, SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 
 const { maxBytes, widthPx, heightPx } = contract.submission;
@@ -67,13 +68,78 @@ function updateAccount() {
   }
 }
 
+let worker;
+let choices;
+// Keep a manual choice or the first successful recommendation across replacements.
+let keepAppearance = false;
+
+function stopCheck() {
+  worker?.terminate();
+  worker = undefined;
+}
+
+function checkPicture(file) {
+  stopCheck();
+  choices = undefined;
+  const status = preview.querySelector("#contrast [role=status]");
+  status.textContent = "正在更新對比結果。";
+  preview.querySelector("#contrast details").hidden = true;
+  for (const label of preview.querySelectorAll(".appearance-result")) label.textContent = "";
+  function finish(result) {
+    stopCheck();
+    if (!result) {
+      status.textContent = "這次未能檢查對比，只能預覽卡面。";
+      return;
+    }
+    choices = result.choices;
+    for (const input of preview.querySelectorAll("[name=appearance]")) {
+      input.closest(".appearance-option").querySelector(".appearance-result").textContent = choices[input.value].summary;
+      if (!keepAppearance && input.value === result.first) input.checked = true;
+    }
+    keepAppearance = true;
+    status.textContent = "";
+    showAppearance();
+  }
+  try {
+    const source = URL.createObjectURL(new Blob([${JSON.stringify(TRIAL_WORKER)}], { type: "text/javascript" }));
+    try {
+      worker = new Worker(source);
+    } finally {
+      URL.revokeObjectURL(source);
+    }
+    const current = worker;
+    worker.onmessage = event => { if (current === worker) finish(event.data); };
+    worker.onerror = worker.onmessageerror = () => { if (current === worker) finish(null); };
+    worker.postMessage(file);
+  } catch {
+    finish(null);
+  }
+}
+
 function showAppearance() {
   const selected = preview.querySelector("[name=appearance]:checked").closest(".appearance-option");
   preview.querySelector("#current").replaceChildren(selected.querySelector(".live-card").cloneNode(true));
+  if (!choices) return;
+  const result = choices[selected.querySelector("input").value];
+  const details = preview.querySelector("#contrast details");
+  for (const { account, block, ratio, failed } of result.cells) {
+    const cell = details.querySelector('[data-account="' + account + '"][data-block="' + block + '"]');
+    cell.textContent = ratio;
+    if (failed) {
+      const strong = document.createElement("strong");
+      strong.append(cell.firstChild);
+      cell.append(strong);
+    }
+  }
+  details.querySelector("summary").textContent = [result.summary, ...result.faint].join(" · ");
+  details.hidden = false;
 }
 
 preview.addEventListener("input", ({ target }) => {
-  if (target.name === "appearance") return showAppearance();
+  if (target.name === "appearance") {
+    keepAppearance = true;
+    return showAppearance();
+  }
   if (target.name !== "context") return updateAccount();
   const stage = preview.querySelector("#stage");
   stage.dataset.previewPart = target.value;
@@ -100,6 +166,7 @@ async function select(files) {
       preview.append(cards);
       showAppearance();
     }
+    checkPicture(prepared.file);
     choose.textContent = choose.dataset.replace;
     report(prepared.before ? imageWords.converted : "");
   } catch (error) {
@@ -133,6 +200,9 @@ addEventListener("drop", event => {
 
 addEventListener("pagehide", () => {
   generation++;
+  stopCheck();
+  choices = undefined;
+  keepAppearance = false;
   preview.replaceChildren();
   if (url) URL.revokeObjectURL(url);
   url = undefined;

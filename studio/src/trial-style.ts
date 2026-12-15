@@ -33,6 +33,13 @@ aside p:last-of-type { border-top: 1px solid var(--line); padding-top: 16px; }
 .preview-face-credit { margin: 12px 0 0; font-size: 13px; }
 .appearance-option { position: relative; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .appearance-option:has(:checked) .appearance-name { font-weight: 700; }
+#contrast { grid-column: 1; margin-top: 12px; overflow-wrap: anywhere; }
+#contrast p { margin: 4px 0; }
+#contrast summary { cursor: pointer; font-weight: bold; }
+#contrast table { width: 100%; max-width: 540px; margin-top: 8px; background: var(--bg); }
+#contrast th, #contrast td { padding: 4px 8px; text-align: left; }
+#contrast td { white-space: nowrap; }
+#contrast strong { color: var(--you); }
 @media (min-width: 1300px) {
   #canvas:has(#stage) {
     display: grid;

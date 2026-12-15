@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { block } from "../../worker/test/copy.ts";
+import { splitPicture, submissionCheck } from "../../studio/test/contrast-fixtures.ts";
 import { mailedCode } from "../../studio/test/harness.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { ALICE, loads, withStudio } from "./worker-studio-browser.ts";
@@ -41,7 +42,7 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
 
   // Resize a bundled illustration, then drop a JPEG.
   const lily = readFileSync(new URL("../../design/faces/lily.png", import.meta.url)).toString("base64");
-  async function drop(width: number, height: number) {
+  async function drop(width: number, height: number, capturePng = false) {
     await page.eval(`(async () => {
       const image = new Image();
       image.src = URL.createObjectURL(new Blob([Uint8Array.from(atob("${lily}"), c => c.charCodeAt(0))], {type:"image/png"}));
@@ -52,6 +53,15 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
       canvas.height = ${height};
       canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
       const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
+      // Capture the converted preview PNG once without fetching its URL or re-encoding it.
+      if (${capturePng}) {
+        const create = URL.createObjectURL;
+        URL.createObjectURL = blob => {
+          URL.createObjectURL = create;
+          window.converted = blob;
+          return create(blob);
+        };
+      }
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File([jpeg], "alice-test.jpg", {type:"image/jpeg"}));
       document.querySelector("main").dispatchEvent(new DragEvent("drop", {bubbles:true, cancelable:true, dataTransfer}));
@@ -62,12 +72,22 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   await page.goto(ORIGIN + "/login");
   await enter("login");
   await baseline("trial-empty", { focus: "#choose" });
-  await drop(1011, 638);
+  await drop(1011, 638, true);
   await page.waitFor('document.querySelector("#error").textContent || document.querySelector("#status").textContent === ' + JSON.stringify(converted), "JPEG conversion", 15000);
   assert.equal(await page.text("#error"), "");
   await page.waitFor('document.querySelector("#stage .face").naturalWidth === 2022 && document.querySelector("#stage .face").naturalHeight === 1276', "the minimum-size JPEG previews at submission dimensions");
   assert.equal(await page.text("#stage .card-account"), "@alice");
   assert.deepEqual(await sessionCookies(), []);
+  const ready = () => page.waitFor('document.querySelector("#contrast details:not([hidden])") !== null', "local measurements", 15000);
+  const chosen = () => page.eval('document.querySelector("[name=appearance]:checked").value');
+  await ready();
+  const reference = await submissionCheck(Buffer.from(await page.eval<string>(`new Promise(resolve => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.readAsDataURL(window.converted);
+    delete window.converted;
+  })`), "base64"));
+  assert.equal(await chosen(), reference.first);
   record("drop and convert");
 
   async function marked() {
@@ -90,6 +110,14 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
     await baseline("trial-" + value, { focus: '[name="context"]:checked' });
     record(value);
   }
+  async function compare(expected: typeof reference) {
+    if (!await page.eval('document.querySelector("#contrast details").open')) await page.click("#contrast summary");
+    for (const { value, cells } of expected.appearances) {
+      await page.click(`[name=appearance][value=${value}] + span`);
+      assert.deepEqual(await page.eval('[...document.querySelectorAll("#contrast td")].map(td => [td.innerText, !!td.querySelector("strong")])'), cells, value);
+    }
+  }
+  await compare(reference);
   for (const value of ["none", "light", "standard", "deep", "ink"]) {
     await page.click(`[name=appearance][value=${value}] + span`);
     assert.equal(await page.eval('!!document.querySelector("#stage .ink-light")'), value !== "ink");
@@ -116,10 +144,48 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
     await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
   }
   const source = 'document.querySelector("#stage .face").src';
+  // Adjacent greys straddle 3:1 for the unshaded white lettering.
+  for (const grey of [148, 149]) {
+    const bytes = await splitPicture(grey);
+    const previous = await page.eval(source);
+    await pick("boundary.png", bytes);
+    await page.waitFor(source + " !== " + JSON.stringify(previous), "boundary picture");
+    await ready();
+    await compare(await submissionCheck(bytes));
+    await page.click("[name=appearance][value=none] + span");
+    assert.equal(await page.text("#contrast tr:nth-child(2) td"), grey === 148 ? "3.03:1" : "2.99:1");
+    record("boundary " + grey);
+  }
+  await page.click("[name=appearance][value=ink] + span");
+  const split = await splitPicture(200);
+  const expected = await submissionCheck(split);
+  assert.ok(expected.appearances.every(a => a.minimum < 3));
+  const original = await page.eval(source);
+  await pick("split.png", split);
+  await page.waitFor(source + " !== " + JSON.stringify(original), "split picture");
+  await ready();
+  assert.equal(await chosen(), "ink", "keep manual choice");
+  await compare(expected);
+  const failed = block("studio.md", "組合的對比")[1]!.split(" · ")[1]!;
+  assert.ok(await page.eval(`[...document.querySelectorAll(".appearance-result")].every(e => e.innerText.endsWith("${failed}"))`));
+  await page.click("[name=appearance][value=deep] + span");
+  assert.ok((await page.text("#contrast summary")).includes(block("studio.md", "一件作品", 2)[3]!));
+  record("all five fail with a custom preview account");
+
+  await page.eval("window.savedWorker = Worker; window.Worker = undefined");
+  await pick("preview-only.png", await darkPicture());
+  const fallback = block(copy, "對比")[1];
+  await page.waitFor('document.querySelector("#contrast [role=status]").textContent === ' + JSON.stringify(fallback), "visual fallback");
+  assert.equal(await page.eval('document.querySelector("#contrast details").hidden'), true);
+  assert.equal(await page.text(".appearance-result"), "");
+  await page.eval("window.Worker = window.savedWorker");
+  record("visual fallback");
   const before = await page.eval(source);
   const png = Buffer.from(await darkPicture());
   await pick("alice.png", png);
   await page.waitFor(source + " !== " + JSON.stringify(before), "replacement");
+  await ready();
+  assert.equal(await chosen(), "deep");
   const replacement = await page.eval(source);
   assert.ok(await page.eval('[...document.images].every(i => i.src === ' + JSON.stringify(replacement) + ')'));
   assert.equal(await page.text("#stage .card-account"), "@alice.local");
@@ -196,10 +262,16 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   assert.deepEqual(stored.works, []);
   assert.deepEqual(stored.pictures, []);
   await enter("waiting");
+  await page.eval("window.savedWorker = Worker; window.Worker = undefined");
+  await pick("first-failure.png", await darkPicture());
+  await page.waitFor('document.querySelector("#contrast [role=status]")?.textContent === ' + JSON.stringify(fallback), "first check failed");
+  await page.eval("window.Worker = window.savedWorker");
   await pick("alice.png", await darkPicture());
   await page.waitFor('!!document.querySelector("#stage .card-account")', "pending preview");
   assert.equal(await page.text("#stage .card-account"), "@alice");
   await marked();
+  await ready();
+  assert.equal(await chosen(), "none", "the dark picture starts with unshaded white text");
   record("pending preview");
   await leave("/", "GET /copy-registration.js");
   assert.equal(await page.eval('!!document.querySelector("#copy-registration")'), true);

@@ -7,7 +7,7 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
 import { FACE_HEIGHT, FACE_WIDTH, NAME_MOST } from "../../worker/src/face-list.ts";
-import type { WordBlock } from "../../worker/src/pages/card-image.ts";
+import { BLOCKS, contrastSummary } from "./contrast.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { fromReact } from "../../worker/src/pages/react.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
@@ -182,9 +182,6 @@ export const notYetListedCount = (works: readonly Work[]): number => works.filte
 
 export const hasNewPictureForm = (works: readonly Work[]): boolean => notYetListedCount(works) < WORKS_MOST;
 
-const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
-
-
 function contrastTable(work: Work): Html {
   return html`<table class="note">
 <caption>各區最低對比（門檻 ${CONTRAST_LEAST}:1）</caption>
@@ -305,9 +302,7 @@ const appearanceResults = (work: Work): Record<Appearance, string> =>
 
 function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): string {
   const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
-  if (!completeCheck(results)) return "尚無結果";
-  const minimum = Math.min(...results.map(({ contrast }) => contrast));
-  return `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
+  return contrastSummary(results);
 }
 
 function savedPreview(work: Work, topics: Topics, publish = false) {
