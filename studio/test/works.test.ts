@@ -205,7 +205,7 @@ describe("a work", () => {
     assert.doesNotMatch(csp, /unsafe-/);
     const initial = await editorResponse.text();
     assert.match(initial, /id="work-save-status"[^>]*>已儲存<\/p>/);
-    assert.match(initial, /<button [^>]*type="submit"[^>]*>填寫投稿資料<\/button>/);
+    assert.ok(initial.includes(`id="work-submit" method="get" action="${path}/submit"`));
     const save = (revision: number, fields: Record<string, string>) =>
       post(path, { revision: String(revision), ...fields }, alice, { ...SAME, Accept: "application/json" });
     const first = await save(1, { name: "百合", ink: "light", shade: "none" });

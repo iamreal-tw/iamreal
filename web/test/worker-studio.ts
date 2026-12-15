@@ -1010,7 +1010,7 @@ async function readyForReview({ page, out, choose }: Workspace) {
   await loads(page, () => page.click('form[action="/works"] button[type=submit]'));
   await page.click('.appearance-option:has(input[value="ink"]) label');
   await loads(page, () => page.click('button[form="work-editor"]'));
-  await loads(page, () => page.clickButton("填寫投稿資料"));
+  await loads(page, () => page.click("#work-submit button"));
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
   await loads(page, () => page.click("#work-editor button"));
@@ -1020,7 +1020,7 @@ async function readyForReview({ page, out, choose }: Workspace) {
 
 async function submit(ctx: Workspace, work: string, first = false) {
   const { browser, page, both, baseline } = ctx;
-  await loads(page, () => page.clickButton("填寫投稿資料"));
+  await loads(page, () => page.click("#work-submit button"));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   check(await page.eval<boolean>("document.querySelector('#name').value === '百合' && document.querySelector('input[name=subject][value=plants]').checked"), "the saved name and topic are filled in");
   if (first) {

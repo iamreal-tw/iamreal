@@ -219,7 +219,8 @@ test("the canvas opens work details even before the name and topics are chosen",
   const draft = work({ name: "", subjects: [] });
   const canvas = await workPage(SETTING, draft, null, { topics: originalTopics });
   assert.ok(!/work-list|work-menu|work-manual-rules|name="subject"|id="name"|new-picture-form/.test(canvas));
-  assert.match(canvas, /<button [^>]*type="submit"[^>]*>填寫投稿資料<\/button>/);
+  const next = block(COPY, "一件作品").at(-2)!;
+  assert.equal(/<button [^>]*type="submit"[^>]*>([^<]+)<\/button>/.exec(canvas)?.[1], shown([next]));
   const details = await submitPage(SETTING, draft);
   assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
   assert.ok(details.includes('class="preview-mark"') && details.includes('disabled="">送審'));
