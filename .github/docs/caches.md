@@ -157,6 +157,12 @@ GMP 的精確鍵含 ABI、runner 的系統和架構、NDK 釘住的版本、API 
 
 寫入工作只在獨立目錄暫存未命中的組別。建置通過後才把新封存移到空的還原路徑儲存，讓儲存和還原的 cache version 使用同一條路徑。已有封存的目錄不會被覆蓋。
 
+## iOS 建置的 GMP 原始碼封存（#1752）
+
+2026-12-14 一次 `ios-builds` 連 ftp.gnu.org 兩次、gmplib.org 一次，三次都在 30 秒內連不上，整輪 iOS 檢查失敗。`checks-ios.yml` 的 `ios-tests`、`ios-builds`、`ios-card-proof-build` 和每日 iOS 完整流程的 `ios-card-proof-build` 現在先還原 GMP 6.3.0 的原始碼封存，由 `cache.yml` 的 `cache-ios` 在推到 `main` 時存下一份。鍵是 `build-gmp.sh` 的雜湊，腳本裡釘住版本和封存的 SHA-256，換版本或換雜湊就換鍵。
+
+建置步驟用 `GMP_SOURCE_CACHE` 指到還原的目錄。`build-gmp.sh` 每次都先核對 SHA-256，命中時不連外站；不符就停止建置，不改下載。只有推到 `main` 的 `cache-ios` 寫得進這份快取，而且只存核對過的封存；真的遇到不符，維護者刪除該鍵，下一次推到 `main` 會重新下載並存下。沒命中時照原本的方式下載，核對過才放進目錄，同一個工作後面的建置（例如接著編 iPhone）直接用。上傳 app 的工作流程照舊不用快取，每次下載。
+
 ## 瀏覽器截圖的中文字型（#998）
 
 2026-12-04 有三次瀏覽器檢查在下載 61 MB 的 Ubuntu `fonts-noto-cjk` 時用完四次重試，測試沒有開始。瀏覽器工作現在先還原這個套件，由 `cache.yml` 在推到 `main` 時存下一份，三份測試和合併截圖的工作共用。鍵含 Ubuntu 版本和 `browser-fonts.sh` 的雜湊。更新字型時，在腳本裡一起換版本和 [Ubuntu 公布的 SHA-256](https://packages.ubuntu.com/noble/all/fonts-noto-cjk/download)。

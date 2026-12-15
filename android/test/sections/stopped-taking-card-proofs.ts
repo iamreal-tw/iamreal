@@ -1,7 +1,7 @@
 // The section stoppedTakingCardProofs of the card proof flow (../parts.ts; ../card-proof.ts runs it).
 import { toBackend } from "../tools/backend.ts";
 import { say } from "../tools/copy.ts";
-import { bringBack } from "../tools/phone.ts";
+import { awayAndBack } from "../tools/phone.ts";
 import { APP, check, emulator } from "../tools/run.ts";
 import { field, press, shot, shows, textsOf, toTop, visible, waitScreen, waitText, wholeScreen } from "../tools/screen.ts";
 import { designShot } from "../tools/screenshots.ts";
@@ -54,13 +54,13 @@ export async function stoppedTakingCardProofs(): Promise<void> {
   await designShot("card-proof-app-1-paused-phone.png");
 
   await setPaused("proof_untrusted");
-  await bringBack();
+  await awayAndBack();
   await stepOneStopped("the reason is now a proof incident", say("before.paused_proof_untrusted"));
   await shot("paused-1-before-proof-untrusted");
 
   // Taken again while the app was away: the home screen asks again as it comes back.
   await setPaused(false);
-  await bringBack();
+  await awayAndBack();
   const resumed = await waitScreen(HOME_GET, "the home screen's 取得我的島民證明, card proofs taken again", 20_000);
   await check(!textsOf(resumed).includes(say("before.paused")), "card proofs taken again: the home screen no longer says they are stopped");
 
@@ -92,7 +92,7 @@ export async function stoppedTakingCardProofs(): Promise<void> {
 
   // Stopped once the card signed: records answers paused, after the confirmation and the proof.
   await setPaused(false);
-  await bringBack();
+  await awayAndBack();
   await waitText(HOME_GET, "the home screen's 取得我的島民證明", 20_000);
   await getToSign();
   await pinAndTap();
@@ -103,7 +103,7 @@ export async function stoppedTakingCardProofs(): Promise<void> {
 
   // Taken again: the card proof after it goes through.
   await setPaused(false);
-  await bringBack();
+  await awayAndBack();
   await waitText(HOME_GET, "the home screen's 取得我的島民證明, card proofs taken again", 20_000);
   // The name was redacted after the phone read the state and before its valid proof arrived.
   await getToSign();

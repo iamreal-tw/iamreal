@@ -161,11 +161,17 @@ internal enum class ProgressButton { NONE, RETRY, RESTART, CHANGE_ACCOUNT }
 internal class PastStop(val requestId: String?, val report: Boolean)
 
 /**
- * The button of 感應卡片 after a stop that is said there. A card proof that is [over]: from the PIN again, or 回到開頭 when the server
- * takes none for now (`paused`). Otherwise the same tap again, with the PIN still there; [signed], only the card's state is asked again.
+ * A stop that a card proof begun again would stop at as well: the server takes none for now (`paused`), or the card has a redacted
+ * account on a platform the app does not know, until a newer app (design/copy/card-proof/app-screens.md).
+ */
+private fun stopsAgain(stop: Stop): Boolean = stop.values["code"] == "paused" || stop.code == "unknown_redacted_platform"
+
+/**
+ * The button of 感應卡片 after a stop that is said there. A card proof that is [over]: from the PIN again, or 回到開頭 where that would
+ * stop at the same ([stopsAgain]). Otherwise the same tap again, with the PIN still there; [signed], only the card's state is asked again.
  */
 internal fun readButtonAfter(stop: Stop, over: Boolean, signed: Boolean): ReadButton = when {
-    over -> if (stop.values["code"] == "paused") ReadButton.HOME else ReadButton.PIN_AGAIN
+    over -> if (stopsAgain(stop)) ReadButton.HOME else ReadButton.PIN_AGAIN
     stop.tooMany -> if (signed) ReadButton.RETRY else ReadButton.TAP
     stop.values["reason"] == CardException.Reason.CANCELLED.name -> ReadButton.TAP
     stop.values["reason"] == CardException.Reason.NFC_OFF.name -> ReadButton.NFC
@@ -178,11 +184,10 @@ internal fun typesAgain(stop: Stop): Boolean =
 
 /**
  * The button of the PIN's step after a stop of another tap that ended the card proof there. Where starting from the PIN would stop at the
- * same thing, back to the beginning: the server takes no card proof for now (`paused`), or the secure channel cannot be made with
- * the card (design/copy/card-proof.md, "5. 確認").
+ * same thing, back to the beginning: [stopsAgain], or the secure channel cannot be made with the card (design/copy/card-proof.md, "5. 確認").
  */
 internal fun pinEndAfter(stop: Stop): PinEnd =
-    if (stop.values["code"] == "paused" || stop.values["reason"] == CardException.Reason.CHANNEL.name) PinEnd.HOME else PinEnd.PIN_AGAIN
+    if (stopsAgain(stop) || stop.values["reason"] == CardException.Reason.CHANNEL.name) PinEnd.HOME else PinEnd.PIN_AGAIN
 
 /**
  * Step 5's button after a stop. 再試一次 sends the same record again when the submission can be retried.

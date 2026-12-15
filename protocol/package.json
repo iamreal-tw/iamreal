@@ -24,6 +24,7 @@
     "./rules-memory.ts": "./src/rules-memory.ts",
     "./scope.ts": "./src/scope.ts",
     "./scoped-id.ts": "./src/scoped-id.ts",
+    "./sha256-stream.ts": "./src/sha256-stream.ts",
     "./username-format.ts": "./src/username-format.ts",
     "./versions.ts": "./src/versions.ts"
   },

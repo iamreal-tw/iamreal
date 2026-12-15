@@ -84,6 +84,17 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await screenshot("android-tablet-desktop-mode", prod);
     await sleep(1000);
     check(browser.requests.slice(beforeTablet).every(r => !/\.wasm(?:$|\?)|\/popupForm/.test(r.url)), "Android desktop mode: no WASM or component requests");
+    // A Linux laptop with a touch screen and a touchpad: the same user agent and touch points, and a fine pointer (#1359),
+    // the mouse every test browser is launched with (cdp.ts).
+    await prod.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    const touchScreen = (await prod.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 10 })`,
+    })).identifier as string;
+    await prod.goto(prodUrl);
+    await prod.waitFor(step("before"), "the Linux laptop with a touch screen");
+    check(await prod.eval<boolean>(`navigator.maxTouchPoints === 10 && matchMedia("(any-pointer: fine)").matches`), "the Linux laptop: touch points and a fine pointer");
+    check(await prod.eval<boolean>(`!!document.querySelector("main button")`), "the Linux laptop: a way on to the card reader");
+    await prod.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: touchScreen });
     check(componentRequests.length === 0, `the production build's step 1 asked nothing of the component ${JSON.stringify(componentRequests)}`);
   } finally {
     off();

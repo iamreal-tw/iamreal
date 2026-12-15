@@ -24,6 +24,9 @@ import { TEST_CRL_PATHS } from "../test-build/crl-paths.ts";
 import { WORKER_DIR, buildWorker } from "./build.ts";
 import { testIssuers } from "./crls.ts";
 
+
+/** How the lines `logLinesSoFar` has the Worker write to its log begin. */
+const LOG_MARK = "__test log mark ";
 export { testIssuers } from "./crls.ts";
 
 /** The same Rust binary built into the image. Ordinary Worker tests need no Docker. */
@@ -324,8 +327,17 @@ export interface TestWorker {
    * next of these whose settings they start with.
    */
   switchProofLog(settings: TestSettings): Promise<void>;
-  /** What the Worker has written to its log since it started. */
+  /** What the Worker has written to its log since it started, as far as it has reached the test; not the marks of `logLinesSoFar`. */
   logLines(): string[];
+  /**
+   * What the Worker has written to its log since it started, up to now. The
+   * lines reach the test through workerd's output, not with the answers, so
+   * a line written before an answer may arrive after it: this has the Worker
+   * write a line of its own (test build, `POST /__test/log-mark`) and waits
+   * for it, and the output keeps its order. Without that line, or any
+   * earlier one of these: the lines are those `logLines` gives.
+   */
+  logLinesSoFar(): Promise<string[]>;
   /**
    * The method and path of every request that reached the Worker's code
    * since this was last asked (test build, `GET /__test/seen`), in order:
@@ -880,6 +892,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   /** A request to the Worker (`toWorker`): the harness's own to `/__test/…`, and those of `fetch` below, which also keeps the challenges it is given. */
   const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init, options.requestTiming);
   let settings: TestSettings = {};
+  /** How many marks `logLinesSoFar` has written. */
+  let logMarks = 0;
   const proofLogObject = (): { name: string } => ({ name: settings.PROOF_LOG_OBJECT_NAME ?? DEPLOYED_PROOF_LOG_OBJECT });
   /** The objects the settings named before and no longer do, that `switchProofLog` has yet to start with settings that make them replaced ones. */
   const replaced = new Set<string>();
@@ -964,7 +978,18 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       const res = await send("/__test/clock", { method: "PUT", body: String(time.getTime()) });
       if (res.status !== 204) throw new Error(`setting the clock: HTTP ${res.status}`);
     },
-    logLines: () => server.getLogs().map((l) => l.message),
+    logLines: () => server.getLogs().map((l) => l.message).filter((line) => !line.startsWith(LOG_MARK)),
+    async logLinesSoFar() {
+      const mark = `${LOG_MARK}${++logMarks}`;
+      const res = await send("/__test/log-mark", { method: "POST", body: mark });
+      if (res.status !== 204) throw new Error(`writing a mark to the log: HTTP ${res.status}`);
+      for (const end = Date.now() + 10_000; ; await new Promise((resolve) => setTimeout(resolve, 10))) {
+        const lines = server.getLogs().map((l) => l.message);
+        const at = lines.indexOf(mark);
+        if (at !== -1) return lines.slice(0, at).filter((line) => !line.startsWith(LOG_MARK));
+        if (Date.now() > end) throw new Error("the log mark did not reach the test in 10 s");
+      }
+    },
     async seen() {
       const res = await send("/__test/seen");
       if (res.status !== 200) throw new Error(`asking what reached the Worker: HTTP ${res.status}`);

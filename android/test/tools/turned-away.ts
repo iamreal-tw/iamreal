@@ -1,7 +1,7 @@
 // Too many people, in a card proof (../card-proof.ts, 8): the server turns its requests away, one after the other.
 import { sleep } from "../emulator.ts";
 import { app, say } from "./copy.ts";
-import { bringBack } from "./phone.ts";
+import { awayAndBack } from "./phone.ts";
 import { check, waitUntil } from "./run.ts";
 import { field, find, press, shot, shows, textsOf, visible, waitText, wholeScreen } from "./screen.ts";
 import { designShot } from "./screenshots.ts";
@@ -17,7 +17,7 @@ export async function turnedAwayAtStart(): Promise<void> {
   // The config the home screen asks as the app comes back, turned away: the home screen is as it was (docs/api/card-proof.md, `config`).
   const plain = asked.get("GET /api/v1/config") ?? 0;
   away("GET /api/v1/config", 429, "rate_limited");
-  await bringBack();
+  await awayAndBack();
   for (let i = 0; i < 100 && (asked.get("GET /api/v1/config") ?? 0) === plain; i++) await sleep(100);
   await atHome("the home screen, its config turned away", 20_000);
   await check((turnAway.get("GET /api/v1/config") ?? []).length === 0, "the home screen asked its config as the app came back, and it was turned away");
