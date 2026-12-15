@@ -236,16 +236,19 @@ export interface RelatedReports {
   readonly before: string | null;
 }
 
-/** Search a bounded batch of retained feedback without adding an index or reading screenshots. */
-export async function relatedReports(bucket: R2Bucket, listed: readonly Listed[], href: string, report: { name: string; message: string }, before: string | null): Promise<RelatedReports> {
+/**
+ * Search a bounded batch of retained feedback without adding an index or reading screenshots.
+ * `report` is the feedback the others are compared with, or null for every report of the face (the patrol page's).
+ */
+export async function relatedReports(bucket: R2Bucket, listed: readonly Listed[], href: string, report: { name: string; message: string } | null, before: string | null): Promise<RelatedReports> {
   const batchSize = 20;
-  const candidates = listed.filter(({ name }) => name !== report.name && (before === null || name < before)).slice(-(batchSize + 1)).reverse();
+  const candidates = listed.filter(({ name }) => name !== report?.name && (before === null || name < before)).slice(-(batchSize + 1)).reverse();
   const batch = candidates.slice(0, batchSize);
   const matches = await Promise.all(batch.map(async ({ name, marks }) => {
     const object = await bucket.get(feedbackKeyOf(name));
     if (object === null) return [];
     const { message } = readStored(await object.text(), name);
-    return openingLink(message) === href ? [{ name, marks, sameMessage: message.trim() === report.message.trim() }] : [];
+    return openingLink(message) === href ? [{ name, marks, sameMessage: report !== null && message.trim() === report.message.trim() }] : [];
   }));
   return { matches: matches.flat(), before: candidates.length > batchSize ? batch.at(-1)!.name : null };
 }
@@ -256,16 +259,38 @@ export async function relatedReports(bucket: R2Bucket, listed: readonly Listed[]
  */
 export async function markFeedback(bucket: R2Bucket, name: string, marks: Marks): Promise<boolean> {
   if ((await bucket.head(feedbackKeyOf(name))) === null) return false;
-  const customMetadata = { state: marks.state, issues: marks.issues.join(","), replied: marks.replied ? "yes" : "no" };
-  await bucket.put(stateKeyOf(name), `${JSON.stringify({ state: marks.state, issues: marks.issues, replied: marks.replied })}\n`, {
-    httpMetadata: { contentType: "application/json" },
-    customMetadata,
-  });
+  await writeMarks(bucket, name, marks);
   return true;
 }
 
+function writeMarks(bucket: R2Bucket, name: string, marks: Marks, onlyIf?: Headers | { etagMatches: string }) {
+  const customMetadata = { state: marks.state, issues: marks.issues.join(","), replied: marks.replied ? "yes" : "no" };
+  return bucket.put(stateKeyOf(name), `${JSON.stringify({ state: marks.state, issues: marks.issues, replied: marks.replied })}\n`, {
+    httpMetadata: { contentType: "application/json" },
+    customMetadata,
+    ...(onlyIf !== undefined && { onlyIf }),
+  });
+}
+
+/** Apply just the requested mark, retrying if another write changed the marks we read. */
+export async function changeMarks(bucket: R2Bucket, name: string, change: (marks: Marks) => Marks | null): Promise<"saved" | "missing" | "limit" | "conflict"> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const previous = await bucket.head(stateKeyOf(name));
+    if (await bucket.head(feedbackKeyOf(name)) === null) return "missing";
+    const marks = change(marksOf(previous?.customMetadata) ?? UNMARKED);
+    if (marks === null) return "limit";
+    const onlyIf = previous === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: previous.etag };
+    if (await writeMarks(bucket, name, marks, onlyIf) === null) continue;
+    // Early deletion or the lifecycle rule can remove the receipt during the write.
+    if (await bucket.head(feedbackKeyOf(name)) !== null) return "saved";
+    await bucket.delete(stateKeyOf(name));
+    return "missing";
+  }
+  return "conflict";
+}
+
 /** Marks the feedback of `name` as `state`, its issues and whether it was replied to as they are. False if it is not there, and nothing is written. */
-export const setState = async (bucket: R2Bucket, name: string, state: State): Promise<boolean> => markFeedback(bucket, name, { ...(await marksNow(bucket, name)), state });
+export const setState = (bucket: R2Bucket, name: string, state: State) => changeMarks(bucket, name, marks => ({ ...marks, state }));
 
 /** Every key under `prefix`. */
 async function keysUnder(bucket: R2Bucket, prefix: string): Promise<string[]> {

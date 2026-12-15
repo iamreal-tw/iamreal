@@ -44,7 +44,7 @@ export interface DrawnFace extends FaceOfAnyKind {
 
 /** A face that is a picture: one of the list of faces (src/faces.ts). */
 export interface PictureFace extends FaceOfAnyKind {
-  /** Its name, current attribution and designer number (src/faces.ts), shown under the card (face-credit.ts). */
+  /** Its name, current attribution and designer number (src/faces.ts), shown under the card (face-credit.tsx). */
   readonly listed: Pick<Face, "name" | "credit" | "designer">;
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;

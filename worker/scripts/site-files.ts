@@ -91,7 +91,7 @@ export const fontSource = (file: string): string => join(FONT_SOURCE_DIR, file.s
 
 /**
  * The image of every page's link preview under site/, where the pages'
- * og:image points to (src/pages/layout.ts): a copy of
+ * og:image points to (src/pages/site-frame.tsx): a copy of
  * design/screens/og-image.png, which this script writes and a deploy build
  * checks byte for byte (deploy-build-checks.ts, `checkSiteFiles`).
  */
@@ -101,7 +101,7 @@ export const OG_IMAGE_FILE = "og-image.png";
 export const OG_IMAGE_SOURCE = join(SITE_DIR, "..", "..", "design", "screens", "og-image.png");
 
 /**
- * The address the pages' og:image gives (src/pages/layout.ts): the image's
+ * The address the pages' og:image gives (src/pages/site-frame.tsx): the image's
  * path with the first 12 hex digits of its SHA-256 as a query. A platform
  * keeps a link preview's image by its address (#631): a new image is a new
  * address, which it fetches again. Static Assets sends the same file
@@ -242,7 +242,7 @@ export const HANG_TIMELINE_FILE = join(SITE_DIR, "..", "src", "pages", "hang-tim
 /**
  * The text of src/pages/hang-timeline.ts: design/motion/hang.json as one
  * line of JSON, which the page of hanging a proof writes into itself as data
- * (src/pages/hang.ts). test/demo.test.ts checks that it is that file's.
+ * (src/pages/hang.tsx). test/demo.test.ts checks that it is that file's.
  */
 export function hangTimelineModule(): string {
   const json = JSON.stringify(JSON.parse(readFileSync(HANG_TIMELINE_SOURCE, "utf8")));

@@ -37,8 +37,8 @@ async function shot(page: Page, width: number, view: string) {
   await page.eval(`Promise.all([...document.images].filter(img => img.getClientRects().length).map(img => img.decode()))`);
   await page.eval("document.fonts.ready");
   assert.ok(await page.eval("document.documentElement.scrollWidth <= innerWidth"), view);
-  const { data } = await page.send("Page.captureScreenshot", { format: "png" });
-  writeFileSync(join(out, `${width}-${view}.png`), Buffer.from(data, "base64"));
+  const file = `${width}-${view}.png`;
+  writeFileSync(join(out, file), await page.capturePng(file));
 }
 
 const [mark] = block("studio.md", "預覽標記");
@@ -99,7 +99,8 @@ try {
   const file = join(out, "light.png");
   writeFileSync(file, original);
   await choose(page, '#new-picture-form input[type="file"]', file);
-  await page.clickButton("上傳");
+  await page.waitFor('!document.querySelector("[data-upload-submit]").disabled', "the picture can be uploaded");
+  await page.click("[data-upload-submit]");
   await waitForWorkEditor(page);
   const work = await page.eval<string>("location.href");
   // Pin the appearance even if Studio recommends a different one on upload.

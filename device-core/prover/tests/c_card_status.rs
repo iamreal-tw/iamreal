@@ -8,8 +8,7 @@ mod common;
 use common::{text, vectors};
 use iamreal_device_checks::date::Date;
 use iamreal_device_core::{
-    IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_UNKNOWN_REDACTED_PLATFORM, IDC_OK, IdcBuf,
-    idc_buf_free, idc_card_status,
+    IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_OK, IdcBuf, idc_buf_free, idc_card_status,
 };
 use serde_json::{Value, json};
 
@@ -77,7 +76,7 @@ fn every_case_of_the_vectors() {
             read += 1;
         }
     }
-    assert!(read >= 19 && unread >= 3, "{read} read, {unread} unread");
+    assert!(read >= 21 && unread >= 4, "{read} read, {unread} unread");
 }
 
 /// The answers are read as for the consequence of a list: every answer
@@ -95,15 +94,12 @@ fn the_answers_are_read_as_for_a_list() {
             &c["known_platforms"],
             noon(text(c, "today")),
         );
-        if c["result"].get("unread").is_some() {
-            let code = if name
-                == "the state: a redacted current on an unknown platform stops proof generation and submission"
-            {
-                IDC_ERR_UNKNOWN_REDACTED_PLATFORM
-            } else {
-                IDC_ERR_INPUT
-            };
-            assert_eq!(got, Err(code), "{name}");
+        // Read, though no list is declared from it (spec/list-consequence.md,
+        // "Reading the card's state"); card-status.json has its rows.
+        let shown = name
+            == "the state: a redacted current on an unknown platform stops proof generation and submission";
+        if c["result"].get("unread").is_some() && !shown {
+            assert_eq!(got, Err(IDC_ERR_INPUT), "{name}");
             unread += 1;
         } else {
             assert!(got.is_ok(), "{name}");

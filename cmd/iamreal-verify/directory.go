@@ -374,9 +374,10 @@ func parseFingerprintLine(raw []byte) (fingerprintLine, error) {
 	if err != nil {
 		return fingerprintLine{}, fmt.Errorf("date: %v", err)
 	}
+	// The count is the seq of the last record, so it has the range of a seq.
 	count, err := strconv.ParseUint(string(m[2]), 10, 64)
-	if err != nil {
-		return fingerprintLine{}, fmt.Errorf("count: %v", err)
+	if err != nil || count > verifier.MaxSeq {
+		return fingerprintLine{}, errors.New("count outside its range")
 	}
 	fixed, err := strconv.ParseUint(string(m[4]), 10, 64)
 	if err != nil || fixed > verifier.MaxSeq {

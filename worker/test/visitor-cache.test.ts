@@ -50,11 +50,11 @@ test("a burst of card page requests shares the warm cache without bypassing the 
   async function burst(): Promise<{ worker: number; proofLog: number }> {
     await worker.seen();
     await reads();
-    const replies = await Promise.all(Array.from({ length: 12 }, () => worker.fetch(path)));
-    for (const reply of replies) {
+    await Promise.all(Array.from({ length: 12 }, async () => {
+      const reply = await worker.fetch(path);
       assert.equal(reply.status, 200);
       assert.match(await reply.text(), /@alice/);
-    }
+    }));
     return { worker: (await worker.seen()).filter((line) => line === `GET ${path}`).length, proofLog: await reads() };
   }
 
@@ -145,6 +145,7 @@ test("lookups and pagination do not read or fill the shared HTML cache", async (
   await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:alice")]);
   const list = await worker.fetch("/proof-log");
   assert.equal(list.status, 200);
+  const original = await list.text();
   const lookup = await worker.fetch("/proof-log?q=%3Cb%3E", { redirect: "manual" });
   assert.equal(lookup.headers.get("Cache-Control"), "no-store");
   assert.match(await lookup.text(), /value="&lt;b&gt;"/);
@@ -152,7 +153,7 @@ test("lookups and pagination do not read or fill the shared HTML cache", async (
   assert.deepEqual([redirect.status, redirect.headers.get("Location"), redirect.headers.get("Cache-Control")], [303, "/threads/@alice", "no-store"]);
   await worker.overloadProofLog(true);
   assert.equal((await worker.fetch("/proof-log?after=1")).status, 503);
-  assert.equal(await (await worker.fetch("/proof-log")).text(), await list.text());
+  assert.equal(await (await worker.fetch("/proof-log")).text(), original);
 });
 
 test("a page read before a purge cannot populate the new generation", async () => {

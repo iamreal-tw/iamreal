@@ -14,14 +14,37 @@ import { checkWords, contrastsOf, tooFaint } from "../../worker/src/face-check.t
 import { readPng } from "../../worker/src/png-read.ts";
 import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
+import { assertSameBytes } from "../../worker/test/same-bytes.ts";
 import { confirmRegistration, registrationCode } from "./registration.ts";
+import { ACCOUNT_PROBLEMS } from "../src/account-pages.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
+import { WORKS_MOST } from "../src/work.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
+/** The opening tag of the first element with all of `attributes`, in any order, or null. */
+function tagWith(page: string, attributes: readonly string[]): RegExpExecArray | null {
+  return new RegExp(`<[a-z]+${attributes.map((a) => `(?=[^>]*\\s${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`).join("")}[^>]*>`).exec(page);
+}
+
+/** The hidden fields of the first form with all of `attributes`, in order. */
+function hiddenFieldsOf(page: string, attributes: readonly string[]): [string, string][] {
+  const open = tagWith(page, attributes);
+  assert.ok(open, `a form with ${attributes.join(" ")}`);
+  const form = page.slice(open.index, page.indexOf("</form>", open.index));
+  return [...form.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]);
+}
+
+/** Whether the page says `problem` above its form, where the fields can point to it. */
+const saysEntryProblem = (page: string, problem: string): boolean => {
+  const open = tagWith(page, ['role="alert"', 'id="entry-problem"', 'tabindex="0"']);
+  return open !== null && page.slice(open.index).replace(/<[^>]*>/g, "").startsWith(problem);
+};
+
+
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
+const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
 /** The routes that change something. */
-const CHANGING = ["POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw"];
+const CHANGING = ["POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "POST /order"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";
@@ -193,7 +216,16 @@ describe("the routes", () => {
   });
 
   test("every answer has the studio's headers", async () => {
-    for (const res of [await get("/login"), await get("/"), await get("/nothing"), await get("/studio.css"), await post("/login", { email: "nobody" }), await get("/login", { host: "https://test.iamreal.tw" })]) {
+    const requests = [
+      () => get("/login"),
+      () => get("/"),
+      () => get("/nothing"),
+      () => get("/studio.css"),
+      () => post("/login", { email: "nobody" }),
+      () => get("/login", { host: "https://test.iamreal.tw" }),
+    ];
+    for (const request of requests) {
+      const res = await request();
       assert.equal(res.headers.get("Content-Security-Policy"), CSP);
       assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
       assert.equal(res.headers.get("Cache-Control"), "no-store");
@@ -288,18 +320,26 @@ test("the guidelines outline links to keyboard-focusable headings for each topic
   const items = [...outline.matchAll(/<a href="#([a-z-]+)">([^<]+)<\/a>/g)].map(([, id, label]) => [id, label]);
   assert.deepEqual(items, [
     ["quick-start", "快速開始"],
-    ["content", "內容和信任"],
+    ["welcome", "歡迎的作品"],
+    ["content", "內容規範"],
+    ["legibility", "字和記號要看得清楚"],
+    ["contrast", "對比"],
+    ["appearance", "字色與漸層"],
+    ["review", "送審和審查"],
+    ["examples", "正反例"],
+    ["templates", "樣板和小卡"],
+    ["small-cards", "小卡的兩種顯示方式"],
     ["technical", "技術規格"],
     ["canvas-spec", "畫布"],
     ["text-area", "文字範圍"],
-    ["contrast", "對比"],
-    ["appearance", "字色與漸層"],
     ["output", "輸出格式"],
-    ["creative", "創作建議"],
-    ["small-cards", "小卡的兩種顯示方式"],
   ]);
   for (const [id, label] of items) assert.match(page, new RegExp(`<h[23] id="${id}" tabindex="-1">${label}</h[23]>`));
   assert.match(page, /<table[^>]*>[\s\S]*<th scope="row">伺服器接收的圖檔<\/th><td>2022 × 1276 像素的 PNG，最大 12 MiB<\/td>/);
+  // The examples table has two equal columns, without row headers.
+  assert.match(page, /<tr><td>老街的招牌是街景的一部分<\/td><td>招牌寫著簡體字<\/td><\/tr>/);
+  // The guidelines state the same limit of unlisted works as the studio enforces.
+  assert.ok(page.includes(`最多有 ${WORKS_MOST} 件還沒上架的作品`));
 });
 
 test("quick start links directly to the six existing template files", async () => {
@@ -370,7 +410,7 @@ test("the public examples match the backend card renderer byte for byte", async 
     const response = await get(`/guidelines/${name}.png`);
     assert.equal(response.status, 200, name);
     assert.equal(response.headers.get("Content-Type"), "image/png");
-    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), expected, name);
+    assertSameBytes(await response.arrayBuffer(), expected, name);
     if (name === "lily") assert.deepEqual(tooFaint(contrastsOf(face, picture)), []);
   }
 });
@@ -379,7 +419,7 @@ describe("signing up and logging in", () => {
   test("sign up, get the email code, log in to the confirmation page, log out", async () => {
     const form = await get("/signup");
     assert.equal(form.status, 200);
-    assert.match(await form.text(), /<form method="post" action="\/signup">/);
+    assert.ok(tagWith(await form.text(), ['method="post"', 'action="/signup"']));
 
     const sent = await post("/signup", { email: " Alice@Example.com ", threads: " @Alice " });
     assert.equal(sent.status, 200);
@@ -451,7 +491,7 @@ describe("signing up and logging in", () => {
 
   test("the invalid Threads field is escaped when shown again", async () => {
     const page = await (await post("/signup", { ...ALICE, threads: '<script>"' })).text();
-    assert.ok(page.includes('value="&lt;script&gt;&#34;"'));
+    assert.match(page, /value="&lt;script&gt;(?:&#34;|&quot;)"/);
     assert.ok(!page.includes("<script"));
   });
 
@@ -479,7 +519,7 @@ describe("signing up and logging in", () => {
     for (const [fields, problem] of cases) {
       const res = await post("/signup", fields);
       assert.equal(res.status, 400, JSON.stringify(fields));
-      assert.ok((await res.text()).includes(`role="alert" id="entry-problem" tabindex="0">${problem}</p>`), JSON.stringify(fields));
+      assert.ok(saysEntryProblem(await res.text(), problem), JSON.stringify(fields));
     }
     const res = await post("/login", { email: "not an email" });
     assert.equal(res.status, 400);
@@ -661,7 +701,7 @@ describe("an email with an account and one without", () => {
 
   test("重新寄送驗證碼 after the sign-up form sends the form again: a new code, and the account is what the form said", async () => {
     const first = await post("/signup", ALICE);
-    assert.match(await first.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="threads" value="alice">/);
+    assert.deepEqual(hiddenFieldsOf(await first.text(), ['action="/signup"', 'class="again"']).slice(0, 2), [["email", "alice@example.com"], ["threads", "alice"]]);
     const code = await mailedCode();
     assert.equal((await post("/signup", ALICE)).status, 200);
     const next = await mailedCode();
@@ -675,7 +715,7 @@ describe("an email with an account and one without", () => {
     const code = await mailedCode();
     const wrong = await post("/login/code", { contact_notice: "shown", ...ALICE, code: wrongCodeFor(code) });
     assert.equal(wrong.status, 400);
-    assert.match(await wrong.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="threads" value="alice">/);
+    assert.deepEqual(hiddenFieldsOf(await wrong.text(), ['action="/signup"', 'class="again"']).slice(0, 2), [["email", "alice@example.com"], ["threads", "alice"]]);
   });
 
   test("a code of a sign-up another sent, typed on the page that came of the login form, makes no account", async () => {
@@ -728,7 +768,7 @@ describe("a mail that cannot be sent", () => {
     const res = await post("/signup", ALICE);
     assert.equal(res.status, 503);
     const page = await res.text();
-    assert.ok(page.includes('role="alert" id="entry-problem" tabindex="0">現在寄不出驗證碼，請稍後再試。</p>'));
+    assert.ok(saysEntryProblem(page, "現在寄不出驗證碼，請稍後再試。"));
     assert.ok(page.includes('value="alice@example.com"'), "the form keeps what was typed");
     assert.deepEqual((await studio.stored()).codes, []);
     const line = studio.logLines().filter((l) => l.includes("mail_not_sent")).at(-1);
@@ -748,10 +788,11 @@ describe("a session", () => {
     assert.match(await account.text(), /alice@example.com[\s\S]+@alice/);
     const taken = await post("/account/email", { email: "bob@example.com" }, { cookie });
     assert.equal(taken.status, 200);
+    const takenPage = (await taken.text()).replaceAll("bob@example.com", email);
     assert.deepEqual(await studio.mails(), []);
     const available = await post("/account/email", { email }, { cookie });
     assert.equal(available.status, 200);
-    assert.equal((await taken.text()).replaceAll("bob@example.com", email), await available.text());
+    assert.equal(takenPage, await available.text());
     const [sent] = await studio.mails();
     assert.equal(sent?.to, email);
     const code = /驗證碼是 ([0-9]{6})，/.exec(sent?.text ?? "")![1]!;
@@ -778,6 +819,15 @@ describe("a session", () => {
     const cookie = await confirmedSignUp();
     const second = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
     assert.equal((await post("/account/delete", {}, { cookie })).status, 400);
+    await studio.setBackEnd("throws");
+    try {
+      const failed = await post("/account/delete", { confirm: "yes" }, { cookie });
+      assert.equal(failed.status, 503, "the back end could not stop the account's faces: nothing is deleted (#1691)");
+      assert.ok((await failed.text()).includes(ACCOUNT_PROBLEMS.unconfirmed));
+    } finally {
+      await studio.setBackEnd(null);
+    }
+    assert.ok((await studio.stored()).accounts.some(({ email }) => email === ALICE.email));
     assert.equal((await post("/account/email", { email: "alice.new@example.com" }, { cookie })).status, 200);
     await studio.mails();
     assert.equal((await get("/account", { cookie })).status, 200);

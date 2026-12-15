@@ -2,6 +2,7 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
+import { BATCH_UPLOAD_SCRIPT } from "./batch-upload-script.ts";
 import { listedWorkScript } from "./listed-work-page.ts";
 import { PICTURE_PICKER_SCRIPT, SOURCE_IMAGE_SCRIPT } from "./source-image-script.ts";
 
@@ -16,12 +17,17 @@ export const EDITOR_SCRIPT = String.raw`
 "use strict";
 ${SOURCE_IMAGE_SCRIPT}
 ${PICTURE_PICKER_SCRIPT}
+${BATCH_UPLOAD_SCRIPT}
+// Reload the work with GET instead of resubmitting an unanswered POST.
+const reloadWork = document.querySelector("[data-reload-work]");
+if (reloadWork) history.replaceState(null, "", reloadWork.href);
+const newPictureForm = document.querySelector("#new-picture-form");
+if (newPictureForm && !batchUpload(newPictureForm)) newPicturePicker(newPictureForm);
 ${listedWorkScript(accountWidths, sizesByLength)}
 if (document.querySelector("#work-editor")) {
   const editor = document.querySelector("#work-editor");
   const options = document.querySelector("#work-appearance");
   const revision = editor.elements.namedItem("revision");
-  const series = document.querySelector("#work-series");
   const status = document.querySelector("#work-save-status");
   const error = document.querySelector("#work-save-error");
   const retry = document.querySelector("#work-save-retry");
@@ -135,13 +141,6 @@ if (document.querySelector("#work-editor")) {
       }
       savedEdit = sentEdit;
       applySavedPreview(result);
-      // A pause while typing may save a partial name. Keep the active input
-      // and its caret so the designer can finish the name.
-      if (series && edit === savedEdit && !series.contains(document.activeElement)
-          && form.get("series") === "new" && value("series") === "new"
-          && form.get("series_name") === value("series_name")) {
-        series.innerHTML = result.series;
-      }
       if (edit === savedEdit) {
         status.textContent = status.dataset.saved;
         removeEventListener("beforeunload", warnOfChanges);
@@ -647,7 +646,7 @@ if (document.querySelector("#work-editor")) {
     if (target === submit) submit.requestSubmit();
     else location.assign(target.href);
   }
-  document.querySelector("[data-back]").addEventListener("click", leave);
+  for (const link of document.querySelectorAll("[data-back], [data-leave]")) link.addEventListener("click", leave);
   if (!confirmation) submit.addEventListener("submit", leave);
   if (edit !== savedEdit) {
     retry.hidden = false;

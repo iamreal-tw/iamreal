@@ -408,7 +408,7 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// 停用, its first screen: no screen to go back to.
+    /// 停用島民證明, its first screen: no screen to go back to.
     func testSigningAWithdrawal() {
         let screen = screens.pin(state: .waiting([]), signs: .withdraws("@alice"), first: true)
         XCTAssertEqual(screen.blocks, [
@@ -1349,7 +1349,7 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The settings' rows of the island proof kept: shown while one is
-    /// kept; 改成別的帳號 and 停用 start a card proof, the settings closed;
+    /// kept; 改成別的帳號 and 停用島民證明 start a card proof, the settings closed;
     /// forgetting deletes it and the rows go.
     func testTheSettingsChangeOrForgetTheProofKept() throws {
         let store = MemoryKeptProofStore(try Self.keptAlice())
@@ -1385,6 +1385,29 @@ final class ScreensTests: XCTestCase {
         pages.newCard()
         XCTAssertEqual(started.count, 2, "nothing kept: nothing to change")
         XCTAssertEqual(shown, 1, "nor an old card")
+    }
+
+    /// #1299: forgetting that could not delete the file says so under its row, which stays to forget it again.
+    func testForgettingFromTheSettingsThatFailsSaysSoAndStaysToTryAgain() throws {
+        let store = FailingKeptProofStore(try Self.keptAlice())
+        store.deletesFail = true
+        let kept = KeptProofs(store: store, backend: nil)
+        let pages = ReminderPages(ReminderPages.Dependencies(
+            reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier()), appCopy: appCopy, serviceName: copy("common.service_name"),
+            site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
+        pages.openSettings()
+        XCTAssertNil(pages.settings.proof?.forgetFailed)
+        XCTAssertFalse(pages.forgetKeptProof())
+        XCTAssertEqual(pages.settings.proof?.forgetFailed, appCopy("settings.forget_failed"))
+        XCTAssertNotNil(store.proof)
+        // Opened again: asked anew.
+        pages.openSettings()
+        XCTAssertNil(pages.settings.proof?.forgetFailed)
+        XCTAssertFalse(pages.forgetKeptProof())
+        store.deletesFail = false
+        XCTAssertTrue(pages.forgetKeptProof())
+        XCTAssertNil(pages.settings.proof)
+        XCTAssertNil(store.proof)
     }
 
     // As drawn ---------------------------------------------------------------------------

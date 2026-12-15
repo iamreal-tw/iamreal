@@ -33,7 +33,12 @@ export async function keepReviewCounts(bucket: R2Bucket, counts: unknown): Promi
   return false;
 }
 
-export async function readReviewCounts(bucket: R2Bucket): Promise<ReceivedReviewCounts | null> {
+export async function readReviewCounts(bucket: R2Bucket): Promise<ReceivedReviewCounts | undefined> {
   const object = await inTime(bucket.get(KEY));
-  return object === null ? null : object.json<ReceivedReviewCounts>();
+  if (object === null) return undefined;
+  const { receivedAt, ...counts } = await object.json<ReceivedReviewCounts>();
+  if (!isReviewCounts(counts) || typeof receivedAt !== "string" || new Date(receivedAt).toISOString() !== receivedAt) {
+    throw new Error("invalid review counts");
+  }
+  return { ...counts, receivedAt };
 }

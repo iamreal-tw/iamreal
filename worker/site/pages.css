@@ -36,6 +36,7 @@
   --line: #E2E2E2;
   --soft: #F6F7F7;
   --dot: #CDD2D6;
+  --frame: #B9BFC4;
   --proof: #1D6B78;
   --proof-soft: #EEF5F6;
   --you: #BF2150;
@@ -310,13 +311,13 @@ h2 {
   min-height: var(--min-target);
 }
 
-.top nav a:not(.button),
+.top nav a:not(.nav-button),
 .foot a {
   color: var(--ink);
   text-decoration: none;
 }
 
-.top nav a:not(.button):hover,
+.top nav a:not(.nav-button):hover,
 .foot a:hover {
   color: var(--ink);
   text-decoration: underline;
@@ -370,14 +371,14 @@ h2 {
   border-bottom: 1px solid var(--line);
 }
 
-.menu nav a:not(.button) {
+.menu nav a:not(.nav-button) {
   display: flex;
   align-items: center;
   min-height: 48px;
   border-top: 1px solid var(--line);
 }
 
-.menu nav a:not(.button):first-child {
+.menu nav a:not(.nav-button):first-child {
   border-top: 0;
 }
 
@@ -571,74 +572,6 @@ body.proof_log .field {
   margin: 0;
 }
 
-/* The box: @ and the input inside one frame; the frame shows the focus. */
-body.proof_log .field .box {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: 48px;
-  padding: 0 12px;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
-}
-
-body.proof_log .field .box:focus-within {
-  outline: var(--focus-ring) solid var(--ink);
-  outline-offset: 3px;
-}
-
-body.proof_log .field .at {
-  color: var(--mute);
-  font: 16px var(--font-body);
-}
-
-body.proof_log .field input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 4px;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: 16px var(--font-body);
-}
-
-body.proof_log .field input:focus-visible {
-  outline: none;
-}
-
-/* 查 and 更多: secondary buttons (design/DESIGN.md, 元件), a frame of ink on white. */
-body.proof_log .field button,
-body.proof_log .more a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  padding: 0 26px;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--ink);
-  font: 700 16px var(--font-body);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-body.proof_log .field button:hover,
-body.proof_log .more a:hover {
-  background: var(--soft);
-  color: var(--ink);
-}
-
-/* Waiting for the next records (site/more.js): the words say so, and it cannot be pressed. */
-body.proof_log .more a[aria-disabled] {
-  border-color: var(--line);
-  background: var(--bg);
-  color: var(--mute);
-  cursor: default;
-}
-
 body.proof_log .bad {
   margin-top: 8px;
 }
@@ -779,7 +712,7 @@ body.proof_log .download a + a {
 
 /* A drawn avatar (design/DESIGN.md, 插圖): a circle with the shape of a person in it, a head over shoulders, no
    face. Grey where one account is drawn by itself (the profiles, @alice); in a thread each account has a colour of
-   its own, the person in it and a lighter one behind (sketch.ts, `avatar`): ten of them, none the red of what can be
+   its own, the person in it and a lighter one behind (sketch.tsx, `Avatar`): ten of them, none the red of what can be
    pressed nor the blue-green of the card. Which colour an account has says nothing of it: an account with a card and
    one without are drawn from the same ten. */
 .avatar {
@@ -991,12 +924,6 @@ body.home .lede + .lede {
   margin-top: 10px;
 }
 
-body.home .button.big {
-  margin: 0;
-  padding: 0 30px;
-  font-size: 18px;
-}
-
 /* The home page's six sections (home.md; design/DESIGN.md; design/screens/home-desktop.png, home-phone.png). Each
    section is laid out its own way (design/DESIGN.md, 版面); every drawing is hidden from a screen reader, which reads
    its figure's one sentence (body.home .sr). Nothing moves. */
@@ -1165,6 +1092,11 @@ body.home .tally {
 }
 
 /* Without the deck's script (site/deck.js): the first three cards fanned out, the rest and the empty card not shown. */
+/* The empty card's button: the margin of a main button. */
+body.home .fan .next a {
+  margin: 4px 0 2px;
+}
+
 body.home .fan .cards > div:nth-child(n + 4),
 body.home .fan .next {
   display: none;
@@ -1395,7 +1327,7 @@ body.home .get .draw {
   background: var(--soft);
 }
 
-/* 1: a hand holds a phone with NFC on its screen, the red citizen digital certificate behind it, the arcs of the reading over the card (home.ts, CARD_PHONE). The drawing is as wide as the panel; the sleeve runs on past the drawing, and the panel cuts it off. */
+/* 1: a hand holds a phone with NFC on its screen, the red citizen digital certificate behind it, the arcs of the reading over the card (home.tsx, CARD_PHONE). The drawing is as wide as the panel; the sleeve runs on past the drawing, and the panel cuts it off. */
 body.home .get .draw.card-phone {
   overflow: hidden;
 }
@@ -1865,7 +1797,7 @@ body.faq .question[open] summary::after {
     font-size: var(--size-heading-phone);
   }
 
-  body.home .button.big {
+  body.home .big {
     width: 100%;
   }
 
@@ -1979,12 +1911,6 @@ body.faq .ask {
   margin: var(--section) 0 0;
 }
 
-body.faq .button.big {
-  margin: 0;
-  padding: 0 30px;
-  font-size: 18px;
-}
-
 ul.dots {
   margin: 0 0 10px;
   padding-left: 1.4em;
@@ -2084,7 +2010,7 @@ body.verify .copy-row {
   margin: 18px 0 0;
 }
 
-/* A copy button (/copy.js shows it): outlined, the raspberry red; one that is also a .button (hang.md) is that. */
+/* A copy button (/copy.js shows it): outlined, the raspberry red. The prompt's on /verify is the shared Button (design/ui). */
 button.copy:not(.button) {
   min-height: var(--min-target);
   padding: 0 20px;
@@ -2094,15 +2020,6 @@ button.copy:not(.button) {
   color: var(--you);
   font: 700 15px var(--font-body);
   cursor: pointer;
-}
-
-/* The prompt's: a secondary button, an ink frame on white (design/DESIGN.md, 元件). */
-body.verify button.copy {
-  min-height: 48px;
-  padding: 0 26px;
-  border-color: var(--ink);
-  color: var(--ink);
-  font-size: 16px;
 }
 
 body.verify .yourself {
@@ -2143,28 +2060,6 @@ body.hang .backlink {
 body.hang .actions {
   gap: 12px;
   margin: 0 0 44px;
-}
-
-body.hang .actions .button {
-  margin: 0;
-}
-
-/* 複製連結 is the page's one main button (design/DESIGN.md, 元件): a .button, with a <button>'s own frame taken off. */
-body.hang button.copy.button {
-  border: 0;
-  cursor: pointer;
-}
-
-/* A second button (design/DESIGN.md, 元件): a frame of ink on white. */
-.button.quiet {
-  background: var(--bg);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-}
-
-.button.quiet:hover {
-  background: var(--soft);
-  color: var(--ink);
 }
 
 body.hang .steps {
@@ -2411,10 +2306,6 @@ body.hang .none-yet {
   margin: 32px 0 0;
 }
 
-body.hang .none-yet .button {
-  margin: 0;
-}
-
 /* The demonstration (hang.md, 示範; design/motion/README.md): the five screens in a row, 360 wide each, and a
    picture of 4:5 that looks at a part of the row. The page sends it hidden; the player (/demo.js) shows it,
    moves the row and plays what the timeline says. Lengths inside the row are the row's own: the camera scales them.
@@ -2458,20 +2349,20 @@ body.hang .demo-start::before {
   opacity: 0.8;
 }
 
-body.hang .demo-start .button {
+body.hang .demo-start .play {
   position: relative;
   gap: 12px;
   margin: 0;
 }
 
-body.hang .demo-start .button::before {
+body.hang .demo-start .play::before {
   content: "";
   border-style: solid;
   border-width: 7px 0 7px 12px;
   border-color: transparent transparent transparent currentcolor;
 }
 
-body.hang .demo-start:hover .button {
+body.hang .demo-start:hover .play {
   background: var(--soft);
 }
 
@@ -2501,14 +2392,6 @@ body.hang .demo-row p {
 
 body.hang .demo-control {
   margin: 12px 0 0;
-}
-
-body.hang .demo-control .button {
-  margin: 0;
-  border: 0;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 body.hang .shot {
@@ -3887,7 +3770,7 @@ body.check .sketch mark {
 
 /* The pictures of hanging a proof, of how to check a proof and of how it works ---- */
 
-/* A picture (src/pages/sketch.ts): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and on hanging a proof raspberry where to press (below); on how it works the citizen certificate card (body.how, below). */
+/* A picture (src/pages/sketch.tsx): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and on hanging a proof raspberry where to press (below); on how it works the citizen certificate card (body.how, below). */
 body.check .sketch,
 body.hang .sketch,
 body.how .sketch {
@@ -4269,6 +4152,11 @@ body.proof .what p {
   margin: 20px 0 0;
 }
 
+/* 我也要一張島民證明: a link with the look of the shared main button (design/ui), with the outer space .button has. */
+body.proof .mine a {
+  margin: 4px 0 2px;
+}
+
 /* The sentence under the profile (proof-page.md, section 2). */
 body.proof .owner .unless {
   margin: 0;
@@ -4387,7 +4275,7 @@ body.proof .face-credit {
 
 /* Why a proof (/why: why.md; design/DESIGN.md; design/screens/why-desktop.png, why-phone.png) ---------------------
 
-   Of the home page's layer, with rules of its own (src/pages/why.ts). Three sections as wide as the site, a line
+   Of the home page's layer, with rules of its own (src/pages/why.tsx). Three sections as wide as the site, a line
    between them: why, the words on the left and the example post on the right; the one sentence of what we need; what we
    can change together, the same thread drawn three times, the two boxes, the closing lines and the button. */
 body.why-page main {
@@ -4679,12 +4567,6 @@ body.why-page .act {
   margin-top: 24px;
 }
 
-body.why-page .button.big {
-  margin: 0;
-  padding: 0 30px;
-  font-size: 18px;
-}
-
 @media (width < 760px) {
   body.why-page .in {
     padding: 0;
@@ -4784,7 +4666,7 @@ body.why-page .button.big {
   }
 
   /* A main button fills the width on a phone (DESIGN.md, 元件). */
-  body.why-page .button.big {
+  body.why-page .big {
     width: 100%;
   }
 }
@@ -5092,12 +4974,9 @@ body.account-owner-settings .settings-proofs .settings-link {
   margin-top: 16px;
 }
 
-body.account-owner-settings .settings-link input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: var(--min-target);
-  padding: 8px;
-  font: inherit;
+/* The shared text box (design/ui), as wide as the column. */
+body.account-owner-settings .settings-link [data-slot="input-group"] {
+  align-self: stretch;
 }
 
 body.account-owner-settings .settings-proofs li > p {
@@ -5132,10 +5011,6 @@ body.account-owner-settings .settings-copy > .settings-message {
 
 body.account-owner-settings .settings-copy-actions:has(button[hidden]) {
   display: none;
-}
-
-body.account-owner-settings .settings-copy .button {
-  margin: 0;
 }
 
 body.account-owner-settings .settings-confirmation {
@@ -5195,7 +5070,7 @@ body.account-not-a-name .title {
     grid-template-columns: 1fr;
   }
 
-  body.account-owner-settings .settings-result .button {
+  body.account-owner-settings .settings-copy-actions button {
     width: 100%;
   }
 
@@ -5307,7 +5182,7 @@ body.account-not-a-name .title {
     font-size: 14px;
   }
 
-  body.verify button.copy {
+  body.verify .copy-row button {
     width: 100%;
   }
 
@@ -5511,7 +5386,7 @@ body.account-not-a-name .title {
     margin-bottom: 40px;
   }
 
-  body.hang .actions .button {
+  body.hang .actions > * {
     flex: 1 1 0;
     min-width: 0;
   }
@@ -5572,7 +5447,7 @@ body.account-not-a-name .title {
     margin-top: var(--section-phone);
   }
 
-  body.faq .button.big {
+  body.faq .big {
     width: 100%;
   }
 
@@ -5705,8 +5580,7 @@ body.account-not-a-name .title {
     margin-top: 56px;
   }
 
-  body.proof .what .button,
-  body.proof .bottom .button {
+  body.proof .mine a {
     display: flex;
     width: 100%;
   }
@@ -5751,23 +5625,19 @@ body.feedback label {
   margin-top: 28px;
 }
 
+/* The boxes and 選擇截圖 are the shared ones (design/ui); the page gives the space above them, and the message box its height and the body's type. */
 body.feedback textarea,
-body.feedback input {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
+body.feedback form [data-slot="input-group"],
+body.feedback #feedback-pick {
   margin-top: 8px;
-  padding: 12px;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--ink);
-  font: 16px/1.7 var(--font-body);
 }
 
 body.feedback textarea {
   min-height: 12em;
   resize: vertical;
+  font: 16px/1.7 var(--font-body);
+  /* As high as its ten rows, as before the shared box, which grows with its text instead. */
+  field-sizing: fixed;
 }
 
 body.feedback form .small {
@@ -5779,29 +5649,14 @@ body.feedback .count {
   color: var(--mute);
 }
 
-/* 選擇截圖: a secondary button, an ink frame on white (design/DESIGN.md, 元件); grey once three are chosen. */
-body.feedback .pick {
-  display: block;
-  margin-top: 8px;
-  min-height: 48px;
-  padding: 0 26px;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--ink);
-  font: 700 16px var(--font-body);
-  cursor: pointer;
+/* 選擇截圖 once three are chosen, and 送出 while there is nothing to send: grey, not the shared buttons' half opacity. */
+body.feedback form button:disabled {
+  opacity: 1;
 }
 
-body.feedback .pick:hover {
-  background: var(--soft);
-}
-
-body.feedback .pick:disabled {
+body.feedback #feedback-pick:disabled {
   border-color: var(--dot);
-  background: var(--bg);
   color: var(--mute);
-  cursor: default;
 }
 
 /* The screenshots chosen (選好的截圖): a row of three cells of one size, each a square, its 移除 under it; nothing while there is none. */
@@ -5863,15 +5718,12 @@ body.feedback .error {
   font-weight: var(--weight-heading);
 }
 
-body.feedback form .button {
+body.feedback form button[type="submit"] {
   margin-top: 28px;
-  border: 0;
-  cursor: pointer;
 }
 
-body.feedback form .button:disabled {
+body.feedback form button[type="submit"]:disabled {
   background: var(--dot);
-  cursor: default;
 }
 
 body.feedback .done {
@@ -5917,6 +5769,11 @@ body.feedback .done {
 .face-use,
 .face-status {
   margin-top: 24px;
+}
+
+/* Links with the look of the shared main button (design/ui), with the outer space .button has. */
+.face-use a {
+  margin: 4px 0 2px;
 }
 
 .face-stores {
@@ -6001,3 +5858,360 @@ body.feedback .done {
 .designer-works .face-related li {
   max-width: 300px;
 }
+
+/* Shared components' utilities, generated by scripts/ui-css.ts. */
+/*! tailwindcss v4.3.5 | MIT License */
+@layer properties;
+.flex {
+  display: flex;
+}
+.inline-flex {
+  display: inline-flex;
+}
+.field-sizing-content {
+  field-sizing: content;
+}
+.min-h-\(--button-height\) {
+  min-height: var(--button-height);
+}
+.min-h-\(--min-target\) {
+  min-height: var(--min-target);
+}
+.min-h-12 {
+  min-height: calc(4px * 12);
+}
+.min-h-16 {
+  min-height: calc(4px * 16);
+}
+.min-h-\[34px\] {
+  min-height: 34px;
+}
+.w-full {
+  width: 100%;
+}
+.min-w-0 {
+  min-width: 0px;
+}
+.flex-1 {
+  flex: 1;
+}
+.shrink-0 {
+  flex-shrink: 0;
+}
+.cursor-pointer {
+  cursor: pointer;
+}
+.items-center {
+  align-items: center;
+}
+.justify-center {
+  justify-content: center;
+}
+.gap-2 {
+  gap: calc(4px * 2);
+}
+.rounded-md {
+  border-radius: var(--radius);
+}
+.border {
+  border-style: var(--tw-border-style);
+  border-width: 1px;
+}
+.border-0 {
+  border-style: var(--tw-border-style);
+  border-width: 0px;
+}
+.border-2 {
+  border-style: var(--tw-border-style);
+  border-width: 2px;
+}
+.border-foreground {
+  border-color: var(--ink);
+}
+.border-input {
+  border-color: var(--mute);
+}
+.border-line {
+  border-color: var(--line);
+}
+.bg-background {
+  background-color: var(--bg);
+}
+.bg-primary {
+  background-color: var(--you);
+}
+.bg-transparent {
+  background-color: transparent;
+}
+.p-0 {
+  padding: 0px;
+}
+.px-1 {
+  padding-inline: 4px;
+}
+.px-3 {
+  padding-inline: calc(4px * 3);
+}
+.px-3\.5 {
+  padding-inline: calc(4px * 3.5);
+}
+.px-6 {
+  padding-inline: calc(4px * 6);
+}
+.px-\[26px\] {
+  padding-inline: 26px;
+}
+.px-\[30px\] {
+  padding-inline: 30px;
+}
+.py-0 {
+  padding-block: 0px;
+}
+.py-2 {
+  padding-block: calc(4px * 2);
+}
+.font-ui {
+  font-family: var(--font-body);
+}
+.text-\[15px\] {
+  font-size: 15px;
+}
+.text-\[17px\] {
+  font-size: 17px;
+}
+.text-\[18px\] {
+  font-size: 18px;
+}
+.text-base {
+  font-size: 16px;
+}
+.text-sm {
+  font-size: 14px;
+}
+.leading-\[1\.3\] {
+  --tw-leading: 1.3;
+  line-height: 1.3;
+}
+.leading-\[inherit\] {
+  --tw-leading: inherit;
+  line-height: inherit;
+}
+.leading-\[normal\] {
+  --tw-leading: normal;
+  line-height: normal;
+}
+.font-bold {
+  --tw-font-weight: 700;
+  font-weight: 700;
+}
+.font-normal {
+  --tw-font-weight: 400;
+  font-weight: 400;
+}
+.text-foreground {
+  color: var(--ink);
+}
+.text-muted-foreground {
+  color: var(--mute);
+}
+.text-primary-foreground {
+  color: var(--bg);
+}
+.no-underline {
+  text-decoration-line: none;
+}
+.underline {
+  text-decoration-line: underline;
+}
+.underline-offset-3 {
+  text-underline-offset: 3px;
+}
+.placeholder\:text-muted-foreground::placeholder {
+  color: var(--mute);
+}
+.focus-within\:border-ring:focus-within {
+  border-color: var(--ink);
+}
+.focus-within\:ring-\[3px\]:focus-within {
+  --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+.focus-within\:ring-halo:focus-within {
+  --tw-ring-color: var(--frame);
+}
+.focus-within\:outline-hidden:focus-within {
+  --tw-outline-style: none;
+  outline-style: none;
+  @media (forced-colors: active) {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+}
+.hover\:bg-accent:hover {
+  background-color: var(--soft);
+}
+.hover\:bg-primary-hover:hover {
+  background-color: var(--you-hover);
+}
+.hover\:text-foreground:hover {
+  color: var(--ink);
+}
+.hover\:text-muted-foreground:hover {
+  color: var(--mute);
+}
+.hover\:text-primary-foreground:hover {
+  color: var(--bg);
+}
+.focus\:border-ring:focus {
+  border-color: var(--ink);
+}
+.focus\:ring-\[3px\]:focus {
+  --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+.focus\:ring-halo:focus {
+  --tw-ring-color: var(--frame);
+}
+.focus\:outline-hidden:focus {
+  --tw-outline-style: none;
+  outline-style: none;
+  @media (forced-colors: active) {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+}
+.focus-visible\:outline-none:focus-visible {
+  --tw-outline-style: none;
+  outline-style: none;
+}
+.disabled\:pointer-events-none:disabled {
+  pointer-events: none;
+}
+.disabled\:cursor-not-allowed:disabled {
+  cursor: not-allowed;
+}
+.disabled\:opacity-50:disabled {
+  opacity: 50%;
+}
+.aria-disabled\:cursor-default[aria-disabled="true"] {
+  cursor: default;
+}
+.aria-disabled\:border-line[aria-disabled="true"] {
+  border-color: var(--line);
+}
+.aria-disabled\:bg-background[aria-disabled="true"] {
+  background-color: var(--bg);
+}
+.aria-disabled\:text-muted-foreground[aria-disabled="true"] {
+  color: var(--mute);
+}
+.aria-invalid\:border-destructive[aria-invalid="true"] {
+  border-color: var(--ink);
+}
+@media (width < 760px) {
+  .max-narrow\:min-h-\(--min-target\) {
+    min-height: var(--min-target);
+  }
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-leading {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-shadow-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-shadow-alpha {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --tw-inset-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-inset-shadow-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-inset-shadow-alpha {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --tw-ring-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-ring-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-inset-ring-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-inset-ring-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-ring-inset {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-ring-offset-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tw-ring-offset-color {
+  syntax: "*";
+  inherits: false;
+  initial-value: #fff;
+}
+@property --tw-ring-offset-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    *, ::before, ::after, ::backdrop {
+      --tw-border-style: solid;
+      --tw-leading: initial;
+      --tw-font-weight: initial;
+      --tw-shadow: 0 0 #0000;
+      --tw-shadow-color: initial;
+      --tw-shadow-alpha: 100%;
+      --tw-inset-shadow: 0 0 #0000;
+      --tw-inset-shadow-color: initial;
+      --tw-inset-shadow-alpha: 100%;
+      --tw-ring-color: initial;
+      --tw-ring-shadow: 0 0 #0000;
+      --tw-inset-ring-color: initial;
+      --tw-inset-ring-shadow: 0 0 #0000;
+      --tw-ring-inset: initial;
+      --tw-ring-offset-width: 0px;
+      --tw-ring-offset-color: #fff;
+      --tw-ring-offset-shadow: 0 0 #0000;
+    }
+  }
+}
+/* End generated utilities. */

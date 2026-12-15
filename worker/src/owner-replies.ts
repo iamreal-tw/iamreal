@@ -1,10 +1,9 @@
 import { now } from "#target";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
-import { displayStopsOf, type OwnerReply } from "./display-stops.ts";
+import { displayStopsOf, ownerCard, type OwnerReply } from "./display-stops.ts";
 import { isThreadsUsername } from "./face-list.ts";
 import { RESTORE } from "./owner-messages.ts";
-import { proofLogOf } from "./proof-log.ts";
 
 const DENY = "不同意任何島民證明";
 const ONLY = /^只同意[ 　]+(.+)$/u;
@@ -16,12 +15,6 @@ export function readOwnerReply(username: string, text: string, id: string, time:
   const at = Date.parse(time);
   if (parseDay(time.slice(0, 10)) === null || !Number.isFinite(at) || at > now().getTime()) return null;
   return { username: account, text, id, time: new Date(at).toISOString() };
-}
-
-export async function ownerCard(env: Env, username: string, shortId: string): Promise<string | null> {
-  const { cards } = await proofLogOf(env).pageCards(shortId);
-  const matches = cards.filter((card) => card.history.some((row) => row.platform === "threads" && row.after === username));
-  return matches.length === 1 ? matches[0]!.scopedId : null;
 }
 
 /** Call with replies to the official post, in time order, using the author's account from Threads. */

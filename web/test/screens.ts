@@ -1,5 +1,4 @@
-// Takes the screens design/screens/README.md lists, each under the name it
-// has there:
+// Takes the screens indexed by design/screens/README.md:
 //
 //   pnpm screens                  every one of them
 //   pnpm screens web              the website's: pages, card-proof, studio and maintainer
@@ -11,7 +10,7 @@
 //                  take them left in test-output/, without running the tests
 //                  again (CI, right after running them)
 //
-// The README's table is the list: a group is done when it wrote every file
+// The tables are the inventory: a group is done when it wrote every file
 // the table has for it, and the command fails otherwise. What a group runs:
 //
 //   pages        a production proof log of made-up card proofs in the test
@@ -31,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import type { Page } from "./e2e/cdp.ts";
 import { GROUPS, SCREENS_DIR, WEB_GROUPS, checkScreens, expectedScreens, type Group } from "./screen-list.ts";
+import { REVIEW_TERMS_SHA256 } from "../../worker/src/studio-listing.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(web, "..");
@@ -66,6 +66,7 @@ interface Shot {
   readonly name: string;
   readonly path: string;
   readonly widths?: readonly WidthKind[];
+  readonly designerWidths?: boolean;
   readonly faceState?: "listed" | "unlisted";
   /** The demonstration of /hang: as the page opens, at its last frame, or not there because its player is not loaded. */
   readonly demo?: "first-frame" | "last-frame" | "no-player";
@@ -144,7 +145,7 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
   },
   {
     make: async ({ worker }) => {
-      const unlisted = await worker.faces.unlist("black-bear");
+      const unlisted = await worker.faces.ban("black-bear");
       if (unlisted !== "done") throw new Error(`the face was not unlisted: ${JSON.stringify(unlisted)}`);
     },
     shots: [{ name: "face-unlisted", path: FACE, faceState: "unlisted", widths: ["phone"] }],
@@ -188,6 +189,22 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       { name: "why", path: "/why" },
     ],
   },
+  {
+    make: async ({ worker, facePicture, lightFacePicture }) => {
+      for (const [i, name] of ["夏夜", "晨光", "午後"].entries()) {
+        const result = await worker.faces.listForStudio({
+          id: String(i + 1).repeat(32), name, code: "alice-" + i, threads: "alice", designer: "ds-7k2q9fm4",
+          categories: ["animals"], terms: REVIEW_TERMS_SHA256, ink: i === 1 ? "dark" : "light",
+          shade: i === 2 ? "deep" : "none", picture: await (i === 1 ? lightFacePicture() : facePicture()),
+        });
+        if (result.came !== "listed") throw new Error("could not list the example face: " + JSON.stringify(result));
+      }
+    },
+    shots: [
+      { name: "designer-works", path: "/designers/ds-7k2q9fm4", designerWidths: true },
+      { name: "designer-related", path: "/faces/alice-0", designerWidths: true },
+    ],
+  },
   { make: ({ worker }) => worker.overloadProofLog(true), shots: [{ name: "busy", path: PROOF }] },
 ];
 
@@ -195,6 +212,7 @@ const WIDTHS = [["desktop", 1280], ["phone", 390]] as const;
 type WidthKind = (typeof WIDTHS)[number][0];
 
 function shotsAtWidths(shot: Shot): { file: string; width: number; kind: WidthKind }[] {
+  if (shot.designerWidths) return [1024, 1440, 1920].map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" }));
   return WIDTHS.filter(([kind]) => shot.widths?.includes(kind) ?? true)
     .map(([kind, width]) => ({ file: `${shot.name}-${kind}.png`, width, kind }));
 }
@@ -225,6 +243,11 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
   }
   // Pictures below the window are loaded only when they come near it.
   await page.eval(`document.fonts.ready.then(() => Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); }))).then(() => true)`);
+  if (shot.designerWidths) {
+    const shown = await page.eval<string[]>(`[...document.querySelectorAll(".face-related a span")].map((s) => s.textContent)`);
+    const expected = shot.name === "designer-works" ? ["夏夜", "晨光", "午後"] : ["晨光", "午後"];
+    if (JSON.stringify([...shown].sort()) !== JSON.stringify([...expected].sort())) throw new Error(`unexpected faces on ${shot.name}: ${JSON.stringify(shown)}`);
+  }
   if (faceState !== undefined) {
     await page.waitFor(`(() => {
       const name = document.querySelector('.face-related a[href="/faces/${RELATED_FACE.code}"] span');

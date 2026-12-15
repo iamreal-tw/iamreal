@@ -40,7 +40,7 @@ interface Snapshot {
 function dropExpired(state: Progress, cutoff: number) {
   let changed = false;
   for (const item of Object.values(state.checked)) {
-    if (item.concern && item.concern.created <= cutoff) {
+    if (item.concern && Number.isSafeInteger(item.concern.created) && item.concern.created <= cutoff) {
       delete item.concern;
       changed = true;
     }
@@ -54,12 +54,16 @@ async function save(store: Store, { state, onlyIf }: Snapshot) {
   return await store.put(KEY, JSON.stringify(state), { onlyIf }) !== null;
 }
 
+async function load(store: Store): Promise<Snapshot> {
+  const file = await store.get(KEY);
+  const state: Progress = file ? JSON.parse(await file.text()) : { day: "", checked: {} };
+  return { state, onlyIf: file ? { etagMatches: file.etag } : new Headers({ "If-None-Match": "*" }) };
+}
+
 async function loadAndPurge(store: Store, now: () => Date, ahead = 0): Promise<Snapshot> {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const file = await store.get(KEY);
-    const state: Progress = file ? JSON.parse(await file.text()) : { day: "", checked: {} };
-    const onlyIf = file ? { etagMatches: file.etag } : new Headers({ "If-None-Match": "*" });
-    const snapshot = { state, onlyIf };
+    const snapshot = await load(store);
+    const { state } = snapshot;
     if (!dropExpired(state, now().getTime() + ahead - LIFETIME)) return snapshot;
     // Reload after either success or a concurrent write. Both change the ETag.
     await save(store, snapshot);
@@ -75,9 +79,12 @@ async function listed(data: PublicFiles) {
   const listing = new Map<string, number>();
   const edits = new Map<string, { name: string; series: string | null; line: number }>();
   const renames = new Map<string, { name: string; line: number }>();
+  // The time of each line, by its number: a version is as old as the latest of its lines.
+  const times: string[] = [];
   text.split("\n").forEach((raw, i) => {
     if (!raw) return;
-    const { action, code, name, series = null } = JSON.parse(raw);
+    const { action, code, name, series = null, time } = JSON.parse(raw);
+    times[i + 1] = time;
     if (action === "list") {
       // An uncertain append can repeat a list line without a withdrawal.
       if (!listing.has(code)) listing.set(code, i + 1);
@@ -93,8 +100,11 @@ async function listed(data: PublicFiles) {
   });
   return facesOfLines(text, false).filter(f => f.unlistedAt === null).map(f => {
     const line = listing.get(f.code)!;
-    const version = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line].join("-");
-    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)! };
+    const lines = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line];
+    const version = lines.join("-");
+    // When this version went up: the listing, or a later rename of the work or its series.
+    const since = times[Math.max(...lines)]!;
+    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)!, since };
   });
 }
 
@@ -168,9 +178,23 @@ export async function runPatrol(data: PublicFiles, store: Store, now: () => Date
   await save(store, snapshot);
 }
 
-export async function patrolQueue(data: PublicFiles, store: Store, now: () => Date) {
+// Do not interpret damaged progress as a completed round with no concerns.
+// Validate the fields used for queue membership, expiry and resolution.
+function checkQueueState({ checked }: Progress) {
+  if (!checked || typeof checked !== "object" || Array.isArray(checked)) throw new Error("invalid patrol progress");
+  for (const { version, concern } of Object.values(checked)) {
+    if (typeof version !== "string" || !/^[1-9][0-9]*-[0-9]+-[0-9]+$/.test(version)) throw new Error("invalid patrol version");
+    if (concern === undefined) continue;
+    if (!Number.isSafeInteger(concern.created) || !Array.isArray(concern.parts) || !concern.parts.length ||
+        (concern.result !== null && concern.result !== "dismissed" && concern.result !== "handled")) {
+      throw new Error("invalid patrol concern");
+    }
+  }
+}
+
+async function currentCases(data: PublicFiles, state: Progress) {
+  if (!Object.values(state.checked).some(item => item.concern)) return [];
   const works = await listed(data);
-  const { state } = await loadAndPurge(store, now);
   return works.flatMap(work => {
     const checked = state.checked[work.code];
     if (checked?.version !== work.version || !checked.concern) return [];
@@ -178,15 +202,40 @@ export async function patrolQueue(data: PublicFiles, store: Store, now: () => Da
   });
 }
 
-export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled") {
+export async function patrolQueue(data: PublicFiles, store: Store, now: () => Date) {
+  const { state } = await loadAndPurge(store, now);
+  checkQueueState(state);
+  return currentCases(data, state);
+}
+
+export function unresolvedCount(cases: readonly Concern[]): number {
+  return cases.filter(c => c.result === null).length;
+}
+
+// A sidebar or feedback read must not write patrol progress or contact the provider.
+export async function readPatrolCases(data: PublicFiles, store: Store, now: () => Date) {
+  const { state } = await load(store);
+  checkQueueState(state);
+  dropExpired(state, now().getTime() - LIFETIME);
+  return currentCases(data, state);
+}
+
+export async function pendingPatrolCount(data: PublicFiles, store: Store, now: () => Date) {
+  return unresolvedCount(await readPatrolCases(data, store, now));
+}
+
+/** What became of a decision: recorded, or not because the case was closed already, its listing changed or was withdrawn, or it expired. */
+export type Resolution = "saved" | "closed" | "changed" | "expired";
+
+export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled"): Promise<Resolution> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const snapshot = await loadAndPurge(store, now);
     const checked = snapshot.state.checked[code];
-    if (checked?.version !== version || checked.concern?.result !== null) return false;
-    if (!await current(data, { code, version })) return false;
-    if (now().getTime() >= checked.concern.created + LIFETIME) return false;
+    if (!await current(data, { code, version }) || checked?.version !== version) return "changed";
+    if (!checked.concern || now().getTime() >= checked.concern.created + LIFETIME) return "expired";
+    if (checked.concern.result !== null) return "closed";
     checked.concern.result = result;
-    if (await save(store, snapshot)) return true;
+    if (await save(store, snapshot)) return "saved";
   }
   throw new Error("patrol decision not saved");
 }

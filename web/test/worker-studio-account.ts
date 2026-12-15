@@ -46,12 +46,13 @@ test("the account menu leads to settings and ends the session", { timeout: 90_00
     await keyPress("Enter", 13);
     assert.ok(await page.eval(`document.querySelector(${JSON.stringify(menu)}).open`));
     await keyPress("Tab", 9);
-    assert.ok(await page.eval(`document.activeElement.matches('${menu} ${accountLink}:focus-visible')`));
+    await page.waitForFocus(`${menu} ${accountLink}:focus-visible`);
     for (const w of [1024, 1440, 1920]) {
       await width(w);
       await shot(`studio-account-menu-open-${w}.png`, w);
     }
     await width(1440);
+    await page.waitForFocus(`${menu} ${accountLink}:focus-visible`);
     await loads(page, () => keyPress("Enter", 13));
     assert.equal(await here(), ORIGIN + "/account");
     assert.equal(await page.text("h1"), block(COPY, "帳號設定")[0]);
@@ -117,11 +118,11 @@ test("changing the login email requires a fresh code and reports an old-address 
     assert.equal(await page.text(alert), invalidCode);
     assert.ok(await page.eval('document.querySelector("#code").getAttribute("aria-invalid") === "true"'));
     await baseline("account-email-expired", { error: alert });
-    await clickAndLoad(ctx, 'form[action="/account/email"] button.link');
+    await clickAndLoad(ctx, 'form[action="/account/email"] button[type=submit]');
     await verify(await readCode(second));
     assert.equal(await here(), ORIGIN + "/account");
     assert.match(await page.text("main"), /alice\.new@example\.com/);
-    const [noticeSubject] = block(COPY, "帳號與下架的信", 2);
+    const [noticeSubject] = block(COPY, "帳號的信", 2);
     assert.deepEqual((await studio.mails()).map(({ to, subject }) => [to, subject]), [[ALICE.email, noticeSubject]]);
 
     const third = "alice.final@example.com";
@@ -218,7 +219,7 @@ test("deleting from the waiting page explains the consequences and revokes the s
     const beforeDelete = await page.text("main");
     assert.ok(beforeDelete.includes(personalData!));
     assert.ok(beforeDelete.includes(publicWorks!));
-    assert.match(await page.eval<string>('document.querySelector("main a[href*=privacy]").href'), /\/privacy$/);
+    assert.doesNotMatch(beforeDelete, /雜湊|查詢|來信/);
     await baseline("account-delete-waiting", { focus: 'input[name="confirm"]' });
     await clickAndLoad(ctx, 'main a[href="/"]');
     assert.equal(await page.text("h1"), waitingTitle);

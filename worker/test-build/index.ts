@@ -71,14 +71,17 @@ import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./t
 let testSettings: TestSettings = {};
 
 /** The environment with the settings the test replaced. */
-/** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), or every listing. */
-let connectionLogFails: false | "all" | "images" | "list" = false;
+/** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), every listing or every get. */
+let connectionLogFails: false | "all" | "images" | "list" | "get" | "feedback-list" = false;
 
-/** A bucket with failures on all writes, just image or owner settings writes, or all listings. */
-const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" | "owner-settings" = "all"): R2Bucket =>
+/** A bucket with failures on all writes, just image or owner settings writes, all listings or all gets. */
+const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" | "get" | "feedback-list" | "owner-settings" = "all"): R2Bucket =>
   new Proxy(real, {
     get: (target, name) => {
+      if (name === "get" && which === "get") return () => Promise.reject(new Error("the test makes this read fail"));
       if (name === "list" && which === "list") return () => Promise.reject(new Error("the test makes this listing fail"));
+      if (name === "list" && which === "feedback-list") return (options?: R2ListOptions) => options?.prefix === "feedback/"
+        ? Promise.reject(new Error("the test makes the feedback listing fail")) : target.list(options);
       if (name === "put" && which !== "list")
         return (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
           const type = options?.httpMetadata instanceof Headers ? options.httpMetadata.get("Content-Type") : options?.httpMetadata?.contentType;
@@ -320,6 +323,19 @@ export class VerifierStats extends DeployedVerifierStats {
  * (`PUT /__test/card-proofs-switch/fail-writes`). Kept in memory.
  */
 export class CardProofsSwitch extends DeployedCardProofsSwitch {
+  #legacyRead = false;
+
+  testLegacyRead(): void {
+    this.#legacyRead = true;
+  }
+
+  override state() {
+    const state = super.state();
+    if (!this.#legacyRead) return state;
+    this.#legacyRead = false;
+    return { ...state, reason: null };
+  }
+
   #failWrites: false | "before" | "after" = false;
 
   protected override get bucket(): R2Bucket {
@@ -335,6 +351,23 @@ export class CardProofsSwitch extends DeployedCardProofsSwitch {
 }
 
 export class DisplayStops extends DeployedDisplayStops {
+  // Use the same currently selected proof log as the visitor pages.
+  protected override get logEnv(): Env {
+    return testEnv(this.env);
+  }
+
+  testLegacyDate() {
+    const sql = this.ctx.storage.sql;
+    const rows = () => sql.exec("SELECT * FROM owner_settings ORDER BY username").toArray();
+    const before = rows();
+    // Adding the legacy column must succeed on a newly created database.
+    sql.exec("ALTER TABLE owner_settings ADD COLUMN note_date TEXT");
+    sql.exec("UPDATE owner_settings SET note_date = '2026-11-20'");
+    this.removeNoteDate();
+    this.removeNoteDate();
+    return before.length > 0 && JSON.stringify(rows()) === JSON.stringify(before);
+  }
+
   #failWrites: false | "before" | "after" | "owner-settings" = false;
 
   protected override get bucket(): R2Bucket {
@@ -403,16 +436,54 @@ export class Faces extends DeployedFaces {
     this.#failWrites = fails;
   }
 
+  /** Lets new codes take a picture another face has, as codes listed before #1688 could, until `false`. Kept in storage, as the object may start again in between. */
+  testSharePictures(share: boolean): void {
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS test_share_pictures (id INTEGER PRIMARY KEY CHECK (id = 1))");
+    this.ctx.storage.sql.exec(share ? "INSERT OR IGNORE INTO test_share_pictures VALUES (1)" : "DELETE FROM test_share_pictures");
+  }
+
+  protected override pictureTaken(...args: Parameters<DeployedFaces["pictureTaken"]>): boolean {
+    const shared = this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'test_share_pictures'").toArray().length !== 0 &&
+      this.ctx.storage.sql.exec("SELECT 1 FROM test_share_pictures").toArray().length !== 0;
+    return !shared && super.pictureTaken(...args);
+  }
+
   /** Makes the table of faces what an object made before designers were written down (#919) has, then does what the object does to it when it starts. */
   testBeforeDesigners(): void {
     for (const column of ["designer", "series", "work"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
     this.addColumns();
   }
 
-  /** Seed self-removal or legacy records without exposing a studio mutation. */
+  /** Makes the table of categories what an object made before topic descriptions (#1696) has, then does what the object does to it when it starts. */
+  testBeforeTopicDescriptions(): void {
+    this.ctx.storage.sql.exec("ALTER TABLE categories DROP COLUMN description");
+    this.addColumns();
+  }
+
+  testForgetPublication(code: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM face_publications WHERE code = ?", code);
+  }
+
+  testTopicReceipt(code: string): string | null {
+    return this.ctx.storage.sql.exec<{ operation: string | null }>(
+      "SELECT operation FROM topic_versions WHERE code = ?", code).toArray()[0]?.operation ?? null;
+  }
+
+  /**
+   * Makes a ban of `code` what a maintainer's takedown before bans left: the
+   * same line and row, a private record of `reason` by a maintainer instead
+   * of the ban's.
+   */
+  testAsTakedown(code: string, reason: string): void {
+    const ban = this.ctx.storage.sql.exec<{ id: number; time: string }>("SELECT id, time FROM face_bans WHERE code = ? ORDER BY id DESC LIMIT 1", code).toArray()[0]!;
+    this.ctx.storage.sql.exec("DELETE FROM face_bans WHERE id = ?", ban.id);
+    this.ctx.storage.sql.exec("INSERT INTO face_unlistings (code, time, reason, actor) VALUES (?, ?, ?, 'maintainer')", code, ban.time, reason);
+  }
+
+  /** Seed legacy records without exposing a studio mutation. */
   testBeforeReasons(code: string, actor: string | null): void {
-    if (actor === "designer" || actor === "unknown") {
-      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = ? WHERE code = ?", actor === "designer" ? actor : null, code);
+    if (actor === "unknown") {
+      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = NULL WHERE code = ?", code);
       return;
     }
     this.ctx.storage.sql.exec("DELETE FROM face_unlistings WHERE code = ?", code);
@@ -483,6 +554,8 @@ export class ProofLog extends DeployedProofLog {
   /** How long the object waits before it hashes a record, in milliseconds, and how many records it has hashed. */
   #hashDelayMs = 0;
   #hashes = 0;
+  /** How many log files a rollover may read to fix the redaction prefix, or null for as many as the deployed object. */
+  #shardReads: number | null = null;
   /** How the object's writes or reads of one object of the data bucket go wrong, if the test chose so. */
   #bucketFault: BucketFault = null;
   #writeWaits = false;
@@ -610,6 +683,15 @@ export class ProofLog extends DeployedProofLog {
   /** From now on the object waits this long before it hashes a record. */
   testSetHashDelay(ms: number): void {
     this.#hashDelayMs = ms;
+  }
+
+  /** From now on a rollover reads at most this many log files to fix the redaction prefix, or, with null, as many as the deployed object. Kept in memory. */
+  testSetShardReads(reads: number | null): void {
+    this.#shardReads = reads;
+  }
+
+  protected override shardReadsPerRollover(): number {
+    return this.#shardReads ?? super.shardReadsPerRollover();
   }
 
   /** How many times the object has hashed a record since it started. */
@@ -1053,6 +1135,9 @@ export default {
    *   object waits that long before it hashes a record it is asked to
    *   write, and other requests run meanwhile; `GET` answers `{hashes}`,
    *   how many times it has hashed one.
+   * - `PUT /__test/proof-log/shard-reads` with a number, or `null`: from now
+   *   on a rollover reads at most that many log files to fix the redaction
+   *   prefix, or as many as the deployed object.
    * - `PUT /__test/proof-log/bucket-fault` with a BucketFault: from now on the
    *   object's writes or reads of one object of the data bucket go wrong
    *   in one way, or, with null, none does. `GET` answers `{waits}`: whether
@@ -1062,10 +1147,10 @@ export default {
    * - `GET /__test/newest-crls` answers what the proof log's object knows of
    *   the CRL archive (src/proof-log.ts, `newestCrls`).
    *
-   * - `PUT /__test/connection-log-fault` with `true`, `images`, `list` or `false`:
+   * - `PUT /__test/connection-log-fault` with `true`, `images`, `list`, `get` or `false`:
    *   from now on every write to the connection log's bucket fails, every
    *   write of a screenshot (a type of `image/`) does, every listing of it
-   *   does, or nothing does.
+   *   does, every get does, or nothing does.
    * - `PUT /__test/card-proofs-switch-overloaded` with `true` or `false`:
    *   from now on every call to the admin switch's object is turned away as
    *   overloaded, or none is. `PUT /__test/card-proofs-switch/fail-writes`
@@ -1083,16 +1168,21 @@ export default {
    *   came to. `POST /__test/faces/list-for-studio`, with the rest of the
    *   work in `X-Face`, lists a work of the designers' studio
    *   (src/for-studio.ts); `GET /__test/faces/for-studio` answers the names
-   *   of what that entrypoint has. `GET /__test/faces` answers everything the object of the list
+   *   of what that entrypoint has. `GET /__test/faces/terms` answers the terms each designer's face
+   *   was listed under. `GET /__test/faces` answers everything the object of the list
    *   keeps; `POST /__test/faces/setting` with `{category}`,
    *   `{remove_category}`, `{row}` or `{default}` changes a setting, and
-   *   `POST /__test/faces/unlist` and `/relist` with a code unlist a face and
-   *   list it again: what the admin's page of faces asks of the object.
+   *   `POST /__test/faces/ban` (`?reason=`, for a submission) and `/unban`
+   *   (`?category=`) with a code ban a face and lift it, and `/takedown`
+   *   (`?reason=`) with a code takes it down as a maintainer did before
+   *   bans: what the admin's page of faces asks of the object.
    *   `PUT /__test/faces/chosen` with `{scoped_id, face}`: from now on the
    *   card of that scoped ID, in the scope the pages show, chose that face,
    *   or with null none, written as `card-face` writes it but without a
    *   permit or a look at the list. `PUT /__test/faces/fail-writes` with
    *   `before`, `after` or `false`, as the switch's, or `delete` to fail image removal.
+   *   `PUT /__test/faces/share-pictures` with `true` or `false`: from now on a
+   *   new code may take a picture another face has, as before #1688, or not.
    *   `PUT /__test/faces-overloaded` with `true` or `false`: from now on
    *   every call to that object is turned away as overloaded, or none is.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
@@ -1156,7 +1246,7 @@ export default {
     if (route === "GET /__test/access-certs") return json(takeAccessCertsAsked());
     if (route === "PUT /__test/connection-log-fault") {
       const fails = await request.text();
-      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" ? fails : false;
+      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" || fails === "get" || fails === "feedback-list" ? fails : false;
       return done();
     }
     if (route === "PUT /__test/feedback-mail") {
@@ -1174,6 +1264,10 @@ export default {
     }
     if (route === "PUT /__test/faces-overloaded") {
       facesOverloaded = (await request.text()) === "true";
+      return done();
+    }
+    if (route === "POST /__test/card-proofs-switch/legacy-read") {
+      await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testLegacyRead();
       return done();
     }
     if (route === "PUT /__test/card-proofs-switch/fail-writes") {
@@ -1216,8 +1310,20 @@ export default {
       });
       return json(result);
     }
+    if (route === "POST /__test/faces/designer-order") return json(await new ForStudio(ctx, deployedEnv).designerOrder(await request.json() as never));
+    if (route === "POST /__test/faces/change-order") return json(await new ForStudio(ctx, deployedEnv).changeOrder(await request.json() as never));
+    if (route === "POST /__test/faces/offering") return json(await new ForStudio(ctx, deployedEnv).offer(await request.json() as never));
+    if (route === "POST /__test/faces/close-designer") return json(await new ForStudio(ctx, deployedEnv).closeDesigner(await request.json() as never));
+    if (route === "POST /__test/faces/offering-status") return json(await new ForStudio(ctx, deployedEnv).offeringStatus(await request.json() as never));
+    if (route === "POST /__test/faces/maintainer-offering") {
+      const { code, action } = await request.json() as { code: string; action: "stop" | "resume" };
+      return json(await facesOf(deployedEnv).changeOffering(code, action));
+    }
     if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
+    if (route === "POST /__test/display-stops/legacy-date") {
+      return json(await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testLegacyDate());
+    }
     if (route === "PUT /__test/display-stops/fail-writes") {
       const fault = await request.text();
       await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>)
@@ -1226,6 +1332,11 @@ export default {
     }
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
+    }
+    if (route === "POST /__test/faces/change-topics") return json(await new ForStudio(ctx, deployedEnv).changeTopics(await request.json() as never));
+    if (route === "PUT /__test/faces/share-pictures") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSharePictures(await request.json<boolean>());
+      return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
     if (route === "POST /__test/faces/publish") {
@@ -1237,6 +1348,7 @@ export default {
       return json(await new ForStudio(ctx, deployedEnv).list({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));
     }
     if (route === "GET /__test/faces") return json(await facesOf(deployedEnv).now());
+    if (route === "GET /__test/faces/terms") return json(await facesOf(deployedEnv).licensedTerms());
     if (route === "POST /__test/faces/setting") {
       const set = (await request.json()) as { category?: { code: string; name: string; position: number; faces: string[] }; step?: { method: FaceStep; args: never[] }; row?: string[]; default?: string | null };
       const faces = facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>;
@@ -1252,6 +1364,17 @@ export default {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
       return new Response(null, { status: 204 });
     }
+    if (route === "POST /__test/faces/before-topic-descriptions") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeTopicDescriptions();
+      return new Response(null, { status: 204 });
+    }
+    if (route === "POST /__test/faces/topic-receipt") {
+      return json(await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testTopicReceipt(await request.json() as string));
+    }
+    if (route === "POST /__test/faces/forget-publication") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testForgetPublication(await request.text());
+      return new Response(null, { status: 204 });
+    }
     if (route === "POST /__test/faces/before-reasons") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeReasons(await request.text(), new URL(request.url).searchParams.get("actor"));
       return new Response(null, { status: 204 });
@@ -1261,15 +1384,24 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/series") {
-      // Makes a series (no `code`) or names one again, as the admin's route and the listing of a designer's face do.
+      // Makes a series (no `code`) or names one again, as the admin's route does; one of a designer's stands for a record written before #1697.
       const { code, designer, name } = (await request.json()) as { code?: string; designer?: string; name: string };
       return json(await (code === undefined ? facesOf(deployedEnv).makeSeries(designer ?? "", name) : facesOf(deployedEnv).nameSeries(code, name)));
     }
-    if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
+    if (route === "POST /__test/faces/ban" || route === "POST /__test/faces/takedown") {
       const code = await request.text();
-      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code, new URL(request.url).searchParams.get("reason") ?? "curation") : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
+      const asked = route.endsWith("/ban") ? new URL(request.url).searchParams.get("reason") : null;
+      const banned = await facesOf(deployedEnv).ban(code, asked ?? "測試禁止使用的原因。");
+      if (banned === "done" && route.endsWith("takedown")) {
+        await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testAsTakedown(code, new URL(request.url).searchParams.get("reason") ?? "curation");
+      }
+      return json(banned);
+    }
+    if (route === "POST /__test/faces/unban") {
+      return json(await facesOf(deployedEnv).unban(await request.text(), new URL(request.url).searchParams.getAll("category")));
     }
     const env = testEnv(deployedEnv);
+    if (route === "POST /__test/faces/chosen") return json(await testProofLogOf(env).pageFace(await request.text()));
     if (route === "PUT /__test/faces/chosen") {
       const { scoped_id, face } = (await request.json()) as { scoped_id: string; face: string | null };
       await testProofLogOf(env).testChooseFace(scoped_id, face);
@@ -1396,6 +1528,13 @@ export default {
       const ms = Number(await request.text());
       if (!Number.isSafeInteger(ms) || ms < 0) return new Response(null, { status: 400 });
       await testProofLogOf(env).testSetHashDelay(ms);
+      return done();
+    }
+    if (route === "PUT /__test/proof-log/shard-reads") {
+      const body = await request.text();
+      const reads = body === "null" ? null : Number(body);
+      if (reads !== null && (!Number.isSafeInteger(reads) || reads < 0)) return new Response(null, { status: 400 });
+      await testProofLogOf(env).testSetShardReads(reads);
       return done();
     }
     if (route === "GET /__test/proof-log/hash-delay") return json({ hashes: await testProofLogOf(env).testHashes() });

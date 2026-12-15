@@ -41,15 +41,15 @@ node --experimental-strip-types scripts/site-files.ts
 
 不在版控裡的圖，`.gitignore` 擋著，PR 不提交。畫面上的 PR 因此不會在截圖上衝突（#859）。要看它們：
 
-- **一個 PR 的**：GitHub Actions 在 PR 上拍，放成那次執行的 artifact，檢查通過後在 PR 上留一則留言連過去（從 fork 開的 PR 沒有留言，從檢查的頁面進去看）。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
-- **`main` 現在的**：合併之後同樣的兩個工作流程在 `main` 上再拍一次。合併的提交改到測試用到的檔才會觸發。最近一次成功的就是現在的樣子，除非它後面還有正在跑的或失敗的。artifact 過期了（GitHub 預設留 90 天），在 Actions 頁面手動跑一次
+- **一個 PR 的**：從 PR 說明裡的執行連結或 Checks 進入該次 GitHub Actions 執行，在 Artifacts 下載。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
+- **`main` 的截圖**　到 Actions 的 [Verify main](https://github.com/iamreal-tw/iamreal/actions/workflows/checks-verified-main.yml) 選擇對應提交的成功執行，兩份截圖都在該次執行的 Artifacts。將執行頁面網址中 `/runs/` 後的數字設為 `RUN_ID`，即可下載網站截圖。若檔案已過期，可在 `main` 手動執行 `checks-browser.yml` 或 `checks-ios.yml` 拍攝當前版本，改用那次執行的編號。
 
   ```
   gh run download --repo iamreal-tw/iamreal --name screens-web --dir design/screens \
-    "$(gh run list --repo iamreal-tw/iamreal --workflow checks-browser.yml --branch main --status success --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId')"
+    "$RUN_ID"
   ```
 
-  iPhone app 的換成 `screens-ios`、`checks-ios.yml`，`--dir` 指到別的目錄：它也有和 Android 同名的圖，會蓋掉版控裡的
+  下載 iPhone app 的截圖時，把 `--name` 換成 `screens-ios`，`--dir` 指到別的目錄，避免蓋掉版控裡同名的 Android 圖片
 - **自己電腦上的**：在 `web/` 跑 `pnpm screens`，寫到這個目錄
 
 Android 的圖，功能的 PR 不重拍、不提交；要換的時候另開一個只換圖的 PR。
@@ -75,7 +75,7 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 
 網站的每一組都要 Chrome；不在 macOS 預設的位置時設 `CHROME`。`--out <目錄>` 寫到別的地方；`--last-run` 拿測試上一次拍的，不重跑測試。
 
-這裡的表就是清單：指令照表拍，少一張就失敗。訪客的頁面、網頁的過卡流程、兩個 app 的表和拍的程式對不上時，`web/test/screens.test.ts` 也失敗。加一個畫面：在表裡加一列，在 `web/test/screens.ts` 寫它怎麼拍。
+這裡的表和設計師後台的表合起來是完整清單。指令照表拍，少一張就失敗。訪客的頁面、網頁的過卡流程、兩個 app 的表和拍的程式對不上時，`web/test/screens.test.ts` 也失敗。加一個畫面：在表裡加一列，在 `web/test/screens.ts` 寫它怎麼拍。
 
 ### 訪客的頁面
 
@@ -117,6 +117,8 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `how-desktop.png`、`how-phone.png` | `/how`（島民證明如何運作） | 實作版 |
 | `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），重畫方式見[全站的連結預覽圖](#全站的連結預覽圖) | 定稿版 |
 | `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張，卡面是台灣百合，兩個 app 主畫面的圖裡也是這張卡；和上次用自然人憑證簽署超過三個月的（2026-08-01，卡面是程式畫的那一張）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
+| `designer-works-1024.png`、`designer-works-1440.png`、`designer-works-1920.png` | 公開設計師頁列出這位設計師的卡面 | 實作版 |
+| `designer-related-1024.png`、`designer-related-1440.png`、`designer-related-1920.png` | 公開作品頁的這位設計師的其他卡面 | 實作版 |
 
 ### 網頁的過卡流程（`/proof/`）
 
@@ -149,54 +151,7 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 
 ### 設計師後台
 
-`web/test/worker-studio.ts` 拍的（`studio/README.md`「瀏覽器裡走一次」），頁面上方的網域因此是 `127.0.0.1`。手機寬 375px，檔名末尾的數字表示視窗寬度（px）。設計師是測試編的。
-
-| 截圖 | 畫面 | 版本 |
-|---|---|---|
-| `studio-login-desktop.png`、`studio-login-phone.png` | 登入 | 實作版 |
-| `studio-signup-desktop.png`、`studio-signup-phone.png` | 註冊，填好了 | 實作版 |
-| `studio-code-desktop.png`、`studio-code-phone.png` | 輸入驗證碼 | 實作版 |
-| `studio-registered-desktop.png`、`studio-registered-phone.png` | 完成註冊後，還沒有作品 | 實作版 |
-| `studio-work-faint-desktop.png`、`studio-work-faint-phone.png` | 一件作品，剛上傳，有字讀不清楚。圖是官方卡面的百合 | 實作版 |
-| `studio-work-desktop.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
-| `studio-work-1024.png`、`studio-work-1440.png`、`studio-work-1920.png` | 編輯畫布，鍵盤焦點在「下一步」 | 實作版 |
-| `studio-contrast-preview-1024.png`、`studio-contrast-preview-1440.png`、`studio-contrast-preview-1920.png` | 用方向鍵暫看白字與深漸層，草稿仍選用墨色字 | 實作版 |
-| `studio-contrast-pass-1024.png`、`studio-contrast-pass-1440.png`、`studio-contrast-pass-1920.png` | 兩個固定帳號的對比都達到門檻，摘要收合 | 實作版 |
-| `studio-contrast-jump-1024.png`、`studio-contrast-jump-1440.png`、`studio-contrast-jump-1920.png` | 選取未達門檻的日期對比，切到長帳號預覽並加粗日期紅框 | 實作版 |
-| `studio-contrast-checking-1024.png`、`studio-contrast-checking-1440.png`、`studio-contrast-checking-1920.png` | 連續改選外觀，等待最新的對比結果 | 實作版 |
-| `studio-contrast-measurement-error-1024.png`、`studio-contrast-measurement-error-1440.png`、`studio-contrast-measurement-error-1920.png` | 換圖時未能取得完整的對比結果，保留原圖 | 實作版 |
-| `studio-contrast-no-solution-1024.png`、`studio-contrast-no-solution-1440.png`、`studio-contrast-no-solution-1920.png` | 五種組合都未通過，短帳號預覽標出需要修改的區域 | 實作版 |
-| `studio-replace-confirm-1024.png`、`studio-replace-confirm-1440.png`、`studio-replace-confirm-1920.png` | 確認轉檔結果後才換圖 | 實作版 |
-| `studio-replace-pair-1024.png`、`studio-replace-pair-1440.png`、`studio-replace-pair-1920.png` | 以相同帳號、字色與縮放並排比較換圖前後 | 實作版 |
-| `studio-replace-crops-1024.png`、`studio-replace-crops-1440.png`、`studio-replace-crops-1920.png` | 並排比較選卡縮圖與留言小卡的裁切 | 實作版 |
-| `studio-replace-lost-1024.png`、`studio-replace-lost-1440.png`、`studio-replace-lost-1920.png` | 還原後未收到結果，提示重新整理 | 實作版 |
-| `studio-replace-lost-replacement-1024.png`、`studio-replace-lost-replacement-1440.png`、`studio-replace-lost-replacement-1920.png` | 換圖後未收到結果，提示重新整理 | 實作版 |
-| `studio-replace-plain-conflict-1024.png`、`studio-replace-plain-conflict-1440.png`、`studio-replace-plain-conflict-1920.png` | 停用 JavaScript，舊分頁換圖時提示作品已變更 | 實作版 |
-| `studio-replace-stale-1024.png`、`studio-replace-stale-1440.png`、`studio-replace-stale-1920.png` | 另一分頁已換圖，拒絕還原舊版 | 實作版 |
-| `studio-replace-restored-1024.png`、`studio-replace-restored-1440.png`、`studio-replace-restored-1920.png` | 還原上一張圖，重新顯示對比結果 | 實作版 |
-| `studio-details-1024.png`、`studio-details-1440.png`、`studio-details-1920.png` | 送審前的作品資料，尚未填寫名稱和分類 | 實作版 |
-| `studio-missing-1024.png`、`studio-missing-1440.png`、`studio-missing-1920.png` | 投稿條款、兩項確認與送審前的缺項提示 | 實作版 |
-| `studio-save-error-1024.png`、`studio-save-error-1440.png`、`studio-save-error-1920.png` | 自動儲存失敗，可以重試 | 實作版 |
-| `studio-conflict-1024.png`、`studio-conflict-1440.png`、`studio-conflict-1920.png` | 另一個分頁已經儲存新版的作品 | 實作版 |
-| `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
-| `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
-| `studio-publish-details-1024.png`、`studio-publish-details-1440.png`、`studio-publish-details-1920.png` | 自行發布前的作品資料、署名、系列和分類 | 實作版 |
-| `studio-publish-missing-1024.png`、`studio-publish-missing-1440.png`、`studio-publish-missing-1920.png` | 發布前尚未填寫名稱和分類的提示 | 實作版 |
-| `studio-publish-noscript-1024.png`、`studio-publish-noscript-1440.png`、`studio-publish-noscript-1920.png` | 未啟用 JavaScript 時的提示與停用的發布按鈕 | 實作版 |
-| `studio-publish-rights-1024.png`、`studio-publish-rights-1440.png`、`studio-publish-rights-1920.png` | 發布前的權利摘要、投稿條款與兩個未勾選的確認框 | 實作版 |
-| `studio-publish-refused-1024.png`、`studio-publish-refused-1440.png`、`studio-publish-refused-1920.png` | 作品未通過檢查，可返回作品資料重新確認授權 | 實作版 |
-| `studio-publish-pending-1024.png`、`studio-publish-pending-1440.png`、`studio-publish-pending-1920.png` | 上架結果尚未確認，可查詢原操作 | 實作版 |
-| `studio-publish-retry-1024.png`、`studio-publish-retry-1440.png`、`studio-publish-retry-1920.png` | 查詢後可重試同一次發布 | 實作版 |
-| `studio-publish-mail-1024.png`、`studio-publish-mail-1440.png`、`studio-publish-mail-1920.png` | 上架結果已確認，通知信寄送失敗 | 實作版 |
-| `studio-publish-listed-1024.png`、`studio-publish-listed-1440.png`、`studio-publish-listed-1920.png` | 已上架的作品，鍵盤焦點在公開卡面連結 | 實作版 |
-| `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |
-| `studio-work-returned-desktop.png`、`studio-work-returned-phone.png` | 同一件作品，被退回 | 實作版 |
-| `studio-works-listed-desktop.png`、`studio-works-listed-phone.png` | 登入之後，有一件已上架的作品 | 實作版 |
-| `studio-work-listed-desktop.png`、`studio-work-listed-phone.png` | 一件作品，已上架 | 實作版 |
-| `studio-review-approved-desktop.png`、`studio-review-approved-phone.png` | 維護者的審核頁：有一件作品已通過、還沒上架 | 實作版 |
-| `studio-review-works-desktop.png`、`studio-review-works-phone.png` | 維護者的審核頁：待審的作品 | 實作版 |
-| `studio-review-work-desktop.png`、`studio-review-work-phone.png` | 維護者的審核頁：審一件作品 | 實作版 |
-| `studio-review-designers-desktop.png`、`studio-review-designers-phone.png` | 維護者的審核頁：設計師 | 實作版 |
+[設計師後台截圖清單](studio.md)列出 `pnpm screens studio` 要收齊的圖片。新增畫面時在那份表加一列，檔名以 `studio-` 開頭，版本填「實作版」。
 
 ### app 的過卡流程
 

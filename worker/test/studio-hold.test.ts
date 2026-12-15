@@ -9,6 +9,8 @@ import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { startWorker, type TestWorker } from "./harness.ts";
 import { START } from "./records.ts";
+import { assertSameBytes } from "./same-bytes.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 const origin = `https://${ADMIN.host}`;
 const designer = "ds-7k2q9fm4";
@@ -18,6 +20,8 @@ let jwt: string, ai: string;
 before(async () => {
   worker = await startWorker();
   const key = await signingKey("hold-test");
+  // Faces here share pictures, as codes could before #1688: these tests are about bans, not the first listing.
+  await worker.faces.sharePictures(true);
   await worker.setAccessCerts(certsOf(key));
   await worker.setClock(START);
   jwt = await accessJwt(key, maintainerClaims(START));
@@ -35,145 +39,131 @@ const admin = (path: string, body?: string, token = jwt) => worker.fetch(origin 
 const file = async () => new TextDecoder().decode((await worker.files(FACES_KEY))[0]!.bytes);
 async function submit(code: string) {
   const id = createHash("sha256").update(code).digest("hex").slice(0, 32);
-  const work = { id, code, name: "黑熊", threads: "alice", designer, ink: "light", shade: "standard", series: null, categories: ["animals"], picture } as const;
+  const work = { id, code, name: "黑熊", threads: "alice", designer, ink: "light", shade: "standard", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture } as const;
   const receipt = await worker.faces.listForStudio(work);
   assert.ok(receipt.came === "listed");
   const query = { id, code, designer, at: receipt.at, sha256: createHash("sha256").update(picture).digest("hex") };
   return { work, query };
 }
 
-test("a maintainer cannot substitute an admin relist for a designer's new authorization", async () => {
-  const { work } = await submit("bear");
-  assert.equal(await worker.faces.unlist("bear"), "done");
-  const before = await file();
-  assert.equal((await admin("/bear/relist", "category=animals")).status, 409);
-  assert.equal((await admin("/bear/relist")).status, 303);
-  assert.doesNotMatch(await (await admin("")).text(), /bear\/relist/);
-  assert.deepEqual(await worker.faces.listForStudio(work), { came: "refused", why: "unlisted" });
-  assert.equal(await file(), before);
-});
-
 async function status(query: unknown): Promise<ListingStatus> {
   return (await worker.fetch("/__test/faces/listing-status", { method: "POST", body: JSON.stringify(query) })).json();
 }
 
-async function removal(query: unknown): Promise<Extract<CurrentListing, { state: "unlisted" }>> {
+async function current(query: unknown): Promise<CurrentListing> {
   const result = await status(query);
-  assert.ok(result.result === "written" && result.current.state === "unlisted");
+  assert.ok(result.result === "written");
   return result.current;
 }
 
-async function version(code: string) {
-  const page = await (await admin(`/${code}/unlist`)).text();
-  const match = /name="version" value="(\d+)"/.exec(page);
+/** The version the page that asks before a face's ban changes was read at. */
+async function version(code: string, page = "ban") {
+  const match = /name="version" value="([0-9.]+)"/.exec(await (await admin(`/${code}/${page}`)).text());
   assert.ok(match);
   return match[1]!;
 }
 
-test("a request, curation and a technical removal each disclose their category without a violation", async () => {
-  for (const [reason, disclosed] of [["designer_request", "requested"], ["curation", "curation"], ["technical", "technical"]] as const) {
-    const code = disclosed;
-    const { query } = await submit(code);
-    const response = await admin(`/${code}/unlist`, `version=${await version(code)}&reason=${reason}&basis=private-note`);
-    assert.equal(response.status, 303);
-    assert.equal(response.headers.get("Location"), `/admin/faces#face-${code}`);
-    assert.deepEqual(await removal(query), { state: "unlisted", at: START.toISOString().replace(".000Z", "Z"), by: "maintainer", reason: disclosed, canRestore: false });
-  }
-});
+const at = START.toISOString().replace(".000Z", "Z");
+const [banCopy, unbanCopy, results] = [block("admin.md", "卡面的停止提供與禁止使用", 1), block("admin.md", "卡面的停止提供與禁止使用", 1), block("admin.md", "卡面的停止提供與禁止使用", 2)];
 
-test("a hold and its release are private, versioned and independent of publication", async () => {
-  const { work, query } = await submit("fox");
-  const path = "/fox/unlist";
-  const hold = `version=${await version("fox")}&reason=copyright&basis=private-evidence`;
-  assert.equal((await admin(path, hold, ai)).status, 403);
-  const copy = block("studio-hold.md", "管理後台");
-  const page = await (await admin(path)).text();
-  for (const line of [...copy.slice(3, 5), copy[12]!]) assert.ok(page.includes(line));
-  const invalid = await admin(path, "reason=copyright");
-  assert.equal(invalid.status, 400);
-  assert.ok((await invalid.text()).includes(copy[5]!));
-  assert.equal((await admin(path, hold)).status, 303);
-  const down = await file();
-  assert.doesNotMatch(down, /private-evidence|copyright|hold/);
-  const held = await removal(query);
-  assert.deepEqual(held, { state: "unlisted", at: START.toISOString().replace(".000Z", "Z"), by: "maintainer", reason: "review", canRestore: false, restriction: "copyright" });
-  assert.deepEqual(await status({ ...query, designer: "ds-aaaaaaaa" }), { result: "unknown" });
-  const summary = await (await admin("")).text();
-  for (const line of [copy[0]!, copy[1]!, copy[7]!, copy[10]!.replace("<依據>", "private-evidence")]) assert.ok(summary.includes(line));
-  const releasePage = await (await admin(path)).text();
-  assert.ok(releasePage.includes(block("studio-hold.md", "設計師查看限制", 1)[1]!));
-  assert.ok(releasePage.includes(copy[11]!));
-  const release = `version=${await version("fox")}&action=release&basis=resolved`;
-  assert.equal((await admin(path, release, ai)).status, 403);
-  assert.equal((await admin(path, release)).status, 303);
-  assert.deepEqual(await removal(query), { ...held, restriction: "released" });
-  assert.deepEqual(await worker.faces.listForStudio(work), { came: "refused", why: "unlisted" });
-  assert.equal((await admin("/fox/relist", "category=animals")).status, 409);
-  assert.equal((await admin("/fox/relist", "category=animals&shade=none&ink=dark")).status, 400);
-  const next = `version=${await version("fox")}&reason=legal&basis=new-evidence`;
-  assert.equal((await admin(path, next)).status, 303);
-  const stale = await admin(path, release);
-  assert.equal(stale.status, 409);
-  assert.ok((await stale.text()).includes(copy[6]!));
-  assert.equal((await removal(query)).restriction, "legal");
-  await worker.setClock(new Date(START.getTime() + 91 * 86400000));
-  await worker.runSchedule();
-  assert.equal((await removal(query)).restriction, "legal");
-  await worker.setClock(START);
-  assert.equal(await file(), down);
-});
-
-test("the designer got there first, a maintainer may still restrict the face without changing the removal", async () => {
-  const { query } = await submit("deer");
-  const path = "/deer/unlist";
-  const form = `version=${await version("deer")}&reason=account_control&basis=verify`;
-  assert.equal(await worker.faces.unlist("deer"), "done");
-  await worker.fetch("/__test/faces/before-reasons?actor=designer", { method: "POST", body: "deer" });
+test("a submission taken down before bans is not listed again from the admin", async () => {
+  const { work } = await submit("bear");
+  assert.equal(await worker.faces.takedown("bear"), "done");
   const before = await file();
-  const copy = block("studio-hold.md", "管理後台");
-  assert.ok((await (await admin("")).text()).includes(copy[8]!));
-  assert.ok((await (await admin(path)).text()).includes(copy[2]!));
-  const replies = await Promise.all([admin(path, form), admin(path, form)]);
-  assert.deepEqual(replies.map(r => r.status).sort(), [303, 409]);
-  const current = await removal(query);
-  assert.equal(current.by, "designer");
-  assert.equal(current.restriction, "account_control");
-  assert.equal(current.canRestore, false);
+  assert.equal((await admin("/bear/relist", "category=animals")).status, 409);
+  assert.equal((await admin("/bear/relist")).status, 303);
+  assert.equal((await admin("/bear/ban")).status, 303, "nor banned or lifted: it keeps what it had");
+  assert.doesNotMatch(await (await admin("")).text(), /bear\/(relist|ban|offering)/);
+  assert.deepEqual(await worker.faces.listForStudio(work), { came: "refused", why: "unlisted" });
   assert.equal(await file(), before);
 });
 
-test("a missing actor does not turn an old reason into a hold or a right to restore", async () => {
-  const { query } = await submit("duck");
-  await worker.fetch("/__test/faces/unlist?reason=copyright", { method: "POST", body: "duck" });
-  await worker.fetch("/__test/faces/before-reasons?actor=unknown", { method: "POST", body: "duck" });
-  const current = await removal(query);
-  assert.equal(current.by, "unknown");
-  assert.ok((await (await admin("")).text()).includes(block("studio-hold.md", "管理後台")[9]!));
-  assert.equal(current.restriction, undefined);
-  assert.equal(current.canRestore, false);
+test("a ban of a submission: the reason is its designer's and the maintainers' alone, versioned, and lifted with no new authorization", async () => {
+  const { work, query } = await submit("fox");
+  const path = "/fox/ban";
+  const reason = "作品名稱含有條款不允許的字。";
+  const form = (v: string) => `action=ban&version=${v}&reason=${encodeURIComponent(reason)}`;
+  const asked = await (await admin(path)).text();
+  for (const line of [banCopy[9]!, banCopy[11]!]) assert.ok(asked.includes(line), line);
+  assert.equal((await admin(path, form(await version("fox")), ai)).status, 403);
+  const empty = await admin(path, `action=ban&version=${await version("fox")}&reason=%20`);
+  assert.equal(empty.status, 400);
+  assert.ok((await empty.text()).includes(results[3]!.replace("{字數}", "240")));
+  const banned = await admin(path, form(await version("fox")));
+  assert.equal(banned.status, 303);
+  assert.equal(banned.headers.get("Location"), "/admin/faces#face-fox");
+  const down = await file();
+  assert.doesNotMatch(down, /條款不允許/, "the public file has no reason");
+  assert.deepEqual(await current(query), { state: "banned", at, reason });
+  assert.deepEqual(await status({ ...query, designer: "ds-aaaaaaaa" }), { result: "unknown" }, "nor does another designer's status");
+  // A banned face keeps its picture: no new code takes it (#1688).
+  await worker.faces.sharePictures(false);
+  try {
+    assert.deepEqual(await worker.faces.listForStudio({ ...work, id: "f".repeat(32), code: "fox-again" }), { came: "refused", why: "picture_taken" });
+  } finally {
+    await worker.faces.sharePictures(true);
+  }
+  assert.equal((await admin("/history?code=fox", undefined, ai)).status, 403);
+  const history = await (await admin("/history?code=fox")).json() as { listings: string[] };
+  assert.ok(history.listings.at(-1)!.endsWith(" 禁止使用"));
+  const lift = await (await admin(path)).text();
+  for (const line of [unbanCopy[13]!, unbanCopy[14]!]) assert.ok(lift.includes(line), line);
+  assert.ok(lift.includes(unbanCopy[12]!.replace("{提供狀態}", "提供中")));
+  const unban = `action=unban&version=${await version("fox")}`;
+  assert.equal((await admin(path, unban, ai)).status, 403);
+  assert.equal((await admin(path, unban)).status, 303);
+  assert.deepEqual(await current(query), { state: "listed", at });
+  assert.ok((await (await admin("/history?code=fox")).json() as { listings: string[] }).listings.at(-1)!.endsWith(" 解除禁止"));
+  assert.doesNotMatch(await file(), /條款不允許/);
 });
 
-test("recovery keeps the private decision with the single committed unlisting", async () => {
+test("a form read before another change is stale, and the page is asked again", async () => {
+  const { query } = await submit("deer");
+  const read = await version("deer");
+  const form = `action=ban&version=${read}&reason=x`;
+  const replies = await Promise.all([admin("/deer/ban", form), admin("/deer/ban", form)]);
+  assert.deepEqual(replies.map(r => r.status).sort(), [303, 409]);
+  assert.equal((await current(query)).state, "banned");
+  const before = await file();
+  // Banned, its offering stays as it was (the terms for designers): a form to stop it, read before the ban or after, changes nothing.
+  for (const v of [read, await version("deer")]) assert.equal((await admin("/deer/offering", `action=stop&version=${v}`)).status, 303);
+  assert.ok(!(await worker.faces.now()).stopped.includes("deer"), "banned, its offering is not changed");
+  const lifted = await admin("/deer/ban", `action=unban&version=${await version("deer")}`);
+  assert.equal(lifted.status, 303);
+  assert.ok(!(await worker.faces.now()).stopped.includes("deer"), "lifting the ban leaves the offering as it was");
+  assert.notEqual(await file(), before);
+});
+
+test("a takedown from before bans with no actor stays unknown, and is no ban", async () => {
+  const { query } = await submit("duck");
+  await worker.faces.takedown("duck", "copyright");
+  await worker.fetch("/__test/faces/before-reasons?actor=unknown", { method: "POST", body: "duck" });
+  const removal = await current(query);
+  assert.ok(removal.state === "unlisted" && removal.by === "unknown");
+  assert.equal(await worker.faces.ban("duck"), "unchanged");
+  assert.equal((await admin("/duck/ban")).status, 303);
+});
+
+test("a ban whose line is not confirmed is not said to be done, and is finished once", async () => {
   const { query } = await submit("hare");
-  const body = `version=${await version("hare")}&reason=other_content&basis=checked`;
+  const body = `action=ban&version=${await version("hare")}&reason=checked`;
   await worker.faces.failWrites("unconfirmed");
   try {
-    const missing = await admin("/hare/unlist", body);
+    const missing = await admin("/hare/ban", body);
     assert.equal(missing.status, 503);
     const message = await missing.text();
     assert.ok(message.includes(block("studio.md", "單件作品的上架結果", 1)[2]!));
-    assert.doesNotMatch(message, /沒有存下/);
   } finally {
     await worker.faces.failWrites(false);
   }
   const once = await file();
   assert.equal((await status(query)).result, "processing");
   const list = await (await admin("")).text();
-  assert.ok(list.includes(block("studio.md", "單件作品的上架結果", 1)[2]!));
-  assert.doesNotMatch(list, /hare\/(unlist|relist)/);
-  assert.equal((await admin("/hare/unlist")).status, 503);
-  assert.equal((await admin("/hare/unlist", body)).status, 409);
-  assert.equal((await removal(query)).restriction, "other_content");
+  assert.ok(list.includes(block("admin.md", "卡面網格與詳情")[6]!));
+  assert.doesNotMatch(list, /hare\/(ban|offering|relist)/);
+  assert.equal((await admin("/hare/ban")).status, 503);
+  assert.equal((await admin("/hare/ban", body)).status, 409, "the ban recovered on the next change, the same form is stale");
+  assert.equal((await current(query)).state, "banned");
   assert.equal(await file(), once);
 });
 
@@ -186,27 +176,27 @@ test("the first listing binds retries to its owner, bytes, ink and shade regardl
   assert.equal(await file(), before);
 });
 
-test("an official relist verifies the first record and actual PNG before appending", async () => {
+test("lifting a ban verifies the first record and actual PNG before appending", async () => {
   const code = "owl";
   const sha = createHash("sha256").update(picture).digest("hex");
   const fields = { code, name: "夜色", designer: "official", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", series: null, licence: "repository" };
   assert.ok((await worker.faces.list(fields, ["animals"], picture)).listed);
-  assert.equal(await worker.faces.unlist(code), "done");
+  assert.equal(await worker.faces.ban(code), "done");
   const before = await file();
   for (const changed of ["", before.replace(/("code":"owl".*?"ink":)"light"/, '$1"dark"'), before.replace(/("code":"owl".*?"shade":)"standard"/, '$1"none"')]) {
     assert.notEqual(changed, before);
     await worker.putFile(FACES_KEY, changed, FACES_CACHE, FACES_TYPE);
-    const refused = await admin("/owl/relist", "");
+    const refused = await admin("/owl/ban", `action=unban&version=${await version("owl")}`);
     assert.equal(refused.status, 409);
-    assert.ok((await refused.text()).includes(block("studio-hold.md", "管理後台")[13]!));
+    assert.ok((await refused.text()).includes(block("admin.md", "官方卡面上架與重新上架").find((line) => line.startsWith("無法核對原上架紀錄"))!));
     assert.equal(await file(), changed);
   }
   await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
   await worker.putFile(faceKey(sha), "wrong PNG", "public, max-age=86400, must-revalidate", "image/png");
-  assert.notEqual(await worker.faces.relist(code), "done");
+  assert.notEqual(await worker.faces.unban(code), "done");
   assert.equal(await file(), before);
   await worker.putFile(faceKey(sha), picture, "public, max-age=86400, must-revalidate", "image/png");
-  assert.equal(await worker.faces.relist(code), "done");
+  assert.equal(await worker.faces.unban(code), "done");
 });
 
 test("a damaged private copy cannot publish even the original or displace a valid public file", async () => {
@@ -218,12 +208,12 @@ test("a damaged private copy cannot publish even the original or displace a vali
   const original = faceKey(sha);
   const pageCopy = facePageCopyKey(sha);
   const before = await worker.files(`faces/${sha}`);
-  assert.equal(await worker.faces.unlist(code), "done");
+  assert.equal(await worker.faces.ban(code), "done");
   const down = await file();
   await worker.putInConnectionLogBucket(archivedFaceKey(pageCopy), "corrupt");
   await worker.faces.failWrites("delete");
   try {
-    assert.equal(await worker.faces.relist(code), "picture_not_moved");
+    assert.equal(await worker.faces.unban(code), "picture_not_moved");
     assert.equal(await file(), down);
     assert.equal((await worker.files(original)).length, 0);
   } finally {
@@ -231,7 +221,7 @@ test("a damaged private copy cannot publish even the original or displace a vali
   }
   for (const f of before) await worker.putFile(f.key, f.bytes, f.cacheControl, f.contentType);
   await worker.runSchedule();
-  assert.deepEqual((await worker.files(original))[0]?.bytes, png);
+  assertSameBytes((await worker.files(original))[0]?.bytes, png);
   assert.equal(await file(), down);
 });
 
@@ -241,7 +231,7 @@ test("an unlisted orphan in the public history is not a lost first-listing reply
   const line = { time, action: "list", code, name: "山林", ink: "light", shade: "standard", licence: "face-terms", designer, series: null, sha256: createHash("sha256").update(picture).digest("hex") };
   const before = await file() + JSON.stringify(line) + "\n" + JSON.stringify({ time, action: "unlist", code }) + "\n";
   await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
-  const work = { id: "b".repeat(32), name: line.name, threads: "alice", designer, ink: line.ink, shade: line.shade, categories: ["animals"], series: null, picture };
+  const work = { id: "b".repeat(32), name: line.name, threads: "alice", designer, ink: line.ink, shade: line.shade, categories: ["animals"], series: null, terms: REVIEW_TERMS_SHA256, picture };
   for (const requested of [null, code]) {
     assert.equal((await worker.faces.listForStudio({ ...work, code: requested })).came, "refused");
     assert.equal(await file(), before);

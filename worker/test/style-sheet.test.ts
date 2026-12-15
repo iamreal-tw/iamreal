@@ -12,13 +12,21 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { faceCss } from "../scripts/face-css.ts";
 import { FONT_STYLE_FILE, siteCardCss } from "../scripts/site-files.ts";
+import { UI_CSS_END, UI_CSS_START, siteComponents, uiCss, withUiCss } from "../scripts/ui-css.ts";
+import grid from "../src/admin/face-assets.ts";
+import accounts from "../src/admin/account-assets.ts";
 import { ADMIN_CSS } from "../src/admin/style.ts";
+import { ADMIN_UTILITIES } from "../src/admin/utilities.ts";
+import { adminSources, adminUtilities } from "../scripts/admin-assets.ts";
+import { componentsOf } from "iamreal-ui/tailwind.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
 const withoutComments = (sheet: string): string => sheet.replace(/\/\*[\s\S]*?\*\//g, "");
 const site = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8");
-const css = withoutComments(site);
+/** The Tailwind utilities of the shared components at the end of pages.css (scripts/ui-css.ts): generated, and checked on their own below. */
+const generated = site.slice(site.indexOf(UI_CSS_START), site.indexOf(UI_CSS_END));
+const css = withoutComments(site.replace(generated, ""));
 const cardValues = new Map(faceCss().trim().split("\n").map((line) => {
   const [, name, value] = /^\s*(--[a-z0-9-]+): (.*);$/.exec(line)!;
   return [name!, value!] as const;
@@ -27,18 +35,79 @@ const cardValues = new Map(faceCss().trim().split("\n").map((line) => {
 test("the site card properties are regenerated from the face contract", () => {
   assert.equal(siteCardCss(site), site);
 });
+
+test("the shared components' utilities are regenerated from design/ui", async () => {
+  assert.equal(withUiCss(site, await uiCss()), site);
+});
+
+/**
+ * The classes of `files` (design/ui/src): a class list is a double-quoted literal with a space in it. A class Tailwind
+ * does not know, or one whose theme value is missing, builds nothing and would leave the component without it.
+ */
+export function classesOf(files: readonly string[]): Set<string> {
+  return new Set(files.flatMap((f) =>
+    [...readFileSync(f, "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ") && l !== "use client").flatMap((l) => l.split(/\s+/)).filter(Boolean)));
+}
+
+/** The classes of `classes` that `block` has no rule for; a group or a peer only marks an element that other classes ask about, and has none. */
+export const withoutRule = (classes: Iterable<string>, block: string): string[] =>
+  [...classes].filter((c) => !/^(group|peer)(\/[a-z-]+)?$/.test(c)).filter((c) => !block.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
+
+test("every class the components of the visitors' pages write has a rule in the generated utilities", () => {
+  const classes = classesOf(siteComponents());
+  assert.ok(classes.has("font-bold") && classes.has("focus-within:ring-halo"), "the check read the components");
+  assert.deepEqual(withoutRule(classes, generated), []);
+});
+
+test("the shared components' utilities take every colour and size from a token, and query only forced colours and the narrow layout", () => {
+  // The theme (design/ui/src/theme.css) names the tokens; what else is set is Tailwind's own --tw- properties.
+  const names = [...generated.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!).filter((name) => !name.startsWith("--tw-"));
+  assert.ok(names.includes("--ink") && names.includes("--frame"), "the check read the block");
+  const root = rootValues(css);
+  for (const name of names) assert.ok(name in tokens && root.has(name), `${name} is a token, set in the :root of pages.css`);
+  const queries = [...generated.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]!.trim());
+  // No hover in a media query (design/ui/src/theme.css): a phone keeps a link :hover after a tap, and the page's a:hover
+  // would show through a button made of a link.
+  // The narrow layout is the one width a component asks (max-narrow:, design/ui/src/theme.css): below --breakpoint.
+  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)", `(width < ${tokens["--breakpoint"]})`]);
+  assert.ok(/\.hover\\:bg-primary-hover:hover\s*\{/.test(generated), "a hover is a plain :hover");
+});
+test("the admin's utilities are regenerated from its frame, its pages and design/ui", async () => {
+  assert.equal(ADMIN_UTILITIES, await adminUtilities());
+});
+
+test("every class the shared components of the admin write has a rule in the admin's utilities", () => {
+  const classes = classesOf(componentsOf(adminSources()));
+  assert.ok(classes.has("data-[active=true]:bg-sidebar-accent"), "the check read the components");
+  assert.deepEqual(withoutRule(classes, ADMIN_UTILITIES), []);
+});
+
+test("the admin's utilities take every colour and size from a token or the admin's own sizes, and query only forced colours and the narrow layout", () => {
+  // Tailwind's own --tw- properties, and the theme's values it writes into the block (src/theme.css: --spacing), are set there.
+  const own = new Set([...ADMIN_UTILITIES.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]!));
+  const names = [...ADMIN_UTILITIES.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!).filter((name) => !name.startsWith("--tw-") && !own.has(name));
+  assert.ok(names.includes("--ink") && names.includes("--min-target"), "the check read the block");
+  const root = rootValues(withoutComments(ADMIN_CSS));
+  for (const name of names) assert.ok((name in tokens || name.startsWith("--tool-")) && root.has(name), `${name} is a token, set in the :root of the admin's sheet`);
+  const queries = [...ADMIN_UTILITIES.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]!.trim());
+  assert.deepEqual([...new Set(queries)].filter((q) => q !== "(forced-colors: active)"), [`(width < ${tokens["--breakpoint"]})`]);
+});
+
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
+const gridSheet = withoutComments(ADMIN_CSS + grid.css);
 const SHEETS: readonly (readonly [string, string, RegExp | null])[] = [
   ["site/pages.css", css, null],
+  ["the face grid with the shared frame", gridSheet, /^--tool-[a-z-]+$/],
+  ["the account workspace with the shared frame", withoutComments(ADMIN_CSS + accounts.css), /^--tool-[a-z-]+$/],
   ["the admin's (src/admin/style.ts)", withoutComments(ADMIN_CSS), /^--tool-[a-z-]+$/],
 ];
 
 /** The declarations of the rule whose selector is `:root`, by property. */
 function rootValues(text: string): Map<string, string> {
-  const m = /(^|[};])\s*:root\s*\{([^}]*)\}/.exec(text);
-  assert.ok(m, "the style sheet has a :root rule");
+  const roots = [...text.matchAll(/(^|[};])\s*:root\s*\{([^}]*)\}/g)];
+  assert.ok(roots.length, "the style sheet has a :root rule");
   const out = new Map<string, string>();
-  for (const decl of m[2]!.split(";")) {
+  for (const decl of roots.flatMap(m => m[2]!.split(";"))) {
     if (decl.trim() === "") continue;
     const at = decl.indexOf(":");
     const name = decl.slice(0, at).trim();
@@ -59,7 +128,7 @@ for (const [which, sheet, own] of SHEETS) {
     const root = rootValues(sheet);
     assert.ok(root.size > 10, "the check read :root");
     for (const [name, value] of root) {
-      if (sheet === css && cardValues.has(name)) {
+      if ((sheet === css || sheet === gridSheet) && cardValues.has(name)) {
         assert.equal(value, cardValues.get(name), name);
         continue;
       }
@@ -78,7 +147,7 @@ for (const [which, sheet, own] of SHEETS) {
   });
 
   test(`${which}: every colour is a token: no colour is written outside :root`, () => {
-    const outside = sheet.replace(/(^|[};])\s*:root\s*\{[^}]*\}/, "$1");
+    const outside = sheet.replace(/(^|[};])\s*:root\s*\{[^}]*\}/g, "$1");
     assert.deepEqual([...outside.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\b(white|black|red|green|blue|teal)\b(?![-\w])/g)].map((m) => m[0]), []);
   });
 

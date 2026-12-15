@@ -99,15 +99,17 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await ctx.previewLoaded("long");
   assert.ok(await ctx.visible('.preview-long .contrast-frames [data-block="signed"][stroke-width]'));
   assert.ok(await ctx.visible(".preview-long .preview-mark"));
-  assert.ok(await page.eval(`document.activeElement.matches('${target}:focus-visible')`));
+  await page.waitForFocus(target + ":focus-visible");
   assert.equal(posts(), 1);
   const shots = async (name: string) => {
     for (const w of [1024, 1440, 1920]) {
       await width(w);
       await page.eval("document.fonts.ready");
+      const file = `studio-contrast-${name}-${w}.png`;
+      await page.waitForPaint(file);
       assert.equal(await ctx.sideways(), 0);
       assert.ok(await page.eval(`[...document.querySelectorAll(".work-settings,#work-contrast")].every(e => e.scrollWidth <= e.clientWidth)`));
-      await shot(`studio-contrast-${name}-${w}.png`, w);
+      await shot(file, w);
     }
   };
   await shots("jump");
@@ -127,26 +129,17 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await page.eval('document.querySelector("[name=appearance]:checked").focus()');
   await keyPress("ArrowLeft", 37);
   await shots("preview");
+  await page.waitForFocus("[name=appearance]:focus-visible");
   await keyPress("Tab", 9);
 
   // The first response is already on its way when the designer selects again.
   const select = (value: string) => page.eval(`document.querySelector('[name=appearance][value="${value}"]').click()`);
-  const paused = () => new Promise<string>(resolve => {
-    const off = browser.on((method, params, session) => {
-      if (session === page.sessionId && method === "Fetch.requestPaused") {
-        off();
-        resolve(params.requestId);
-      }
-    });
-  });
   await page.send("Fetch.enable", { patterns: [{ urlPattern: url, requestStage: "Response" }] });
-  const first = paused();
-  await select("standard");
-  const requestId = await first;
-  const second = paused();
-  await select("ink");
-  await page.send("Fetch.continueRequest", { requestId });
-  const latest = await second;
+  const { requestId } = await page.during("Fetch.requestPaused", () => select("standard"));
+  const { requestId: latest } = await page.during("Fetch.requestPaused", async () => {
+    await select("ink");
+    await page.send("Fetch.continueRequest", { requestId });
+  });
   assert.equal(await page.text("#work-checking"), block("studio.md", "對比的摘要")[1]);
   await shots("checking");
   assert.ok(!await ctx.visible("#work-contrast summary"));
@@ -158,6 +151,9 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   const other = await browser.newPage();
   await other.goto(url);
   await waitForWorkEditor(other);
+  // The other editor stays open for the stale-save check. A hidden tab can
+  // receive clicks yet stop producing frames for Page.captureScreenshot.
+  await page.send("Page.bringToFront");
   // The bright date and black background behind the username cannot both pass.
   const { widthPx, heightPx } = contract.submission;
   const bright = new Uint8Array(widthPx * 3).fill(200);
@@ -173,10 +169,9 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   const previous = await workRevision(page);
   // A measurement refusal keeps the old picture and its result. The next attempt can succeed.
   await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage: "Request" }] });
-  const replacement = paused();
-  await page.click("#picture-form button");
+  const { requestId: replacement } = await page.during("Fetch.requestPaused", () => page.click("#picture-form button"));
   await page.send("Fetch.fulfillRequest", {
-    requestId: await replacement, responseCode: 400,
+    requestId: replacement, responseCode: 400,
     body: Buffer.from(JSON.stringify({ message: copy[9] })).toString("base64"),
   });
   await page.send("Fetch.disable");
@@ -195,6 +190,7 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await select("deep");
   await waitForWorkSave(page, previous + 1, "save even with no passing combination");
 
+  await other.send("Page.bringToFront");
   await other.click('.appearance-option:has(input[value="light"])');
   await other.waitFor('!document.querySelector("#work-save-error").hidden', "a stale tab must reload");
   assert.equal(await other.text("#work-checking"), block("studio.md", "對比的摘要")[2]);

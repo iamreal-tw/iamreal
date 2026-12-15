@@ -56,7 +56,7 @@ final class DoneScreenTests: XCTestCase {
         for (row, had) in [
             (row("threads", "refresh", "alice", current: "alice"), true),
             (row("threads", "switch", "carol.tw", current: "alice", previous: "alice"), true),
-            // After 停用: the same account again, and another.
+            // After 停用島民證明: the same account again, and another.
             (row("threads", "refresh", "alice"), false),
             (row("threads", "switch", "carol.tw", previous: "alice"), false),
             (row("threads", "first", "alice"), false),

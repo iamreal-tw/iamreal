@@ -15,6 +15,7 @@ import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Step } from "../src/face-list.ts";
+import type { OfferingChanged } from "../src/studio-listing.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { StudioListing, StudioWork } from "../src/studio-listing.ts";
@@ -204,8 +205,8 @@ export interface TestWorker {
    * Worker's clock, it is over.
    */
   ringCounts(): Promise<void>;
-  /** From now on every write to the bucket that is not public fails (true), a screenshot's only (`images`), or none (false). */
-  failConnectionLog(fails: boolean | "images" | "list"): Promise<void>;
+  /** From now on every write to the bucket that is not public fails (true), a screenshot's only (`images`), listings (`list`), reads (`get`), or none (false). */
+  failConnectionLog(fails: boolean | "images" | "list" | "get" | "feedback-list"): Promise<void>;
   /**
    * From now on the stand-in for the `send_email` binding of the mail of new
    * feedback throws on every mail (true), or takes each (false), as it does
@@ -230,6 +231,8 @@ export interface TestWorker {
     forStudioHas(): Promise<unknown[]>;
     /** Everything the object of the list keeps. */
     now(): Promise<FacesNow>;
+    /** The terms each face of a designer was listed under, by code (test build, `GET /__test/faces/terms`). */
+    licensedTerms(): Promise<Record<string, string>>;
     /** Makes a category what this says, whole: the test build's own, as `setRow` is (the admin changes one a step at a time). Its code and name are not looked at, as `makeCategory` does; which faces it may have is. */
     setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting>;
     makeCategory(code: string, name: string): Promise<Setting>;
@@ -242,9 +245,14 @@ export interface TestWorker {
     dropFace(category: string | null, face: string): Promise<Setting>;
     setRow(faces: readonly string[]): Promise<Setting>;
     setDefault(code: string | null): Promise<Setting>;
-    unlist(code: string): Promise<Relisting>;
-    /** Lists a face again, into `categories` too (none, if it is in one). */
-    relist(code: string, categories?: readonly string[]): Promise<Relisting>;
+    /** Bans a face as a maintainer does (src/faces.ts, `ban`), a submission with a reason for its designer. */
+    ban(code: string): Promise<Relisting>;
+    /** Takes a face down as a maintainer did before bans, for `reason` (curation if none): what such a face is now. */
+    takedown(code: string, reason?: string): Promise<Relisting>;
+    /** Lifts a ban, or lists again an official face taken down before bans, into `categories` too (none, if it is in one; `unban`). */
+    unban(code: string, categories?: readonly string[]): Promise<Relisting>;
+    /** Stops or resumes the offering of a face as a maintainer does (src/faces.ts, `changeOffering`). */
+    changeOffering(code: string, action: "stop" | "resume"): Promise<OfferingChanged>;
     /** Makes a series of `designer`'s (src/faces.ts, `makeSeries`). */
     makeSeries(designer: string, name: string): Promise<SeriesMade>;
     /** Names the series `code` again (`nameSeries`). */
@@ -255,8 +263,12 @@ export interface TestWorker {
     overload(overloaded: boolean): Promise<void>;
     /** Inject failures before or after a data bucket put, during confirmation, or during deletion. */
     failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): Promise<void>;
+    /** From now on a new code may take a picture another face has, as codes listed before #1688 could, or with false not. */
+    sharePictures(share: boolean): Promise<void>;
     /** Makes the table of faces what an object made before designers were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
     beforeDesigners(): Promise<void>;
+    /** Makes the table of categories what an object made before topic descriptions has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
+    beforeTopicDescriptions(): Promise<void>;
     /** Sets the old classification on an existing face row. */
     setLegacyPoliticalFlag(code: string): Promise<void>;
   };
@@ -272,7 +284,7 @@ export interface TestWorker {
   /** Takes every object out of the connection log's bucket. */
   emptyConnectionLog(): Promise<void>;
   /** Puts an object into the connection log's bucket behind the Worker's back, under any key. */
-  putInConnectionLogBucket(key: string, text: string): Promise<void>;
+  putInConnectionLogBucket(key: string, body: string | Uint8Array, contentType?: string): Promise<void>;
   /** Takes one object out of the connection log's bucket behind the Worker's back. */
   deleteInConnectionLogBucket(key: string): Promise<void>;
   /**
@@ -544,6 +556,12 @@ export interface TestWorker {
      * in memory: gone when the object starts again.
      */
     setHashDelay(ms: number): Promise<void>;
+    /**
+     * From now on a rollover reads at most `reads` log files to fix the
+     * redaction prefix, or with null as many as the deployed object (test
+     * build, `PUT /__test/proof-log/shard-reads`). Kept in memory.
+     */
+    setShardReads(reads: number | null): Promise<void>;
     /** How many times the object has hashed a record since it started: more than the submissions it was asked to write, if any was hashed again for another `seq`. */
     hashes(): Promise<number>;
     /**
@@ -1011,6 +1029,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         listForStudio: ({ picture, ...work }) => door<StudioListing>("/list-for-studio", { method: "POST", headers: { "X-Face": encodeURIComponent(JSON.stringify(work)) }, body: picture as BodyInit }),
         forStudioHas: () => door<unknown[]>("/for-studio", {}),
         now: () => door<FacesNow>("", {}),
+        licensedTerms: () => door<Record<string, string>>("/terms", {}),
         setCategory: (code, name, position, faces) => setting({ category: { code, name, position, faces } }),
         makeCategory: (...args) => step("makeCategory", args),
         nameCategory: (...args) => step("nameCategory", args),
@@ -1021,8 +1040,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         dropFace: (...args) => step("dropFace", args),
         setRow: (faces) => setting({ row: faces }),
         setDefault: (code) => setting({ default: code }),
-        unlist: (code) => door<Relisting>("/unlist", { method: "POST", body: code }),
-        relist: (code, categories = []) => door<Relisting>(`/relist?${new URLSearchParams(categories.map((c) => ["category", c]))}`, { method: "POST", body: code }),
+        ban: (code) => door<Relisting>("/ban", { method: "POST", body: code }),
+        takedown: (code, reason = "curation") => door<Relisting>(`/takedown?${new URLSearchParams({ reason })}`, { method: "POST", body: code }),
+        unban: (code, categories = []) => door<Relisting>(`/unban?${new URLSearchParams(categories.map((c) => ["category", c]))}`, { method: "POST", body: code }),
+        changeOffering: (code, action) => door<OfferingChanged>("/maintainer-offering", { method: "POST", body: JSON.stringify({ code, action }) }),
         makeSeries: (designer, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ designer, name }) }),
         nameSeries: (code, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ code, name }) }),
         async choose(scopedId, code) {
@@ -1037,9 +1058,17 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
           const res = await send("/__test/faces/fail-writes", { method: "PUT", body: String(fails) });
           if (res.status !== 204) throw new Error(`setting the faces' failing writes: HTTP ${res.status}`);
         },
+        async sharePictures(share) {
+          const res = await send("/__test/faces/share-pictures", { method: "PUT", body: String(share) });
+          if (res.status !== 204) throw new Error(`letting faces share pictures: HTTP ${res.status}`);
+        },
         async beforeDesigners() {
           const res = await send("/__test/faces/before-designers", { method: "POST" });
           if (res.status !== 204) throw new Error(`the faces before designers: HTTP ${res.status}`);
+        },
+        async beforeTopicDescriptions() {
+          const res = await send("/__test/faces/before-topic-descriptions", { method: "POST" });
+          if (res.status !== 204) throw new Error(`the faces before topic descriptions: HTTP ${res.status}`);
         },
         async setLegacyPoliticalFlag(code) {
           const res = await send("/__test/faces/legacy-political", { method: "PUT", body: code });
@@ -1060,8 +1089,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       if (res.status !== 200) throw new Error(`reading what was asked of the Access certs: HTTP ${res.status}`);
       return (await res.json()) as string[];
     },
-    async putInConnectionLogBucket(key, text) {
-      await (await bindings()).CONNECTION_LOG.put(key, text);
+    async putInConnectionLogBucket(key, body, contentType) {
+      await (await bindings()).CONNECTION_LOG.put(key, body, contentType ? { httpMetadata: { contentType } } : undefined);
     },
     async deleteInConnectionLogBucket(key) {
       await (await bindings()).CONNECTION_LOG.delete(key);
@@ -1269,6 +1298,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       async setHashDelay(ms) {
         const res = await send("/__test/proof-log/hash-delay", { method: "PUT", body: String(ms) });
         if (res.status !== 204) throw new Error(`setting the wait before a hash: HTTP ${res.status}`);
+      },
+      async setShardReads(reads) {
+        const res = await send("/__test/proof-log/shard-reads", { method: "PUT", body: JSON.stringify(reads) });
+        if (res.status !== 204) throw new Error(`setting the reads of a rollover: HTTP ${res.status}`);
       },
       async hashes() {
         const res = await send("/__test/proof-log/hash-delay");

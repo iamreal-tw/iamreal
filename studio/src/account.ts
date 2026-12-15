@@ -40,6 +40,11 @@ export type ThreadsRegistration =
   | { readonly status: "waiting"; readonly code: string }
   | { readonly status: "expired" | "taken" | "rejected" | "reserved" };
 
+export interface PendingConfirmation extends ThreadsConfirmation {
+  /** The current confirmed name for a change, null for a first confirmation. */
+  readonly previous: string | null;
+}
+
 export interface ThreadsConfirmation {
   readonly designer: string;
   readonly threads: string;

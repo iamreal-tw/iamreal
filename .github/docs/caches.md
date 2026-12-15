@@ -2,6 +2,8 @@
 
 `device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。
 
+每份快取的還原結果、秒數和鍵列在工作的摘要。看 `hit` 或 `miss` 判斷有沒有命中，步驟清單顯示 0 秒也可能已下載。秒數從還原前量到還原後，含 runner 切換步驟的時間。`skipped` 表示沒有嘗試還原。命中後，電路和原生產物仍須通過檢查才能用。寫入工作的還原結果也只代表讀取，寫入要看存檔步驟的紀錄。
+
 五份 `target/` 快取只存依賴的產物與指紋。每個讀取工作都從自己的 checkout 建置 `checks` 和 `prover`。只改兩個 crate 的原始碼仍用同一個鍵，改它們的 `Cargo.toml` 則會換鍵。測試、`cargo clippy` 和 Android 的 lint 每次照跑。四個上傳 app 的工作流程（`upload-*.yml`）每次從頭編（`cache-mode: none`）。
 
 2026-11-20（UTC）曾用同一個提交各跑一次沒有快取、有依賴快取（#203）的工作：
@@ -116,16 +118,22 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 | 工作 | 還原組別 |
 |---|---|
 | `checks.yml` 的 `android-apk` 和 `android-jvm`、`cache.yml` 的 `cache-android` | PK、Witness |
+| `checks-browser.yml` 的 `browser-tests`（只限過卡分片） | PK、VK、Witness |
 | `checks.yml` 的 `device-core` 和 `go-container`、`android-flow.yml` 的 `build-app`、`cache.yml` 的 `cache-device-core` | PK、VK、Witness |
+| `checks-ios.yml` 的 `ios-circuits`（Linux） | PK、Witness |
 | `checks.yml` 的 `go-tests`、`checks-ios.yml` 的 `ios-card-proof-verify`（Linux） | VK |
 
 鍵含格式版號、組別、寫入端 runner 標籤和架構、Node 版本及重建輸入的雜湊。兩個存 Cargo 或 Gradle 快取的工作等寫入工作結束後，走同一套還原流程。PR 及合併佇列的檢查唯讀。各組先還原到 runner 暫存的獨立目錄，每組最多五分鐘。還原後先檢查 checkout 的受版控檔。若有變動，記錄檔名、還原這些檔並走重建。需要的組別都精確命中，且相對路徑、一般檔案類型和 SHA-256 全部吻合後，才把檔案以唯讀權限放到建置使用的位置。期望值取自 checkout 的 `artifacts.sha256`、`witness-cpp.sha256`、`spec/proof-verification.md` 和 `web/scripts/build-wasm.sh`。
+
+`checks-ios.yml` 在 Linux 一次備好兩代的 PK 和 Witness。任一組未命中或驗證失敗就用 `--artifacts-only` 重建。只把核對過的兩組檔案上傳為同一輪的產物。三個 Mac 工作依上傳端傳回的 ID 下載，各自用 checkout 的固定雜湊再驗一次，缺檔或不符就停止。Rust、C++ 和 GMP 仍由各工作為自己的 SDK 編譯。每日 iOS 完整流程仍自行重建電路。
 
 鍵漏列輸入時，每個還原檔仍須通過 checkout 的固定 SHA-256 核對。熱命中可能掩蓋冷重建會失敗的情況，例如編譯腳本只掉了執行位元，要等 `checks-circuits` 從原始碼重建或下一次換鍵時才會發現。
 
 遇到新鍵、快取被逐出、還原失敗、超時或內容不符，工作先嘗試讓還原的各組目錄可寫並刪除，再照原本的指令重建。即使清理失敗，仍執行重建。`ios-card-proof-verify` 的重建仍用 `--artifacts-only`。精確命中但驗證失敗時，寫入工作會記下組別、鍵和原因。若三組都精確命中但有一組驗不過，寫入工作會重建一次，這次沒有組別能存，讀取端仍各自回退，直到維護者刪除壞項或升格式版號。
 
 `go-tests` 只需 VK 和測試自帶的向量。`go-container` 每次產生並驗證兩代電路的 leaf、empty 共四份證明，再跑 Container 和容量測試。快取命中時，`--proofs-only` 先重新核對已安裝的 PK、VK 和 Witness，再從釘版的 zkID 編譯證明工具。證明和它的公開輸入都不存進快取。任一組還原、安裝驗證或使用前驗證失敗時，該工作以 `rebuild-keys.sh` 完整重建。
+
+`browser-tests` 只有選到訪客與過卡測試時才準備電路。純後台分片略過電路、WASM 和驗證器。三組都精確命中且驗過時，分片直接建置瀏覽器 WASM 和驗證器。瀏覽器用當次的假卡資料算證明，Worker 會驗證，兩者都不讀原生工具預先產生的四份 `card.proof`。因此命中時不需要另跑 `--proofs-only`。未命中或驗證失敗時沿用完整重建，保留原本從原始碼產生並驗證兩代各兩案證明的檢查。
 
 `checks-circuits` 每次從原始碼重建，也核對 `witness-cpp.sha256`。部署、簽章、四條商店上傳和 `reverify` 都不讀這三份快取。`worker/test/workflows.test.ts` 核對讀寫範圍、精確鍵、唯讀和重建條件。要量收益時，在同類 runner 比較同一路徑的冷、熱執行，記錄快取大小、還原／驗證／重建耗時、排隊、整次執行牆鐘與 runner 分鐘，也看既有快取有沒有被逐出。
 
@@ -141,7 +149,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 GMP 的精確鍵含 ABI、runner 的系統和架構、NDK 釘住的版本、API 及建置腳本的內容。GMP 腳本裡釘住版本和封存檔校驗值。Witness 的鍵另含 GMP 鍵、`witness-cpp.sha256` 和 `device-core/prover/native/` 下所有檔案的路徑及雜湊，包含生成 C++ 之前會先找到的本地標頭。NDK 由官方 SDK 安裝釘住的版本。同版本號但內容不同的 NDK 不在防護範圍。鍵雜湊的是檔案內容，腳本遺失執行位元會在冷建置時發現。
 
-四份快取的鍵都納入同一組工作流程檔（`checks.yml`、`android-flow.yml`、`cache.yml`）與 `gradle-retry.sh`，涵蓋工作流程設定的編譯環境。改其中任何一個檔案都會換掉四個鍵，下一次 `cache.yml` 存好新鍵後即可恢復命中。
+三個工作流程共用同一個原生建置入口。Gradle 選 API 和 NDK，`android/build-native.sh` 在讀取或暫存快取時，用固定的工具路徑、語系、NDK 編譯工具和已核對的輸入執行 GMP 與 witness 建置。這些設定所在的檔案和 NDK 版本都進鍵。本機提供的 GMP 封存檔和網路下載的檔案比對同一個 SHA-256。只改工作流程或 Gradle 的重試方式，四個鍵維持不變。
 
 `android/build-native.sh` 在 Gradle 建置當下檢查一份固定的外部編譯變數清單，例如 `CFLAGS`、`CXXFLAGS`、`CPPFLAGS`、`LDFLAGS`、`CC_FOR_BUILD` 和 `CONFIG_SITE`。其中任何一個有設定（即使是空字串），腳本會記錄變數名、照原設定從頭編譯，並略過這次的讀取和暫存。
 

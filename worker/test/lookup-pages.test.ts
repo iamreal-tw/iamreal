@@ -9,12 +9,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { buttonVariants } from "iamreal-ui/button.tsx";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { WORKER_DIR } from "./build.ts";
 import { block, codeBlocks, copyLines, copySection, notOnPage, previewOf, readCopy, unescapeHtml, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, CLEARED_ON, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, wantOwnerSettingsEntry } from "./pages.ts";
+import { CARD_A, CARD_B, CLEARED_ON, attributesOf, cardStarting, checkVisitorHeaders, element, elements, getPage, pagesWorld, r, wantOwnerSettingsEntry } from "./pages.ts";
 import { freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, tw, wantError } from "./records.ts";
 
 /** What a page's copy file says of its preview's image: the one image of every page (proof-page.md, section 7, 預覽圖). */
@@ -77,7 +78,7 @@ describe("the page of an account", () => {
     wantLines(page, copyLines(block("account-page.md", "2. ", 0)));
     wantEmbed(page, "alice");
     // Gone with the layout of the page of a card: the owner's question and the line on the scoped IDs.
-    notOnPage(page, "帳號主人承認的是哪一張", "每張自然人憑證對應到唯一的島民編號", ...INNER_WORDS);
+    notOnPage(page, "承認的是哪一張", "每張自然人憑證對應到唯一的島民編號", ...INNER_WORDS);
   });
 
   test("a last card proof today is written 今天", async () => {
@@ -167,15 +168,26 @@ describe("preparing a Threads message", () => {
     assert.equal(status, 200);
     assert.match(page, /<script src="\/copy\.js" defer><\/script>/);
     assert.doesNotMatch(page, /<iframe|<form|\schecked[\s>]/);
-    assert.equal((page.match(/type="radio" name="scope"/g) ?? []).length, 2);
-    assert.equal((page.match(/type="radio" name="proof"/g) ?? []).length, 2);
+    assert.equal(elements(page, "input", 'type="radio"', 'name="scope"').length, 2);
+    assert.equal(elements(page, "input", 'type="radio"', 'name="proof"').length, 2);
     const [title, account, none, only, restore, choose, , view, label, hint, invalid, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
     const [noneMessage, onlyMessage, restoreMessage] = block("account-owner-settings.md", "準備 Threads 私訊", 1);
     wantLines(page, [title!, account!, none!, only!, choose!, view!, label!, hint!, invalid!, noneMessage!, onlyMessage!, copy!, confirmation!, toThreads!]);
     notOnPage(page, restore!, restoreMessage!);
-    const result = page.slice(page.indexOf("<div class=\"settings-result\""), page.indexOf("</main>"));
-    assert.ok(result.startsWith(`<div class="settings-result" data-owner-result>\n<div data-owner-fallback>\n<blockquote class="settings-message" data-owner-deny>${noneMessage}</blockquote>`));
-    assert.ok(result.includes(`<blockquote class="settings-message" data-owner-message hidden></blockquote>\n<div class="settings-copy-actions">\n<button type="button" class="button" data-owner-copy data-copied="${copied}" hidden>${copy}</button>`));
+    const result = page.slice(page.search(/<div [^>]*data-owner-result/), page.indexOf("</main>"));
+    assert.equal(element(result, "div", "data-owner-result").attributes.get("class"), "settings-result");
+    // Without the script, every message is on the page to select, 不讓 first; the script shows the one chosen, and the button that copies it.
+    const fallback = elements(element(result, "div", "data-owner-fallback").inner, "blockquote");
+    assert.equal(fallback[0]!.inner, noneMessage);
+    assert.deepEqual(attributesOf(fallback[0]!, "class", "data-owner-deny"), { class: "settings-message", "data-owner-deny": "" });
+    const shown = element(result, "blockquote", "data-owner-message");
+    assert.deepEqual([shown.inner, shown.attributes.has("hidden")], ["", true]);
+    // 複製私訊文字: the shared main button, first in its row, hidden until the script shows it.
+    const actions = element(result, "div", 'class="settings-copy-actions"').inner;
+    assert.match(actions, /^\s*<button /);
+    const button = element(actions, "button", "data-owner-copy");
+    assert.equal(button.inner, copy);
+    assert.deepEqual(attributesOf(button, "type", "data-copied", "hidden", "data-slot"), { type: "button", "data-copied": copied, hidden: "", "data-slot": "button" });
     for (const [id, date] of [[CARD_A, "2026-11-06"], [CARD_B, "2026-11-15"]]) {
       assert.ok(page.includes(`href="/p/${id}" aria-label="${view}（${id}）">${view}</a>`));
       const message = onlyMessage!.replace("（連結）", `https://test.iamreal.tw/p/${id}`);
@@ -202,9 +214,13 @@ describe("preparing a Threads message", () => {
     const [label] = block("account-owner-settings.md", "準備 Threads 私訊", 2);
     wantLines(empty.page, [label!, invalidLink!]);
     notOnPage(empty.page, choose!, hint!);
-    const proofs = /<fieldset [^>]*data-owner-proofs hidden>(.*?)<\/fieldset>/s.exec(empty.page)?.[1];
-    assert.ok(proofs !== undefined);
-    assert.ok(proofs.trimStart().startsWith(`<label class="settings-link">${label}\n<input type="text" data-owner-link`));
+    const fieldset = element(empty.page, "fieldset", "data-owner-proofs");
+    assert.equal(fieldset.attributes.get("hidden"), "");
+    const proofs = fieldset.inner;
+    // The box of the link first, under its label: the shared text box (design/ui).
+    assert.ok(proofs.trimStart().startsWith(`<label class="settings-link">${label}`));
+    const box = element(element(proofs, "label", 'class="settings-link"').inner, "input", "data-owner-link").attributes;
+    assert.ok(box.get("type") === "text" && box.get("data-slot") === "input-group-control");
     assert.doesNotMatch(proofs, /<ul\b|<legend\b|name="proof"|owner-link-hint/);
     const post = await worker.fetch("/threads/@alice/settings", { method: "POST" });
     assert.deepEqual([post.status, post.headers.get("allow")], [405, "GET, HEAD"]);
@@ -376,7 +392,7 @@ describe("the proof log page", () => {
       row("2026-11-18", CARD_A, "新宣告"),
       row("2026-11-18", CARD_B, "再次過卡"),
       row("2026-11-17", CARD_C, "更換"),
-      row("2026-11-12", "8BN3TX5RJM", "收回"),
+      row("2026-11-12", "8BN3TX5RJM", "停用島民證明"),
       row("2026-11-10", CARD_C, "新宣告"),
       row("2026-11-10", "8BN3TX5RJM", "新宣告"),
       row("2026-11-01", CARD_B, "新宣告"),
@@ -385,10 +401,13 @@ describe("the proof log page", () => {
     assert.equal(rows(page), 8);
     noAccounts(page, "@alice", "@bob", "@carol", "@dave", "@erin");
     notOnPage(page, "更多", empty());
-    for (const want of [`<li><a href="/p/${CARD_A}"><time>2026-11-18</time>`, `<li><a href="/p/8BN3TX5RJM"><time>2026-11-12</time>`, '<form method="get" action="/proof-log">', '<input type="text" id="q" name="q" value=""', `<a href="/verify">${linkLine().verify}</a>`]) {
+    for (const want of [`<li><a href="/p/${CARD_A}"><time>2026-11-18</time>`, `<li><a href="/p/8BN3TX5RJM"><time>2026-11-12</time>`, '<form action="/proof-log" method="get">', 'type="text" id="q"', 'name="q" value=""', `<a href="/verify">${linkLine().verify}</a>`]) {
       assert.ok(page.includes(want), `the page has ${want}`);
     }
     assert.ok(page.indexOf('id="q"') < page.indexOf("現在有"), "the lookup box is before the numbers");
+    // One frame around the @ and the box (design/ui's InputGroup), the box valid.
+    assert.match(page, /<span data-slot="input-group"[^>]*><span data-slot="input-group-addon"[^>]*>@<\/span><input data-slot="input-group-control"[^>]*id="q"[^>]*\/><\/span>/);
+    assert.ok(!page.includes("aria-invalid"), "the box is not marked invalid");
     assert.ok(page.indexOf("</ol>") < page.indexOf(`>${linkLine().download}</a>`), "the two links are below the list");
     assert.ok(!page.includes("<iframe"), "no profile on the proof log page");
     const { title, site } = previewOf("proof-log-page.md", "連結被貼出去時的預覽");
@@ -419,13 +438,13 @@ describe("the proof log page", () => {
     const { page } = await getPage(worker, "/proof-log");
     const id = "E000000000";
     wantLines(page, [
-      row("2026-10-08", id, "收回之後宣告別的帳號"),
-      row("2026-10-08", id, "收回"),
+      row("2026-10-08", id, "停用島民證明後改填別的帳號"),
+      row("2026-10-08", id, "停用島民證明"),
       row("2026-10-08", id, "更換"),
-      row("2026-10-07", id, "收回之後宣告別的帳號"),
-      row("2026-10-06", id, "收回"),
-      row("2026-10-05", id, "收回之後宣告回同一個帳號"),
-      row("2026-10-04", id, "收回"),
+      row("2026-10-07", id, "停用島民證明後改填別的帳號"),
+      row("2026-10-06", id, "停用島民證明"),
+      row("2026-10-05", id, "停用島民證明後填回原本的帳號"),
+      row("2026-10-04", id, "停用島民證明"),
       row("2026-10-03", id, "更換"),
       row("2026-10-03", id, "更換"),
       row("2026-10-02", id, "再次過卡"),
@@ -469,11 +488,11 @@ describe("the proof log page", () => {
     noAccounts(page, "@a51", "@a02");
     // 更多 goes to the list of the next page, not to its top, and has the words its script says (site/more.js); the latest page has no way back to itself.
     const [waiting, failed, added, latest] = [0, 1, 2, 3].map((n) => block("proof-log-page.md", "更多", n).join("\n"));
-    const link = (after: number): string => `<p class="more"><a href="/proof-log?after=${after}#list" data-waiting="${waiting}" data-failed="${failed}" data-added="${added!.replace("50", "{n}")}">更多</a></p>\n<p class="said" role="status"></p>`;
-    const toLatest = `<section class="log" id="list">\n<p class="latest"><a href="/proof-log#list">${latest}</a></p>\n<ol class="rows">`;
-    assert.ok(page.includes('<section class="log" id="list">\n<ol class="rows">'), "the list, with nothing above it");
+    const link = (after: number): string => `<p class="more"><a class="${buttonVariants({ variant: "secondary" })}" href="/proof-log?after=${after}#list" data-waiting="${waiting}" data-failed="${failed}" data-added="${added!.replace("50", "{n}")}">更多</a></p><p class="said" role="status"></p>`;
+    const toLatest = `<section class="log" id="list"><p class="latest"><a href="/proof-log#list">${latest}</a></p><ol class="rows">`;
+    assert.ok(page.includes('<section class="log" id="list"><ol class="rows">'), "the list, with nothing above it");
     notOnPage(page, latest!, waiting!, failed!, added!);
-    const more = /<a href="(\/proof-log\?after=[^"#]*)#list"[^>]*>更多<\/a>/.exec(page);
+    const more = /<a class="[^"]*" href="(\/proof-log\?after=[^"#]*)#list"[^>]*>更多<\/a>/.exec(page);
     assert.ok(more !== null && page.includes(link(3)), "更多");
     assert.ok(page.indexOf(">更多</a>") < page.indexOf(`>${linkLine().download}</a>`), "the two links are below 更多");
     // The place is the last row's: the seq of a02's record.
@@ -532,12 +551,15 @@ describe("the proof log page", () => {
       notOnPage(page, bad);
       assert.ok(page.includes('name="q" value=""'), `q=${q}: the box is empty`);
     }
-    for (const [q, kept] of [["a-b", "a-b"], ["%40%40alice", "@alice"], ["a%20b", "a b"], ["%40%C3%A5lice%20", "ålice"], ["%EF%BB%BFalice", "﻿alice"], ["%3Cb%3Ex%22", "&lt;b&gt;x&#34;"], ["a%00b", "a\uFFFDb"]] as const) {
+    for (const [q, kept] of [["a-b", "a-b"], ["%40%40alice", "@alice"], ["a%20b", "a b"], ["%40%C3%A5lice%20", "ålice"], ["%EF%BB%BFalice", "﻿alice"], ["%3Cb%3Ex%22", "&lt;b&gt;x&quot;"], ["a%00b", "a\uFFFDb"]] as const) {
       // The place is before every record: read, it would leave the list empty.
       const { status, page } = await getPage(worker, `/proof-log?q=${q}&after=1`);
       assert.equal(status, 200, `q=${q}`);
       wantLines(page, ["查一個 Threads 帳號", "@查", bad, "現在有"]);
       assert.ok(page.includes(`name="q" value="${kept}"`), `q=${q}: the box keeps ${kept}`);
+      // The box says it is not valid, and points at the line that says why.
+      assert.match(page, /<input [^>]*aria-invalid="true" aria-describedby="q-bad"/, `q=${q}: the box is marked`);
+      assert.ok(page.includes(`<p class="small bad" id="q-bad">${bad}</p>`), `q=${q}: the line the box points at`);
       assert.ok(!page.includes("<b>x"), `q=${q}: escaped`);
       // ?after= is not read with a lookup that is not a name: the list is from the start.
       assert.ok(rows(page) > 0, `q=${q}: the list from the start`);

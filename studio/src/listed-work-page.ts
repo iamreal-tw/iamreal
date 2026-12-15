@@ -1,17 +1,20 @@
 import { ACCOUNT_LINE, ACCOUNT_SIZES } from "../../worker/src/pages/proof-card.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
-import type { FaceProof } from "../../worker/src/studio-listing.ts";
-import { page } from "./pages.ts";
+import { CONFIRM_BUTTON, CONFIRM_FORM, CONFIRM_POPOVER, QUIET_BUTTON } from "./controls.tsx";
+import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
+import { HOME_MARK, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { addressesOf, type StudioSetting } from "./setting.ts";
 import type { Work } from "./work.ts";
+
+const proofCount = (proofs: readonly FaceProof[]) => new Set(proofs.map(proof => proof.shortId)).size;
 
 /** A fresh view of the public proofs for a listed work, using the studio's site in this environment. */
 function proofUses(site: string, proofs: readonly FaceProof[] | null): Html {
   return html`<section class="proof-uses">
 <h2>誰選用了這張卡面</h2>
-${proofs === null ? html`<p>暫時無法顯示使用這張卡面的島民證明清單。</p>` : html`<p>${new Set(proofs.map(proof => proof.shortId)).size} 張島民證明正在用這張卡面</p>
+${proofs === null ? html`<p>暫時無法顯示使用這張卡面的島民證明清單。</p>` : html`<p>${proofCount(proofs)} 張島民證明正在用這張卡面</p>
 ${proofs.length === 0 ? "" : html`<ul>${proofs.map(({ shortId, username }) => html`<li><a href="${new URL(`p/${shortId}`, site).href}">@${username}</a></li>`)}</ul>`}`}
 </section>`;
 }
@@ -22,7 +25,10 @@ interface Details {
   active: boolean;
   latest?: string;
   proofs?: readonly FaceProof[] | null;
-  takedownSent: boolean;
+  /** Whether other card holders may choose the face, as the back end said; absent when it did not. */
+  offering?: OfferingNow;
+  selfPublish: boolean;
+  canEditTopics: boolean;
   designer?: string;
   owner: string | null;
   query: string;
@@ -33,6 +39,44 @@ interface Details {
   sidebar: Html;
   preview: Html;
   fields: Html;
+}
+
+const STOP_EFFECT = "停止提供後，只有目前使用這張卡面的持卡人可以繼續使用。持卡人換成其他卡面後，就無法再選回這張卡面。";
+const RESUME_EFFECT = "恢復提供後，持卡人可以再選用這張卡面。";
+
+/** One change of the offering: the button, then the work, what the change does and a form that makes it. */
+function offeringChange(work: ListedWork, { query }: Details, version: number, action: "stop" | "resume", impact: Html): Html {
+  const [button, confirm] = action === "stop" ? ["停止提供", "確認停止提供"] : ["恢復提供", "確認恢復提供"];
+  const id = `offering-${action}`;
+  return html`<button type="button" data-slot="button" class="${QUIET_BUTTON}" popovertarget="${id}">${button}</button>
+<div popover id="${id}" class="offering-change ${CONFIRM_POPOVER}" role="group" aria-labelledby="${id}-title">
+<h2 id="${id}-title">${work.name}</h2>
+${impact}
+<form method="post" action="/works/${work.id}/offering${query}" class="${CONFIRM_FORM}">
+<input type="hidden" name="version" value="${version}">
+<button type="button" data-slot="button" class="${QUIET_BUTTON}" popovertarget="${id}" popovertargetaction="hide" autofocus>取消</button>
+<button type="submit" data-slot="button" class="${CONFIRM_BUTTON}" name="action" value="${action}">${confirm}</button>
+</form></div>`;
+}
+
+/** Stopping and resuming the offering (ADR-0043, 停止提供): no reason, no new grant, the picture stays. */
+function offering(work: ListedWork, details: Details): Html {
+  const { offering, proofs } = details;
+  if (!offering) return html``;
+  const { version, current } = offering;
+  if (current.state === "offered") {
+    const count = html`<p>${proofs ? html`目前可列出的選用紀錄有 ${proofCount(proofs)} 張島民證明。` : "目前無法查到選用張數。"}</p>`;
+    return html`<section id="offering">
+<p>${STOP_EFFECT}</p>
+${offeringChange(work, details, version, "stop", html`${count}
+<p>${STOP_EFFECT}</p>`)}
+</section>`;
+  }
+  if (current.by !== "designer") return html`<section id="offering"><p role="status">我們已停止提供這件作品，你無法自行恢復。</p></section>`;
+  return html`<section id="offering">
+<p role="status">你已停止提供這件作品，只有目前使用這張卡面的持卡人可以繼續使用。</p>
+${offeringChange(work, details, version, "resume", html`<p>${RESUME_EFFECT}</p>`)}
+</section>`;
 }
 
 function publicLinks(setting: StudioSetting, work: ListedWork, details: Details): Html {
@@ -47,11 +91,7 @@ function publicLinks(setting: StudioSetting, work: ListedWork, details: Details)
 </ul>
 ${proofUses(addresses.site, details.proofs ?? null)}
 <p class="note">只計入目前選用這張卡面且帳號仍公開顯示的島民證明。</p>
-${details.takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown${details.query}">
-<p>下架後，所有選用這張卡面的島民證明都會改用預設卡面。重新上架時，沒有改選的會再顯示這張卡面。</p>
-<p class="note">你送出下架要求後，後台會通知我們處理。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
-<button type="submit" class="quiet">送出下架要求</button>
-</form>`}
+${offering(work, details)}
 `;
 }
 
@@ -59,6 +99,7 @@ ${details.takedownSent ? html`<p role="status">已送出下架要求，由我們
 export function listedWorkPage(setting: StudioSetting, work: ListedWork, details: Details): string {
   const { owner, designer, active, latest } = details;
   return page(setting, work.name, html`<header class="work-toolbar listed-toolbar">
+${HOME_MARK}
 <div class="work-identity">
 <a href="${details.returnAddress}#work-${work.id}">回到設計師後台</a>
 <h1>${work.name}</h1>
@@ -80,9 +121,10 @@ ${details.result}
 ${latest ? html`<p>最近一次上架：<time datetime="${latest}">${minuteOf(Date.parse(latest))}</time></p>` : ""}
 ${owner ? html`<dl><dt>設計師</dt><dd>${active && designer ? html`<a href="${new URL(`designers/${designer}`, `https://${setting.site}/`).href}">@${owner}</a>` : `@${owner}`}</dd></dl>` : ""}
 ${details.fields}
-<p class="note">這裡顯示的是作品首次上架時的系列和分類。</p>
+${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics${details.query}">調整題材</a></p>
+<p class="note">這裡只列出這件作品已選用且目前仍開放投稿的題材。</p>` : html`<p class="note">這裡顯示的是作品首次上架時的分類。</p>`}
 </section>
-${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p><a href="/works/${work.id}${details.query}">查詢上架結果</a>`}
+${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>`}
 </div>
 </div>
 </div>`, { workspace: true, editor: true });
@@ -185,10 +227,12 @@ export const LISTED_CSS = `
 }
 .listed-work .listed-card, .listed-details { min-width: 0; overflow: auto; padding: 20px; }
 .listed-details { background: var(--bg); border-inline-start: 1px solid var(--line); }
+.listed-details .offering-change { max-height: 90dvh; overflow-wrap: anywhere; }
+.listed-details .offering-change h2 { margin-top: 0; }
 .listed-details dl { display: grid; border: 0; align-items: baseline; grid-template-columns: 4em 1fr; gap: 8px; margin: 0 0 8px; }
 .listed-details dt { margin: 0; color: var(--mute); }
 .listed-details dd { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
-.listed-details section, .listed-details form { padding-top: 16px; border-top: 1px solid var(--line); }
+.listed-details section, .listed-details form:not([popover] form) { padding-top: 16px; border-top: 1px solid var(--line); }
 .listed-details section:first-of-type { padding-top: 0; border-top: 0; }
 .listed-details ul { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; margin: 0 0 16px; list-style: none; }
 .listed-details .proof-uses ul { max-height: 25dvh; overflow: auto; padding: 4px; overflow-wrap: anywhere; }

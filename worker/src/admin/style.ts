@@ -22,8 +22,13 @@
 // used: it is the default card face's only. The parts of a page are set apart
 // by lines, not boxes (線).
 //
-// The page has no script and no inline style (headers.ts, ADMIN_HEADERS):
+// The shared controls work without script or inline style:
 // a radio that is chosen is drawn by `:has(:checked)`.
+//
+// The shared components (design/ui) draw themselves with the Tailwind
+// utilities that follow this sheet in /admin/admin.css (utilities.ts): the
+// rules here for every button, text box and select leave out an element of
+// theirs (`[data-slot]`), and the sidebar's items and counts are theirs.
 
 /** The style sheet of the admin. */
 import { CARD_RADIUS_CSS, CARD_RATIO_CSS } from "../face-geometry.ts";
@@ -34,6 +39,7 @@ export const ADMIN_CSS = `:root {
   --text: #1A1A1A;
   --mute: #6B6B6B;
   --line: #E2E2E2;
+  --frame: #B9BFC4;
   --soft: #F6F7F7;
   --you: #BF2150;
   --you-hover: #A51A44;
@@ -43,6 +49,7 @@ export const ADMIN_CSS = `:root {
   --max-width: 1280px;
   --radius: 4px;
   --min-target: 44px;
+  --button-height: 56px;
   --focus-ring: 3px;
   --tool-size: 14px;
   --tool-size-small: 12px;
@@ -50,7 +57,7 @@ export const ADMIN_CSS = `:root {
   --tool-size-number: 22px;
   --tool-size-input-phone: 16px;
   --tool-leading: 1.5;
-  --tool-side: 192px;
+  --tool-side: 212px;
   --tool-gutter: 24px;
   --tool-gutter-phone: 12px;
   --tool-control: 34px;
@@ -78,6 +85,7 @@ a:hover { color: var(--you-hover); }
 
 a:focus-visible,
 button:focus-visible,
+select:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
@@ -91,44 +99,44 @@ h2 { font-size: var(--tool-size); margin: 0 0 8px; }
 p { margin: 0 0 6px; }
 
 /* The sidebar, and the page beside it. */
-.side { border-right: 1px solid var(--line); background: var(--soft); }
-.side > .place { margin: 0; padding: 16px 16px 12px; color: var(--ink); font-weight: var(--weight-heading); }
-.side > ul { position: sticky; top: 0; list-style: none; margin: 0; padding: 4px 8px; }
-.side li > a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  min-height: var(--tool-control);
-  padding: 0 8px;
-  border-radius: var(--radius);
-  color: var(--text);
-  text-decoration: none;
-}
-.side li > a:hover { background: var(--line); color: var(--ink); }
-.side li > a[aria-current] { background: var(--ink); color: var(--bg); font-weight: var(--weight-heading); }
+.side { position: sticky; top: 0; height: 100dvh; overflow: auto; border-right: 1px solid var(--line); background: var(--soft); }
+.place { display: flex; align-items: center; justify-content: space-between; padding: 24px 20px 16px; font-weight: var(--weight-heading); font-size: 17px; }
+.environment { padding: 2px 6px; border: 1px solid var(--mute); border-radius: var(--radius); font-size: var(--tool-size-small); vertical-align: middle; }
+.side .host { margin-top: 6px; }
+.side .menu, .side .quick { display: none; }
+.side ul { list-style: none; margin: 0; padding: 0; }
+#sections { padding-bottom: 16px; }
 .host { display: block; color: var(--mute); font-family: var(--font-mono); font-size: var(--tool-size-small); font-weight: normal; }
-.badge {
-  padding: 0 6px;
-  border-radius: var(--radius);
-  background: var(--you);
-  color: var(--bg);
-  font-size: var(--tool-size-small);
-  font-weight: var(--weight-heading);
-  white-space: nowrap;
-}
-.side li > a:has(> time) { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 4px; }
-.side li > a > time { grid-column: 1 / -1; color: var(--mute); font-size: var(--tool-size-small); }
-.badge.unknown { background: var(--line); color: var(--ink); }
+#sections > time { display: block; margin: 4px 20px; word-break: keep-all; }
+#sections > time, .side .hint { color: var(--mute); font-size: var(--tool-size-small); }
+.side .hint { margin-left: auto; }
+.side [aria-current] .hint { color: inherit; }
 /* Read out, not drawn. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 main { width: 100%; max-width: var(--max-width); padding: 16px var(--tool-gutter) 48px; }
 
-/* The overview: four boxes in a row, the one that is stopped in red. */
+/* Put the switches above the four queues, with the two other links below. */
 .tiles { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 24px; padding: 0; }
-.tiles > li { display: grid; }
+.tiles > li { display: grid; min-width: 0; }
+.tiles > li:first-child { grid-column: 1 / -1; }
+.tiles > li:first-child > a { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.tiles > li:first-child .why { overflow-wrap: anywhere; }
+.tiles > li:nth-last-child(-n + 2) { grid-column: span 2; }
 .tiles > li > * { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
 .tiles > li > a:hover { border-color: var(--mute); color: var(--ink); }
+.tiles a { position: relative; }
+.tiles a::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  right: 12px;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.tiles a .what, .tiles > li:first-child > a { padding-right: 20px; }
 .tiles .what { display: block; color: var(--mute); font-size: var(--tool-size-small); }
 .tiles strong { display: block; color: var(--ink); font-size: var(--tool-size-number); line-height: 1.4; }
 .tiles .why { display: block; font-size: var(--tool-size-small); }
@@ -196,12 +204,12 @@ ol.rows > li:hover { background: var(--soft); }
 .row > .facts { grid-column: 2; color: var(--mute); font-size: var(--tool-size-small); }
 .row > .gone { color: var(--mute); }
 .mark { display: flex; flex: none; gap: 4px; }
-.mark button, #ticked button { min-width: 0; padding: 0 10px; background: var(--bg); border-color: var(--mute); color: var(--ink); font-weight: normal; }
-.mark button:hover, #ticked button:hover { background: var(--line); border-color: var(--ink); }
+.mark button { min-width: 0; padding: 0 10px; background: var(--bg); border-color: var(--mute); color: var(--ink); font-weight: normal; }
+.mark button:hover { background: var(--line); border-color: var(--ink); }
 .mark button:disabled { background: none; border-color: var(--line); color: var(--mute); cursor: default; }
 .next { display: inline-flex; align-items: center; min-height: var(--tool-control); }
 
-/* One feedback: what it holds on the left, what to do with it on the right. */
+/* Feedback detail links and text. */
 .back, .step { display: inline-flex; align-items: center; min-height: var(--tool-control); }
 .steps { display: flex; flex-wrap: wrap; gap: 0 16px; }
 /* The feedback's name, all of it selected by one click, with no script. */
@@ -209,9 +217,6 @@ ol.rows > li:hover { background: var(--soft); }
 .head { margin-bottom: 16px; }
 .head .marks { color: var(--text); }
 .due { color: var(--mute); font-size: var(--tool-size-small); }
-.one { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 24px; align-items: start; }
-.one > div { display: grid; gap: 20px; min-width: 0; }
-.one > aside { display: grid; gap: 32px; }
 .panel { border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
 .panel > :last-child { margin-bottom: 0; }
 .none { color: var(--mute); }
@@ -233,6 +238,15 @@ ul.faces { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 1
 .face.unlisted img { opacity: 0.45; }
 .face form { margin-top: 6px; }
 .face.asked { margin-bottom: 24px; }
+/* The patrol page (patrol-page.ts): the cases beside the one chosen, one under the other where the two do not fit side by side, and only one of them on a phone. */
+#patrol { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+#patrol-list { flex: 1 1 18rem; min-width: 0; }
+#patrol-case { flex: 999 1 28rem; min-width: 0; scroll-margin-top: 12px; }
+/* The pane is where a link to a case lands, and takes the focus there: a region, not a control, so no ring. */
+#patrol-case:focus { outline: none; }
+#patrol-list .row[aria-current] { background: var(--soft); box-shadow: inset 3px 0 var(--you); }
+.patrol-picture img { display: block; width: 100%; max-width: 360px; height: auto; aspect-ratio: ${CARD_RATIO_CSS}; border-radius: ${CARD_RADIUS_CSS}; border: 1px solid var(--line); }
+.decide { display: flex; flex-wrap: wrap; gap: 8px; }
 /* A page read from the top down, one part under the other, no wider than a line is read. */
 .sections { display: grid; gap: 24px; max-width: 40rem; }
 /* The categories and the row: each face a row with its buttons. What a button moved is where the page opens again, with what is around it in sight. */
@@ -259,7 +273,6 @@ ol.arranged img, .pick img, .now img { display: block; flex: none; width: 72px; 
 .wrong > :last-child { margin-bottom: 0; }
 /* A licence that is not the usual one: said once it is chosen. */
 .licence > .another { margin-top: 6px; color: var(--ink); font-weight: var(--weight-heading); }
-.licence:has(input[value="iamreal-only"]:checked) > .another { display: none; }
 input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit; }
 
 /* Review pages on the studio domain. */
@@ -301,7 +314,7 @@ legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--to
 input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
 .field { display: block; margin-bottom: 12px; }
 .field > span { display: block; margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); }
-input[type="text"], select {
+input[type="text"]:where(:not([data-slot])), select:where(:not([data-slot])) {
   width: 100%;
   min-height: var(--tool-control);
   padding: 0 10px;
@@ -312,7 +325,7 @@ input[type="text"], select {
   font: inherit;
 }
 .check { display: flex; align-items: center; gap: 8px; min-height: var(--tool-control); margin-bottom: 8px; cursor: pointer; }
-button {
+button:where(:not([data-slot])) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -327,7 +340,7 @@ button {
   font-weight: var(--weight-heading);
   cursor: pointer;
 }
-button:hover { background: var(--you-hover); border-color: var(--you-hover); }
+button:where(:not([data-slot])):hover { background: var(--you-hover); border-color: var(--you-hover); }
 .delete button { background: var(--bg); border-color: var(--ink); color: var(--ink); }
 .delete button:hover { background: var(--soft); border-color: var(--ink); }
 /* A link to a page with a form, drawn as a button that saves nothing. */
@@ -346,18 +359,46 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
 }
 .press:hover { background: var(--soft); color: var(--ink); }
 
+/* Management-only switch warning and the review of a public entry. */
+.switch-alert {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 16px;
+  margin-bottom: 16px;
+  padding: 6px 12px;
+  background: var(--you);
+  color: var(--bg);
+  border-radius: var(--radius);
+}
+.switch-alert strong { margin-right: 8px; }
+.switch-alert a { display: inline-flex; align-items: center; min-height: var(--tool-control); color: inherit; }
+.switch-alert a:focus-visible { outline-color: currentColor; }
+.switches .device, .switch-check .device { margin-bottom: 16px; }
+.switches .panel:target, #status:target { scroll-margin-top: 12px; }
+.switches .panel:target { border-color: var(--you); }
+.switch-check { max-width: 40rem; }
+.switch-check form { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 12px; }
+.switch-reason { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--soft); }
+/* The feedback list already pins its bulk action at the top. */
+main:not(:has(#ticked)) > .switch-alert { position: sticky; top: 0; z-index: 2; }
+html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
+
 @media (width < 760px) {
+  main:not(:has(#ticked)) > .switch-alert { position: static; }
+  html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 0; }
+  .switch-alert a, .switches .next, .switch-check .next { min-height: var(--min-target); }
   body { display: block; }
-  /* The sidebar is a row above the page, which scrolls sideways on its own when it does not fit. */
-  .side { border-right: none; border-bottom: 1px solid var(--line); }
-  .side > .place { padding: 8px var(--tool-gutter-phone) 0; font-size: var(--tool-size-small); }
-  .host { display: inline; }
-  .side > ul { display: flex; position: static; gap: 2px; padding: 4px 6px; overflow-x: auto; }
-  .side li { flex: none; }
-  .side li > a { min-height: var(--min-target); padding: 0 6px; gap: 3px; }
-  .side li > a:has(> .badge) { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 4px; }
-  .side li > a > time { max-inline-size: 6em; }
-  .badge { padding: 0 4px; }
+  .side { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--line); }
+  .place { padding: 6px 16px; font-size: var(--tool-size); }
+  .side .host { margin: 0; }
+  .side .quick, .side .menu { display: flex; align-items: center; gap: 4px; min-height: var(--min-target); cursor: pointer; }
+  .side .menu { position: relative; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+  .side .menu input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .side .menu:has(:focus-visible) { outline: var(--focus-ring) solid var(--ink); }
+  .side .menu:has(:checked) { background: var(--ink); color: var(--bg); }
+  .side:not(:has(:checked)) #sections { display: none; }
   main { padding: 12px var(--tool-gutter-phone) 40px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* The buttons of a row are under it, as wide as it is. */
@@ -368,7 +409,6 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .row > .facts { grid-column: 1 / -1; }
   .row > .opening { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   .mark { flex: 1 0 100%; }
-  .one { grid-template-columns: minmax(0, 1fr); }
   .screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   ol.arranged > li { flex-wrap: wrap; }
   .arranged .what { flex-basis: calc(100% - 88px); }
@@ -378,10 +418,11 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .title > .count { flex-basis: 60%; }
   .pick { grid-template-columns: minmax(0, 1fr); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
+  #patrol:not(.reading) #patrol-case, #patrol.reading #patrol-list { display: none; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
-  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button { min-height: var(--min-target); }
-  input[type="text"], input[type="file"], select { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
-  button, .press { width: 100%; }
+  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button:where(:not([data-slot])) { min-height: var(--min-target); }
+  input[type="text"]:where(:not([data-slot])), input[type="file"], select:where(:not([data-slot])) { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
+  button:where(:not([data-slot])), .press { width: 100%; }
   .mark button { flex: 1; width: auto; }
 }
 `;

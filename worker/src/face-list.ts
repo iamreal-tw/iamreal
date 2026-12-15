@@ -155,6 +155,20 @@ export const NAME_MOST = contract.nameLimits.workCodePoints;
 export const CREDIT_MOST = 60;
 export const CREDIT_URL_MOST = 200;
 export const CATEGORY_NAME_MOST = 20;
+/** The most characters of a topic's description: one line of what it takes, for designers choosing it. */
+export const CATEGORY_DESCRIPTION_MOST = 40;
+/** A topic's description: none, or one line of words. */
+export const isDescription = (v: unknown): v is string => v === "" || isWords(v, CATEGORY_DESCRIPTION_MOST);
+/** The descriptions the seven launch topics start with (design/copy/studio-topics.md「題材的說明」); the maintainer changes them in the admin afterwards. */
+export const STARTING_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  taiwan: "台灣島形、地圖、具有代表性的台灣意象",
+  plants: "花卉、樹木及其他植物",
+  animals: "野生動物、寵物、海洋生物",
+  food: "料理、小吃、飲料、甜點",
+  nature: "山林、海洋、天空、自然景觀",
+  culture: "建築、街景、交通、節慶、生活文化",
+  other: "抽象、幾何、幻想及其他創作",
+};
 
 /** A line of words: `most` characters at the most, at least one that is not white space, none a control character, no white space at either end. */
 export const isWords = (v: unknown, most: number): v is string => typeof v === "string" && v.trim() === v && v !== "" && [...v].length <= most && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v);
@@ -206,10 +220,15 @@ export interface Face extends Omit<FaceFields, "designer"> {
   readonly unlistedAt: string | null;
 }
 
+/** Which cards can choose a face now (`Faces.choosable`): any, only the one that has it, or none. */
+export type FaceAvailability = "offered" | "kept" | "none";
+
 /** A category: its faces in the order they are shown. */
 export interface Category {
   readonly code: string;
   readonly name: string;
+  /** What it takes, in a line, for designers choosing it as a topic; empty for none. Not in the public answer. */
+  readonly description: string;
   /** Its place among the categories: they are shown by this number, the least first, then by code. */
   readonly position: number;
   readonly faces: readonly string[];
@@ -234,6 +253,10 @@ export interface FacesNow {
   readonly defaultFace: string | null;
   /** Every series, by code. */
   readonly series: readonly Series[];
+  /** The codes of the faces whose offering is stopped (ADR-0043, 停止提供): still drawn on the cards that chose them, and chosen by no other. */
+  readonly stopped: readonly string[];
+  /** The codes of every designer's faces, each designer's in the order they set (#1698, ADR-0043): what their page lists and their faces' pages recommend. Not the project's. */
+  readonly designerOrder: readonly string[];
 }
 
 /**
@@ -243,7 +266,8 @@ export interface FacesNow {
  * `licence`, `designer`, `series` (not a series, or one of
  * another designer), `categories` (none, or one that is not there),
  * `official_only` (a designer's face, in the category of the faces this
- * project provides). Of
+ * project provides), `picture_taken` (another face, in any state, or
+ * another work's first publication already has this PNG, #1688). Of
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
@@ -317,6 +341,7 @@ export function isCreditUrl(v: unknown): v is string {
  * (#919) has neither `designer` nor `series`.
  */
 export type FaceLine =
+  | UpdateLine
   | { time: string; action: "list"; code: string; name: string; credit?: string; credit_url?: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null }
   | { time: string; action: "designer"; designer: string; threads: string }
   | { time: string; action: "unlist"; code: string }
@@ -347,7 +372,7 @@ type ReadListingLine = Omit<ListingLine, "shade"> & { shade: Shade | boolean };
 type UpdateLine = { time: string; action: "update"; code: string; name: string; series: string | null };
 type SeriesLine = Extract<FaceLine, { action: "series" }>;
 type DesignerLine = Extract<FaceLine, { action: "designer" }>;
-type AnyLine = Exclude<FaceLine, ListingLine> | ReadListingLine | UpdateLine | { action?: unknown };
+type AnyLine = Exclude<FaceLine, ListingLine> | ReadListingLine | { action?: unknown };
 
 const linesOf = (text: string): [number, AnyLine][] =>
   text

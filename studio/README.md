@@ -1,8 +1,10 @@
 # studio/：設計師後台
 
-**這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，也是維護者停用帳號和審核作品的地方（[審核頁](#審核頁)），Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。兩個 Worker 的界線見 ADR-0043；確認帳號、[上架](#上架)和[審核件數](docs/review-counts.md)共用同一個具名入口。能寄信給任何人的綁定只在這裡。
+**這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，也是維護者停用設計師帳號和審核作品的地方（[審核頁](#審核頁)），Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。兩個 Worker 的界線見 ADR-0043；確認帳號、[上架](#上架)和[審核件數](docs/review-counts.md)共用同一個具名入口。能寄信給任何人的綁定只在這裡。
 
-它引用 `worker/` 的下列程式，都是不碰綁定的程式：上架時兩邊傳什麼的型別（`worker/src/studio-listing.ts`）、照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、管理後台和審核頁共用的外框及樣式（`worker/src/admin/frame.ts`、`worker/src/admin/style.ts`）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。引用了哪些檔由 [`test/imports.test.ts`](test/imports.test.ts) 和測試裡的清單逐一比對：多引用一個、少引用一個都不過。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
+它引用 `worker/` 的下列程式，都是不碰綁定的程式：上架時兩邊傳什麼的型別（`worker/src/studio-listing.ts`）、照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）和在伺服器上把 React 元件輸出成 HTML（`worker/src/pages/react.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、管理後台和審核頁共用的外框及樣式（`worker/src/admin/frame.tsx`、`worker/src/admin/style.ts`）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。引用了哪些檔由 [`test/imports.test.ts`](test/imports.test.ts) 和測試裡的清單逐一比對：多引用一個、少引用一個都不過。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
+
+設計師的頁面和審核頁用三站共用的元件（`design/ui/`）。設計師的頁面在伺服器上輸出，不送 React 到瀏覽器；試作頁、上傳表單和作品編輯頁的控制項（[`src/work-editor.tsx`](src/work-editor.tsx)）也是，由原本的同源程式 `/trial.js`、`/editor.js` 照 id 和 `data-` 屬性接手。單選和勾選框維持原生的，讓這兩支程式和不帶程式的表單都讀得到；審核頁的帳號申請和設計師兩份清單由 [`review-ui/decisions.tsx`](review-ui/decisions.tsx) 在瀏覽器上接手。這支程式和這裡用到的元件的 Tailwind class，由 `node --experimental-strip-types scripts/ui-assets.ts` 產生成 `src/review/review-assets.ts`、`src/ui-utilities.ts`，和來源一起提交；加上 `--check` 只比對，`test/style.test.ts` 也比對。`/studio.css` 和 `/admin/admin.css` 都接上 `src/ui-utilities.ts`。
 
 [文件索引](docs/README.md)
 
@@ -30,7 +32,7 @@ pnpm typecheck   # 型別檢查
 |---|---|
 | `ACCOUNTS` | 存帳號的 Durable Object（SQLite），這個 Worker 自己的類別。不公開，只有這個 Worker 讀得到 |
 | `MAIL` | 寄信（`send_email`）。沒有 `destination_address`，所以寄得到任何地址；`allowed_sender_addresses` 只有 `no-reply@studio.iamreal.tw` |
-| `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口提供[確認帳號](docs/accounts-and-workers.md)、[上架](#上架)和[上報審核件數](docs/review-counts.md)。後端的頁面、API 和管理後台經這個綁定都叫不到 |
+| `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口提供[確認帳號](docs/accounts-and-workers.md)、[上架](#上架)、[停用或刪除帳號時停止提供卡面](#停用設計師帳號)、讀和存本人作品的順序（`designerOrder`、`changeOrder`）和[上報審核件數](docs/review-counts.md)。後端的頁面、API 和管理後台經這個綁定都叫不到 |
 | `RATE_STUDIO`、`RATE_STUDIO_CODES` | 照 IP 的上限（[限流](#限流)）。`namespace_id` 是 2001、2002，和後端的 1001 到 1007 不重複 |
 | `REVIEW` | 審核頁的設定：`team_domain`、`aud`（審核頁自己的 Access 應用程式）、`notify_to`（通知信寄給誰）。**可以沒有**：沒有時審核頁是 `404`、不寄通知信。測試環境有 |
 | `STUDIO` | 設定：`host`（後台的網域）、`site`（它所屬的網站的網域，頁面連到隱私權說明和首頁用）、`data`（那個網站的資料網域，寫上架的圖檔的網址用）、`mail_from`（寄件地址，和 `MAIL` 允許的那一個相同） |
@@ -68,14 +70,19 @@ pnpm typecheck   # 型別檢查
 | `POST /login` | 要驗證碼：`email`。寄一封信，回輸入驗證碼的那一頁 | 是 |
 | `POST /login/code` | 試驗證碼，帶 `email`、`code`。註冊另帶 `threads`，須和驗證碼保存的資料相同。舊註冊表單會先回輸入驗證碼頁顯示聯繫告知。驗證成功就設 cookie，通常回 `303` 到 `/`。保留的測試帳號首次登入會收到 `200` 和聯繫告知。驗證失敗會回輸入驗證碼頁 | 是 |
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
-| `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`。`303` 到它的頁；圖沒有被接受就回 `/` 那一頁，寫原因 | 是 |
-| `GET /works/:work` | 草稿和被退回的作品開啟畫布，其他作品只供檢視 | |
-| `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
+| `GET /works/upload` | 回傳可新增的草稿數、當天可上傳的次數，以及該帳號選填 `operation` 的結果 | |
+| `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`。帶 `series` 或 `series_name` 的表單回 `400`。附 `operation` 時，同一帳號的同一代號只會建立一件草稿並以 JSON 回傳結果。一般表單回 `303` 到作品頁，圖沒有被接受時回作品管理並寫明原因 | 是 |
+| `GET /works/:work` | 草稿和被退回的作品開啟畫布。後台自動核對發布和後續異動 | |
+| `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱和分類；帶 `series` 或 `series_name` 的表單回 `400`。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
 | `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
-| `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
+| `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品；帶 `series` 或 `series_name` 的表單回 `400`。`303` 回它的頁 | 是 |
+| `GET /works/:work/topics` | 本人在架作品目前開放投稿的題材、已選項目和版本 | |
+| `POST /works/:work/topics` | 以 `version` 和一個以上的 `subject` 調整開放題材。重新整理只讀取現況，不再送出 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
+| `GET /order` | 本人每件上架過的作品在設計師頁的順序（#1698）。讀不到：`503` | |
+| `POST /order` | `previous` 是讀到時的順序、`face` 是頁面上的順序、`hidden` 是不在公開頁顯示的作品。帶 `move`（`<卡面代號> up` 或 `down`）時只回移動後的頁面，不儲存；帶 `save=yes` 時儲存，`303` 到 `/order?saved`。順序在這段時間變了回 `409` 和目前的順序，後端沒有回應回 `503` 並保留頁面上的順序 | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |
 | `GET /works/:work/thumbnail.png` | 縮圖 | |
@@ -100,14 +107,13 @@ pnpm typecheck   # 型別檢查
 
 | 表 | 存什麼 | 留多久 |
 |---|---|---|
-| `accounts` | email、已確認的 Threads 帳號、建立時間和設計師編號。舊欄位及遷移見[帳號和兩個 Worker 的分工](docs/accounts-and-workers.md) | 停用時刪除 |
-| `disabled` | 被停用的帳號的 email 的雜湊，和停用的時間。帳號本身（email、Threads 帳號、設計師編號）已經刪了 | 一直留著：擋同一個 email 再登入、再註冊（[審核頁](#審核頁)「停用」） |
+| `accounts` | email、已確認的 Threads 帳號、建立時間和設計師編號。舊欄位及遷移見[帳號和兩個 Worker 的分工](docs/accounts-and-workers.md) | 停用設計師帳號時刪除 |
+| `disabled` | 被停用的帳號的 email 的雜湊，和停用的時間。帳號本身（email、Threads 帳號、設計師編號）已經刪了 | 一直留著：擋同一個 email 再登入、再註冊（[審核頁](#審核頁)「停用設計師帳號」） |
 | `kept` | `works_notice_tried` 記錄上次試著寄送新送審通知的 UTC 小時；舊資料可能有 `notice_tried` | 一直留著 |
 | `codes` | 一個 email 最多一組驗證碼：雜湊、到期的時間、錯了幾次；email 還沒有帳號時，連同註冊表單填的 Threads 帳號 | 10 分鐘。用過、錯 5 次、要了新的一組，都馬上刪 |
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
 | `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊。也記每個帳號當天上傳了幾次，照設計師編號 | 只留當天的 |
-| `works` | 一件作品，已上架的也在這裡：代號、設計師編號、上傳的時間、名稱、字的顏色、漸層、分類、每塊字的對比、改過幾次；狀態、系列、最近一次送審的時間和那時同意的條款是哪一版、通知信有沒有算過它、退回的理由、維護者通過時填的代號（[送審](#送審)）；上架的時間、圖檔在資料網域的位置，代號換成後端上架用的那一個（[上架](#上架)） | 設計師刪除（通過之後就不能刪），或帳號停用時刪。退回的理由在再次送審時刪 |
-| `series` | 設計師的系列：代號、設計師編號、名稱；裡面有作品上架之後，另外有後端給的系列代號 | 裡面沒有作品就刪；帳號停用時刪 |
+| `works` | 一件作品，已上架的也在這裡：代號、設計師編號、上傳的時間、名稱、字的顏色、漸層、分類、每塊字的對比、改過幾次；狀態、最近一次送審的時間和那時同意的條款是哪一版、通知信有沒有算過它、退回的理由、維護者通過時填的代號（[送審](#送審)）；上架的時間、圖檔在資料網域的位置，代號換成後端上架用的那一個（[上架](#上架)） | 設計師刪除（通過之後就不能刪），或帳號停用時刪。退回的理由在再次送審時刪 |
 | `pictures` | 作品的三張圖（原尺寸、畫預覽用的 1200 寬、縮圖），每張切成 1 MiB 一列 | 和作品一起刪；換圖時換掉。原尺寸的那一張在作品上架時刪：它已經在資料網域上，後面用不到了 |
 
 **刪掉的列，Cloudflare 那邊最多還留 30 天。** SQLite 的 Durable Object 有時間點還原，可以把整份儲存還原到「any point in the past 30 days」（[SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)，2026-12-02 讀的）。還原要物件自己的程式呼叫 `ctx.storage.onNextSessionRestoreBookmark`；這裡的程式沒有呼叫它，部署前的檢查也不讓它出現在建置裡（`checkNoRestore`）。要用它救資料時，先改隱私權說明。隱私權說明照實寫了這 30 天（`design/copy/privacy/` 第 14、16 段）。
@@ -129,7 +135,7 @@ pnpm typecheck   # 型別檢查
 - **帳號建立時隨機產生**（`src/accounts.ts` 的 `tryCode`），用後端產生卡面代號的同一份程式（`worker/src/generated-id.ts`）。不是從 email 算出來的，也不是流水號：從編號推不回 email，也看不出誰先註冊、一共有幾個帳號。兩個帳號不會取得同一個編號
 - **加這一欄之前就有的帳號**，物件啟動時各補上一個編號
 - **對應只保存在這裡。** 編號對應哪一個 email，只保存在這個 Worker 的儲存裡；審核頁的「設計師」那一頁列出每一位設計師的編號。上架時，後端取得的是編號和 Threads 帳號，拿不到 email
-- **帳號刪除時，編號一併刪除。** 停用時整列刪除，這裡不再保存任何能查出那個編號屬於誰的資料（Cloudflare 的還原點最長再留 30 天，見[帳號、驗證碼、登入狀態](#帳號驗證碼登入狀態)）。同一個 email 之後再註冊，取得的是新的編號，和舊的編號無法對應。舊的編號有沒有被用過，這裡也不記錄；新產生的編號剛好和它相同的機率是 36 的 8 次方（約 2.8 兆）分之一，沒有另外防範
+- **帳號刪除時，編號一併刪除。** 停用設計師帳號時整列刪除，這裡不再保存任何能查出那個編號屬於誰的資料（Cloudflare 的還原點最長再留 30 天，見[帳號、驗證碼、登入狀態](#帳號驗證碼登入狀態)）。同一個 email 之後再註冊，取得的是新的編號，和舊的編號無法對應。舊的編號有沒有被用過，這裡也不記錄；新產生的編號剛好和它相同的機率是 36 的 8 次方（約 2.8 兆）分之一，沒有另外防範
 - **已經上架的卡面不受影響。** 公開的卡面清單只增不改，帳號刪除之後，上架過的卡面仍然帶著那個編號，仍然看得出它們出自同一位設計師
 
 卡面上架時，編號連同卡面交給後端（[上架](#上架)）；在那之前，編號只在這裡。
@@ -163,7 +169,7 @@ pnpm typecheck   # 型別檢查
 2. 照後端收卡面的同一份程式讀（`worker/src/png-read.ts`）：檔頭是 PNG、2022 × 1276、8 位元的 RGB 或 RGBA、不交錯、沒有透明、讀得到最後，最後之後沒有別的東西。尺寸在解壓縮之前就看；解壓縮用自己的程式（`worker/src/inflate.ts`），輸出只有這個尺寸該有的大小，多一個位元組就拒絕。檔名和瀏覽器說的類型不看
 3. **不保存原本的檔案。** 從讀出來的像素重新寫一張 PNG，裡面只有尺寸和像素。中繼資料不是一種一種挑出來刪的，是沒有抄過去：作者、地點、軟體、色彩描述檔，不認得的也一樣沒有。重新寫的檔最大約 7.7 MB，小於後端收卡面的 12 MiB
 
-**圖存放在哪裡。** 存放在帳號的 Durable Object 裡，不用 R2 的儲存桶：沒有公開的網址可以設錯，不用多一個綁定、生命週期規則和儀表板的設定；停用帳號時，帳號、作品和圖在同一筆交易裡刪掉。讀圖只有上面那幾條路徑，每次都看登入，回應是 `no-store`。
+**圖存放在哪裡。** 存放在帳號的 Durable Object 裡，不用 R2 的儲存桶：沒有公開的網址可以設錯，不用多一個綁定、生命週期規則和儀表板的設定；停用設計師帳號時，帳號、作品和圖在同一筆交易裡刪掉。讀圖只有上面那幾條路徑，每次都看登入，回應是 `no-store`。
 
 **字讀不讀得清楚**是後端上架時的同一份檢查（`worker/src/face-check.ts`；對比要 3 以上，[#922](https://github.com/iamreal-tw/iamreal/issues/922)），兩個 Worker 各包一份。六塊字各用兩個帳號量（`@alice` 和一個 30 個字元的），在上傳、換圖、換字的顏色、開關漸層時量，量的是原尺寸的圖。頁面寫每一塊沒過的字量出多少、要多少。沒過也可以存著。這裡的結果是給設計師看的；上架時後端自己再量一次（[上架](#上架)）。
 
@@ -200,14 +206,13 @@ pnpm typecheck   # 型別檢查
 - **能送審的作品**有名稱、至少一個分類、每一塊字都清楚（`src/work.ts` 的 `missingOf`）。伺服器在寫入的那一筆交易裡檢查已經保存的作品，不採用頁面送來的內容
 - **送審之後不能改。** 改作品的每一次寫入都只對草稿和被退回的作品有效，所以維護者看到的就是他通過的那一份。審核頁和送審頁的表單另外帶著頁面上那一版作品（`revision`）；作品已經不是這一版時，伺服器不會通過、退回或送審，請對方重新查看
 - **條款原稿**見[卡面投稿及授權條款](../design/face-terms.md)的「條款」。送審頁的文字和條款雜湊由 `test/copy.test.ts` 比對
-- **撤回**只接受送審中的同一版作品。撤回後保留圖檔、名稱、字的顏色、漸層、分類及系列，並更新 `revision`。撤回時不寄信。維護者送出通過或退回時，作品如果已經撤回成草稿，審核頁會顯示「設計師已經撤回這件作品」
+- **撤回**只接受送審中的同一版作品。撤回後保留圖檔、名稱、字的顏色、漸層及分類，並更新 `revision`。撤回時不寄信。維護者送出通過或退回時，作品如果已經撤回成草稿，審核頁會顯示「設計師已經撤回這件作品」
 - **同意的是哪一版**：和送審的時間一起存的，是那一版條款全文的 SHA-256。頁面的表單帶著這個雜湊；它和現行條款的雜湊不同時，伺服器不接受這次送審，請設計師重新閱讀。要從雜湊找回是哪一版的文字，對 `git log design/face-terms.md` 的每一版算一次：
 
   ```sh
   git show <提交>:design/face-terms.md | awk '/^## /{f=($2=="條款")} f&&!/^## /&&NF' | tr -d '\n' | shasum -a 256
   ```
 
-- **系列**在送審時選：現有的、新的（填名稱）、不屬於任何系列。新系列在送審成功時才建立；同一位設計師同名的只有一個。這裡的代號是這個 Worker 自己的，不是公開的卡面清單裡那一個；系列裡第一件作品上架時，後端給的代號存在它旁邊（[上架](#上架)）
 - **卡面的代號**只有維護者在審核頁填得到，存在作品的那一列；設計師的頁面讀作品時不讀那一欄（`WORK_COLUMNS`）
 
 ### 上架
@@ -220,20 +225,20 @@ pnpm typecheck   # 型別檢查
 
 | 後端的回答 | 作品 | 維護者看到 | 信 |
 |---|---|---|---|
-| 上架了 | 已上架。存後端給的代號、系列的代號、上架的時間、圖檔的位置；刪掉原尺寸的圖 | 回到待審的作品 | 寄「已上架」給設計師，信裡有網站的首頁和圖檔的公開網址，沒有作品的名稱 |
+| 上架了 | 已上架。存後端給的代號、上架的時間、圖檔的位置；刪掉原尺寸的圖 | 回到待審的作品 | 寄「已上架」給設計師，信裡有網站的首頁和圖檔的公開網址，沒有作品的名稱 |
 | 不讓它上架 | 回到送審中；除了分類，維護者通過時填寫的資料都會清除 | 審這件作品的那一頁，寫是哪一項沒過（按「通過」時填的還在；按「上架」的話要重新填）；改了再按「通過」，或退回 | 不寄 |
 | 沒有回應，或後端寫不進儲存桶 | 留在已通過，設計師不能改也不能刪 | 「還沒有上架」。待審的作品那一頁多一段「已通過、還沒上架的作品」，按「上架」用同樣的資料再試一次 | 不寄 |
 
 - **重複要求是安全的。** 通過之後作品不再變動，所以每一次交給後端的都一樣；這件作品已經上架時，後端回原來那一張。所以後端已經上架、回應卻沒有送達時，再按一次得到的是同一張卡面，保存的是同一個代號。同時按兩次，只有先寫進來的那一次寄信
 - **設計師看到的連結**是首頁和圖檔的網址。打開就選好這張卡面的連結還沒有做
 - **通過之後不能刪除。** 那時後端可能已經上架了，刪掉這裡的紀錄，卡面還在清單裡，就沒有人知道它是哪一件。要求下架是 #774
-- **帳號停用時還有已通過、沒有回應的作品**：作品跟著帳號刪掉，這裡就不知道後端有沒有上架過它。停用之後，到管理後台的「卡面」看那個設計師編號的卡面。在後端處理的同時停用、而後端上架了的話，按「通過」的那一頁會寫出來
+- **帳號停用時還有已通過、沒有回應的作品**：作品跟著帳號刪掉，這裡就不知道後端有沒有上架過它。停用設計師帳號後，到管理後台的「卡面」看那個設計師編號的卡面。在後端處理的同時停用設計師帳號、而後端上架了的話，按「通過」的那一頁會寫出來
 - **沒有回應或寫入失敗時，即時紀錄有一行** `work_not_listed`，帶錯誤的名稱，不帶作品和設計師的資料
-- 先部署後端，再部署設計師後台。到管理後台的「分類和排列」核對[投稿題材](../worker/docs/face-list.md#正式網站上線時的-28-張卡面)。既有的 `taiwan`、`plants`、`animals`、`food`、`nature`、`culture`、`other` 沿用原本的投稿資格。新建或刪除後重建的分類要按「開放投稿」，沒有卡面也可以開放。編輯和審核頁都從 `ForStudio.topics` 讀取清單。停止接受投稿不會移除卡面原有的分類。
+- 先部署後端，再部署設計師後台。到管理後台的「分類和排列」核對[投稿題材](../worker/docs/face-list.md#正式網站上線時的-27-張卡面)。既有的 `taiwan`、`plants`、`animals`、`food`、`nature`、`culture`、`other` 沿用原本的投稿資格。新建或刪除後重建的分類要按「開放投稿」，沒有卡面也可以開放。在「編輯名稱和說明」填一句收錄方向，設計師勾選題材時會看到。七類的初始說明也列在那一節。編輯和審核頁都從 `ForStudio.topics` 讀取清單。停止接受投稿不會移除卡面原有的分類。
 
 ## 審核頁
 
-維護者停用帳號和審核作品的地方，在設計師後台自己的網域上、`/admin/` 底下（ADR-0043「審核頁」，[#768](https://github.com/iamreal-tw/iamreal/issues/768)）。程式在 [`src/review/`](src/review)，測試在 [`test/review.test.ts`](test/review.test.ts)。做法照管理後台（ADR-0041；[管理後台](../worker/docs/admin.md)）：Cloudflare Access 擋在前面，Worker 自己再驗一次 JWT，會改動資料的請求檢查來源，一張路徑表標明每一條誰可以用。
+維護者停用設計師帳號和審核作品的地方，在設計師後台自己的網域上、`/admin/` 底下（ADR-0043「審核頁」，[#768](https://github.com/iamreal-tw/iamreal/issues/768)）。程式在 [`src/review/`](src/review)，測試在 [`test/review.test.ts`](test/review.test.ts)。做法照管理後台（ADR-0041；[管理後台](../worker/docs/admin.md)）：Cloudflare Access 擋在前面，Worker 自己再驗一次 JWT，會改動資料的請求檢查來源，一張路徑表標明每一條誰可以用。
 
 它不在管理後台裡，因為管理後台在後端：放在那裡，後端就要讀得到設計師的 email（ADR-0043 Considered Options）。審核頁和管理後台共用側欄，各自連往同一環境的另一個後台。見[審核件數](docs/review-counts.md)。
 
@@ -258,10 +263,13 @@ pnpm typecheck   # 型別檢查
 |---|---|---|---|
 | `GET /admin/` | `303` 到 `/admin/works` | | 維護者 |
 | `GET /admin/admin.css` | 兩個後台共用的樣式 | | 維護者 |
-| `GET /admin/designers` | 已核准的設計師：email、Threads 帳號、設計師編號；被停用的只有數量 | | 維護者 |
-| `POST /admin/designers/disable` | 停用：`email`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
+| `GET /admin/review.js` | 申請和停用清單：首次確認直接送出，更換、拒絕和停用先開核對視窗；重新查詢 | | 維護者 |
+| `GET /admin/registrations` | 首次確認和更換 Threads 帳號的申請、代碼及申請時間 | | 維護者 |
+| `POST /admin/registrations/confirm`、`reject` | 核對設計師編號、帳號、代碼及申請時間。只有確認才寄信 | 是 | 維護者 |
+| `GET /admin/designers` | 設計師：email、Threads 帳號、設計師編號；被停用的只有數量 | | 維護者 |
+| `POST /admin/designers/disable` | 停用設計師帳號前核對 `email`、`designer` 和清單顯示的 `threads`，`confirm` 要是 `yes`；再請後端讓這個設計師編號的卡面停止提供，後端沒有回覆時 `503`、帳號保留。`303` 回清單 | 是 | 維護者 |
 | `GET /admin/works` | 待審的作品，最早送審的在最前面：縮圖、名稱、署名、送審的時間 | | 維護者 |
-| `GET /admin/works/:work` | 審一件作品：設計師的 email、署名、連結，系列，檢查的結果，兩張預覽，通過和退回的表單 | | 維護者 |
+| `GET /admin/works/:work` | 審一件作品：設計師的 email、署名、連結，檢查的結果，兩張預覽，通過和退回的表單 | | 維護者 |
 | `GET /admin/works/:work/picture.png`、`short.png`、`long.png`、`thumbnail.png` | 它的原尺寸的圖、兩張預覽、縮圖 | | 維護者 |
 | `POST /admin/works/:work/approve` | 通過並上架：`subject`（至少一個）、`code`（可以留空）、`revision`。上架了：寄「已上架」的信，`303` 回待審的作品。後端不讓它上架：`409`，同一頁寫原因。後端沒有回應：`502` | 是 | 維護者 |
 | `POST /admin/works/:work/list` | 已通過、還沒上架的作品，再請後端上架一次。沒有欄位。回答和上一條相同 | 是 | 維護者 |
@@ -271,17 +279,19 @@ pnpm typecheck   # 型別檢查
 
 **service token（AI）什麼都不能用。** 管理後台讓 AI 用 service token 讀回饋（ADR-0041）；這裡每一條路徑都只給維護者，service token 的 JWT 一律 `403`。審核頁上有設計師的 email，隱私權說明寫的是只有維護者和設計師本人看得到（`design/copy/privacy/` 第 16 段）。Access 應用程式也不用發 service token。
 
-設計師填的署名、連結、作品和系列的名稱都是陌生人打的字，頁面上只當文字顯示，連結不能點（[`src/review/pages.ts`](src/review/pages.ts)、[`src/review/work-pages.ts`](src/review/work-pages.ts)）。頁面的字逐字照 `design/copy/studio.md`「審核頁」。
+設計師填的署名、連結和作品的名稱都是陌生人打的字，頁面上只當文字顯示，連結不能點（[`src/review/pages.ts`](src/review/pages.ts)、[`src/review/work-pages.ts`](src/review/work-pages.ts)）。頁面的字逐字照 `design/copy/studio.md`「審核頁」。
 
-### 停用
+### 停用設計師帳號
 
-停用刪除帳號、登入狀態、驗證碼和作品，只保留 email 的雜湊和停用時間。
+停用設計師帳號會刪除帳號、登入狀態、驗證碼和作品。停用紀錄只保留 email 的雜湊和停用時間。
 
-**停用之後**，這個 email 在登入頁或註冊頁送出時，畫面和其他 email 完全相同（到「輸入驗證碼」那一頁），寄出的是「帳號已經停用」那一封信，裡面沒有驗證碼，所以登不進來、也註冊不了。做法和「還沒有註冊」那一封相同（[註冊過和沒註冊過的 email](#註冊過和沒註冊過的-email)）：從畫面看不出一個 email 有沒有被停用，只有收得到那個信箱的人知道。這封信照算進當天的三個上限。
+**上架的卡面先停止提供。** 停用和設計師自行刪除帳號都先請後端讓這個設計師編號的卡面全部停止提供，後端回覆完成才刪帳號；後端沒有回覆時帳號保留，頁面請人再按一次（[核對換 Email 和刪除帳號](docs/accounts-and-workers.md#核對換-email-和刪除帳號)）。
 
-**停用不能恢復。** email 已經刪了，留下的雜湊認不出是誰；審核頁上被停用的帳號只有數量。按錯了，只能請對方換一個 email 註冊，所以按鈕前面有一個要先勾的方塊。
+**停用設計師帳號後**，這個 email 在登入頁或註冊頁送出時，畫面和其他 email 完全相同（到「輸入驗證碼」那一頁），寄出的是「帳號已經停用」那一封信，裡面沒有驗證碼，所以登不進來、也註冊不了。做法和「還沒有註冊」那一封相同（[註冊過和沒註冊過的 email](#註冊過和沒註冊過的-email)）：從畫面看不出這個 email 的設計師帳號有沒有被停用，只有收得到那個信箱的人知道。這封信照算進當天的三個上限。
 
-**留下的雜湊擋得住什麼。** 它是 `studio-disabled` 加 email 的 SHA-256，沒有加日期或密鑰：讀得到儲存的人，拿一個他已經知道的 email 算一次，就知道這個 email 有沒有被停用過；從雜湊反推不出他不知道的 email，除非一個一個猜。它一直留著，不會自動刪。隱私權說明照實寫（第 14、16 段）。
+**設計師帳號停用後無法恢復。** email 已經刪了，留下的雜湊認不出是誰；審核頁上被停用的帳號只有數量。按錯了，只能請對方換一個 email 註冊，所以按鈕前面有一個要先勾的方塊。
+
+**留下的雜湊擋得住什麼。** 它是 `studio-disabled` 加 email 的 SHA-256，沒有加日期或密鑰：讀得到儲存的人，拿一個他已經知道的 email 算一次，就知道這個 email 的設計師帳號有沒有被停用過；從雜湊反推不出他不知道的 email，除非一個一個猜。它一直留著，不會自動刪。隱私權說明照實寫（第 14、16 段）。
 
 ### 通過、退回
 
@@ -395,6 +405,10 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | `X-Content-Type-Options` | `nosniff` | 回應照它寫的型別讀 |
 | `X-Robots-Tag` | `noindex` | 只有正式網站的卡面設計規範可供搜尋引擎收錄 |
 
+為了在原清單核對對象、失聯後先查詢而不重送，只有 `/admin/registrations` 和 `/admin/designers` 的清單允許載入同源的 `/admin/review.js`。`connect-src` 只列出該頁的清單和表單位址，無須讀取另一頁或另一個後台。回應格式與通知失敗的處理見 [審核頁](src/review/index.ts)和[瀏覽器測試](../web/test/worker-studio-decisions.ts)。
+
+在根目錄執行 `node --experimental-strip-types web/test/worker-studio-decisions.ts --demo` 開啟本機 Chrome 演練，使用假帳號、測試金鑰和模擬信箱。回到終端機按 Enter 結束，重新執行可重設資料。省略 `--demo` 會執行瀏覽器測試，截圖在 `web/test-output/worker-studio-decisions/screens/`。
+
 等待確認頁及編輯頁另有同源程式，標頭和用途見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 
 只有 `/trial` 載入 `/trial.js`。這一頁允許同源程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。試作不需要連線、送表單或另開背景程式，因此 `connect-src`、`form-action` 和 `worker-src` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
@@ -409,16 +423,16 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 - 寄信的綁定換成一個收著信的替身，測試讀得到每一封；也可以讓它每一封都失敗
 - 連到後端的綁定換成一個替身：要它上架什麼都答應，測試讀得到它被要求了什麼，也可以選它的回答、讓它沒有回應，或換回真的綁定（`startWithBackEnd`，兩個 Worker 一起跑時）。單獨跑時用的設定檔沒有 `services` 那一行，因為本機的 workerd 找不到綁定的 Worker 就不啟動
 - 蓋掉設定（每天的上限；瀏覽器的測試把網域蓋成 `127.0.0.1`）
-- 帳號的物件多六扇門：跑一次清理、列出每一張表的每一列、把作品補到某個件數、把帳號變回有設計師編號之前的樣子、把作品變回能送審之前的樣子、全部清空
+- 帳號的物件多幾扇門：跑一次清理、列出每一張表的每一列、把作品補到某個件數、把帳號變回有設計師編號之前的樣子、把作品變回能送審之前的樣子、把作品變成在舊版條款下送審的、全部清空
 - Access 團隊網域的金鑰換成測試自己做的（`worker/test/access.ts` 簽 JWT，和管理後台的測試同一個工具），不向任何主機要
 - 一扇門跑一次每小時的排程
 
 | 測試 | 看什麼 |
 |---|---|
 | `test/studio.test.ts` | 路徑表；註冊到登出走一次；驗證碼錯的、過期的、用過的、錯 5 次；只存雜湊；註冊過和沒註冊過的 email 的回應逐位元組相同；沒登入、登出之後、別人的 cookie、從別的網站送來的請求 |
-| `test/review.test.ts` | 審核頁的路徑表；每一條在沒有有效的 JWT、管理後台的 JWT、service token、別的網域、別的網站送來時都被拒絕；註冊後直接出現在設計師清單；停用後不能登入、不能再註冊，只留雜湊；通知信裡沒有設計師的資料 |
-| `test/works.test.ts` | 上傳到兩張預覽，和後端畫的逐位元組相同；讀不清楚的字；換字、換圖、刪除；每一種不收的檔；存著的檔只有尺寸和像素；沒登入、登出後、別的設計師都讀不到也改不了；別的網站改不了；停用時一起刪；同時改同一件時，存著的對比是現在這張圖的；每一種上限；送審、退回、改了再送、通過，設計師和維護者各看到什麼；同意的時間和條款的版本；少一樣就不能送審；送審之後改不了；系列；設計師看不到代號；通知信 |
-| `test/listing.test.ts` | 和後端一起跑：通過之後卡面在清單裡、圖在資料網域、公開的清單檔多一行，設計師看到「已上架」、收到信；後端產生的代號就是這裡存的；同一個系列的第二件用後端給的代號；被拒絕時清單和資料網域沒有多任何東西；同時按兩次只多一張；後端的網域到不了那個入口。和替身跑：沒有回應之後再按一次；寄不出信；每一種拒絕的字；已上架的不能刪、不算在 10 件裡 |
+| `test/review.test.ts` | 審核頁的路徑表；每一條在沒有有效的 JWT、管理後台的 JWT、service token、別的網域、別的網站送來時都被拒絕；註冊後直接出現在設計師清單；停用設計師帳號後不能登入、不能再註冊，只留雜湊；通知信裡沒有設計師的資料 |
+| `test/works.test.ts` | 上傳到兩張預覽，和後端畫的逐位元組相同；讀不清楚的字；換字、換圖、刪除；每一種不收的檔；存著的檔只有尺寸和像素；沒登入、登出後、別的設計師都讀不到也改不了；別的網站改不了；停用設計師帳號時一起刪；同時改同一件時，存著的對比是現在這張圖的；每一種上限；送審、退回、改了再送、通過，設計師和維護者各看到什麼；同意的時間和條款的版本；少一樣就不能送審；送審之後改不了；帶系列欄位的舊表單不收；設計師看不到代號；通知信 |
+| `test/listing.test.ts` | 和後端一起跑：通過之後卡面在清單裡、圖在資料網域、公開的清單檔多一行，設計師看到「已上架」、收到信；後端產生的代號就是這裡存的；被拒絕時清單和資料網域沒有多任何東西；同時按兩次只多一張；後端的網域到不了那個入口。和替身跑：沒有回應之後再按一次；寄不出信；每一種拒絕的字；已上架的不能刪、不算在 10 件裡 |
 | `test/limits.test.ts` | 照 IP 的兩類；每天的三個上限；存的是雜湊；過期的東西什麼時候刪 |
 | `test/copy.test.ts` | 每一頁和每一封信的字就是 `design/copy/studio.md` 的 |
 | `test/style.test.ts` | 樣式表的數值是 `design/tokens.json` 的 |
@@ -427,24 +441,28 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ### 瀏覽器裡走一次
 
-`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome 走一次：註冊、輸入信裡的驗證碼、等待確認、由維護者確認後看到設計師的作品頁、登出、再登入，桌機和手機寬度各一次；再由另一個帶著 JWT 的分頁打開審核頁，審核作品並停用其中一個帳號，設計師那邊跟著看到結果；停用之前，設計師上傳一張卡面，看到哪些字讀不清楚，換成墨色的字之後過了，送審；維護者退回，設計師讀到理由、再送一次，維護者通過；後端（替身）第一次沒有回應，維護者在清單按「上架」，設計師看到「已上架」和兩個連結。它看的是 fetch 的測試看不到的事：瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site` 過得了檢查、瀏覽器收下了 cookie 而且頁面讀不到它、編輯器的 CSP 阻擋行內程式、頁面沒有向別的網域要任何東西。
+`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome 走一次：註冊、輸入信裡的驗證碼、等待確認、由維護者確認後看到設計師的作品頁、登出、再登入，桌機和手機寬度各一次；再由另一個帶著 JWT 的分頁打開審核頁，審核作品並停用其中一個帳號，設計師那邊跟著看到結果；停用設計師帳號之前，設計師上傳一張卡面，看到哪些字讀不清楚，換成墨色的字之後過了，送審；維護者退回，設計師讀到理由、再送一次，維護者通過；後端（替身）第一次沒有回應，維護者在清單按「上架」，設計師看到「已上架」和兩個連結。它看的是 fetch 的測試看不到的事：瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site` 過得了檢查、瀏覽器收下了 cookie 而且頁面讀不到它、編輯器的 CSP 阻擋行內程式、頁面沒有向別的網域要任何東西。
 
 本機是 http。Chrome 只在位址是這台電腦自己的時候才收 http 來的 `Secure` cookie，所以這個測試把測試專用的建置的網域蓋成 `127.0.0.1`（`CONTRIBUTING.md`「工作時對外的請求」：本機的測試頁用 `http://127.0.0.1:<埠>` 開）。
 
 每一頁的截圖寫在 `web/test-output/worker-studio/screens/`；`pnpm screens studio`（在 `web/`）把它們複製成 `design/screens/studio-*.png`，頁面上方的網域因此是 `127.0.0.1`。
 
+批次上傳的瀏覽器測試也能單獨跑。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-upload.ts`，截圖在 `web/test-output/worker-studio-upload/screens/`。瀏覽器對同源路徑逐張送出圖檔，作品管理的 CSP 因此和編輯器一樣允許同源連線。
+
 ## 部署
 
-只從 GitHub Actions（ADR-0029）：合併到 `main` 時，[`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml) 部署測試環境。沒有從電腦部署的指令。
+設計師後台只從 GitHub Actions 部署。[配對入口](../.github/workflows/deploy-verified-test.yml)在同一提交的後端部署成功後呼叫 [`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml)。沒有從電腦部署的指令。
 
 它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）：
 
-1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那九個（有 `REVIEW` 時十個）、沒有測試專用的程式、程式裡寫的網址只有自己、網站的首頁和隱私權說明、上架的圖檔和這個程式庫在 GitHub 上的樣板、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build`
-2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、拿回那一包，最後一步用 `--no-bundle` 原樣上傳。只有最後一步有權杖（Actions secrets `CLOUDFLARE_API_TOKEN_STUDIO_TEST`、`CLOUDFLARE_ACCOUNT_ID`）。程式庫還沒有那一把權杖時，最後一步不上傳，在那次執行的頁面上留一行提示（「No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed」），算成功：Worker 還沒建之前，合併到 `main` 不會每次都多一筆失敗。有權杖之後，上傳失敗照樣是失敗
+1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那九個（有 `REVIEW` 時十個）、沒有測試專用的程式、程式裡寫的網址只有自己、網站的首頁和隱私權說明、上架的圖檔和這個程式庫在 GitHub 上的樣板、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build-<完整 SHA>-<run ID>-<attempt>`
+2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、核對同一提交並拿回該次嘗試的成品，用 `--no-bundle` 原樣上傳。建置不拿權杖。上傳步驟使用 `CLOUDFLARE_API_TOKEN_STUDIO_TEST` 和 `CLOUDFLARE_ACCOUNT_ID`，有獨立的[上傳收據](../worker/docs/deploy-test.md#兩站的部署紀錄)。配對入口另在不取出程式碼的工作用同一站的權杖讀取生效版本。缺權杖、未上傳、收據不完整或生效版本對不上就停止。
 
 兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）。
 
-**先部署後端，再部署這裡。** `BACK_END` 綁到後端的具名入口，所以後端上面要先有 `ForStudio`。同一次合併改了兩邊時，兩個工作流程各跑各的：2026-12-05 第一次加這個綁定時，這裡比後端早 5 秒上傳，後端那時還沒有 `ForStudio`，Cloudflare 照樣收了；在後端部署完之前，上架會沒有回應，之後按「上架」再試就好。之後改 `ForStudio` 也是這個順序：先讓後端新舊兩種都收，再改這裡。
+**兩站從同一個已驗提交 S 建置。** 即使 `main` 已到 T，設計師後台仍要從 S 打包，用自己的權杖上傳。缺少權杖時記為「未上傳」。先核對 `iamreal-studio-test` 實際生效的版本是否對應 S，再確認兩站是否同時使用 S。查不到就記為「未知」，停止放行。逐站要記的欄位、補驗和回退見[兩站的部署紀錄](../worker/docs/deploy-test.md#兩站的部署紀錄)。
+
+**先部署後端，再部署這裡。** `BACK_END` 綁到後端的具名入口，所以後端上面要先有 `ForStudio`。切換前，兩個工作流程各自執行。2026-12-05 第一次加這個綁定時，這裡比後端早 5 秒上傳，後端那時還沒有 `ForStudio`，Cloudflare 照樣收了；在後端部署完之前，上架會沒有回應，之後按「上架」再試就好。之後改 `ForStudio` 也是這個順序：先讓後端新舊兩種都收，再改這裡。
 
 **權杖**：只有這一個 Worker 的 `Editor` 權限的權杖，部署得了連到後端的 service binding（2026-12-05，提交 `c79ea557`），不用後端那個 Worker 的權限。部署好的兩個 Worker 之間還沒有真的上架過一件作品：測試網站的分類還沒建。
 
@@ -461,7 +479,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | GitHub 的 Actions secrets | `CLOUDFLARE_API_TOKEN_STUDIO_TEST`：上面那一把。`CLOUDFLARE_ACCOUNT_ID` 已經有了 | 同上 | 2026-12-05 |
 | Email Service | 登記寄件的網域 `studio.iamreal.tw`。它加了六筆 DNS 紀錄，都在 `studio.iamreal.tw` 底下：`cf-bounce.studio.iamreal.tw` 的三筆 MX 和 SPF、`cf-bounce._domainkey.studio.iamreal.tw` 的 DKIM、`_dmarc.studio.iamreal.tw` 的 DMARC；`iamreal.tw` 本身的 MX、SPF、DMARC 沒有變（[Domains](https://developers.cloudflare.com/email-service/configuration/domains/)）。Message preview 預設打開，留著（規格 #764 Further Notes） | `MAIL` 的寄件地址要在登記過的網域上。測試環境的後台也從這個網域寄 | 2026-12-05 |
 | Zero Trust → Access | 一個 self-hosted 應用程式，**審核頁自己的，不加進管理後台的那一個**（[為什麼](#為什麼審核頁要自己的-access-應用程式)）：只涵蓋 `test-studio.iamreal.tw` 的路徑 `admin`（設計師的註冊、登入頁不在 Access 後面）；一次性密碼登入；policy 是 Allow、Include 維護者的 email，和管理後台同一份名單；不發 service token。它的 AUD（Application Audience Tag）寫在 `wrangler.jsonc` 測試環境的 `vars.REVIEW.aud`；`team_domain` 和 `worker/wrangler.jsonc` 的 `ADMIN.team_domain` 相同，`notify_to` 是維護者的信箱。重建應用程式會換 AUD，要走 PR 改設定檔 | 審核頁。沒有 `REVIEW` 之前，`/admin/` 底下一律 `404`，也不寄通知信 | 2026-12-05 |
-| 測試網站的管理後台 →「分類和排列」 | 依[上架](#上架)最後一點核對並開放投稿題材 | 送審、上架及重新上架都需要仍開放的題材 | 在編輯和審核頁核對開放的選項 |
+| 測試網站的管理後台 →「分類和排列」 | 依[上架](#上架)最後一點核對並開放投稿題材 | 送審和上架都需要仍開放的題材 | 在編輯和審核頁核對開放的選項 |
 | 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久（上面「還沒對過的」） | | 還沒做 |
 
 正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式正式環境另建一個，只涵蓋 `studio.iamreal.tw` 的路徑 `admin`。

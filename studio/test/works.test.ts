@@ -7,6 +7,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { block } from "../../worker/test/copy.ts";
 import { accessJwt, ADMIN, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { DARK, darkPicture, encodePng, lightPicture, smallPicture, textChunk } from "../../worker/test/face-pictures.ts";
+import { assertSameBytes } from "../../worker/test/same-bytes.ts";
 import { type BlockContrast, CHECK_ACCOUNTS, checkWords, contrastsOf, faceContrast } from "../../worker/src/face-check.ts";
 import { pageCopyOf } from "../../worker/src/face-copies.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
@@ -18,7 +19,7 @@ import { UPLOADS_AT_ONCE, UPLOAD_LONGEST, Uploads } from "../src/uploads.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { REASON_MOST, WORKS_MOST, WORKS_MOST_ALL, UPLOADS_PER_DAY } from "../src/work.ts";
 import { WORK_PROBLEMS } from "../src/work-pages.ts";
-import { confirmRegistration } from "./registration.ts";
+import { disableFields, confirmRegistration } from "./registration.ts";
 import { mailedCode, ORIGIN, type TestStudio, startStudio } from "./harness.ts";
 import { AGREED, type WorkSettings, uploadFile, workInReview } from "./work-forms.ts";
 
@@ -112,8 +113,10 @@ function chunksOf(file: Uint8Array): string[] {
 const rounded = (contrasts: readonly BlockContrast[]): unknown[] => contrasts.map((c) => [c.block, c.account, c.contrast.toFixed(6)]);
 const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
 const NOT_READ = "下列的字或記號不清楚";
-const selectedAppearance = (page: string): string | undefined =>
-  /name="appearance" value="([^"]+)" form="work-editor" checked/.exec(page)?.[1];
+/** The editor's radio button of an appearance that is checked, whatever the order of its attributes (React writes them in its own). */
+const checkedAppearance = (value = '[^"]+'): RegExp =>
+  new RegExp(`<input(?=[^>]*name="appearance")(?=[^>]*form="work-editor")(?=[^>]* checked)[^>]*value="(${value})"[^>]*>`);
+const selectedAppearance = (page: string): string | undefined => checkedAppearance().exec(page)?.[1];
 
 describe("a work", () => {
   test("first upload saves the least shade needed for both the first view and reload", async () => {
@@ -155,7 +158,7 @@ describe("a work", () => {
     assert.deepEqual(results, Array(5).fill(fail));
     const [warning, date] = block("studio.md", "一件作品", 1);
     assert.ok(page.includes(warning!) && page.includes(date!.replace("2.41", "2.85")));
-    assert.deepEqual(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
+    assertSameBytes(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
     assert.equal((await post(path, { name: "夜晚", subject: "nature", appearance: "deep", revision: "1" }, alice)).status, 303);
     assert.equal((await get(`${path}/submit`, alice)).status, 200);
     assert.equal((await send(path, AGREED, alice)).status, 409);
@@ -171,7 +174,7 @@ describe("a work", () => {
       const page = await (await get(path, alice)).text();
       assert.equal(selectedAppearance(page), "ink");
       const pixels = await readPng(file, FACE_WIDTH, FACE_HEIGHT);
-      const choices = [...page.matchAll(/name="appearance" value="([^"]+)"[^>]*>[\s\S]*?<span class="appearance-result">([^<]+)<\/span>/g)];
+      const choices = [...page.matchAll(/<input(?=[^>]*name="appearance")[^>]*value="([^"]+)"[^>]*>[\s\S]*?<span class="appearance-result">([^<]+)<\/span>/g)];
       assert.deepEqual(choices.map(([, choice]) => choice), ["none", "light", "standard", "deep", "ink"]);
       for (const [, choice, result] of choices) {
         const face = { ...FACE, ink: choice === "ink" ? "dark" : "light", shade: choice === "ink" ? "none" : choice } as PictureFace;
@@ -187,7 +190,7 @@ describe("a work", () => {
     assert.equal((await get(`${path}/copy.png?picture=1`, alice)).status, 404, "an old comparison cannot load the replacement");
     assert.equal((await post(path, { ...fields, appearance: "ink", revision: "1" }, alice)).status, 409);
     assert.equal((await post(path, { ...fields, appearance: "ink", revision: "2" }, alice)).status, 303);
-    assert.match(await (await get(`${path}/submit`, alice)).text(), /disabled>送審/, "ink fails on the dark picture");
+    assert.match(await (await get(`${path}/submit`, alice)).text(), /disabled="">送審/, "ink fails on the dark picture");
     assert.equal((await post(path, { ...fields, appearance: "standard", revision: "3" }, alice)).status, 303);
     assert.equal((await get(`${path}/submit`, alice)).status, 200, "white with standard shade can be submitted");
     assert.equal((await get(`${path}/copy.png?picture=2`, alice)).status, 200, "settings do not change the picture version");
@@ -202,7 +205,7 @@ describe("a work", () => {
     assert.doesNotMatch(csp, /unsafe-/);
     const initial = await editorResponse.text();
     assert.match(initial, /id="work-save-status"[^>]*>已儲存<\/p>/);
-    assert.match(initial, /<button type="submit">下一步<\/button>/);
+    assert.match(initial, /<button [^>]*type="submit"[^>]*>下一步<\/button>/);
     const save = (revision: number, fields: Record<string, string>) =>
       post(path, { revision: String(revision), ...fields }, alice, { ...SAME, Accept: "application/json" });
     const first = await save(1, { name: "百合", ink: "light", shade: "none" });
@@ -225,7 +228,7 @@ describe("a work", () => {
     assert.deepEqual(clear.frames, { short: "", long: "" });
     const editor = await (await get(path, alice)).text();
     assert.match(editor, /<h1>百合<\/h1>/);
-    assert.match(editor, /name="appearance" value="ink" form="work-editor" checked/);
+    assert.match(editor, checkedAppearance("ink"));
     assert.doesNotMatch(editor, />儲存<|舊分頁/);
     const tooLong = "花".repeat(41);
     const refused = await post(path, { name: tooLong, ink: "dark", subject: "plants" }, alice, SAME);
@@ -233,7 +236,7 @@ describe("a work", () => {
     const uncommitted = await refused.text();
     assert.ok(uncommitted.includes(`value="${tooLong}"`));
     assert.match(uncommitted, /id="work-save-status"[^>]*>儲存失敗<\/p>/);
-    assert.match(uncommitted, /<button type="submit" disabled>送審<\/button>/);
+    assert.match(uncommitted, /<button [^>]*type="submit" disabled=""[^>]*>送審<\/button>/);
   });
 
   test("uploaded by an approved account: its page says its words can be read and shows the two cards, each the one the back end draws", async () => {
@@ -249,7 +252,7 @@ describe("a work", () => {
     for (const [i, which] of (["short", "long"] as const).entries()) {
       assert.ok(page.includes(`class="preview-${which}"`) && page.includes(`src="${path}/copy.png?picture=1"`));
       const card = await cardImagePng({ words: checkWords(CHECK_ACCOUNTS[i]!), face: FACE, over: "none", picture: copy });
-      assert.ok(Buffer.from(await bytesOf(await get(`${path}/${which}.png`, alice))).equals(Buffer.from(card)), `${which}: pixel for pixel what the back end draws`);
+      assertSameBytes(await bytesOf(await get(`${path}/${which}.png`, alice)), card, `${which}: pixel for pixel what the back end draws`);
     }
     // The designer's page lists it, with its thumbnail.
     const desk = await (await get("/", alice)).text();
@@ -290,16 +293,16 @@ describe("a work", () => {
     const copy = await readPng(await pageCopyOf(await readPng(dark, FACE_WIDTH, FACE_HEIGHT)), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
     for (const shade of ["none", "light", "standard", "deep"] as const) {
       assert.equal((await post(path, { name: "", ink: "light", shade }, alice)).status, 303);
-      assert.match(await (await get(path, alice)).text(), new RegExp(`name="appearance" value="${shade}" form="work-editor" checked`));
+      assert.match(await (await get(path, alice)).text(), checkedAppearance(shade));
       const expected = await cardImagePng({ words: checkWords(CHECK_ACCOUNTS[0]), face: { ...FACE, shade }, over: "none", picture: copy });
-      assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), expected, shade);
+      assertSameBytes(await bytesOf(await get(`${path}/short.png`, alice)), expected, shade);
     }
     assert.equal((await post(path, { name: "", ink: "dark", shade: "light" }, alice)).status, 303);
     const ink = await (await get(path, alice)).text();
-    assert.match(ink, /name="appearance" value="ink" form="work-editor" checked/);
-    assert.doesNotMatch(ink, /name="appearance" value="deep" form="work-editor" checked/);
+    assert.match(ink, checkedAppearance("ink"));
+    assert.doesNotMatch(ink, checkedAppearance("deep"));
     assert.equal((await post(path, { name: "", ink: "light" }, alice)).status, 303);
-    assert.match(await (await get(path, alice)).text(), /name="appearance" value="deep" form="work-editor" checked/);
+    assert.match(await (await get(path, alice)).text(), checkedAppearance("deep"));
   });
 
   test("clearing the last visible topic still saves an empty draft when the service then goes away", async () => {
@@ -313,8 +316,8 @@ describe("a work", () => {
     try {
       const cleared = await save({ revision: "2" });
       assert.equal(cleared.status, 200);
-      assert.doesNotMatch((await studio.stored()).works[0]!.subjects as string, /plants/);
       assert.ok((await cleared.json() as { subjects: string }).subjects.includes(block("studio-topics.md", "分類提示")[0]!));
+      assert.doesNotMatch((await studio.stored()).works[0]!.subjects as string, /plants/);
     } finally {
       await studio.setSettings(settings);
     }
@@ -371,7 +374,7 @@ describe("a work", () => {
     assert.equal((await post(path, [["name", "  海棠花玻璃・夜晚 "], ["ink", "dark"], ["shade", "yes"], ["subject", "plants"], ["subject", "taiwan"]], alice)).status, 303);
     const page = await (await get(path, alice)).text();
     assert.ok(page.includes(READ), "ink words can be read on a light picture");
-    assert.ok(page.includes("<h1>海棠花玻璃・夜晚</h1>") && page.includes('value="ink" form="work-editor" checked'));
+    assert.ok(page.includes("<h1>海棠花玻璃・夜晚</h1>") && checkedAppearance("ink").test(page));
     const details = await (await get(path + "/submit", alice)).text();
     assert.ok(details.includes('value="plants" checked') && details.includes('value="taiwan" checked') && !details.includes('value="food" checked'));
     assert.ok(!Buffer.from(await bytesOf(await get(`${path}/short.png`, alice))).equals(before));
@@ -436,7 +439,7 @@ describe("a work", () => {
   test("interactive replacement refuses invalid files and stale revisions without changing the saved picture or settings", async () => {
     const alice = await designer();
     const path = await add(alice, light);
-    const fields = { name: "百合", appearance: "deep", subject: "food", series: "new", series_name: "花", revision: "1" };
+    const fields = { name: "百合", appearance: "deep", subject: "food", revision: "1" };
     assert.equal((await post(path, fields, alice)).status, 303);
     const original = `${path}/original.png?picture=1`;
     const before = await bytesOf(await get(original, alice));
@@ -450,7 +453,7 @@ describe("a work", () => {
       const refused = await upload(`${path}/picture?revision=${revision}`, file, alice, headers);
       assert.equal(refused.status, status);
       assert.deepEqual(await refused.json(), { message });
-      assert.deepEqual(await bytesOf(await get(original, alice)), before);
+      assertSameBytes(await bytesOf(await get(original, alice)), before);
     }
     const replaced = await upload(`${path}/picture?revision=2`, dark, alice, headers);
     assert.equal(replaced.status, 200);
@@ -459,15 +462,14 @@ describe("a work", () => {
     assert.equal(Object.keys(result.appearances).length, 5);
     assert.equal((await get(original, alice)).status, 404);
     const page = await (await get(path, alice)).text();
-    assert.match(page, /value="deep" form="work-editor" checked/);
+    assert.match(page, checkedAppearance("deep"));
     const details = await (await get(path + "/submit", alice)).text();
     assert.match(details, /value="food" checked/);
     assert.match(page, /<h1>百合<\/h1>/);
-    assert.match(details, /name="series" value="[^"]+" required checked> 花<\/label>/);
     const restored = await upload(`${path}/picture?revision=3`, before, alice, headers);
     assert.equal(restored.status, 200);
     const restoredVersion = (await restored.json() as typeof result).pictureVersion;
-    assert.deepEqual(await bytesOf(await get(`${path}/original.png?picture=${restoredVersion}`, alice)), before);
+    assertSameBytes(await bytesOf(await get(`${path}/original.png?picture=${restoredVersion}`, alice)), before);
   });
 
   test("changed several times at once: what is kept of the contrast is of the picture and the words that are kept", async () => {
@@ -496,7 +498,7 @@ describe("a work", () => {
     const alice = await designer();
     const path = await add(alice, dark);
     const home = await (await get("/?state=draft", alice)).text();
-    const form = home.split(`action="${path}/delete">`)[1]!.split("</form>")[0]!;
+    const form = home.split(`action="${path}/delete"`)[1]!.split("</form>")[0]!;
     const fields = Object.fromEntries([...form.matchAll(/name="(revision|state)" value="([^"]+)"/g)].map(m => [m[1]!, m[2]!]));
     assert.deepEqual(fields, { revision: "1", state: "draft" });
     assert.equal((await post(`${path}/delete`, fields, alice)).status, 400);
@@ -564,7 +566,7 @@ describe("a file", () => {
       assert.ok(!file.includes("a test"));
     }
     const whole = Buffer.concat(pictures.filter((p) => p.kind === "whole").map((p) => Buffer.from(p.bytes as string, "base64")));
-    assert.deepEqual((await readPng(whole, FACE_WIDTH, FACE_HEIGHT)).rgb, (await readPng(said, FACE_WIDTH, FACE_HEIGHT)).rgb, "its pixels are the same");
+    assertSameBytes((await readPng(whole, FACE_WIDTH, FACE_HEIGHT)).rgb, (await readPng(said, FACE_WIDTH, FACE_HEIGHT)).rgb, "its pixels are the same");
   });
 
   test("larger than a part of the storage is put together again as it was", async () => {
@@ -633,7 +635,7 @@ describe("who can", () => {
     assert.equal((await post("/threads", { threads: "@alice" }, alice)).status, 303);
     await blocked();
     await confirmRegistration(studio, `${COOKIE}=${alice}`, await jwt());
-    assert.deepEqual(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
+    assertSameBytes(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
     assert.ok((await (await get("/", alice)).text()).includes(path));
   });
 
@@ -641,17 +643,21 @@ describe("who can", () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     const path = await add(alice, dark);
     const reads = [path, `${path}/original.png?picture=1`, `${path}/short.png`, `${path}/long.png`, `${path}/copy.png`, `${path}/thumbnail.png`];
-    const tries = async (token: string | null): Promise<Response[]> => [
-      ...(await Promise.all(reads.map((p) => get(p, token)))),
-      await post(path, { name: "x", ink: "dark" }, token),
-      await upload(`${path}/picture`, light, token),
-      await post(`${path}/delete`, { confirm: "yes", revision: "1" }, token),
+    const read = async (request: Promise<Response>) => {
+      const res = await request;
+      return { status: res.status, headers: res.headers, text: await res.text() };
+    };
+    const tries = async (token: string | null) => [
+      ...(await Promise.all(reads.map((p) => read(get(p, token))))),
+      await read(post(path, { name: "x", ink: "dark" }, token)),
+      await read(upload(`${path}/picture`, light, token)),
+      await read(post(`${path}/delete`, { confirm: "yes", revision: "1" }, token)),
     ];
     for (const res of await tries(null)) assert.deepEqual([res.status, res.headers.get("Location")], [303, "/login"]);
     const missing = `/works/${"0".repeat(32)}`;
     for (const res of await tries(bob)) {
       assert.equal(res.status, 404);
-      assert.equal(await res.text(), await (await get(missing, bob)).text(), "the same as one that is not there");
+      assert.equal(res.text, await (await get(missing, bob)).text(), "the same as one that is not there");
     }
     assert.ok(!(await (await get("/", bob)).text()).includes(path));
     assert.equal((await studio.stored()).works[0]!.revision, 1);
@@ -676,7 +682,9 @@ describe("who can", () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     await add(alice, dark);
     const kept = await add(bob, dark);
-    assert.equal((await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" }, null, { ...SAME, ...(await jwt()) })).status, 303);
+    const designerOf = (await studio.stored()).accounts.find((a) => a.email === "alice@example.com")?.designer;
+    assert.equal((await post("/admin/designers/disable", await disableFields(studio, await jwt()), null, { ...SAME, ...(await jwt()) })).status, 303);
+    assert.deepEqual(await studio.askedOfBackEnd(), [{ method: "closeDesigner", designer: designerOf }], "the back end stops the disabled account's faces first");
     const stored = await studio.stored();
     assert.equal(stored.sends.filter((s) => String(s.key).startsWith("uploads:")).length, 1, "nor how many times it uploaded today");
     assert.deepEqual(stored.works.map((w) => `/works/${w.id}`), [kept]);
@@ -685,6 +693,33 @@ describe("who can", () => {
 });
 
 describe("how many", () => {
+  test("a draft upload can be found and replayed by its designer even after the last place was taken", async () => {
+    const alice = await designer();
+    const bob = await designer("bob@example.com");
+    const operation = "344d6425-1872-4f83-814d-c43217706221";
+    const query = `/works/upload?operation=${operation}`;
+    const send = `/works?operation=${operation}`;
+    const headers = { ...SAME, Accept: "application/json" };
+    for (let i = 0; i < WORKS_MOST - 1; i++) await add(alice, dark);
+    assert.deepEqual(await (await get(query, alice)).json(), { drafts: 1, today: 21, result: null });
+    const first = await upload(send, light, alice, headers);
+    assert.equal(first.status, 201);
+    const found = await (await get(query, alice)).json() as { drafts: number; today: number; result: { id: string } };
+    assert.equal(found.drafts, 0);
+    assert.equal(found.today, 20);
+    const { id } = found.result;
+    assert.match(id, /^[0-9a-f]{32}$/);
+    assert.equal(selectedAppearance(await (await get(`/works/${id}`, alice)).text()), "ink");
+    assert.deepEqual(await (await get(query, bob)).json(), { drafts: 10, today: 30, result: null });
+    assert.equal((await get(query, null)).headers.get("Location"), "/login");
+    assert.equal((await upload(send, dark, alice, { ...headers, Origin: "https://example.com" })).status, 403);
+    assert.deepEqual(await (await upload(send, dark, alice, headers)).json(), { id });
+    assert.deepEqual(await (await get(query, alice)).json(), found);
+    assert.equal((await post(`/works/${id}/delete`, { confirm: "yes", revision: "1" }, alice)).status, 303);
+    assert.deepEqual(await (await get(query, alice)).json(), { drafts: 1, today: 20, result: { deleted: true } });
+    assert.deepEqual(await (await upload(send, light, alice, headers)).json(), { deleted: true });
+  });
+
   test(`an account has ${WORKS_MOST} works at the most: no form for another, and one that is sent is refused; deleting one makes room`, async () => {
     const alice = await designer();
     const paths: string[] = [];
@@ -704,9 +739,30 @@ describe("how many", () => {
   test("of two uploads at once for the last place one is taken", async () => {
     const alice = await designer();
     for (let i = 0; i < WORKS_MOST - 1; i++) await add(alice, dark);
-    const both = await Promise.all([upload("/works", dark, alice), upload("/works", dark, alice)]);
-    assert.deepEqual(both.map((r) => r.status).sort(), [303, 409]);
+    const operations = [crypto.randomUUID(), crypto.randomUUID()];
+    const both = await Promise.all(operations.map(operation => upload(`/works?operation=${operation}`, dark, alice)));
+    assert.deepEqual(both.map((r) => r.status).sort(), [201, 409]);
+    for (const [index, operation] of operations.entries()) {
+      const result = await (await get(`/works/upload?operation=${operation}`, alice)).json();
+      assert.equal(result.drafts, 0);
+      assert.equal(Boolean(result.result?.id), both[index]?.status === 201);
+    }
     assert.equal((await studio.stored()).works.length, WORKS_MOST);
+  });
+
+  test("two simultaneous requests for the same upload have one draft result", async () => {
+    const alice = await designer();
+    const operation = crypto.randomUUID();
+    const path = `/works?operation=${operation}`;
+    const sendUpload = async () => {
+      const response = await upload(path, dark, alice);
+      assert.ok(response.status === 200 || response.status === 201);
+      return response.json();
+    };
+    const results = await Promise.all([sendUpload(), sendUpload()]);
+    assert.deepEqual(results[0], results[1]);
+    const wall = await (await get("/", alice)).text();
+    assert.deepEqual([...wall.matchAll(/href="\/works\/([0-9a-f]{32})"/g)].map(match => match[1]), [results[0].id]);
   });
 
   test(`${UPLOADS_AT_ONCE} uploads are worked on at once, and one more is to be tried again; one that never ended counts for two minutes`, () => {
@@ -722,9 +778,17 @@ describe("how many", () => {
 
   test("of many uploads at once each is taken or is told to try again, and the ones that are not taken are not counted", async () => {
     const alice = await designer();
-    const all = await Promise.all(Array.from({ length: 6 }, () => upload("/works", dark, alice)));
-    const taken = all.filter((r) => r.status === 303).length;
-    for (const res of all) if (res.status !== 303) assert.ok(res.status === 503 && (await res.text()).includes(WORK_PROBLEMS.busy));
+    // Consume each stream as soon as its upload returns, while the others are still in flight.
+    const statuses = await Promise.all(Array.from({ length: 6 }, async () => {
+      const res = await upload(`/works?operation=${crypto.randomUUID()}`, dark, alice);
+      const body = await res.json();
+      if (res.status !== 201) {
+        assert.equal(res.status, 503);
+        assert.deepEqual(body, { problem: "busy", message: WORK_PROBLEMS.busy });
+      }
+      return res.status;
+    }));
+    const taken = statuses.filter(status => status === 201).length;
     assert.ok(taken >= 1);
     const stored = await studio.stored();
     assert.equal(stored.works.length, taken);
@@ -751,6 +815,7 @@ describe("how many", () => {
     assert.equal(over.status, 429);
     assert.ok((await over.text()).includes(WORK_PROBLEMS.uploads));
     assert.equal((await upload(`${path}/picture?revision=1`, dark, alice)).status, 429);
+    assert.deepEqual(await (await get("/works/upload", alice)).json(), { drafts: 9, today: 0, result: null });
     await add(bob, dark);
     // 16:00 UTC is midnight in Taiwan.
     await studio.setClock(new Date(Date.UTC(2026, 11, 1, 15, 59, 59)));
@@ -815,7 +880,7 @@ test("incomplete measurements disable approval and block a direct request before
 
 test("withdraws a submission without deleting anything the designer needs to edit and submit again", async () => {
   const alice = await designer();
-  const { path, at } = await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
+  const { path, at } = await submitted(alice);
   const before = await bytesOf(await get(`${path}/short.png`, alice));
   await studio.mails();
 
@@ -824,19 +889,36 @@ test("withdraws a submission without deleting anything the designer needs to edi
   assert.match(await (await get("/", alice)).text(), /草稿，字和記號都清楚/);
   const draft = await (await get(path, alice)).text();
   assert.match(draft, /<h1>海棠花玻璃・夜晚<\/h1>/);
-  assert.match(draft, /name="appearance" value="standard" form="work-editor" checked/);
+  assert.match(draft, checkedAppearance("standard"));
   assert.match(await (await get(path + "/submit", alice)).text(), /name="subject" value="plants" checked/);
-  assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), before);
+  assertSameBytes(await bytesOf(await get(`${path}/short.png`, alice)), before);
   assert.ok(!(await (await review("/admin/works")).text()).includes(at));
   await studio.scheduled();
   assert.deepEqual(await studio.mails(), []);
 
   assert.equal((await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, alice)).status, 303);
-  const form = await (await get(path + "/submit", alice)).text();
-  const series = /name="series" value="([0-9a-f]+)" required checked> 海棠花玻璃/.exec(form)?.[1];
-  assert.ok(series);
   assert.equal((await send(path, AGREED, alice)).status, 303);
   assert.match(await (await review(at)).text(), /<h1>百合<\/h1>/);
+});
+
+test("a work submitted under earlier terms cannot be approved until the designer agrees again", async () => {
+  const alice = await designer();
+  const { path, at } = await submitted(alice);
+  await studio.earlierTerms(path.slice("/works/".length));
+  const [warning] = block("studio.md", "審核頁", 8);
+  const page = await (await review(at)).text();
+  assert.ok(page.includes(warning!));
+  const form = /<form [^>]*action="[^"]+\/approve">([\s\S]*?)<\/form>/.exec(page);
+  assert.match(form?.[1] ?? "", /<button type="submit" disabled>/);
+  const refused = await review(at + "/approve", PASS);
+  assert.equal(refused.status, 409);
+  assert.ok((await refused.text()).includes(warning!));
+  assert.equal((await stored()).state, "in_review");
+  assert.deepEqual(await studio.askedOfBackEnd(), []);
+  assert.equal((await review(`${at}/return`, { revision: PASS.revision, reason: "條款已更新。" })).status, 303);
+  assert.equal((await send(path, AGREED, alice)).status, 303);
+  assert.equal((await stored()).terms, TERMS_SHA256);
+  assert.equal((await review(`${at}/approve`, { ...PASS, revision: "5" })).status, 303);
 });
 
 test("a withdrawn submission cannot be approved or returned, including after it is submitted again", async () => {
@@ -898,13 +980,13 @@ test("canvas and details round-trip independently, and an older details tab cann
   const first = await get(details, alice);
   assert.equal(first.status, 200);
   assert.ok((await first.text()).includes("署名：@alice"));
-  const fields = { step: "details", revision: "1", appearance: "none", name: "百合", series: "new", series_name: "花", subject: "plants" };
+  const fields = { step: "details", revision: "1", appearance: "none", name: "百合", subject: "plants" };
   const saved = await post(path, fields, alice);
   assert.equal(saved.headers.get("Location"), details);
   const canvas = await post(path, { step: "canvas", appearance: "deep", revision: "2" }, alice);
   assert.equal(canvas.status, 303);
   const reopened = await (await get(details, alice)).text();
-  for (const field of ['value="百合"', 'checked> 花</label>', 'value="plants" checked', 'name="appearance" value="deep"']) {
+  for (const field of ['value="百合"', 'value="plants" checked', 'name="appearance" value="deep"']) {
     assert.ok(reopened.includes(field), field);
   }
   assert.equal((await post(path, { ...fields, revision: "2" }, alice, { ...SAME, Accept: "application/json" })).status, 409);
@@ -922,8 +1004,8 @@ describe("submitting a work", () => {
     const option = /<input type="checkbox" name="rule" value="curation-direction"/;
     const invalid = await review(`${at}/return`, { revision: "3", rule: "curation-direction", reason: "字".repeat(REASON_MOST + 1) });
     assert.equal(invalid.status, 400);
-    assert.equal((await review(`${at}/return`, { revision: "3", rule: "curation-direction" })).status, 303);
     assert.match(await invalid.text(), new RegExp(option.source + " checked"));
+    assert.equal((await review(`${at}/return`, { revision: "3", rule: "curation-direction" })).status, 303);
     const [, sentence] = block("studio.md", "退回時引用的規範");
     assert.ok(sentence);
     for (const url of ["/", path]) {
@@ -935,15 +1017,16 @@ describe("submitting a work", () => {
 
   test("a return can cite guidelines and show their links with the written reason", async () => {
     const alice = await designer();
-    const { path, at } = await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
+    const { path, at } = await submitted(alice);
     const reviewPage = await (await review(at)).text();
     assert.deepEqual([...reviewPage.matchAll(/name="rule" value="([^"]+)"/g)].map((match) => match[1]), [
       "account-neutrality", "impersonation", "implied-assurance", "account-stance",
-      "targeted-attacks", "face-text", "public-names", "text-contrast", "mark-visibility", "artwork-only", "curation-direction",
+      "targeted-attacks", "wording", "china-symbols", "public-names", "submission-conduct", "text-contrast", "mark-visibility",
+      "artwork-only", "curation-direction",
     ]);
-    assert.match(reviewPage, /<h1>海棠花玻璃・夜晚<\/h1>\s*<dl>\s*<dt>系列<\/dt>\s*<dd>海棠花玻璃<\/dd>/);
+    assert.match(reviewPage, /<h1>海棠花玻璃・夜晚<\/h1>/);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
-    for (const rule of ["retired-rule", "canvas", "submission-rights", "subjects"]) {
+    for (const rule of ["retired-rule", "face-text", "canvas", "submission-rights", "subjects"]) {
       assert.equal((await review(`${at}/return`, { revision: "3", rule })).status, 400, rule);
     }
     assert.deepEqual(await studio.mails(), []);
@@ -998,7 +1081,7 @@ describe("submitting a work", () => {
     const sent = await send(path, AGREED, alice);
     assert.deepEqual([sent.status, sent.headers.get("Location")], [303, path]);
     const kept = await stored();
-    assert.deepEqual([kept.state, kept.submitted, kept.terms, kept.series], ["in_review", START.getTime(), TERMS_SHA256, null], "when the terms were agreed to, and which");
+    assert.deepEqual([kept.state, kept.submitted, kept.terms], ["in_review", START.getTime(), TERMS_SHA256], "when the terms were agreed to, and which");
     assert.ok((await (await get("/", alice)).text()).includes("送審中"));
     assert.ok((await (await get(path, alice)).text()).includes("這件作品正在等待審核。"));
     assert.deepEqual(await studio.mails(), [], "no mail at once: the hourly one tells the maintainers");
@@ -1007,9 +1090,9 @@ describe("submitting a work", () => {
     const list = await (await review("/admin/works")).text();
     assert.ok(list.includes("1 件作品等待審核。") && list.includes(`href="${at}"`) && list.includes("署名：@alice") && list.includes("2026-12-01 11:04 送審"));
     const shown = await (await review(at)).text();
-    assert.ok(shown.includes("alice@example.com") && shown.includes("<dd>@alice</dd>") && shown.includes(READ) && shown.includes("不屬於任何系列") && shown.includes('value="plants" checked'));
-    for (const which of ["short", "long", "thumbnail"]) assert.ok(Buffer.from(await bytesOf(await review(`${at}/${which}.png`))).equals(Buffer.from(await bytesOf(await get(`${path}/${which}.png`, alice)))), which);
-    assert.deepEqual((await readPng(await bytesOf(await review(`${at}/picture.png`)), FACE_WIDTH, FACE_HEIGHT)).rgb, (await readPng(dark, FACE_WIDTH, FACE_HEIGHT)).rgb);
+    assert.ok(shown.includes("alice@example.com") && shown.includes("<dd>@alice</dd>") && shown.includes(READ) && !shown.includes("<dt>系列</dt>") && shown.includes('value="plants" checked'));
+    for (const which of ["short", "long", "thumbnail"]) assertSameBytes(await bytesOf(await review(`${at}/${which}.png`)), await bytesOf(await get(`${path}/${which}.png`, alice)), which);
+    assertSameBytes((await readPng(await bytesOf(await review(`${at}/picture.png`)), FACE_WIDTH, FACE_HEIGHT)).rgb, (await readPng(dark, FACE_WIDTH, FACE_HEIGHT)).rgb);
 
     const why = "右上角的花太密。\n請讓「第 N 張」後面乾淨一點 <b>。";
     const returned = await review(`${at}/return`, { revision: "3", reason: `  ${why.replace("\n", "\r\n")}\r\n` });
@@ -1075,7 +1158,6 @@ describe("submitting a work", () => {
       const page = await res.text();
       assert.ok(page.includes(says) && !/name="(?:agree|rights)"[^>]* checked/.test(page), says);
     }
-    assert.equal((await send(path, { ...AGREED, series: "none" }, alice)).status, 409, "an old submit form must be reopened");
     assert.deepEqual([(await stored()).state, (await stored()).terms], ["draft", null]);
   });
 
@@ -1084,7 +1166,13 @@ describe("submitting a work", () => {
     const { path, at } = await submitted(alice);
     const before = await studio.stored();
     const uploads = before.sends;
-    for (const res of [await post(path, { name: "x", ink: "dark" }, alice), await upload(`${path}/picture`, light, alice), await send(path, AGREED, alice)]) {
+    const changes = [
+      () => post(path, { name: "x", ink: "dark" }, alice),
+      () => upload(`${path}/picture`, light, alice),
+      () => send(path, AGREED, alice),
+    ];
+    for (const change of changes) {
+      const res = await change();
       assert.equal(res.status, 409);
       assert.ok((await res.text()).includes(WORK_PROBLEMS.locked));
     }
@@ -1144,82 +1232,35 @@ describe("submitting a work", () => {
   });
 });
 
-describe("a series", () => {
-  test("is saved with the draft, then submitted without any series fields", async () => {
+describe("series, which works no longer have (#1697)", () => {
+  test("an upload, single or of a batch, whose form has a series field is malformed and keeps nothing", async () => {
     const alice = await designer();
-    const path = await add(alice, dark);
-    const edit = await (await get(path + "/submit", alice)).text();
-    assert.match(edit, /name="series" value="new"/);
-    assert.equal((await post(path, { name: "百合", ink: "light", shade: "deep", subject: "plants", series: "new", series_name: "夜晚" }, alice)).status, 303);
-    assert.match(await (await get(path + "/submit", alice)).text(), /required checked> 夜晚/);
-    const reviewForm = await (await get(`${path}/submit`, alice)).text();
-    assert.doesNotMatch(reviewForm.split('<form id="work-confirm"')[1]!, /name="series(_name)?"/);
-    assert.equal((await send(path, AGREED, alice)).status, 303);
-    assert.match(await (await get(path, alice)).text(), /<dd>夜晚<\/dd>/);
-  });
-
-  test("is made when a work is saved into it, is there for the designer's next one, and of one name there is one", async () => {
-    const [alice, bob] = [await designer(), await designer("bob@example.com")];
-    const first = await submitted(alice, { series: "new", series_name: " 海棠花玻璃 " });
-    const [made] = (await studio.stored()).series;
-    assert.deepEqual([made!.name, (await stored()).series], ["海棠花玻璃", made!.id]);
-    assert.ok((await (await get(first.path, alice)).text()).includes("<dd>海棠花玻璃</dd>"));
-    assert.ok((await (await review(first.at)).text()).includes("<dd>海棠花玻璃</dd>"));
-    await submitted(alice, { series: String(made!.id) });
-    await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
-    assert.equal((await studio.stored()).series.length, 1);
-    assert.ok((await studio.stored()).works.every((w) => w.series === made!.id));
-
-    // Another designer has none of it, not by its ID either; their own of that name is another.
-    const path = await add(bob, dark);
-    await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, bob);
-    assert.ok(!(await (await get(path + "/submit", bob)).text()).includes("海棠花玻璃"));
-    const theirs = await post(path, { name: "百合", ink: "light", subject: "plants", series: String(made!.id) }, bob);
-    assert.equal(theirs.status, 400);
-    assert.ok((await theirs.text()).includes(WORK_PROBLEMS.series));
-    assert.equal((await post(path, { name: "百合", ink: "light", subject: "plants", series: "new", series_name: "海棠花玻璃" }, bob)).status, 303);
-    assert.equal((await studio.stored()).series.length, 2);
-  });
-
-  test("of a returned work is chosen already, and is gone with its last work", async () => {
-    const alice = await designer();
-    const { path, at } = await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
-    assert.equal((await review(`${at}/return`, { revision: "3", reason: "花太密。" })).status, 303);
-    const [made] = (await studio.stored()).series;
-    assert.ok((await (await get(path + "/submit", alice)).text()).includes(`value="${String(made!.id)}" required checked`));
-    assert.equal((await post(path, { name: "百合", ink: "light", subject: "plants", series: "new", series_name: "夜晚" }, alice)).status, 303);
-    assert.equal((await send(path, AGREED, alice)).status, 303);
-    assert.deepEqual((await studio.stored()).series.map((s) => s.name), ["夜晚"]);
-    assert.equal((await post(`${path}/withdraw`, { revision: "6" }, alice)).status, 303);
-    assert.equal((await post(`${path}/delete`, { confirm: "yes", revision: "7" }, alice)).status, 303);
-    assert.deepEqual((await studio.stored()).series, []);
-  });
-
-  test("a new one has a name, and a name that was typed is not passed over: it can never be given later", async () => {
-    const alice = await designer();
-    const path = await add(alice, dark);
-    await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, alice);
-    for (const [fields, says] of [
-      [{ series: "new", series_name: " " }, WORK_PROBLEMS.series_name],
-      [{ series: "new", series_name: "字".repeat(41) }, WORK_PROBLEMS.series_name],
-      [{ series: "none", series_name: "夜晚" }, WORK_PROBLEMS.series_unclear],
-    ] as const) {
-      const res = await post(path, { name: "百合", ink: "light", subject: "plants", ...fields }, alice);
-      assert.equal(res.status, 400);
-      const page = await res.text();
-      assert.ok(page.includes(says) && page.includes(`value="${fields.series}" required checked`) && page.includes(`value="${fields.series_name.trim()}"`), says);
+    const headers = { ...SAME, ...cookie(alice) };
+    for (const fields of [{ series: "none" }, { series_name: "夜色" }, { series: "new", series_name: "夜色" }] as Record<string, string>[]) {
+      for (const path of ["/works", `/works?operation=${crypto.randomUUID()}`]) {
+        const res = await uploadFile(studio, path, dark, headers, fields);
+        assert.equal(res.status, 400, `${path} ${JSON.stringify(fields)}`);
+      }
     }
-    assert.deepEqual([(await studio.stored()).series, (await stored()).state], [[], "draft"]);
+    assert.deepEqual((await studio.stored()).works, []);
+    await add(alice, dark);
   });
 
-  test("goes with the account when it is disabled, and no other's does", async () => {
-    const [alice, bob] = [await designer(), await designer("bob@example.com")];
-    await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
-    await submitted(bob, { series: "new", series_name: "夜晚" });
-    assert.equal((await review("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" })).status, 303);
-    const left = await studio.stored();
-    assert.deepEqual([left.series.map((s) => s.name), left.works.length], [["夜晚"], 1]);
-    assert.ok((await (await review("/admin/works")).text()).includes("1 件作品等待審核。"));
+  test("a settings or submit form with a series field is malformed and changes nothing; no page asks for one", async () => {
+    const alice = await designer();
+    const path = await add(alice, dark);
+    const before = await stored();
+    for (const fields of [{ series: "none" }, { series_name: "夜晚" }, { series: "new", series_name: "夜晚" }] as Record<string, string>[]) {
+      for (const headers of [SAME, { ...SAME, Accept: "application/json" }]) {
+        const res = await post(path, { name: "百合", ink: "light", subject: "plants", revision: "1", ...fields }, alice, headers);
+        assert.equal(res.status, 400, JSON.stringify(fields));
+      }
+    }
+    for (const fields of [{ series: "none" }, { series_name: "夜晚" }] as Record<string, string>[]) {
+      assert.equal((await post(path + "/submit", { ...AGREED, revision: "1", ...fields }, alice)).status, 400, `submit ${JSON.stringify(fields)}`);
+    }
+    assert.deepEqual(await stored(), before);
+    for (const page of ["/", path, path + "/submit"]) assert.doesNotMatch(await (await get(page, alice)).text(), /name="series(?:_name)?"/, page);
   });
 });
 
@@ -1275,7 +1316,17 @@ describe("a maintainer", () => {
     assert.equal((await upload(`${path}/picture?revision=4`, dark, alice)).status, 303);
     assert.equal((await send(path, AGREED, alice)).status, 303);
     // One with something wrong in it too: it does not come back as a page of the work as it is now.
-    for (const res of [await review(`${at}/approve`, PASS), await review(`${at}/approve`, { ...PASS, code: "BAD" }), await review(`${at}/return`, { revision: "3", reason: "x" }), await review(`${at}/return`, { revision: "3", reason: "" }), await review(`${at}/approve`, { ...PASS, revision: "" })]) {
+    const staleReviews = [
+      ["approve", PASS],
+      ["approve", { ...PASS, code: "BAD" }],
+      ["return", { revision: "3", reason: "x" }],
+      ["return", { revision: "3", reason: "" }],
+      ["approve", { ...PASS, revision: "" }],
+    ] as const;
+    // Read each body before the next request. Miniflare wraps Undici's stream,
+    // which Undici can cancel when its original response is garbage-collected.
+    for (const [action, fields] of staleReviews) {
+      const res = await review(`${at}/${action}`, fields);
       assert.equal(res.status, 409);
       assert.ok((await res.text()).includes("打開這件作品的頁面之後，作品有了變動。"));
     }
@@ -1303,7 +1354,7 @@ describe("a maintainer", () => {
 
   test("gets one mail an hour of the works submitted, with nothing of a designer or a work in it; one submitted again counts again", async () => {
     const alice = await designer();
-    const { path, at } = await submitted(alice, { series: "new", series_name: "夜晚的系列" });
+    const { path, at } = await submitted(alice);
     await submitted(alice);
     await studio.scheduled();
     await studio.mails();
@@ -1333,8 +1384,8 @@ test("a work made before works were submitted is a draft, with all that was kept
   const card = await bytesOf(await get(`${path}/short.png`, alice));
   await studio.beforeSubmissions();
   assert.deepEqual(await stored(), before);
-  assert.match(await (await get(path, alice)).text(), /name="appearance" value="standard" form="work-editor" checked/);
-  assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), card);
+  assert.match(await (await get(path, alice)).text(), checkedAppearance("standard"));
+  assertSameBytes(await bytesOf(await get(`${path}/short.png`, alice)), card);
   await post(path, { name: "百合", ink: "light", shade: "standard", subject: "plants" }, alice);
   assert.equal((await send(path, AGREED, alice)).status, 303);
 });

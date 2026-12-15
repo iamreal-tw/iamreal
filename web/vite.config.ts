@@ -32,13 +32,14 @@
 //   settings (worker/wrangler.jsonc). Without it this mode is not built.
 // - engine: the engine's own headless test page (test/e2e/run.ts, its root).
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Plugin, defineConfig } from "vite";
 // By its path, not by the package's name: Vite bundles this file's relative imports before Node loads it, and
 // leaves a package's to Node, which before 22.18 does not load a .ts file by itself.
 import { type ProofLog, scopeOf } from "../protocol/src/scope.ts";
+import { componentsOf, utilities } from "../design/ui/tailwind.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const spartan = join(here, "spartan");
@@ -74,6 +75,33 @@ function ownOriginAssets(): Plugin {
         }
         this.emitFile({ type: "asset", fileName: `spartan/${f}`, source: readFileSync(path) });
       }
+    },
+  };
+}
+
+const UI_DIR = join(here, "..", "design", "ui", "src");
+const SCREENS_DIR = join(here, "src", "ui");
+const UI_CSS = "iamreal:ui.css";
+
+/**
+ * The Tailwind utilities of the shared components (design/ui/) the screens
+ * use, which src/ui/main.ts imports as "iamreal:ui.css": the components
+ * src/ui/ imports and those they import (componentsOf), built with
+ * design/ui's theme by design/ui/tailwind.ts, as the visitors' pages and the
+ * admin build theirs. Not the components only the admin uses. No preflight:
+ * the rest of the style sheet is style.css.
+ */
+function sharedComponentsCss(): Plugin {
+  const id = `\0${UI_CSS}`;
+  return {
+    name: "iamreal-shared-components-css",
+    resolveId: (source) => (source === UI_CSS ? id : undefined),
+    async load(source) {
+      if (source !== id) return;
+      const screens = readdirSync(SCREENS_DIR).filter((f) => /\.tsx?$/.test(f)).map((f) => join(SCREENS_DIR, f));
+      const components = componentsOf(screens);
+      for (const f of [...screens, ...components, join(UI_DIR, "theme.css")]) this.addWatchFile(f);
+      return utilities(components);
     },
   };
 }
@@ -142,7 +170,7 @@ export default defineConfig(({ mode }) => {
     // The pages are served under /proof/ (the card proof page at /proof,
     // worker/README.md "Static Assets"); the engine's own test page at /. src/base.ts reads it for the page's own paths.
     base: pages ? "/proof/" : "/",
-    plugins: [ownOriginAssets(), ...(Object.hasOwn(OTHER_TARGETS, mode) ? [otherTarget(OTHER_TARGETS[mode]!)] : []), ...(mode === "testsite" ? [testProofLogEntry()] : [])],
+    plugins: [ownOriginAssets(), sharedComponentsCss(), ...(Object.hasOwn(OTHER_TARGETS, mode) ? [otherTarget(OTHER_TARGETS[mode]!)] : []), ...(mode === "testsite" ? [testProofLogEntry()] : [])],
     // The JSON text, as a string in the script: JSON.stringify twice.
     define: {
       __REACTOR_SHA256__: JSON.stringify(existsSync(reactorFile) ? createHash("sha256").update(readFileSync(reactorFile)).digest("hex") : ""),

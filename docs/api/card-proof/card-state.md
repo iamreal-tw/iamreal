@@ -87,6 +87,8 @@ The chosen action starts a fresh signing session. The device reads the state
 again, preserves other platforms, and shows the consequence before submission.
 A redacted current declaration on an unknown platform always stops the session:
 the device cannot carry the account forward and asks the holder to update.
+The rest of the answer is still read, so the apps hide what they keep of a
+Threads account redacted in the same answer, as when Threads alone is redacted.
 A redacted historical declaration does not trigger this screen.
 
 - **`current` is a readable account name on a platform the device does not know**: the

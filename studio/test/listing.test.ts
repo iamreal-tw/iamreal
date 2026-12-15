@@ -16,14 +16,17 @@ import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../
 import { refusedSays } from "../src/review/work-pages.ts";
 import { originalTopics } from "../test-build/topics.ts";
 import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
-import { confirmRegistration, registrationFields } from "./registration.ts";
+import { disableFields, confirmRegistration, registrationFields } from "./registration.ts";
 import { AGREED, uploadFile, workInReview } from "./work-forms.ts";
+import { TERMS_SHA256 } from "../src/terms.ts";
 
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
 const SAME = { "Sec-Fetch-Site": "same-origin", Origin: ORIGIN };
 const LIMITS = { rateLimits: { RATE_STUDIO: 100000, RATE_STUDIO_CODES: 100000 } };
 const key = await signingKey("test-key-1");
 const dark = await darkPicture();
+/** The picture each submitted work was uploaded with: a new one each, as a new code cannot take another face's (#1688). */
+const submitted = new Map<string, Uint8Array>();
 
 // The studio timed out. Deliver the captured request to the local ForStudio
 // entrypoint, without returning its answer to the studio. The stand-in keeps
@@ -76,7 +79,7 @@ function pagesOf(studio: () => TestStudio) {
       await studio().mails();
       return { Cookie };
     },
-    requestTakedown: (id: string, cookie: Record<string, string>) => post(`/works/${id}/takedown`, {}, cookie),
+    offer: (id: string, cookie: Record<string, string>, action: string, version: string) => post(`/works/${id}/offering`, { version, action }, cookie),
     deleteAccount: (cookie: Record<string, string>) => post("/account/delete", { confirm: "yes" }, cookie),
     async changeThreads(cookie: Record<string, string>, threads: string, revision?: string, action = "request"): Promise<Response> {
       if (revision === undefined) {
@@ -94,14 +97,19 @@ function pagesOf(studio: () => TestStudio) {
       return registrationFields(await list.text(), code);
     },
     decideChange: async (fields: Record<string, string>, action = "confirm") => post(`/admin/registrations/${action}`, fields, await jwt()),
-    submit: (cookie: Record<string, string>, fields: Parameters<typeof workInReview>[3] = {}): Promise<string> => workInReview(studio(), dark, { ...SAME, ...cookie }, fields),
+    async submit(cookie: Record<string, string>, fields: Parameters<typeof workInReview>[3] = {}, picture?: Uint8Array): Promise<string> {
+      const bytes = picture ?? await darkPicture();
+      const id = await workInReview(studio(), bytes, { ...SAME, ...cookie }, fields);
+      submitted.set(id, bytes);
+      return id;
+    },
     page: async (path: string, cookie: Record<string, string>): Promise<string> => (await studio().fetch(path, { headers: cookie })).text(),
     review: async (path: string): Promise<string> => (await studio().fetch(path, { headers: await jwt() })).text(),
     async approve(id: string, more: Record<string, string> = {}): Promise<Response> {
       return post(`/admin/works/${id}/approve`, { revision: "3", subject: "plants", code: "", ...more }, await jwt());
     },
     list: async (id: string): Promise<Response> => post(`/admin/works/${id}/list`, {}, await jwt()),
-    disable: async (email: string): Promise<Response> => post("/admin/designers/disable", { email, confirm: "yes" }, await jwt()),
+    disable: async (email: string): Promise<Response> => post("/admin/designers/disable", await disableFields(studio(), await jwt(), email), await jwt()),
     async remove(id: string, cookie: Record<string, string>): Promise<Response> {
       const work = (await studio().stored()).works.find(work => work.id === id)!;
       return post(`/works/${id}/delete`, { confirm: "yes", revision: String(work.revision) }, cookie);
@@ -110,10 +118,18 @@ function pagesOf(studio: () => TestStudio) {
   };
 }
 
+/** The sentences of the order's page (design/copy/studio.md, "排列公開作品"). */
+const ORDER = (n: number) => block("studio.md", "排列公開作品", n);
+/** The faces in the order's form, as its hidden fields have them. */
+const orderOf = (page: string): string[] => [...page.matchAll(/name="face" value="([^"]+)"/g)].map((m) => m[1]!);
+/** The fields the order's form sends, with `more`. */
+const orderFields = (page: string, more: [string, string][]): [string, string][] =>
+  [...[...page.matchAll(/<input type="hidden" name="(previous|face|hidden)" value="([^"]+)"/g)].map((m) => [m[1]!, m[2]!] as [string, string]), ...more];
+
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
-  const { start, post, jwt, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, list, review, disable, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
+  const { start, post, jwt, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, list, review, disable, stored, offer, deleteAccount } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
@@ -133,7 +149,7 @@ describe("with the back end", () => {
 
   test("approved, the face is in the list, its picture is in the public data and the public file has one line more; the designer sees it is listed and gets the mail; the code the back end made is the one that is kept", async () => {
     const alice = await designer();
-    const id = await submit(alice, { series: "new", series_name: "玻璃", shade: "deep" });
+    const id = await submit(alice, { shade: "deep" });
     const whole = Buffer.from(String((await studio.stored()).pictures.find((p) => p.kind === "whole" && p.part === 0)!.bytes), "base64");
     const done = await approve(id);
     assert.deepEqual([done.status, done.headers.get("Location")], [303, `/admin/works?listed=${id}`]);
@@ -145,7 +161,7 @@ describe("with the back end", () => {
     assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "@alice", "https://www.threads.com/@alice", "deep", "face-terms", number, null]);
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
     assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces, [face.code]);
-    assert.deepEqual(now.series, [{ code: face.series, designer: number, name: "玻璃" }]);
+    assert.deepEqual([face.series, now.series], [null, []], "a designer's work is in no series");
     assert.equal(face.sha256, createHash("sha256").update(whole).digest("hex"), "the picture the studio kept, byte for byte");
     assert.deepEqual((await backEnd.files("faces/")).map((f) => f.key).sort(), [`faces/${face.sha256}.png`, facePageCopyKey(face.sha256), FACES_KEY].sort());
     const raw = await listFile();
@@ -155,7 +171,6 @@ describe("with the back end", () => {
 
     const kept = await studio.stored();
     assert.deepEqual([kept.works[0]!.state, kept.works[0]!.code, kept.works[0]!.listed, kept.works[0]!.picture], ["listed", face.code, START.getTime(), `faces/${face.sha256}.png`]);
-    assert.equal(kept.series[0]!.code, face.series);
     assert.ok(!kept.pictures.some((p) => p.kind === "whole"), "the whole picture is public now, and kept here no more");
 
     const home = await page("/", alice);
@@ -171,18 +186,16 @@ describe("with the back end", () => {
     assert.ok(mails[0]!.text.includes(`${address}\n`) && mails[0]!.text.includes("https://test.iamreal.tw/\n") && !mails[0]!.text.includes("海棠花"));
     assert.ok(mails[0]!.text.includes(`${facePage}\n`));
 
-    // A second work of the series is in the same one, by its code, whatever it is called by now.
-    assert.equal((await backEnd.faces.nameSeries(face.series!, "夜裡的玻璃")).made, true);
-    const second = await submit(alice, { series: String(kept.series[0]!.id) });
+    // A second work is listed under the code the maintainer gives it.
+    const second = await submit(alice);
     assert.equal((await approve(second, { code: "qx-night" })).status, 303);
     const later = await backEnd.faces.now();
-    assert.equal(later.faces.length, 2);
-    assert.deepEqual([later.faces.find((f) => f.code === "qx-night")?.series, later.series.length], [face.series, 1]);
+    assert.deepEqual([later.faces.length, later.faces.find((f) => f.code === "qx-night")?.series], [2, null]);
   });
 
   test("refused: the review page says what did not pass, the work is in review, and the list and the public data have nothing more", async () => {
     const alice = await designer("bob@example.com");
-    const id = await submit(alice, { series: "new", series_name: "沒有上架的系列" });
+    const id = await submit(alice);
     const number = (await studio.stored()).accounts[0]!.designer;
     const was = await everything();
     for (const [more, why] of [[{ code: "qx-night" }, "code_taken"], [{ subject: "food" }, "categories"]] as const) {
@@ -203,18 +216,28 @@ describe("with the back end", () => {
     assert.equal((await backEnd.faces.now()).faces.filter((f) => f.code !== "qx-night" && f.designer === number).length, 1);
   });
 
-  test("the same picture and name again in another series is another face, and each series keeps its own code", async () => {
+  test("approving a work whose picture another face has, unlisted too, is refused on the review page and the work stays in review (#1688)", async () => {
     const alice = await designer("dora@example.com");
-    const first = await submit(alice, { series: "new", series_name: "系列甲" });
+    const first = await submit(alice);
     assert.equal((await approve(first)).status, 303);
-    const second = await submit(alice, { series: "new", series_name: "系列乙" });
-    assert.equal((await approve(second)).status, 303);
-    const { series, works } = await studio.stored();
-    const codes = new Map(series.map((s) => [s.name, s.code]));
-    assert.notEqual(codes.get("系列甲"), codes.get("系列乙"));
-    const now = await backEnd.faces.now();
-    for (const w of works) assert.equal(now.faces.find((f) => f.code === w.code)?.series, series.find((s) => s.id === w.series)!.code);
-    assert.equal(new Set(works.map((w) => w.code)).size, 2);
+    const code = String((await studio.stored()).works.find((w) => w.id === first)!.code);
+    assert.deepEqual((await studio.mails()).map((m) => m.subject), ["你送審的一件作品已經上架"]);
+    // Another designer's work: the same PNG is not a second face.
+    const bob = await designer("bob@example.com");
+    const again = await submit(bob, {}, submitted.get(first));
+    const was = await everything();
+    for (const unlisted of [false, true]) {
+      if (unlisted) assert.equal(await backEnd.faces.ban(code), "done");
+      const work = async () => (await studio.stored()).works.find((w) => w.id === again)!;
+      const res = await approve(again, { revision: String((await work()).revision) });
+      assert.equal(res.status, 409);
+      const text = await res.text();
+      assert.ok(text.includes(refusedSays("picture_taken")), "the review page says why");
+      assert.ok(!text.includes(code), "it does not say which face has it");
+      const kept = await work();
+      assert.deepEqual([kept.state, kept.code], ["in_review", null]);
+      if (!unlisted) assert.deepEqual(await everything(), was);
+    }
   });
 
   test("approved twice at once, one face is listed and one mail is sent", async () => {
@@ -240,7 +263,7 @@ describe("with the back end", () => {
         await studio.setBackEnd("throws");
         try {
           assert.equal((await approve(id)).status, 502);
-          await deliverAfterTimeout(studio, backEnd, id, dark);
+          await deliverAfterTimeout(studio, backEnd, id, submitted.get(id)!);
         } finally {
           await studio.setBackEnd("real");
         }
@@ -263,7 +286,8 @@ describe("with the back end", () => {
       const waiting = await page(path, alice);
       const section = "單件作品的上架結果";
       const message = failure === "lost reply" ? block("studio.md", section)[1]! : block("studio.md", section, 1)[0]!;
-      assert.ok(waiting.includes(message) && checked.includes(message));
+      assert.ok(checked.includes(message));
+      assert.ok(waiting.includes(failure === "lost reply" ? message : block("studio-publish.md", "發布結果")[1]!));
       assert.doesNotMatch(waiting, /class="links"|class="proof-uses"/);
       assert.equal(await listFile(), interrupted);
       assert.deepEqual(await studio.mails(), []);
@@ -309,7 +333,7 @@ describe("with the back end", () => {
   test("a designer can replace their Threads account without relisting work", async () => {
     const alice = await designer();
     const bob = await designer("bob@example.com");
-    const ids = [await submit(alice), await submit(alice, { series: "new", series_name: "玻璃" })];
+    const ids = [await submit(alice), await submit(alice)];
     for (const id of ids) assert.equal((await approve(id)).status, 303);
     await studio.mails();
     const { works, accounts } = await studio.stored();
@@ -332,6 +356,11 @@ describe("with the back end", () => {
     for (const url of urls) assert.match(await (await backEnd.fetch(url)).text(), />@alice<\/a>/);
     assert.equal(await listFile(), before);
 
+    const queue = await review("/admin/registrations");
+    assert.match(queue, /更換 Threads 帳號/);
+    assert.match(queue, /原帳號：@alice/);
+    assert.match(queue, /@carol/);
+    assert.doesNotMatch(queue, /alice@example.com/);
     const request = await changeRequest(alice);
     await backEnd.faces.failWrites("before");
     try {
@@ -339,7 +368,7 @@ describe("with the back end", () => {
       assert.equal((await decideChange(request)).status, 409, "the approval code has been used");
       assert.equal(await listFile(), before);
       assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
-      assert.match(await page("/threads/change", alice), /value="@carol"[^>]*readonly/);
+      assert.match(await page("/threads/change", alice), /<input(?=[^>]*\svalue="@carol")(?=[^>]*\sreadonly)[^>]*>/i);
       assert.equal((await changeThreads(alice, "dora")).status, 409);
       assert.equal((await changeThreads(bob, "carol")).status, 409);
     } finally {
@@ -410,7 +439,7 @@ describe("with the back end", () => {
 
       const form = await page("/threads/change", alice);
       assert.match(form, /name="revision" value="2"/);
-      assert.doesNotMatch(form, /readonly/);
+      assert.doesNotMatch(form, /readonly/i);
       assert.equal((await changeThreads(alice, "alice_alt")).status, 303);
       const second = await changeRequest(alice);
       await backEnd.faces.failWrites("before");
@@ -512,7 +541,7 @@ describe("with the back end", () => {
     const alice = await designer();
     const before = await listFile();
     await studio.beforeThreadsChangesRequiredConfirmation("alice@example.com", "carol");
-    assert.match(await page("/threads/change", alice), /value="@carol"[^>]*readonly/);
+    assert.match(await page("/threads/change", alice), /<input(?=[^>]*\svalue="@carol")(?=[^>]*\sreadonly)[^>]*>/i);
     assert.equal((await changeThreads(alice, "dora")).status, 409);
     assert.equal((await changeThreads(alice, "carol")).headers.get("Location"), "/threads/change");
     const request = await changeRequest(alice);
@@ -556,12 +585,13 @@ describe("with the back end", () => {
 
   test("an empty new topic, renamed and closed between steps, governs both forms and relisting", async () => {
     const alice = await designer();
-    const path = (await uploadFile(studio, "/works", dark, { ...SAME, ...alice })).headers.get("Location")!;
+    const picture = await darkPicture();
+    const path = (await uploadFile(studio, "/works", picture, { ...SAME, ...alice })).headers.get("Location")!;
     const at = "/admin" + path;
     const origin = `https://${ADMIN.host}`;
     await backEnd.setAccessCerts(certsOf(key));
     const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
-    const toggle = async (code: string, open: string, status = 303) => {
+    const toggle = async (code: string, open: string, status = 200) => {
       const changed = await backEnd.fetch(origin + "/admin/face-settings/category/submissions", {
         method: "POST", redirect: "manual", headers: { ...SAME, ...headers, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ code, open }).toString(),
@@ -583,7 +613,7 @@ describe("with the back end", () => {
     await toggle("birds", "no");
     assert.deepEqual(await backEnd.faces.listForStudio({
       id: "9".repeat(32), code: null, name: "百合", threads: "alice", ink: "light", shade: "standard",
-      designer: "ds-7k2q9fm4", series: null, categories: ["plants", "birds"], picture: dark,
+      designer: "ds-7k2q9fm4", categories: ["plants", "birds"], terms: TERMS_SHA256, picture,
     }), { came: "refused", why: "categories" });
     const send = () => post(path + "/submit", { ...AGREED, revision: "2" }, alice);
     const stale = await send();
@@ -604,12 +634,12 @@ describe("with the back end", () => {
     await toggle("plants", "no");
     try {
       assert.deepEqual(await assigned(), ["plants", "birds"]);
-      assert.equal(await backEnd.faces.unlist("birds"), "done");
-      assert.equal(await backEnd.faces.relist("birds"), "authorization_required");
-      assert.equal(await backEnd.faces.relist("birds", ["animals", "birds"]), "authorization_required");
+      assert.equal(await backEnd.faces.takedown("birds"), "done");
+      assert.equal(await backEnd.faces.unban("birds"), "authorization_required");
+      assert.equal(await backEnd.faces.unban("birds", ["animals", "birds"]), "authorization_required");
       const form = await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers, redirect: "manual" });
       assert.equal(form.status, 303);
-      assert.equal(await backEnd.faces.relist("birds", ["animals"]), "authorization_required");
+      assert.equal(await backEnd.faces.unban("birds", ["animals"]), "authorization_required");
       assert.deepEqual(await assigned(), ["plants", "birds"]);
     } finally {
       await toggle("plants", "yes");
@@ -635,24 +665,29 @@ describe("with the back end", () => {
     await studio.setBackEnd("throws");
     assert.equal((await approve(id)).status, 502);
     const kept = await studio.stored();
-    const receipt = await deliverAfterTimeout(studio, backEnd, id, dark);
+    const receipt = await deliverAfterTimeout(studio, backEnd, id, submitted.get(id)!);
     await studio.setBackEnd("real");
     const before = await everything();
     for (const html of [await page(path, alice), await review(check)]) {
       assert.ok(html.includes("首次上架") && html.includes("目前上架中。") && html.includes(`/faces/${receipt.code}`));
-      assert.doesNotMatch(html, /\/(list|takedown|delete)"|還沒上架的作品：1 件/);
+      assert.doesNotMatch(html, /\/(list|offering|delete)"|還沒上架的作品：1 件/);
     }
     assert.deepEqual(await everything(), before);
-    assert.equal(await backEnd.faces.unlist(receipt.code), "done");
+    assert.equal(await backEnd.faces.ban(receipt.code), "done");
     const after = await everything();
+    const [, , contact, banned] = block("studio-hold.md", "設計師查看禁止使用");
     for (const html of [await page(path, alice), await review(check)]) {
-      assert.match(html, /首次上架[\s\S]*我們因策展需要將作品下架。/);
+      assert.match(html, /首次上架[\s\S]*禁止使用/);
       assert.doesNotMatch(html, /還沒上架的作品：1 件/);
-      assert.doesNotMatch(html, /\/(list|takedown|delete)"|查看公開卡面/);
+      assert.doesNotMatch(html, /\/(list|offering|delete)"|查看公開卡面/);
     }
+    // The reason is the designer's to read: the reviewer's page says only that the work is banned.
+    assert.ok((await page(path, alice)).replace(/<[^>]+>/g, "").includes(contact!));
+    const reviewed = await review(check);
+    assert.ok(reviewed.includes(banned!) && !reviewed.includes(contact!) && !reviewed.includes("測試禁止使用的原因。"));
     const stale = await list(id);
     assert.equal(stale.status, 409);
-    assert.match(await stale.text(), /首次上架[\s\S]*我們因策展需要將作品下架。/);
+    assert.match(await stale.text(), /首次上架[\s\S]*禁止使用/);
     assert.deepEqual(await everything(), after);
     assert.deepEqual((await studio.stored()).works, kept.works);
     assert.deepEqual(await studio.mails(), []);
@@ -662,7 +697,7 @@ describe("with the back end", () => {
     assert.doesNotMatch(await review(check), /首次上架/);
   });
 
-  test("a designer can request takedown, and account deletion leaves the public listing", async () => {
+  test("a designer stops and resumes offering a reviewed face, cannot resume ours, and account deletion leaves the public listing", async () => {
     const alice = await designer();
     const id = await submit(alice);
     assert.equal((await approve(id, { code: "alice-down" })).status, 303);
@@ -670,23 +705,35 @@ describe("with the back end", () => {
     const picture = /https:\/\/test-data.iamreal.tw\/faces\/[^\s]+/.exec(notice?.text ?? "")?.[0];
     assert.ok(picture);
     const other = await designer("bob@example.com");
-    assert.equal((await requestTakedown(id, other)).status, 404);
-    assert.deepEqual(await studio.mails(), []);
-    assert.match(await page(`/works/${id}`, alice), /送出下架要求/);
-    await studio.failMail(true);
-    assert.equal((await requestTakedown(id, alice)).status, 503);
-    await studio.failMail(false);
-    const replies = await Promise.all([requestTakedown(id, alice), requestTakedown(id, alice)]);
+    const stopped = async () => (await backEnd.faces.now()).stopped.includes("alice-down");
+    assert.equal((await offer(id, other, "stop", "1")).status, 404);
+    assert.match(await page(`/works/${id}`, alice), /確認停止提供/);
+    // The same form twice, as from a resend or a second tab, stops it once.
+    const replies = await Promise.all([offer(id, alice, "stop", "1"), offer(id, alice, "stop", "1")]);
     assert.deepEqual(replies.map((response) => response.status), [303, 303]);
-    const [request, ...duplicates] = await studio.mails();
-    assert.deepEqual(duplicates, []);
-    assert.equal(request?.to, REVIEW.notify_to);
-    assert.match(request?.text ?? "", /alice-down/);
-    assert.match(await page(`/works/${id}`, alice), /已送出下架要求/);
-    assert.equal(await backEnd.faces.unlist("alice-down"), "done");
-    assert.match(await page(`/works/${id}`, alice), /我們因策展需要將作品下架/);
+    assert.ok(await stopped());
+    assert.deepEqual(await studio.mails(), []);
+    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio.md", "停止提供和恢復提供", 2)[0]!));
+    // A form opened before the stop is stale; the page says the work changed.
+    assert.equal((await offer(id, alice, "stop", "1")).status, 303);
+    assert.equal((await offer(id, alice, "resume", "1")).status, 409);
+    assert.equal((await offer(id, alice, "resume", "2")).status, 303);
+    assert.ok(!await stopped());
+    assert.equal(await backEnd.faces.changeOffering("alice-down", "stop"), "done");
+    const ours = await page(`/works/${id}`, alice);
+    assert.ok(ours.includes(block("studio.md", "停止提供和恢復提供", 3)[0]!));
+    assert.doesNotMatch(ours, /確認恢復提供/);
+    assert.equal((await offer(id, alice, "resume", "4")).status, 409);
+    assert.ok(await stopped());
+    assert.equal(await backEnd.faces.changeOffering("alice-down", "resume"), "done");
+    assert.equal(await backEnd.faces.ban("alice-down"), "done");
+    const [heading, , contact, banned] = block("studio-hold.md", "設計師查看禁止使用");
+    const own = await page(`/works/${id}`, alice);
+    for (const line of [`<h2>${heading}</h2>`, "<p>測試禁止使用的原因。</p>", contact!.replace("隱私權說明", `<a href="https://${VARS.STUDIO.site}/privacy">隱私權說明</a>`)]) assert.ok(own.includes(line), line);
+    assert.doesNotMatch(own, /mailto:/);
     const outcome = await review(`/admin/works?listed=${id}`);
     assert.match(outcome, /首次上架/);
+    assert.ok(outcome.includes(banned!) && !outcome.includes("測試禁止使用的原因。"));
     assert.doesNotMatch(outcome, /查看公開卡面/);
     const otherWork = await submit(alice);
     for (const path of ["/", `/works/${id}`, `/works/${otherWork}`]) {
@@ -694,28 +741,22 @@ describe("with the back end", () => {
       if (path === "/") assert.doesNotMatch(html, /\/designers\//);
       assert.match(html, new RegExp(`已下架的作品[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
     }
-    assert.equal((await requestTakedown(id, alice)).status, 409);
+    // Banned, its offering is not the designer's to change.
+    assert.doesNotMatch(own, /\/offering"|停止提供/);
+    assert.equal((await offer(id, alice, "stop", "5")).status, 409);
     const pictureKey = new URL(picture).pathname.slice(1);
     const checksum = pictureKey.slice("faces/".length, -".png".length);
+    // No other face has this picture (#1688): banning its only code takes it out of the public bucket.
     for (const key of [pictureKey, facePageCopyKey(checksum)]) {
-      assert.ok((await backEnd.files(key)).some((file) => file.key === key));
+      assert.ok(!(await backEnd.files(key)).some((file) => file.key === key), key);
     }
-    await backEnd.setClock(new Date(START.getTime() + 1_000));
-    assert.equal(await backEnd.faces.relist("alice-down"), "authorization_required");
-    const origin = `https://${ADMIN.host}`;
-    await backEnd.setAccessCerts(certsOf(key));
-    const held = await backEnd.fetch(origin + "/admin/faces/alice-down/unlist", {
-      method: "POST", redirect: "manual", body: "version=0&reason=copyright&basis=private-evidence",
-      headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded", "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) },
-    });
-    assert.equal(held.status, 303);
-    const own = await page(`/works/${id}`, alice);
-    assert.ok(own.includes(block("studio-hold.md", "設計師查看限制")[2]!));
-    assert.ok(own.includes(`href="https://${VARS.STUDIO.site}/privacy">隱私權說明</a>`));
-    assert.doesNotMatch(own, /private-evidence|mailto:/);
     assert.equal((await studio.fetch(`/works/${id}`, { headers: other })).status, 404);
-    assert.doesNotMatch(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
-    assert.doesNotMatch(await review(`/admin/works?listed=${id}`), /目前上架中。/);
+    // Lifted, the face is offered again, as before the ban, with no new authorization.
+    await backEnd.setClock(new Date(START.getTime() + 1_000));
+    assert.equal(await backEnd.faces.unban("alice-down"), "done");
+    for (const key of [pictureKey, facePageCopyKey(checksum)]) assert.ok((await backEnd.files(key)).some((file) => file.key === key), key);
+    const lifted = await page(`/works/${id}`, alice);
+    assert.ok(lifted.includes("目前上架中。") && lifted.includes("確認停止提供") && !lifted.includes(contact!));
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
     assert.equal((await deleteAccount(alice)).status, 303);
@@ -791,16 +832,75 @@ describe("with the back end", () => {
     await day(backEnd, 1);
     await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
     await sees(0);
-    assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
-    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
-    assert.equal(await backEnd.faces.relist("alice-usage"), "authorization_required");
-    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
+    assert.equal(await backEnd.faces.takedown("alice-usage"), "done");
+    assert.doesNotMatch(await page(path, alice), /proof-uses|\/offering"/);
+    assert.equal(await backEnd.faces.unban("alice-usage"), "authorization_required");
+    assert.doesNotMatch(await page(path, alice), /proof-uses|\/offering"/);
+  });
+  test("a designer orders their listed works; the public page takes the order saved, and an order made of an old one is not saved (#1698)", async () => {
+    const alice = await designer();
+    for (const code of ["jia", "yi", "bing"]) assert.equal((await approve(await submit(alice), { code })).status, 303);
+    const number = (await backEnd.faces.now()).faces.find((f) => f.code === "jia")!.designer!;
+    const publicOrder = async () => [...(await (await backEnd.fetch(`/designers/${number}`)).text()).matchAll(/href="\/faces\/([a-z]+)"/g)].map((m) => m[1]!);
+    assert.ok((await page("/", alice)).includes('href="/order"'), "the sidebar leads to the order once a work is listed");
+
+    const first = await page("/order", alice);
+    assert.ok(first.includes(`<h2>${ORDER(0)[0]}</h2>`) && first.includes(ORDER(0)[1]!));
+    assert.deepEqual(orderOf(first), ["jia", "yi", "bing"]);
+    assert.ok(first.includes('value="jia down" aria-label="往下：') && !first.includes('value="jia up"'), "the first has no way up");
+    assert.ok(!first.includes(ORDER(3)[0]!) && first.includes('<a href="/">取消</a>'));
+
+    const moved = await post("/order", orderFields(first, [["move", "bing up"]]), alice);
+    assert.equal(moved.status, 200);
+    const draft = await moved.text();
+    assert.deepEqual(orderOf(draft), ["jia", "bing", "yi"]);
+    assert.ok(draft.includes(ORDER(3)[0]!), "not saved yet");
+    assert.match(draft, /value="bing up" aria-label="往上：[^"]+" autofocus=""/);
+    assert.deepEqual(await publicOrder(), ["jia", "yi", "bing"], "a move saves nothing");
+    assert.equal((await post("/order", orderFields(draft, [["move", "jia up"]]), alice)).status, 400);
+    const top = await (await post("/order", orderFields(draft, [["move", "bing up"]]), alice)).text();
+    assert.match(top, /value="bing down" aria-label="往下：[^"]+" autofocus=""/, "at the top, the focus is on the button it still has");
+
+    const saved = await post("/order", orderFields(draft, [["save", "yes"]]), alice);
+    assert.equal(saved.status, 303);
+    assert.equal(saved.headers.get("Location"), "/order?saved");
+    const after = await page("/order?saved", alice);
+    assert.ok(after.includes(ORDER(4)[0]!) && after.includes(`/designers/${number}`));
+    assert.deepEqual(orderOf(after), ["jia", "bing", "yi"]);
+    assert.deepEqual(await publicOrder(), ["jia", "bing", "yi"]);
+
+    // Another tab still has the first order: what it saves is not taken.
+    const stale = await post("/order", orderFields(first, [["save", "yes"]]).map(([k, v]) => [k, k === "face" ? { jia: "yi", yi: "jia", bing: "bing" }[v]! : v] as [string, string]), alice);
+    assert.equal(stale.status, 409);
+    const latest = await stale.text();
+    assert.ok(latest.includes(ORDER(4)[1]!));
+    assert.deepEqual(orderOf(latest), ["jia", "bing", "yi"], "the page has the order as it is now");
+    assert.deepEqual(await publicOrder(), ["jia", "bing", "yi"]);
+
+    assert.equal(await backEnd.faces.changeOffering("bing", "stop"), "done");
+    const stopped = await page("/order", alice);
+    assert.ok(stopped.includes(ORDER(2)[0]!) && stopped.includes('name="hidden" value="bing"'));
+    assert.deepEqual(await publicOrder(), ["jia", "yi"]);
+    for (const code of ["jia", "yi"]) assert.equal(await backEnd.faces.changeOffering(code, "stop"), "done");
+    const none = await page("/", alice);
+    assert.ok(none.includes('href="/order"') && !none.includes(`/designers/${number}`), "with no work shown, the sidebar does not lead to a page that is not found");
+    for (const code of ["jia", "yi", "bing"]) assert.equal(await backEnd.faces.changeOffering(code, "resume"), "done");
+    assert.ok((await page("/", alice)).includes(`/designers/${number}`));
+
+    await studio.mails();
+    const bob = await designer("bob@example.com");
+    assert.ok((await page("/order", bob)).includes(ORDER(4)[4]!), "nothing listed, nothing to order");
+    assert.equal((await post("/order", orderFields(after, [["save", "yes"]]), bob)).status, 409, "nobody saves an order of another's works");
+    for (const fields of [[["previous", "jia"], ["save", "yes"]], [...orderFields(after, [["save", "yes"]]), ["move", "jia down"]], [...orderFields(after, []), ["save", "no"]], [...orderFields(after, [["save", "yes"]]), ["face", "BAD"]]] as [string, string][][]) {
+      assert.equal((await post("/order", fields, alice)).status, 400, JSON.stringify(fields));
+    }
+    assert.deepEqual(await publicOrder(), ["jia", "bing", "yi"]);
   });
 });
 
 describe("with a stand-in for the back end", () => {
   let studio: TestStudio;
-  const { start, designer, confirmRequest, submit, page, review, approve, list, disable, remove, requestTakedown, stored } = pagesOf(() => studio);
+  const { start, post, designer, confirmRequest, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
   before(async () => void (studio = await startStudio(LIMITS)));
   after(() => studio?.close());
   beforeEach(async () => {
@@ -832,14 +932,15 @@ describe("with a stand-in for the back end", () => {
         await studio.setBackEnd(null);
         await studio.setSettings({ REVIEW, TEST_STATUS: reply });
       }
-      for (const body of [await page(`/works/${id}`, alice), await page(`/works/${listed}`, alice), await review(`/admin/works?status=${id}`)]) {
-        assert.doesNotMatch(body, /\/(list|takedown|delete)"|proof-uses|查看公開卡面|目前上架中/);
-        assert.match(body, /role="status"/);
+      const detail = await page(`/works/${listed}`, alice);
+      assert.ok(detail.includes(block("studio-publish.md", "發布結果")[1]!));
+      for (const body of [await page(`/works/${id}`, alice), detail, await review(`/admin/works?status=${id}`)]) {
+        assert.doesNotMatch(body, /\/(list|offering|delete)"|proof-uses|查看公開卡面|目前上架中/);
+        assert.ok(body.includes(body === detail ? 'role="alert"' : 'role="status"'));
       }
       assert.equal((await list(id)).status, 502);
-      assert.equal((await requestTakedown(listed, alice)).status, 503);
     }
-    assert.match(await page(`/works/${listed}`, alice), /class="work-preview desktop-only"[\s\S]*曾於 2026-11-20 上架。/);
+    assert.ok((await page(`/works/${listed}`, alice)).includes(block("studio-publish.md", "發布結果")[1]!));
     assert.deepEqual(await studio.askedOfBackEnd(), []);
     assert.deepEqual(await studio.mails(), []);
   });
@@ -865,7 +966,7 @@ describe("with a stand-in for the back end", () => {
 
   test("no answer, or a write that failed: the work stays approved and cannot be deleted; the review pages ask again with the same, and it is listed", async () => {
     const alice = await designer();
-    const id = await submit(alice, { series: "new", series_name: "玻璃" });
+    const id = await submit(alice);
     await studio.setBackEnd("throws");
     const res = await approve(id, { code: "qx-night" });
     assert.equal(res.status, 502);
@@ -873,11 +974,11 @@ describe("with a stand-in for the back end", () => {
     await studio.setBackEnd({ came: "not_written" });
     assert.equal((await list(id)).status, 502);
     assert.deepEqual([(await stored()).state, (await studio.mails()).length], ["approved", 0]);
-    assert.match(await page(`/works/${id}`, alice), /公開清單上還沒有/);
+    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio-publish.md", "發布結果")[1]!));
     const no = await remove(id, alice);
     assert.equal(no.status, 409);
-    assert.equal((await stored()).state, "approved");
     assert.ok((await no.text()).includes("這件作品已通過審核，不能刪除。"));
+    assert.equal((await stored()).state, "approved");
     const works = await review(`/admin/works?status=${id}`);
     assert.ok(works.includes("現在沒有等待審核的作品。") && works.includes("<h2>已通過審核、待核對的作品</h2>") && works.includes(`action="/admin/works/${id}/list"`));
 
@@ -889,7 +990,7 @@ describe("with a stand-in for the back end", () => {
     assert.deepEqual(asked[2], asked[0]);
     const { picture, designer: number, id: asId, ...rest } = asked[0]!;
     assert.equal(asId, id);
-    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", threads: "alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
+    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", threads: "alice", ink: "light", shade: "standard", categories: ["plants"], terms: TERMS_SHA256 }, "and nothing else: no email, no link");
     assert.deepEqual([(await stored()).state, (await stored()).picture, number], ["listed", `faces/${picture}.png`, (await studio.stored()).accounts[0]!.designer]);
     assert.equal((await studio.mails()).length, 1);
     assert.ok(!(await review("/admin/works")).includes(`id="work-${id}"`));
@@ -899,14 +1000,61 @@ describe("with a stand-in for the back end", () => {
     assert.equal((await studio.askedOfBackEnd()).length, 0);
   });
 
+  test("the order that cannot be read or saved says so, keeps the moves and saves them when asked again; a lost reply is read back (#1698)", async () => {
+    const alice = await designer();
+    assert.equal((await approve(await submit(alice), { code: "jia" })).status, 303);
+    const one = await page("/order", alice);
+    assert.deepEqual(orderOf(one), ["jia"]);
+    assert.ok(!one.includes('name="move"'), "one work has nowhere to move");
+    assert.equal((await approve(await submit(alice), { code: "yi" })).status, 303);
+    await studio.setSettings({ REVIEW, TEST_ORDER_UNAVAILABLE: true });
+    const unread = await studio.fetch("/order", { headers: alice });
+    assert.equal(unread.status, 503);
+    assert.ok((await unread.text()).includes(ORDER(4)[3]!));
+    await studio.setSettings({ REVIEW });
+    const first = await page("/order", alice);
+    assert.deepEqual(orderOf(first), ["jia", "yi"]);
+    const draft = await (await post("/order", orderFields(first, [["move", "yi up"]]), alice)).text();
+
+    await studio.setBackEnd("throws");
+    const failed = await post("/order", orderFields(draft, [["save", "yes"]]), alice);
+    assert.equal(failed.status, 503);
+    const kept = await failed.text();
+    assert.ok(kept.includes(ORDER(4)[2]!));
+    assert.deepEqual(orderOf(kept), ["yi", "jia"], "the moves are kept");
+    await studio.setBackEnd(null);
+
+    await studio.askedOfBackEnd();
+    await studio.setSettings({ REVIEW, TEST_ORDER_LOST: true });
+    const lost = await post("/order", orderFields(kept, [["save", "yes"]]), alice);
+    assert.equal(lost.status, 303);
+    assert.deepEqual((await studio.askedOfBackEnd() as { method: string }[]).map((a) => a.method), ["changeOrder"]);
+    await studio.setSettings({ REVIEW });
+    assert.deepEqual(orderOf(await page("/order?saved", alice)), ["yi", "jia"]);
+  });
+
+  test("a stop whose reply is lost is read back once and answered as made", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id)).status, 303);
+    await studio.askedOfBackEnd();
+    await studio.setSettings({ REVIEW, TEST_OFFER_LOST: true });
+    const stopped = await post(`/works/${id}/offering`, { version: "1", action: "stop" }, alice);
+    assert.equal(stopped.status, 303, await stopped.text());
+    assert.deepEqual((await studio.askedOfBackEnd() as { method: string }[]).map(asked => asked.method), ["offer", "offeringStatus"]);
+    await studio.setSettings({ REVIEW });
+    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio.md", "停止提供和恢復提供", 2)[0]!));
+    assert.equal((await post(`/works/${id}/offering`, { version: "2", action: "resume" }, alice)).status, 303);
+  });
+
   test("a usage list from a different listing is hidden when rechecking still disagrees", async () => {
     const alice = await designer();
     const id = await submit(alice);
     assert.equal((await approve(id)).status, 303);
     await studio.setSettings({ REVIEW, TEST_USAGE_AT: "2026-12-10T00:00:00Z" });
     const stale = await page(`/works/${id}`, alice);
-    assert.doesNotMatch(stale, /proof-uses|id="copy-face"|\/takedown/);
-    assert.ok(stale.includes(block("studio.md", "單件作品的上架結果", 2)[0]!));
+    assert.doesNotMatch(stale, /proof-uses|id="copy-face"|\/offering/);
+    assert.ok(stale.includes(block("studio-publish.md", "發布結果")[1]!));
   });
 
   test("an unavailable usage list is not zero, and recovery restores the public status", async () => {
@@ -925,15 +1073,15 @@ describe("with a stand-in for the back end", () => {
     try {
       const unavailable = await page(path, alice);
       assert.ok(!unavailable.includes("proof-uses") && !unavailable.includes(zero));
-      assert.ok(unavailable.includes(block("studio.md", "單件作品的上架結果", 1)[4]!));
+      assert.doesNotMatch(unavailable, /查詢上架結果|重試下架/);
       assert.ok(unavailable.includes(block("studio.md", "作品的公開狀態")[2]!));
-      assert.ok(!unavailable.includes(`action="${path}/takedown"`));
+      assert.ok(!unavailable.includes(`action="${path}/offering"`));
     } finally {
       await studio.setBackEnd(null);
     }
     const recovered = await page(path, alice);
     assert.ok(recovered.includes(zero) && !recovered.includes(missing));
-    assert.ok(recovered.includes(`action="${path}/takedown"`));
+    assert.ok(recovered.includes(`action="${path}/offering"`));
   });
 
   test("the button that asks again pressed twice at once: one mail", async () => {
@@ -949,7 +1097,7 @@ describe("with a stand-in for the back end", () => {
     const id = await submit(await designer());
     const [waits] = await approveAndWait(id);
     assert.equal((await disable("alice@example.com")).status, 303);
-    await studio.setBackEnd({ release: { came: "listed", code: "d-standin0", series: null, picture: `faces/${"0".repeat(64)}.png`, at: "2026-12-05T00:00:00Z" } });
+    await studio.setBackEnd({ release: { came: "listed", code: "d-standin0", picture: `faces/${"0".repeat(64)}.png`, at: "2026-12-05T00:00:00Z" } });
     const res = await waits!;
     assert.equal(res.status, 409);
     assert.ok((await res.text()).includes("作品已經上架，但設計師的帳號在上架的同時停用了"));
@@ -985,7 +1133,7 @@ describe("with a stand-in for the back end", () => {
 
   test("each refusal has a sentence of its own or names the part that did not pass", async () => {
     const id = await submit(await designer());
-    const whys = ["unlisted", "contrast", "size", "credit", "series", "official_only"] as const;
+    const whys = ["unlisted", "picture_taken", "contrast", "size", "credit", "series", "official_only"] as const;
     for (const why of whys) {
       await studio.setBackEnd({ came: "refused", why } satisfies StudioListing);
       const res = await approve(id, { revision: String((await stored()).revision) });
@@ -1003,7 +1151,7 @@ describe("with a stand-in for the back end", () => {
     assert.equal((await approve(id)).status, 303);
     assert.ok((await page("/", alice)).includes("還沒上架的作品：0 件，最多 10 件。"));
     assert.equal((await disable("alice@example.com")).status, 303);
-    const { works, pictures, series } = await studio.stored();
-    assert.deepEqual([works, pictures, series], [[], [], []]);
+    const { works, pictures } = await studio.stored();
+    assert.deepEqual([works, pictures], [[], []]);
   });
 });

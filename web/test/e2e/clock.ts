@@ -1,4 +1,4 @@
-// The clock of the headless browser test (ui.ts). The test, the Worker and
+// The clock of the headless browser tests (ui.ts, worker-card-proof.ts). The test, the Worker and
 // the page each read a clock: the test to know what date the page should
 // show, the Worker and the page to date what they do. They all run the
 // machine's time plus the same offset, so they agree on the instant.

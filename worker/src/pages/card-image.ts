@@ -189,7 +189,7 @@ const OVER_LINE = { gap: 16, size: 20, lineHeight: 1.5 } as const;
  */
 export const REVERSED_MARK = { card: "#D94A72", chip: "#1B1B1F", island: "#F4F1EA", around: "#1B1B1F" } as const;
 
-/** The colours of the mark (layout.ts, LOGO): its red card and the chip on it, the island and the line around it. */
+/** The colours of the mark (logo.ts, LOGO): its red card and the chip on it, the island and the line around it. */
 export interface MarkColours {
   readonly card: Colour;
   readonly chip: Colour;
@@ -197,7 +197,7 @@ export interface MarkColours {
   readonly around: Colour;
 }
 
-/** The shapes of the mark in a box `size` wide at (x, y) (layout.ts, LOGO), in the order they are laid on: the red card with its chip, turned; the island, with a line around it. */
+/** The shapes of the mark in a box `size` wide at (x, y) (logo.ts, LOGO), in the order they are laid on: the red card with its chip, turned; the island, with a line around it. */
 export function markShapes(x: number, y: number, size: number, colours: MarkColours): { outlines: Outline[]; colour: Colour }[] {
   const { view, turn, card, chip, island } = LOGO_DRAWING;
   const u = size / view;

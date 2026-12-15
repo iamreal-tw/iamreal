@@ -1021,13 +1021,15 @@ class CardProof(
         val status = try {
             readStatus(DeviceCore.cardStatus(platformsJson!!, answer, Platforms.knownJson, nowSeconds()), shortIdOf(request), today, cardOf(request))
         } catch (e: DeviceCoreException) {
-            if (e.code == DeviceCoreException.UNKNOWN_REDACTED_PLATFORM) fail(Stop("unknown_redacted_platform"))
             fail(Stop("server", mapOf("code" to "malformed_response")))
         }
-        if (status.slots.any { it.currentRedacted && it.platform != Platforms.THREADS.platform }) fail(Stop("unknown_redacted_platform"))
-        val hidden = status.slots.firstOrNull { it.currentRedacted }
+        val hidden = status.slots.firstOrNull { it.currentRedacted && it.platform == Platforms.THREADS.platform }
+        if (status.slots.any { it.currentRedacted && it.platform != Platforms.THREADS.platform }) {
+            // No list can carry it. A redacted Threads the core read goes with the stop, for the receipt kept to be hidden.
+            fail(Stop("unknown_redacted_platform", hidden?.let { redactedValues(cardOf(request).scopedId, it) }.orEmpty()))
+        }
         if (hidden != null && ((recoveringCard == null || recoveringCard != status.card?.scopedId && recoveringCard != status.shortId) || hidden.switchesLeft == 0 && !intended?.get(hidden.platform).isNullOrEmpty())) {
-            fail(Stop("redacted_current", mapOf("card" to cardOf(request).scopedId, "left" to hidden.switchesLeft.toString())))
+            fail(Stop("redacted_current", redactedValues(cardOf(request).scopedId, hidden)))
         }
         keep {
             cardState = answer
@@ -1036,6 +1038,9 @@ class CardProof(
         attempt.step("state")
         return status
     }
+
+    /** What a stop says of the redacted Threads [hidden] of [card]: the card's scoped ID and the switches left. */
+    private fun redactedValues(card: String, hidden: Slot) = mapOf("card" to card, "left" to hidden.switchesLeft.toString())
 
     /** The card's state as step 4 shows it, from the core's answer (`idc_card_status`). */
     private fun readStatus(answer: ByteArray, shortId: String, today: String, card: CardKey): Status {
@@ -1052,8 +1057,8 @@ class CardProof(
                     row.getInt("switch_count"), row.getInt("switches_left"), row.optJSONObject("last_declared") != null, row.optJSONObject("current") != null,
                 )
             } else {
-                // An account on a platform the app does not know: kept as it is.
-                Slot(row.getString("platform"), false, current, current, 0, 0)
+                // An account on a platform the app does not know: kept as it is; redacted, no list can carry it.
+                Slot(row.getString("platform"), false, current, current, 0, 0, currentRedacted = row.optJSONObject("current") != null)
             }
         }
         return Status(

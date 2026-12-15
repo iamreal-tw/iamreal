@@ -15,16 +15,18 @@ const ALLOWED = [
   "worker/src/face-list.ts",
   "worker/src/face-shade.ts",
   "worker/src/pages/card-image.ts",
+  "worker/src/pages/logo.ts",
   "worker/src/pages/proof-card.ts",
   "worker/src/png-read.ts",
   "worker/src/raster.ts",
   // Touch no binding.
   "worker/src/access-jwt.ts",
-  "worker/src/admin/frame.ts",
+  "worker/src/admin/frame.tsx",
   "worker/src/admin/style.ts",
   "worker/src/generated-id.ts",
   "worker/src/network.ts",
   "worker/src/pages/html.ts",
+  "worker/src/pages/react.ts",
   "worker/src/studio-listing.ts",
   // The tools that generate static assets, bundle and check the deploy build.
   "worker/scripts/deploy-build-checks.ts",
@@ -55,7 +57,7 @@ function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (e.name === "node_modules" || e.name.startsWith(".")) return [];
     const path = join(dir, e.name);
-    return e.isDirectory() ? sources(path) : /\.(ts|mts|js|mjs)$/.test(e.name) ? [path] : [];
+    return e.isDirectory() ? sources(path) : /\.(tsx?|mts|js|mjs)$/.test(e.name) ? [path] : [];
   });
 }
 
