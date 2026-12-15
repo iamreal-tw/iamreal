@@ -42,7 +42,7 @@ async function pastCode(where: string): Promise<void> {
  */
 export async function earlyAccess(): Promise<void> {
   console.log("\nthe early-access code");
-  await setCodes("INVITE-1");
+  await setCodes("INVITE1");
   try {
     await emulator.shell(`am force-stop ${APP}`);
     await emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
@@ -51,14 +51,14 @@ export async function earlyAccess(): Promise<void> {
     await atCode("the first start", false);
     await shot("early-access-asked");
 
-    // A code the back end does not take: the same screen, with the sentence, the field empty.
-    await typeCode("wrong");
+    // A code the back end does not take (upper and lower case are different codes): the same screen, with the sentence, the field empty.
+    await typeCode("invite1");
     await atCode("a wrong code", true);
     await check((await field("early-access-code")).text === "", "a wrong code: the field is empty again");
     await shot("early-access-refused");
 
-    // Typed with spaces around it: taken as the code, and 感應卡片 comes up.
-    await typeCode(" INVITE-1 ");
+    // The code: taken, and 感應卡片 comes up. (The spaces around a code are the unit test's: the emulator types no space.)
+    await typeCode("INVITE1");
     await pastCode("the code taken");
 
     // The app still running: not asked for again.
