@@ -9,7 +9,7 @@ import org.junit.Test
  */
 class FaceListWithoutLikesTest {
     private fun face(code: String, name: String, likes: String) =
-        """{"code":"$code","name":"$name","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/$code.360.png"$likes,"designer":"official","series":"s-x3p8d0qa"}"""
+        """{"code":"$code","name":"$name","credit":"島民證明","credit_url":null,"thumbnail":"/face-img/$code.360.png"$likes,"designer":"official","series":"s-x3p8d0qa"}"""
 
     /** The answer as docs/api/card-proof.md gives it; `likes` true puts the two `likes` in. */
     private fun answer(likes: Boolean): ByteArray {
@@ -25,7 +25,7 @@ class FaceListWithoutLikesTest {
     fun `without likes the list is read, and is the list read with them`() {
         val without = FaceList.read(answer(likes = false))!!
         assertEquals(listOf("black-bear", "glass-white"), without.faces.map { it.code })
-        assertEquals(Face("black-bear", "台灣黑熊", "島民證明提供", "/face-img/black-bear.360.png"), without.face("black-bear"))
+        assertEquals(Face("black-bear", "台灣黑熊", "島民證明", "/face-img/black-bear.360.png"), without.face("black-bear"))
         assertEquals(listOf("熱門", "台灣的動物"), without.categories.map { it.name })
 
         val with = FaceList.read(answer(likes = true))!!

@@ -17,7 +17,7 @@ const orders = { original: "原有順序", name: "名稱", count: "選用數由�
 const imageFailure = "無法載入卡面圖片。";
 const search = "搜尋卡面名稱、代號、設計師署名或編號";
 const designerId = (face: GridFace) => face.designer ?? "unrecorded";
-const designerName = (face: GridFace) => face.designer === null ? "未記錄設計師編號" : face.designer === "official" ? "島民證明提供" : `${face.credit} · ${face.designer}`;
+const designerName = (face: GridFace) => face.designer === null ? "未記錄設計師編號" : face.designer === "official" ? "島民證明" : `${face.credit} · ${face.designer}`;
 const faces = Array.from(document.querySelectorAll<HTMLTemplateElement>("template[data-face]"), template => ({
   ...JSON.parse(template.dataset.face!) as GridFace, template,
 }));

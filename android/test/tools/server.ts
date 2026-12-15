@@ -348,7 +348,7 @@ export const front = createServer(async (req, res) => {
       const list = JSON.parse(body.toString("utf8")) as { categories: { code: string; name: string; faces: string[] }[] };
       // The face is in two categories. Its warning follows the face, even in the other category.
       list.categories = [
-        { code: "official", name: "島民證明提供", faces: ["test-light"] },
+        { code: "official", name: "島民證明", faces: ["test-light"] },
         { code: "first", name: "第一類", faces: ["test-dark"] },
         { code: "politics", name: "政治", faces: ["test-dark"] },
       ];

@@ -181,7 +181,7 @@ test("another work is another face only with another picture: the same PNG is re
 test("the faces API, card page API and proof page show the designer’s Threads credit; official credit stays as listed", async () => {
   const listed = await worker.faces.listForStudio(work());
   assert.ok(listed.came === "listed");
-  const official = { code: "black-bear", name: "黑熊", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", licence: "repository", designer: "official", series: null } as const;
+  const official = { code: "black-bear", name: "黑熊", credit: "島民證明", creditUrl: "", ink: "light", shade: "standard", licence: "repository", designer: "official", series: null } as const;
   const officialListing = await worker.faces.list(official, ["official"], dark);
   assert.ok(officialListing.listed, JSON.stringify(officialListing));
   const cards = newCard();
@@ -193,7 +193,7 @@ test("the faces API, card page API and proof page show the designer’s Threads 
   const { faces } = await catalogue.json() as { faces: { code: string; credit: string; credit_url: string | null }[] };
   assert.deepEqual(faces.filter((face) => [official.code, listed.code].includes(face.code)).map((face) => [face.code, face.credit, face.credit_url]).sort(), [
     [listed.code, "@alice", "https://www.threads.com/@alice"],
-    [official.code, "島民證明提供", null],
+    [official.code, "島民證明", null],
   ].sort());
   await worker.faces.choose(cards, listed.code);
   const api = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: short }) });

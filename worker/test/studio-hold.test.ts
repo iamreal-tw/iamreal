@@ -179,7 +179,7 @@ test("the first listing binds retries to its owner, bytes, ink and shade regardl
 test("lifting a ban verifies the first record and actual PNG before appending", async () => {
   const code = "owl";
   const sha = createHash("sha256").update(picture).digest("hex");
-  const fields = { code, name: "夜色", designer: "official", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", series: null, licence: "repository" };
+  const fields = { code, name: "夜色", designer: "official", credit: "島民證明", creditUrl: "", ink: "light", shade: "standard", series: null, licence: "repository" };
   assert.ok((await worker.faces.list(fields, ["animals"], picture)).listed);
   assert.equal(await worker.faces.ban(code), "done");
   const before = await file();
@@ -203,7 +203,7 @@ test("a damaged private copy cannot publish even the original or displace a vali
   const code = "crane";
   const png = await lightPicture();
   const sha = createHash("sha256").update(png).digest("hex");
-  const fields = { code, name: "日光", designer: "official", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: "none", series: null, licence: "repository" };
+  const fields = { code, name: "日光", designer: "official", credit: "島民證明", creditUrl: "", ink: "dark", shade: "none", series: null, licence: "repository" };
   assert.ok((await worker.faces.list(fields, ["animals"], png)).listed);
   const original = faceKey(sha);
   const pageCopy = facePageCopyKey(sha);
@@ -245,7 +245,7 @@ test("failed first-listing checks leave pre-existing public files untouched", as
   await worker.putFile(facePageCopyKey(sha), "corrupt", "no-cache", "image/png");
   const before = await worker.files(`faces/${sha}`);
   assert.equal(before.length, 2);
-  const fields = { code: "dusk", name: "夜色", designer: "official", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", series: null, licence: "repository" };
+  const fields = { code: "dusk", name: "夜色", designer: "official", credit: "島民證明", creditUrl: "", ink: "light", shade: "standard", series: null, licence: "repository" };
   assert.deepEqual(await worker.faces.list(fields, ["animals"], original), { listed: false, why: "not_written" });
   assert.deepEqual(await worker.files(`faces/${sha}`), before);
 });

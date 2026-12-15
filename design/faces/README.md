@@ -9,6 +9,6 @@
 | `p-magpie.png` | 台灣藍鵲 | `iamreal-only`，只供島民證明使用 | [公開的 360 像素縮圖](https://test.iamreal.tw/face-img/f8f80187f05b40d7cb043c6677f27705352f825c4b34e125c8b0b06a554e8cd6.360.png) |
 | `p-bear-face.png` | 台灣黑熊・近看 | `iamreal-only`，只供島民證明使用 | [公開的 360 像素縮圖](https://test.iamreal.tw/face-img/84a192b2e664fde27d944168bcb59534afbad9cec57a4691e1a16dcda9c52ab9.360.png) |
 
-海報系列的上架狀態、授權及原始圖檔的雜湊以[公開卡面清單](https://test-data.iamreal.tw/faces/index.jsonl)為準。授權範圍見[島民證明提供的卡面](../face-terms.md#島民證明提供的卡面)。
+海報系列的上架狀態、授權及原始圖檔的雜湊以[公開卡面清單](https://test-data.iamreal.tw/faces/index.jsonl)為準。授權範圍見[官方卡面](../face-terms.md#官方卡面)。
 
 更新縮圖後，在程式庫根目錄執行 `node --experimental-strip-types studio/scripts/guidelines-assets.ts`，重新打包 Studio 的圖檔。

@@ -21,7 +21,7 @@ class FaceChoiceTest {
     private var clock = 1_000_000L
     private val card = CardKey("iamreal.tw/threads/v1", "0123abcd")
     private val own = byteArrayOf(1)
-    private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明提供")
+    private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明")
 
     private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L)) =
         FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit, FaceLists(server) { clock })
@@ -510,16 +510,16 @@ class FaceChoiceTest {
     @Test
     fun `the face the phone learns after the card proof is the one to start from, not over one sent since`() {
         val c = choice()
-        c.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明提供"))
+        c.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明"))
         c.press("glass-white")
         assertTrue("another than the card's now", c.pending)
         c.send()
-        c.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明提供"))
+        c.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明"))
         assertEquals("glass-white", c.state.face?.code)
 
         val d = choice()
         d.press("black-bear")
-        d.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明提供"))
+        d.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明"))
         assertFalse("the card's already", d.pending)
     }
 
@@ -640,7 +640,7 @@ class FakeFaces : FaceServer {
     override fun faces(): ByteArray {
         asked += "faces"
         if (listFails) throw ServerException("network", 0, null)
-        val faces = row.joinToString(",") { """{"code":"$it","name":"${if (it == "black-bear") "台灣黑熊" else it}","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/$it.360.png"}""" }
+        val faces = row.joinToString(",") { """{"code":"$it","name":"${if (it == "black-bear") "台灣黑熊" else it}","credit":"島民證明","credit_url":null,"thumbnail":"/face-img/$it.360.png"}""" }
         return """{"faces":[$faces],"categories":[],"row":[${row.joinToString(",") { "\"$it\"" }}]}""".toByteArray()
     }
 

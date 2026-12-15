@@ -15,7 +15,7 @@ export const FACES = {
   light: { code: "test-light", name: "測試卡面乙", category: "second", categoryName: "第二類" },
 };
 /** The line under the card: the face's name and credit, a full-width space between them. */
-export const faceLine = (name: string): string => `${name}\u3000${name === FACES.dark.name ? "測試設計師" : "島民證明提供"}`;
+export const faceLine = (name: string): string => `${name}\u3000${name === FACES.dark.name ? "測試設計師" : "島民證明"}`;
 /** The categories' tabs on the screen (each reads as its name), left to right. */
 export const categoryTabs = async (): Promise<Node[]> => (await visible()).filter((n) => n.id.startsWith("faces-category-")).sort((a, b) => a.left - b.left);
 /** The button of the page of faces. At the bottom of the screen, where `find` takes nothing for being there whole. */

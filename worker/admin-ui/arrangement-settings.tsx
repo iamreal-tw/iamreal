@@ -200,7 +200,7 @@ export function SeriesList({ series, done }: { series: Series[]; done: (made: { 
   </form>;
   return <section className="panel" id="series" aria-labelledby="series-title">
     <h2 id="series-title">系列</h2>
-    <p className="due">島民證明提供的一套卡面。卡面的系列在上架時選定，之後不能改。</p>
+    <p className="due">一套官方卡面。卡面的系列在上架時選定，之後不能改。</p>
     <fieldset className="series-list" disabled={step.at === "busy"}>
       {!series.length && <p>目前沒有系列。</p>}
       <ul>{series.map(s => <li key={s.code} data-series={s.code}>

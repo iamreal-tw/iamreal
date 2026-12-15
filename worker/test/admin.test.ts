@@ -184,7 +184,7 @@ let formPicture: Uint8Array | undefined;
 /** The form that lists a face, as a browser sends it: its body and its type. A field of `fields` that is undefined is left out; `categories` are the boxes ticked. */
 async function faceForm(fields: Record<string, string | undefined> = {}, picture?: Uint8Array | null, categories: readonly string[] = [CATEGORY]): Promise<{ body: Uint8Array; type: string }> {
   const form = new FormData();
-  const all = { code: `listed-${++listings}`, name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: "standard", licence: "repository", ...fields };
+  const all = { code: `listed-${++listings}`, name: "測試的卡面", credit: "島民證明", credit_url: "", ink: "light", shade: "standard", licence: "repository", ...fields };
   for (const [name, value] of Object.entries(all)) if (value !== undefined) form.append(name, value);
   for (const category of categories) form.append("category", category);
   if (picture !== null) form.append("picture", new Blob([(picture ?? (formPicture ??= await darkPicture())) as BlobPart], { type: "image/png" }), "face.png");
@@ -214,7 +214,7 @@ async function readyFaces(route: string): Promise<void> {
   let now = await worker.faces.now();
   if (!now.categories.some((c) => c.code === CATEGORY)) assert.equal(await worker.faces.setCategory(CATEGORY, "測試", 1, []), "done");
   if (!now.faces.some((f) => f.code === FACE)) {
-    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null }, [CATEGORY], (await picturesOf()).dark);
+    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null }, [CATEGORY], (await picturesOf()).dark);
     assert.ok(listing.listed, JSON.stringify(listing));
     now = await worker.faces.now();
   }
@@ -1484,7 +1484,7 @@ describe("the pages of faces", () => {
     const [, , category, , white, dark, shade, plain, , terms, only] = block("admin.md", "卡面網格與詳情", 2);
     const licence = block("admin.md", "卡面網格與詳情", 1)[30]!;
     assert.ok(page.includes(terms!) && !page.includes("政治類"));
-    assert.ok(page.includes(`${white} · ${shade}`) && page.includes(category!.replace("{分類名稱}", "測試")) && page.includes("島民證明提供"));
+    assert.ok(page.includes(`${white} · ${shade}`) && page.includes(category!.replace("{分類名稱}", "測試")) && page.includes("<p>島民證明</p>"));
     // Ink words have no shade, whatever the form said (#881).
     assert.equal((await publish({ code: "ink-shade", ink: "dark", shade: "standard", licence: "iamreal-only" }, await lightPicture())).status, 303);
     const ink = await facePage();
@@ -1601,8 +1601,8 @@ describe("the pages of faces", () => {
     const options = [...shade.matchAll(/<option[^>]* value="([^"]+)"( selected="")?>([^<]*)<\/option>/g)];
     assert.deepEqual(options.map((m) => [m[1], Boolean(m[2])]), [["none", false], ["light", false], ["standard", true], ["deep", false]]);
     assert.deepEqual(options.map((m) => m[3]), block("faces.md", "字後面的漸層"));
-    assert.ok(page.includes('<p class="field"><span>設計師</span>島民證明提供</p>'));
-    assert.ok(page.includes("島民證明提供的新卡面選「只供島民證明使用」；同一張圖已經以 Apache License 2.0 公開過的，選「程式庫的授權」。上架後不能改。"));
+    assert.ok(page.includes('<p class="field"><span>設計師</span>島民證明</p>'));
+    assert.ok(page.includes("新的官方卡面選「只供島民證明使用」；同一張圖已經以 Apache License 2.0 公開過的，選「程式庫的授權」。上架後不能改。"));
     assert.match(served, /<script defer src="\/admin\/faces\/app\.js"><\/script>/);
     assert.doesNotMatch(served, /<script[^>]*>[^<]+|style=|\son[a-z]+=/i, "no inline script or style");
   });
@@ -1756,7 +1756,7 @@ describe("the pages of faces", () => {
     assert.equal((await worker.faces.now()).faces.find((f) => f.code === "in-series")!.series, glass.code);
     assert.deepEqual(await setApart("series", `code=${glass.code}&name=%E7%8E%BB%E7%92%83`), [200, { result: "done", series: { ...glass, name: "玻璃" } }]);
     const page = await facePage();
-    assert.ok(page.includes("島民證明提供 · 系列「玻璃」"), page.slice(page.indexOf("<main>")));
+    assert.ok(page.includes("島民證明 · 系列「玻璃」"), page.slice(page.indexOf("<main>")));
     assert.deepEqual((await arrangement()).series.find((s) => s.code === glass.code), { code: glass.code, name: "玻璃", faces: 1 }, "the settings' page counts its faces");
     assert.deepEqual(seriesOfLines(await listFile()), (await worker.faces.now()).series);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
@@ -1770,7 +1770,7 @@ describe("the pages of faces", () => {
       assert.ok(res.status === status && /沒有(存下|上架)/.test(told) && told.includes(says), `${res.status} ${told.slice(told.indexOf("<main>"))}`);
     };
     const [before, lines] = [await worker.faces.now(), await listFile()];
-    await refused(await list({ code: "nowhere", series: "s-nonesuch" }), 400, "沒有這個系列，或它不是島民證明提供的系列。");
+    await refused(await list({ code: "nowhere", series: "s-nonesuch" }), 400, "沒有這個系列，或它不是官方卡面的系列。");
     assert.deepEqual(await setApart("series", "code=&name="), [400, { result: "name" }]);
     assert.deepEqual(await setApart("series", "code=s-nonesuch&name=x"), [404, { result: "unknown" }]);
     assert.deepEqual(await setApart("series", "name=x"), [400, { result: "form" }]);
@@ -2070,9 +2070,9 @@ describe("the pages of faces", () => {
     assert.deepEqual(await worker.faces.now(), before);
   });
 
-  test("「島民證明提供」 takes no designer's face: the page says so and does not offer one, and one that is sent is refused", async () => {
+  test("「島民證明」 takes no designer's face: the page says so and does not offer one, and one that is sent is refused", async () => {
     assert.equal((await worker.faces.list({ code: "hers", name: "她的卡面", credit: "某某", creditUrl: "", ink: "light", shade: true, licence: "face-terms", designer: "ds-7k2q9fm4", series: null }, [CATEGORY], await darkPicture())).listed, true);
-    assert.equal(await worker.faces.makeCategory("official", "島民證明提供"), "done");
+    assert.equal(await worker.faces.makeCategory("official", "島民證明"), "done");
     const state = await arrangement();
     const draft = orders(state);
     draft.find(c => c.code === "official")!.faces.push("hers");

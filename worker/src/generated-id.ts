@@ -32,7 +32,7 @@ export function generated(prefix: string, random: Random): string {
 /**
  * Who made a face (#919), as the list and its public file say it
  * (`designer`): OFFICIAL for the faces that are this project's own, which
- * no designer made (the pages write 島民證明提供), or the designer number: the public
+ * no designer made (the pages write 島民證明), or the designer number: the public
  * number of a designer's account, which the designers' back end makes when
  * the account is made (`generatedDesigner`): `ds-` and 8 lowercase letters or
  * digits, picked at random. Not made from the account's email, and not a

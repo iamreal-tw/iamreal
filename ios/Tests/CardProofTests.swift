@@ -81,7 +81,7 @@ final class CardProofTests: XCTestCase {
             backend.origin.host ?? "": "iamreal.tw",
             "測試卡面甲": "海棠花玻璃・白",
             "測試卡面乙": "台灣藍鵲",
-            "測試設計師": "島民證明提供",
+            "測試設計師": "島民證明",
             "第一類": "海棠花玻璃",
             "第二類": "台灣的動物",
         ]

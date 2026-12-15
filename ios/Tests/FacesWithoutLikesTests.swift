@@ -14,8 +14,8 @@ final class FacesWithoutLikesTests: XCTestCase {
         let ofAnswer = likes ? #","likes":{"date":"2026-12-10","days":30}"# : ""
         return Data(#"""
         {"faces":[
-          {"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(thumb("a"))"\#(ofFace),"designer":"official","series":"s-x3p8d0qa"},
-          {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(thumb("c"))"\#(ofFace),"designer":"official","series":"s-x3p8d0qa"}
+          {"code":"black-bear","name":"台灣黑熊","credit":"島民證明","credit_url":null,"thumbnail":"\#(thumb("a"))"\#(ofFace),"designer":"official","series":"s-x3p8d0qa"},
+          {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明","credit_url":null,"thumbnail":"\#(thumb("c"))"\#(ofFace),"designer":"official","series":"s-x3p8d0qa"}
         ],
         "series":[{"code":"s-x3p8d0qa","name":"海棠花玻璃","designer":"official"}],
         "categories":[
@@ -30,7 +30,7 @@ final class FacesWithoutLikesTests: XCTestCase {
         let without = try XCTUnwrap(FaceList(Self.answer(likes: false)))
         XCTAssertEqual(without.faces.map(\.code), ["black-bear", "glass-white"])
         XCTAssertEqual(without.faces.first, FaceList.Face(
-            code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil,
+            code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditURL: nil,
             thumbnail: Self.thumb("a"), designer: "official"))
         XCTAssertEqual(without.categories.map(\.name), ["熱門", "台灣的動物"])
 

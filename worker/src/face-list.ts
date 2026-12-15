@@ -488,7 +488,7 @@ export const NEW_LISTINGS = { code: "new-listings", name: "新上架" } as const
 export const isServerCategory = (code: string): boolean => code === POPULAR.code || code === NEW_LISTINGS.code;
 
 /**
- * The code of the category of the faces this project provides ("島民證明提供";
+ * The code of the category of the faces this project provides (the official faces;
  * ADR-0043): the maintainer's as any other, its name too, but no designer's
  * face goes into it. A face listed before designers were written down (#919)
  * has none, and is this project's.

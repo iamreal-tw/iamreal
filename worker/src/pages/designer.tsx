@@ -8,7 +8,7 @@ import { facePicturePath } from "./proof-card.ts";
 import { fromReact } from "./react.ts";
 
 export async function designerPage({ threads, faces, series }: DesignerWorks): Promise<Document> {
-  const title = threads === null ? "島民證明提供" : `@${threads}`;
+  const title = threads === null ? "島民證明" : `@${threads}`;
   const first = faces[0]!; // A portfolio always has at least one listed face.
   const content = await fromReact(
     <div className="designer-works">

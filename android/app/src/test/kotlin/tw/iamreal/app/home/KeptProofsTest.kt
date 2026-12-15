@@ -270,7 +270,7 @@ class KeptProofsTest {
         keepAliceWithPermit()
         server.page = cards(card(date = "2026-12-01"))
         assertEquals(Refreshed.KEPT, proofs.refresh())
-        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "fedcba987654", png)
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明"), "fedcba987654", png)
         assertEquals(permit.text, KeptProofs(storage, server).permit(before)?.text)
     }
 
@@ -420,7 +420,7 @@ class KeptProofsTest {
         assertNull("but it is not the one put down on the home screen", proofs.imageNow)
         proofs.fillImage()
         assertArrayEquals(png, proofs.imageNow)
-        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "333333333333", null)
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明"), "333333333333", null)
         assertNull("nor the one with the face before", proofs.imageNow)
     }
 
@@ -487,7 +487,7 @@ class KeptProofsTest {
     @Test
     fun `a display stop from the face page overrides both earlier and later face choices`() {
         keepAlice()
-        val face = KeptFace("black-bear", "台灣黑熊", "島民證明提供")
+        val face = KeptFace("black-bear", "台灣黑熊", "島民證明")
         server.page = stopped("account_owner")
         server.duringPage = { proofs.chose("7K2Q9FM4XD", 128, face, "fedcba987654", png) }
         proofs.facePage("7K2Q9FM4XD", 128)
@@ -623,7 +623,7 @@ class KeptProofsTest {
     @Test
     fun `a face chosen for the card kept, its face, the version and the image are the chosen one's, asked of no one`() {
         keepAlice()
-        val bear = KeptFace("black-bear", "台灣黑熊", "島民證明提供")
+        val bear = KeptFace("black-bear", "台灣黑熊", "島民證明")
         proofs.chose("7K2Q9FM4XD", 128, bear, "bbbbbbbbbbbb", png)
         assertEquals(bear, proofs.kept?.face)
         assertEquals("bbbbbbbbbbbb", proofs.kept?.cardImageVersion)
@@ -637,7 +637,7 @@ class KeptProofsTest {
     fun `a face chosen without its preview, the image of the new version is asked for`() {
         keepAlice()
         server.image = png
-        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", null)
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明"), "bbbbbbbbbbbb", null)
         assertTrue("the version is there before anything is asked", server.asked.isEmpty())
         assertEquals("bbbbbbbbbbbb", proofs.kept?.cardImageVersion)
         proofs.fillImage()
@@ -649,8 +649,8 @@ class KeptProofsTest {
     fun `a face chosen for another card changes nothing kept`() {
         keepAlice()
         val before = proofs.kept
-        proofs.chose("7K2Q9FM4XD", 7, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", png)
-        proofs.chose("AAAAAAAAAA", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", png)
+        proofs.chose("7K2Q9FM4XD", 7, KeptFace("black-bear", "台灣黑熊", "島民證明"), "bbbbbbbbbbbb", png)
+        proofs.chose("AAAAAAAAAA", 128, KeptFace("black-bear", "台灣黑熊", "島民證明"), "bbbbbbbbbbbb", png)
         assertEquals(before, proofs.kept)
         assertNull(storage.image)
     }

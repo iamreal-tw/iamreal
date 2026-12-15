@@ -21,12 +21,12 @@ class FacesViewTest {
     private val card = Copy(File(File(System.getProperty("iamreal.copy")), "card-proof.json").readText())
     private val list = FaceList.read(
         ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"@alice","credit_url":"https://www.threads.com/@alice","designer":"ds-7k2q9fm4","thumbnail":"/face-img/b.png","designer_sees_use":true},""" +
-            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"designer":"official","thumbnail":"/face-img/m.png"},""" +
-            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/g.png","designer_sees_use":false}],""" +
+            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明","credit_url":null,"designer":"official","thumbnail":"/face-img/m.png"},""" +
+            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明","credit_url":null,"thumbnail":"/face-img/g.png","designer_sees_use":false}],""" +
             """"categories":[{"code":"glass","name":"海棠花玻璃","faces":["glass-white"]},{"code":"animals","name":"台灣的動物","faces":["black-bear","blue-magpie"]}],""" +
             """"row":["glass-white","black-bear"]}""").toByteArray(),
     )
-    private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明提供")
+    private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明")
     private val now = 1_000_000L
 
     private fun state(picked: String? = null, permit: Boolean = true, limit: Int? = null, failed: Failed? = null, listed: Boolean = true, face: KeptFace? = glass) =
@@ -56,7 +56,7 @@ class FacesViewTest {
         assertNull("the record is sent: no way back", v.back)
         assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
         assertEquals("the card's face is the one marked", "glass-white", v.marked)
-        assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
+        assertEquals("海棠花玻璃・白　島民證明", v.credit)
         assertEquals("/designers/official", v.designerPath)
         assertNull(v.stops)
         assertNull(v.unavailable)
@@ -116,7 +116,7 @@ class FacesViewTest {
     fun `the page of faces, its categories in the server's order, the first one open`() {
         val v = facesPageView(card, state(), now, pauseReason = null)
         assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
-        assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
+        assertEquals("海棠花玻璃・白　島民證明", v.credit)
     }
 
     @Test
