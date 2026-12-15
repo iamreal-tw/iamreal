@@ -716,7 +716,7 @@ struct ScreenView: View {
                     .font(Theme.body(Theme.sizeBody))
                     .padding(.horizontal, 16)
                     .frame(height: Theme.buttonHeight.value)
-                    .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+                    .fieldFrame()
                     .accessibilityLabel(label)
                     .disabled(!open)
                     .opacity(open ? 1 : 0.5)
@@ -856,12 +856,9 @@ struct ScreenView: View {
                 Image(systemName: "play.fill").font(.system(size: 14)).accessibilityHidden(true)
                 configuration.label.font(Theme.body(Theme.sizeBody, Theme.weightHeading))
             }
-            .foregroundColor(Theme.ink.color)
             .padding(.horizontal, 24)
             .frame(minHeight: Theme.buttonHeight.value)
-            .background((configuration.isPressed ? Theme.soft : Theme.bg).color)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1.5))
+            .modifier(ButtonLook(main: false, pressed: configuration.isPressed))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.soft.color.opacity(0.8))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
@@ -870,7 +867,7 @@ struct ScreenView: View {
     }
 
     /// A button (design/DESIGN.md, the components): the main one red with
-    /// white words, the others framed in ink. As wide as it is given: the
+    /// white words, the others framed in grey (ButtonLook). As wide as it is given: the
     /// screen, or half of it beside another (ButtonRow).
     private func button(_ button: Button, main: Bool) -> some View {
         SwiftUI.Button { perform(button.action) } label: {
@@ -897,15 +894,6 @@ struct ScreenView: View {
         }
         .buttonStyle(Framed(main: false))
         .accessibilityLabel(button.label)
-    }
-
-    /// A button drawn as ButtonLook, darker while pressed.
-    private struct Framed: ButtonStyle {
-        let main: Bool
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.modifier(ButtonLook(main: main, pressed: configuration.isPressed))
-        }
     }
 
     /// One item of a progress list: done in ink with a tick, in progress
@@ -963,16 +951,15 @@ struct ScreenView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: Theme.buttonHeight.value)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+                .fieldFrame()
                 if let preview = row.preview {
                     SwiftUI.Button { perform(preview.action) } label: {
                         Text(preview.label)
                             .font(Theme.body(Theme.sizeKicker, Theme.weightHeading))
-                            .foregroundColor(Theme.ink.color)
                             .padding(.horizontal, 14)
                             .frame(height: Theme.buttonHeight.value)
-                            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1.5))
                     }
+                    .buttonStyle(Framed(main: false))
                 }
             }
             ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in small(line) }
@@ -1012,7 +999,8 @@ struct StopBox: View {
 
 /// What a button looks like (design/DESIGN.md, the components: buttons):
 /// the main one red with white words, darker while pressed; the others
-/// white, framed in ink. The buttons of a step are drawn with it, and so
+/// white in a 1pt frame of the fields' grey (--mute), the soft grey while
+/// pressed. The buttons of a step are drawn with it, and so
 /// are the two in the first frame of the demonstration of hanging the link
 /// (HangDemoView), which look like the step's own.
 struct ButtonLook: ViewModifier {
@@ -1026,12 +1014,31 @@ struct ButtonLook: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let fill = main ? (pressed ? Theme.youHover : Theme.you) : Theme.bg
+        let fill = main ? (pressed ? Theme.youHover : Theme.you) : (pressed ? Theme.soft : Theme.bg)
+        let shape = RoundedRectangle(cornerRadius: Theme.radius.value)
+        // The frame inside the edge (strokeBorder), so that the clip does not halve it.
         return content
             .foregroundColor(main ? Theme.bg.color : Theme.ink.color)
             .background(fill.color)
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(main ? fill.color : Theme.ink.color, lineWidth: 1.5))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
+            .overlay(shape.strokeBorder(main ? fill.color : Theme.mute.color, lineWidth: 1))
+            .clipShape(shape)
+    }
+}
+
+/// A button drawn as ButtonLook, darker while pressed.
+struct Framed: ButtonStyle {
+    let main: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(ButtonLook(main: main, pressed: configuration.isPressed))
+    }
+}
+
+extension View {
+    /// A text field's frame (design/DESIGN.md, 無障礙): 1pt of --mute
+    /// inside the edge, the grey of a second button's (ButtonLook).
+    func fieldFrame() -> some View {
+        overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
     }
 }
 

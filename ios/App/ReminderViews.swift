@@ -93,14 +93,11 @@ enum Parts {
         SwiftUI.Button(action: action) {
             Text(text)
                 .font(Theme.body(Theme.sizeBody, Theme.weightHeading))
-                .foregroundColor(main ? Theme.bg.color : Theme.ink.color)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight.value)
-                .background(main ? Theme.you.color : Theme.bg.color)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(main ? Theme.you.color : Theme.ink.color, lineWidth: 1.5))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
         }
+        .buttonStyle(Framed(main: main))
     }
 }
 
