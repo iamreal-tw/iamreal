@@ -294,9 +294,15 @@ export function testSiteFaqAnswer(answer: readonly string[], limit: number): str
   assert.equal(lines.length, 1);
   assert.equal(lines[0]!.split(" 20 ").length, 2, "test-site.md's example has the number 20 once");
   const production = lines[0]!.replace(" 20 ", " 3 ");
-  // test-site.md's answer starts as faq.md's does after its first line, the count of the things.
-  const support = block("test-site.md", "我想支持島民證明，可以做什麼？");
-  if (answer.length > 1 && answer.length < support.length && answer.slice(1).every((l, i) => l === support[i + 1])) return support;
+  const question = "我想支持島民證明，可以做什麼？";
+  const written = faqQuestions().find((q) => q.question === question)?.answer;
+  assert.ok(written !== undefined, `faq.md has ${question}`);
+  if (answer.join("\n") === written.join("\n")) {
+    const support = block("test-site.md", question);
+    // After its first line, the count of the things, test-site.md's answer starts as faq.md's does.
+    assert.deepEqual(support.slice(1, written.length), written.slice(1), "test-site.md's first things are faq.md's");
+    return support;
+  }
   return answer.map((l) => (l === production ? lines[0]!.replace(" 20 ", ` ${limit} `) : l));
 }
 

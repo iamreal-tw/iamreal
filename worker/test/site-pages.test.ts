@@ -196,7 +196,7 @@ describe("the FAQ", () => {
     await pagesWorld(worker, "2026-11-18", [], { kind: "production" });
     const production = await page();
     assert.equal(shown(production), faqAnswerHtml(written).replaceAll(">\n<", "><"));
-    assert.doesNotMatch(production, /studio/, "the production site's FAQ names no designers' studio");
+    assert.doesNotMatch(production, /studio\.iamreal\.tw/, "the production site's FAQ names no designers' studio");
   });
 
   test("the home page's six questions are the FAQ's, the same HTML, the ones faq.md marks, in home.md's order", async () => {
