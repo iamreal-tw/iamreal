@@ -1,9 +1,8 @@
 // Adds one line to a public file of the data bucket that is only ever added
 // to: the file of when taking card proofs was stopped (card-proofs-switch.ts)
-// and the list file of faces (faces.ts; once, before launch, the test site's
-// list file was written over with a new credit: credit-rename.ts, #1778).
-// Whoever calls writes the line first and changes what it keeps only once
-// the line is written, so nothing changes without its line.
+// and the list file of faces (faces.ts). Whoever calls writes the line
+// first and changes what it keeps only once the line is written, so nothing
+// changes without its line.
 //
 // - The file is written only over the object that was read, with the old
 //   lines as they were (`onlyIf`), or only if there is still none.
