@@ -1195,6 +1195,7 @@ export default {
    *   reached this code since it was last asked, the doors aside: what
    *   Static Assets answers by itself is not among them.
    * - `GET /__test/proof-log/card-page-reads` takes the number of `pageCards` calls since the last count.
+   * - `POST /__test/log-mark` writes its body to the log as one line.
    *
    * Anything else is the Worker's.
    */
@@ -1207,6 +1208,10 @@ export default {
     const route = `${request.method} ${pathname}`;
     if (route === "GET /__test/seen") return json(seen.splice(0));
     if (!pathname.startsWith("/__test/")) seen.push(route);
+    if (route === "POST /__test/log-mark") {
+      console.log(await request.text());
+      return done();
+    }
     if (route === "PUT /__test/clock") {
       const ms = Number(await request.text());
       if (!Number.isSafeInteger(ms)) return new Response(null, { status: 400 });

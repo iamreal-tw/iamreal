@@ -502,7 +502,8 @@ jobs:
   # What the ios job of checks-ios.yml builds of device-core/, the same steps
   # with the same Xcode (#838): the library for the simulator, the one of the
   # tests and the one for an iPhone. The app is not built: nothing of Xcode's
-  # is cached.
+  # is cached. The GMP source archive is saved once build-gmp.sh has checked
+  # its SHA-256 (#1752).
   cache-ios:
     runs-on: xcode-27
     timeout-minutes: 45
@@ -536,18 +537,32 @@ jobs:
         env:
           RESTORE: ${{ toJSON(steps.ios-target) }}
           KEY: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gmp-source
+        with:
+          path: ${{ runner.temp }}/gmp-source
+          key: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gmp-source
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gmp-source) }}
+          KEY: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Add the iPhone's target to the Rust of rust-toolchain.toml
         working-directory: device-core
         run: rustup target add aarch64-apple-ios
       - name: Build device-core/ for the iPhone
         working-directory: ios
         run: ./build-core.sh device
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Clean workspace crates from the Rust target cache
         working-directory: device-core
         run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 --target aarch64-apple-ios --target aarch64-apple-ios-sim && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 --target-dir target/test-issuers --target aarch64-apple-ios-sim
