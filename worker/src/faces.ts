@@ -15,8 +15,9 @@
 //   unlisted, is never another face's; a face listed with no code gets one
 //   the server makes.
 // - A listed face is never changed: no method here writes its picture, name
-//   or credit again. To change one, a maintainer lists a new face and
-//   stops offering or bans the old one.
+//   or credit again (but once, before launch, the old credit of the test
+//   site's official faces: credit-rename.ts, #1778). To change one, a
+//   maintainer lists a new face and stops offering or bans the old one.
 // - A picture's key is its SHA-256 (`faceKey`). The original keeps its
 //   exact bytes. Its page copy keeps the same pixels across PNG encoders.
 //   From the last ban of a face with that picture to the next listing, the
@@ -50,7 +51,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { NEW_CREDIT, OLD_CREDIT, renamedCredits } from "./credit-rename.ts";
+import { type FaceFile, NEW_CREDIT, OLD_CREDIT, renameInFile } from "./credit-rename.ts";
 import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL } from "./generated-id.ts";
@@ -246,33 +247,42 @@ export class Faces extends DurableObject<Env> {
     for (const table of TABLES) ctx.storage.sql.exec(table);
     this.addColumns();
     // After the constructor, so that a subclass's own fields are there when it reads `bucket` (test-build/index.ts).
+    // At most a read, a write and a read again, each in BUCKET_MS (append-line.ts): within the gate's limit; past it the
+    // object starts again and tries again.
     void ctx.blockConcurrencyWhile(() => Promise.resolve().then(() => this.#renameOldCredit()));
   }
 
   /**
-   * Once (credit-rename.ts, #1778): the public file's lines first, written only
-   * over the file that was read, and the rows only once the file has the new
-   * credit. Nothing changes when the file cannot be read, written or
-   * checked; the next start tries again.
+   * Once (credit-rename.ts, #1778): the public file's lines first, and the
+   * rows only once the file has the new credit. Every row must be in the file
+   * as it is, but for that credit; otherwise nothing changes. Nothing changes
+   * either when the file cannot be read or written; the next start tries again.
    */
   async #renameOldCredit(): Promise<void> {
     const rows = this.#sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM faces WHERE credit = ?", OLD_CREDIT).one().n;
     if (rows === 0) return;
+    const renamed = (f: Face): Face => (f.credit === OLD_CREDIT ? { ...f, credit: NEW_CREDIT } : f);
+    const matchesRows = (text: string): void => {
+      const inFile = new Map(facesOfLines(text, false).map((f) => [f.code, f]));
+      for (const row of this.#sql.exec<FaceRow>("SELECT * FROM faces").toArray().map(faceOfRow)) {
+        const face = inFile.get(row.code);
+        if (face === undefined || !sameFace(renamed(row), face)) throw new Error(`credit-rename: ${row.code} is not in the file as its row is`);
+      }
+    };
+    const file: FaceFile = {
+      get: async (key) => {
+        const found = await inTime(this.bucket.get(key));
+        return found === null ? null : { etag: found.etag, text: () => inTime(found.text()) };
+      },
+      put: (key, value, options) => inTime(this.bucket.put(key, value, options)),
+    };
     try {
-      const file = await inTime(this.bucket.get(FACES_KEY));
-      if (file === null) return;
-      const renamed = renamedCredits(await inTime(file.text()));
-      if (renamed !== null) {
-        const credit = (f: Face): Face => (f.credit === OLD_CREDIT ? { ...f, credit: NEW_CREDIT } : f);
-        for (const face of facesOfLines(renamed.text, false)) {
-          const row = this.#face(face.code);
-          if (row !== null && !sameFace(credit(row), face)) throw new Error(`credit-rename: ${face.code} differs from its row`);
-        }
-        const written = await inTime(this.bucket.put(FACES_KEY, renamed.text, { httpMetadata: { cacheControl: FACES_CACHE, contentType: FACES_TYPE }, onlyIf: { etagMatches: file.etag } }));
-        if (written === null) throw new Error("credit-rename: the file changed in between");
+      if (!(await renameInFile(file, matchesRows))) {
+        console.error(JSON.stringify({ event: "faces_credit_not_rewritten", error: "the file was not written" }));
+        return;
       }
       this.#sql.exec("UPDATE faces SET credit = ? WHERE credit = ?", NEW_CREDIT, OLD_CREDIT);
-      console.log(JSON.stringify({ event: "faces_credit_rewritten", lines: renamed?.lines ?? 0, rows }));
+      console.log(JSON.stringify({ event: "faces_credit_rewritten", rows }));
     } catch (e) {
       console.error(JSON.stringify({ event: "faces_credit_not_rewritten", error: e instanceof Error ? e.message : "unknown" }));
     }

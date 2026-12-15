@@ -3,7 +3,7 @@
 // file first, and only the credit of each line changes.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { NEW_CREDIT, OLD_CREDIT, renamedCredits } from "../src/credit-rename.ts";
+import { type FaceFile, NEW_CREDIT, OLD_CREDIT, renameInFile, renamedCredits } from "../src/credit-rename.ts";
 import { FACES_CACHE, FACES_KEY, FACES_TYPE, facesOfLines } from "../src/face-list.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -30,10 +30,47 @@ test("only the credit of a list line with the old credit changes", () => {
   const other = { ...list, code: "lily", credit: "某某" };
   const text = [list, { time: "2026-12-03T00:00:00Z", action: "unlist", code: "bear" }, other].map((l) => JSON.stringify(l)).join("\n") + "\n";
   const renamed = renamedCredits(text)!;
-  assert.equal(renamed.lines, 1);
-  assert.equal(renamed.text, text.replace(`"credit":"${OLD_CREDIT}"`, `"credit":"${NEW_CREDIT}"`));
-  assert.equal(JSON.parse(renamed.text.split("\n")[0]!).name, OLD_CREDIT, "a name that happens to be the old credit stays");
-  assert.equal(renamedCredits(renamed.text), null);
+  assert.equal(renamed, text.replace(`"credit":"${OLD_CREDIT}"`, `"credit":"${NEW_CREDIT}"`));
+  assert.equal(JSON.parse(renamed.split("\n")[0]!).name, OLD_CREDIT, "a name that happens to be the old credit stays");
+  assert.equal(renamedCredits(renamed), null);
+});
+
+/** A bucket holding the one file, whose `put` does what `how` says. */
+function bucket(text: string, how: "writes" | "raced" | "lands, no answer" | "fails") {
+  const file = { text, etag: "e1", puts: 0 };
+  const store: FaceFile = {
+    get: async () => ({ etag: file.etag, text: async () => file.text }),
+    put: async (_key, value, options) => {
+      file.puts++;
+      if (how === "raced" || options.onlyIf.etagMatches !== file.etag) return null;
+      if (how === "fails") throw new Error("the test makes this write fail");
+      [file.text, file.etag] = [value, "e2"];
+      if (how === "lands, no answer") throw new Error("the write is done but its answer is lost");
+      return {};
+    },
+  };
+  return { store, file };
+}
+const OLD_LINE = `{"time":"2026-12-02T03:04:05Z","action":"list","code":"bear","name":"熊","credit":"${OLD_CREDIT}","credit_url":""}\n`;
+const NEW_LINE = OLD_LINE.replace(OLD_CREDIT, NEW_CREDIT);
+
+test("the file is written only over the one that was read, and a write whose answer is lost is read again", async () => {
+  const pass = () => {};
+  for (const [how, has, text] of [["writes", true, NEW_LINE], ["lands, no answer", true, NEW_LINE], ["raced", false, OLD_LINE], ["fails", false, OLD_LINE]] as const) {
+    const { store, file } = bucket(OLD_LINE, how);
+    assert.equal(await renameInFile(store, pass), has, how);
+    assert.equal(file.text, text, how);
+  }
+  // A file that has the new credit already is not written again; the rows may follow it.
+  const done = bucket(NEW_LINE, "writes");
+  assert.equal(await renameInFile(done.store, pass), true);
+  assert.equal(done.file.puts, 0);
+  // A check that fails writes nothing, whichever the file is.
+  for (const text of [OLD_LINE, NEW_LINE]) {
+    const { store, file } = bucket(text, "writes");
+    await assert.rejects(renameInFile(store, () => { throw new Error("a row differs"); }), /a row differs/);
+    assert.deepEqual([file.text, file.puts], [text, 0]);
+  }
 });
 
 test("on start, the object rewrites the file and then its rows; a face listed again afterwards keeps the file readable", async () => {
