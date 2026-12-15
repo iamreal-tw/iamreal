@@ -106,7 +106,8 @@ jobs:
 
   deploy:
     needs: build
-    # Before approving the first production Container deploy, complete #1352.
+    # Before approving the first production Container deploy, the test token on the maintainer's
+    # computer must not have Containers Edit (ADR-0029, #1352).
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 15

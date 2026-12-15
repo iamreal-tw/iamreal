@@ -97,7 +97,7 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 #### 部署正式網站
 
-在 GitHub 的 `production` environment 設定維護者核准，只允許 `v*` 的標籤部署。把正式 Worker 的權杖放在該 environment 的 `CLOUDFLARE_API_TOKEN`，並確認它能上傳正式 Worker 與推送 Container 映像。前一節的一組 R2 憑證只限 `iamreal-keys`。第一次核准正式 Container 部署前，按 #1352 收回兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
+在 GitHub 的 `production` environment 設定維護者核准，只允許 `v*` 的標籤部署。把正式 Worker 的權杖放在該 environment 的 `CLOUDFLARE_API_TOKEN`，並確認它能上傳正式 Worker 與推送 Container 映像。前一節的一組 R2 憑證只限 `iamreal-keys`。第一次核准正式 Container 部署前，維護者電腦上的測試權杖 `iamreal-test-local` 不帶共用帳號的 `Containers Edit`；GitHub 上的 `iamreal-test-ci` 在過渡期保留（ADR-0029「金鑰分層」、#1352）。
 
 1. 維護者推送指向 S 的日期版號標籤（`vYYYY.MM.DD` 或 `vYYYY.MM.DD.N`）。`tested` 工作在建置前到 `main` 上成功的[配對部署](#兩站的部署紀錄)找名稱為 `Pair <S> …` 且成功的工作，只查 S 的提交時間起 7 天內建立的執行（退回舊標籤時也找得到），找不到就停下。其餘由維護者逐項核對：S 的完整驗證仍有效，且沒有待查的故障。任一項過期、缺漏、矛盾或查不到就停下，由維護者安排補驗 S，必要時重新部署並核對兩站。正式上傳工作使用 `production` environment，須由維護者核准。要重跑時選 **Re-run all jobs**：成品名稱帶執行次數，只重跑失敗的工作會找不到 `build` 的成品。
 2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
