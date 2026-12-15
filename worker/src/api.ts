@@ -53,6 +53,7 @@ import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submi
 import type { ContainerVerifier } from "./verify.ts";
 import { submitBand } from "./verifier-stats-data.ts";
 import { verifierStatsOf } from "./verifier-stats.ts";
+import { NEEDS_EARLY_ACCESS, earlyAccessAllows, earlyAccessOn } from "./early-access.ts";
 
 /** The default request body limit in bytes. A longer body is `malformed`. */
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -409,7 +410,8 @@ async function postCardState(request: Request, env: Env): Promise<Reply> {
 /**
  * `GET /api/v1/config`: whether card proofs are paused and why, when known,
  * the CRL age bound, the platform table of this proof log, in ascending
- * order of platform ID, and the minimum app version (src/min-app.ts). The Worker answers without asking the
+ * order of platform ID, the minimum app version (src/min-app.ts), and whether a card proof needs an early-access
+ * code (src/early-access.ts). The Worker answers without asking the
  * proof log's object.
  */
 async function getConfig(_request: Request, env: Env): Promise<Reply> {
@@ -421,6 +423,7 @@ async function getConfig(_request: Request, env: Env): Promise<Reply> {
     crl_max_age_days: CRL_MAX_AGE_DAYS,
     platforms: platforms.map((p) => ({ platform: p.platform, display_name: p.displayName, username_format: p.format.text })),
     min_app: { android: { build: minApp.android.build, from: minApp.android.from }, ios: { build: minApp.ios.build, from: minApp.ios.from } },
+    early_access: earlyAccessOn(env),
   });
 }
 
@@ -838,6 +841,10 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
   // Before anything of the request is read and before the proof log's object is asked: a request over its
   // class's limit costs nothing more, counts towards no challenge, and leaves nothing in the connection log.
   else if (!(await withinLimit(env, endpoint.rate, request))) reply = { ...fail(429, "rate_limited"), retryAfter: RETRY_AFTER_SECONDS };
+  // While the early-access switch is on (early-access.ts), a card proof's challenge and submission without one of its codes go no
+  // further: nothing of them is read, no object is asked, and nothing is written to the connection log. After the per-IP limit,
+  // so that guessing a code is limited too.
+  else if (NEEDS_EARLY_ACCESS.has(pathname) && !(await earlyAccessAllows(env, request))) reply = fail(403, "early_access");
   // The site-wide limit counts the one `config` a client asks for when a card proof starts, and no other request
   // (rate-limit.ts, withinStarts; ADR-0026). Over it, the cardholder is told before a card is read.
   else if (pathname === "/api/v1/config" && new URL(request.url).searchParams.has("start") && !(await withinStarts(env))) reply = { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };

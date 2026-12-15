@@ -43,7 +43,7 @@ const DATA_TYPES: Readonly<Record<string, string>> = { jsonl: "application/jsonl
 const TIMED_PATHS = new Set([
   "/api/v1/config", "/api/v1/counts", "/api/v1/challenges", "/api/v1/records", "/api/v1/card-state", "/api/v1/card-page",
   "/api/v1/card-image", "/api/v1/card-face", "/api/v1/account-display", "/api/v1/faces", "/api/v1/face-preview", "/api/v1/feedback",
-  "/__app-test/crl", "/__app-test/check-threads", "/__app-test/redact-threads", "/__app-test/clock", "/__app-test/paused",
+  "/__app-test/crl", "/__app-test/check-threads", "/__app-test/redact-threads", "/__app-test/clock", "/__app-test/paused", "/__app-test/early-access",
 ]);
 
 export interface WorkerSite {
