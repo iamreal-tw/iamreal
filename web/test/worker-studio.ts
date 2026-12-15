@@ -935,7 +935,6 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
 async function editorLayout(ctx: Workspace) {
   const { page, width, here, sideways, visible, baseline, both, tabTo } = ctx;
   /** Every picture of the page is there, and how wide each is. */
-  const pictures = (): Promise<number[]> => page.eval<number[]>('[...document.images].filter((i) => i.hasAttribute("src")).map((i) => (i.complete ? i.naturalWidth : 0))');
   for (const w of [1024, 1440, 1920]) {
     await width(w);
     await page.waitFor<boolean>(`(() => {
@@ -976,7 +975,11 @@ async function editorLayout(ctx: Workspace) {
   check(await visible(".phone-only") && await visible("[data-back]") && !await visible("input[type=file], .work-preview, .work-settings, #work-submit, #work-save-status"), "phone: the return link and desktop notice are visible, with no upload or editor");
   await width(DESKTOP);
   await loads(page, () => page.click("[data-back]"));
-  check((await page.text("main")).includes("還沒上架的作品：1 件，最多 10 件。") && JSON.stringify(await pictures()) === "[360]", "the designer's page lists the work", await page.text("main"));
+  await page.waitFor('document.querySelector(".works img")?.naturalWidth > 0', "the work's artwork loads in the portfolio");
+  const quota = block("studio.md", "設計師的作品")[2]!.replace("2 件", "1 件");
+  check((await page.text("main")).includes(quota)
+    && await page.eval('document.querySelectorAll(".works > li").length === 1')
+    && (await page.text(".works .card-account")) === ALICE.threads, "the designer's page lists the work as a complete card", await page.text("main"));
   check(/\/#work-[0-9a-f]{32}$/.test(await here()), "return targets the newly uploaded work");
   await both("works");
   await baseline("works", { focus: ".works a" });
