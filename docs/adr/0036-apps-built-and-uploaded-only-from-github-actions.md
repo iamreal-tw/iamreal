@@ -19,7 +19,7 @@ Android 和 iOS 各有正式 app、測試 app，以及不上傳商店的開發�
 
 ## 測試網站的最低版本
 
-最低版本只分 Android 和 iOS（ADR-0035）。同一平台上，測試 app 和開發用 build 的 build 號碼一律比正式 app 上線前的每一個 build 大。上線那天把測試網站的最低版本調到這些正式 app 舊 build 之上，還連著測試網站的正式 app 在要 PIN 之前停下來，測試 app 和開發用 build 照樣能過卡。上線後，測試網站的最低版本只管後兩種。
+最低版本只分 Android 和 iOS（ADR-0035）。同一平台上，測試 app 和開發用 build 的 build 號碼一律比正式 app 上線前的每一個 build 大。商店放行連正式網站的正式 app 那天，把測試網站的最低版本調到這些正式 app 舊 build 之上，還連著測試網站的正式 app 在要 PIN 之前停下來，測試 app 和開發用 build 照樣能過卡。上線後，測試網站的最低版本只管後兩種。
 
 ## 版本號和標籤
 
@@ -86,6 +86,6 @@ Android 和 iOS 各有正式 app、測試 app，以及不上傳商店的開發�
 ## Consequences
 
 - 多一個永久佔用的識別碼、多一份商店資料。上線後，正式 app 在商店測試軌道上的 build 是下一版正式版，過卡會寫進正式的證明紀錄；在測試網站上測用測試 app。
-- 上線當天，同一個 PR 切換正式 app 的網站和 app 網域、拿掉「測試網站」標示，並從測試網站的 app 網域宣告拿掉正式 app；同時調高測試網站的最低版本。測試者用同一個識別碼照一般更新收到正式版。舊 build 可能還會被系統打開，但一樣會在要 PIN 之前停下來。見 [Android](../../android/docs/app-domain.md)、[iOS](../../ios/docs/app-domain.md)和[網站](../../worker/docs/app-domain.md#上線那天)的切換步驟。
+- 上線當天，同一個 PR 切換正式 app 的網站和 app 網域、拿掉「測試網站」標示，並從測試網站的 app 網域宣告拿掉正式 app。測試網站的最低版本不在這個 PR 調，等商店放行連正式網站的正式 app 那天另調：新版通過審查之前調高，測試者沒有新版可以裝。測試者用同一個識別碼照一般更新收到正式版。調高之後，舊 build 可能還會被系統打開，但會在要 PIN 之前停下來。見 [Android](../../android/docs/app-domain.md)、[iOS](../../ios/docs/app-domain.md)和[網站](../../worker/docs/app-domain.md#上線那天)的切換步驟。
 - 每次發正式版之前，同一平台要先用該提交上傳一次測試 app。iOS 兩個 app 的上傳權限沒有隔離，API 金鑰外流時兩個 app 都可能收到上傳的 build，送審仍由維護者手動做。
 - Google Play 下架 app 時，維護者簽不出手機會接受的更新。這個服務不會改成請大家自行安裝；Google 產生簽章金鑰的選擇在第一個版本發到開放測試或正式版之後就不能改。
