@@ -26,7 +26,8 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await page.type("#code", await mailedCode(studio, ALICE.email));
   await loads(page, () => page.click('form[action="/login/code"] button'));
   const [cookie] = await ctx.sessionCookies();
-  const upload = await uploadFile(studio, ORIGIN + "/works", await lightPicture(), {
+  const light = await lightPicture();
+  const upload = await uploadFile(studio, ORIGIN + "/works", light, {
     Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", Cookie: cookie!.name + "=" + cookie!.value,
   });
   assert.equal(upload.status, 303);
@@ -203,14 +204,18 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
 
   // An unanswered request might have committed. The old result must stay
   // hidden and the designer must be able to retry without submitting it.
-  await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage: "Request" }] });
-  const { requestId: unanswered } = await page.during("Fetch.requestPaused", () => page.click("#picture-form button"));
-  await page.send("Fetch.failRequest", { requestId: unanswered, errorReason: "Failed" });
-  await page.send("Fetch.disable");
-  await page.waitFor(`document.querySelector("#work-checking").textContent === ${JSON.stringify(block("studio.md", "對比的摘要")[2])}`, "unconfirmed replacement");
-  assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
-  assert.ok(!await ctx.visible("#work-contrast summary"));
-  assert.equal(await page.eval('getComputedStyle(document.querySelector(".appearance-result")).visibility'), "hidden");
+  async function replaceWithoutReply(requestStage: "Request" | "Response") {
+    await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage }] });
+    const paused = await page.during("Fetch.requestPaused", () => page.click("#picture-form button"));
+    if (requestStage === "Response") assert.equal(paused.responseStatusCode, 200);
+    await page.send("Fetch.failRequest", { requestId: paused.requestId, errorReason: "Failed" });
+    await page.send("Fetch.disable");
+    await page.waitFor(`document.querySelector("#work-checking").textContent === ${JSON.stringify(block("studio.md", "對比的摘要")[2])}`, "unconfirmed replacement");
+    assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
+    assert.ok(!await ctx.visible("#work-contrast summary"));
+    assert.equal(await page.eval('getComputedStyle(document.querySelector(".appearance-result")).visibility'), "hidden");
+  }
+  await replaceWithoutReply("Request");
   await page.click("#picture-form button");
   await waitForWorkSave(page, previous, "replacement measurements");
   await page.click("#work-contrast summary");
@@ -239,6 +244,19 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await page.goto(url);
   await waitForWorkEditor(page);
   assert.equal(await chosen(), "deep", "a failing appearance can be saved and reopened");
+  const lightFile = join(ctx.out, "light.png");
+  writeFileSync(lightFile, light);
+  const reopened = await page.send("DOM.getDocument");
+  const input = await page.send("DOM.querySelector", { nodeId: reopened.root.nodeId, selector: "#replacement-picture" });
+  await page.send("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [lightFile] });
+  const beforeLostReply = await workRevision(page);
+  await replaceWithoutReply("Response");
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  assert.equal(await workRevision(page), beforeLostReply + 1, "reload recovers the replacement that committed");
+  assert.equal(await chosen(), "deep");
+  assert.deepEqual(await choices(), initialResults);
+  assert.ok(await page.eval('!document.querySelector("#work-submit button").disabled'));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await runContrast();
