@@ -99,10 +99,6 @@ pnpm typecheck   # 型別檢查
 
 說明停止收過卡的兩個開關，以及停止和恢復的步驟。見 [`docs/pause-and-resume.md`](docs/pause-and-resume.md)。
 
-## 早期使用的邀請碼
-
-說明正式開放之前，只讓拿到邀請碼的人過卡的開關：怎麼打開、換碼、關掉。見 [`docs/early-access.md`](docs/early-access.md)。
-
 ## 卡面的清單
 
 記錄卡面的清單為什麼這樣存、授權、量測的結果、簽許可的密鑰怎麼設，以及維護者怎麼上架。見 [`docs/face-list.md`](docs/face-list.md)。
@@ -142,3 +138,7 @@ pnpm typecheck   # 型別檢查
 ## 副本的 AWS
 
 列出副本（ADR-0033）在 AWS 上建了什麼、怎麼照著重建和核對，以及抄副本的工作流程要照的。見 [`docs/offsite-copy.md`](docs/offsite-copy.md)。
+
+## 早期使用的邀請碼
+
+說明正式開放之前，只讓拿到邀請碼的人過卡的開關：怎麼打開、換碼、關掉。見 [`docs/early-access.md`](docs/early-access.md)。

@@ -32,6 +32,13 @@ await tryStep("early access: step 1 asks for the code before a card is read; a r
     check(componentCount() === reads, "step 1, early access: nothing asked of the component");
     await screenshot("early-access-1-before");
 
+    // Text that cannot be a code (not ASCII once full-width letters are made ASCII): refused on step 1, nothing sent.
+    await page.type("#early-access-code", "邀請");
+    await page.clickButton(C.common.next);
+    await page.waitFor(`document.querySelector('[data-early-access-refused]') !== null`, "a code that is not ASCII is refused on step 1", 15_000);
+    check((await page.eval<string>(`document.querySelector('[data-step]')?.dataset.step`)) === "before" && componentCount() === reads, "not ASCII: still step 1, nothing asked of the component");
+    await page.eval(`document.querySelector('#early-access-code').value = ""`);
+
     // A code the server does not take: the card's certificate is read, the challenge is refused before the PIN, and step 1 asks again.
     await page.type("#early-access-code", "not-a-code");
     check((await nextDisabled()) === false, "step 1, early access: 下一步 once a code is typed");
@@ -44,8 +51,8 @@ await tryStep("early access: step 1 asks for the code before a card is read; a r
     check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), "refused: no PIN field");
     await screenshot("early-access-1-refused");
 
-    // A listed code, typed with a space around it: the card is read through to the PIN.
-    await page.type("#early-access-code", ` ${CODE} `);
+    // A listed code, typed with a space around it and its first letters full-width: the card is read through to the PIN.
+    await page.type("#early-access-code", ` ７Ｋ２${CODE.slice(3)} `);
     await page.clickButton(C.common.next);
     await waitStep("read", "step 2, with a listed code");
     const r = await readCard();

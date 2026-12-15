@@ -905,16 +905,13 @@ export class CardProofFlow {
     const askedAt = this.deps.clock();
     const day = this.today();
     try {
-      return { challenge: await requestChallenge(this.deps.fetch, this.work.signal, this.earlyAccessCode()), askedAt, day };
+      return { challenge: await requestChallenge(this.deps.fetch, this.work.signal, this.deps.earlyAccessCode ?? null), askedAt, day };
     } catch (e) {
       if (e instanceof ServerError && e.code === "early_access") throw e;
       return null;
     }
   }
 
-  private earlyAccessCode(): string | null {
-    return this.deps.earlyAccessCode ?? null;
-  }
 
   /**
    * The challenge of readCard(), if the first signature was made within
@@ -1173,7 +1170,7 @@ export class CardProofFlow {
     const held = this.usableEarlyChallenge(this.today());
     let challenge: unknown;
     try {
-      challenge = held ? held.challenge : await requestChallenge(this.deps.fetch, undefined, this.earlyAccessCode());
+      challenge = held ? held.challenge : await requestChallenge(this.deps.fetch, undefined, this.deps.earlyAccessCode ?? null);
     } catch (e) {
       this.live();
       if (tooMany(e)) {
@@ -1318,7 +1315,7 @@ export class CardProofFlow {
   private async submit(): Promise<Done> {
     const s = this.submission!;
     try {
-      const accepted = await this.timed("submit", submitRecord(this.deps.fetch, s, this.deps.counts?.deviceId() ?? null, this.earlyAccessCode()));
+      const accepted = await this.timed("submit", submitRecord(this.deps.fetch, s, this.deps.counts?.deviceId() ?? null, this.deps.earlyAccessCode ?? null));
       this.live();
       return this.done(s, { seq: accepted.seq, recordHash: accepted.recordHash, ordinal: accepted.ordinal, cardImageVersion: accepted.cardImageVersion, facePermit: accepted.facePermit, kinds: accepted.kinds });
     } catch (e) {
