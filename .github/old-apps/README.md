@@ -66,3 +66,4 @@ node --experimental-strip-types ../.github/old-apps/android.ts <舊提交的 wor
 - Android：舊 app 不靠快取建約 12–15 分（2026-12 的 `upload-android-test` build 12 分），加上這個提交的工具和金鑰，再跑一份約 10 分，一個 runner 合計 30–40 分
 - iOS：一個 macOS job，舊 app 冷建置約 18 分，加 first 案例約 10 分；Linux 的驗證約 7 分
 - macOS 的負擔：每晚每一筆會跑的 iOS 紀錄一個 job。`push` 不跑 iOS，因為免費方案同時只有 5 個 macOS job，Verify main 已經會同時用到 3 個
+

@@ -415,14 +415,13 @@ async function postCardState(request: Request, env: Env): Promise<Reply> {
  * proof log's object.
  */
 async function getConfig(_request: Request, env: Env): Promise<Reply> {
-  const { platforms, minApp, cardProofsPauseReason: setting } = settings(env);
+  const { platforms, cardProofsPauseReason: setting } = settings(env);
   const reason = await cardProofPauseReason(env, setting);
   return ok({
     paused: reason !== null,
     ...(reason === null || reason === "unknown" ? {} : { pause_reason: reason }),
     crl_max_age_days: CRL_MAX_AGE_DAYS,
     platforms: platforms.map((p) => ({ platform: p.platform, display_name: p.displayName, username_format: p.format.text })),
-    min_app: { android: { build: minApp.android.build, from: minApp.android.from }, ios: { build: minApp.ios.build, from: minApp.ios.from } },
     early_access: earlyAccessOn(env),
   });
 }
