@@ -81,19 +81,20 @@ export const SECTIONS = {
 export type SectionName = keyof typeof SECTIONS;
 
 /**
- * The parts, and what the runner does before each. Balanced by the time of each section on GitHub's runner (#1757; the median of six runs,
- * 2026-12-14): about 6 to 14 minutes a part with the runner's own steps, an island proof of a part's own about a minute and a half more.
- * The longest is part 5, a chain of states no part can cut.
+ * The parts, balanced by the time each section takes on GitHub's runner (#1757: the median of six runs, 2026-12-14). With the runner's
+ * own steps a part takes about 8 to 14 minutes; a part that begins with an island proof of its own spends about a minute and a half on it.
+ * Part 5 is the longest: its sections are one chain of states, and no part can begin in the middle of it. stoppedTakingCardProofs comes
+ * before a part's own island proof, which is what shows that a card proof goes through once they are taken again.
  */
 export const PARTS: readonly (readonly SectionName[])[] = [
   ["interruptions", "anotherCardThenCancel"],
-  ["noSecureChannel", "noClockOfThePin", "leavingTheApp", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate"],
-  ["oldVersionAndNoNfc", "feedbackForms", "stoppedTakingCardProofs"],
-  ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof", "switchAccount"],
+  ["noSecureChannel", "noClockOfThePin", "leavingTheApp", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate", "pinTypedAgainForTheThirdTap"],
+  ["oldVersionAndNoNfc", "feedbackForms"],
+  ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof", "leftAnUpdate"],
   ["updateTurnedAway", "facesOfferingAndBan", "facesFromHome", "atDailyLimit", "pullDown"],
-  ["leftAnUpdate", "forgetFromSettings", "firstWithTheCardsAccount", "anotherAccountTyped"],
-  ["recoverRedacted"],
-  ["pinTypedAgainForTheThirdTap", "updateWithAnotherCard", "newCard", "withdrawal", "reminderComes"],
+  ["forgetFromSettings", "firstWithTheCardsAccount", "anotherAccountTyped", "switchAccount"],
+  ["stoppedTakingCardProofs", "recoverRedacted"],
+  ["updateWithAnotherCard", "newCard", "withdrawal", "reminderComes"],
 ];
 
 /** Sections that can start and finish without any record being accepted. */

@@ -17,7 +17,7 @@ import { toAccounts } from "../tools/proof.ts";
 
 // The maintainer stops taking card proofs (CARD_PROOFS_PAUSED, #105) and resumes ---------
 
-// In the first half, as is too-many-people.ts after it: each has fresh cards of its own, and the
+// In the first half, as too-many-people.ts after it: each has fresh cards of its own, and the
 // first half was the shorter (#1757).
 run.half = "1";
 

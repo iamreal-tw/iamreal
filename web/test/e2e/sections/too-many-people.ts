@@ -1,6 +1,6 @@
 // Too many people: at the start, on the way, at the submission.
 
-import { check, PIN, THREADS } from "../tools/run.ts";
+import { run, check, PIN, THREADS } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
 import { makeCard } from "../tools/cards.ts";
 import { component, worker } from "../tools/server.ts";
@@ -14,6 +14,9 @@ import { intercept } from "../tools/intercept.ts";
 import { tryStep } from "../tools/try-step.ts";
 import { tooManyOn, tooMany, checkNoReport } from "../tools/turned-away.ts";
 import { toAccounts } from "../tools/proof.ts";
+
+// In the first half, as stopped-taking-card-proofs.ts before it (#1757).
+run.half = "1";
 
 const busyCards = { start: await makeCard({ serial: "0b90567890abcdef1234567890abcd01" }), records: await makeCard({ serial: "0b90567890abcdef1234567890abcd02" }), overloaded: await makeCard({ serial: "0b90567890abcdef1234567890abcd03" }) };
 
