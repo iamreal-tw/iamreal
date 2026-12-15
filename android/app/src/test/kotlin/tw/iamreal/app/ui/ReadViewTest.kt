@@ -27,6 +27,8 @@ class ReadViewTest {
             assertEquals("${stop.code} ${stop.values}", ReadButton.PIN_AGAIN, readButtonAfter(stop, over = true, signed = false))
         }
         assertEquals(ReadButton.HOME, readButtonAfter(Stop("server", mapOf("code" to "paused")), over = true, signed = false))
+        // A redacted account on a platform the app does not know: the same card proof again stops at the same, until a newer app (#1736).
+        assertEquals(ReadButton.HOME, readButtonAfter(Stop("unknown_redacted_platform"), over = true, signed = false))
     }
 
     @Test

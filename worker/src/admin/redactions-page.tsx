@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import type { ProofLog as LogKind } from "iamreal-protocol/scope.ts";
 import type { RedactionKind } from "iamreal-protocol/redactions.ts";
 import { fromReact } from "../pages/react.ts";
+import { HISTORY_BYTE_LIMIT } from "../redaction-write.ts";
 import { type Frame, layout } from "./frame.tsx";
 
 export const REDACTIONS_PATH = "/admin/redactions";
@@ -56,15 +57,22 @@ const page = async (frame: Frame, heading: string, body: ReactNode): Promise<str
  * proof log's problems a redaction waits on; `problem`, why what was sent
  * last was refused.
  */
-/** What a redaction waits on in the proof log: the redaction records with no record (proof-log.ts, `missingRedactionRecords`) and the date files a rebuild matched to no fingerprint. */
-export interface Waiting { readonly missing: readonly number[]; readonly unmatched: readonly { key: string; date: string }[] }
+/**
+ * What a redaction waits on in the proof log: the redaction records with no record (proof-log.ts, `missingRedactionRecords`) and the date files a rebuild matched to no fingerprint;
+ * and the bytes of the redaction history with the lines waiting to be published (proof-log.ts, `redactionHistoryBytes`), which come to the limit a redaction is refused at.
+ */
+export interface Waiting { readonly missing: readonly number[]; readonly unmatched: readonly { key: string; date: string }[]; readonly historyBytes?: number }
 
-export async function formPage(frame: Frame, kind: LogKind, typed: Typed, { missing, unmatched }: Waiting, problem?: string): Promise<string> {
+const MIB = 2 ** 20;
+
+export async function formPage(frame: Frame, kind: LogKind, typed: Typed, { missing, unmatched, historyBytes = 0 }: Waiting, problem?: string): Promise<string> {
+  const used = historyBytes / HISTORY_BYTE_LIMIT;
   return layout(TITLE, frame, await fromReact(<>
     <p className="muted">管理後台　/　系統管理</p>
     <h1>{TITLE}</h1>
     <p>遮蔽帳號名稱會改寫公開的證明紀錄，只用於依法必須停止提供帳號名稱。帳號擁有者要求不顯示時，請用<a href="/admin/accounts">帳號顯示管理</a>；依公文停止顯示時，請用<a href="/admin/display-stops">公文處置</a>。</p>
     {missing.length > 0 && <Alert role="status"><AlertDescription><p>{`已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：${missing.join("、")}。`}</p></AlertDescription></Alert>}
+    {used >= 0.75 && <Alert role="status"><AlertDescription><p>{`遮蔽紀錄已達上限的 ${Math.floor(used * 100)}%：${(Math.floor(historyBytes / MIB * 10) / 10).toFixed(1)} MiB／${HISTORY_BYTE_LIMIT / MIB} MiB，含待公布的行。再寫入的行會超過上限時，就不能再遮蔽或恢復帳號名稱。`}</p></AlertDescription></Alert>}
     {unmatched.length > 0 && <section className="panel">
       <h2>重建後仍沒有對應指紋的日期檔</h2>
       <ul>{unmatched.map(file => <li key={file.key}>{file.date} <code>{file.key}</code></li>)}</ul>
