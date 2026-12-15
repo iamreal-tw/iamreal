@@ -24,10 +24,10 @@
 · 設計師帳號與未公開作品的保存期限，以及停用後保留的資料，見下方「設計師的帳號」。已上架卡面的公開資料會保留。
 
 · 資料庫可還原到過去 30 天內的狀態，還原後可能看得到遮蔽前的帳號名稱。連線紀錄、回饋、使用統計和公開檔案不適用。
-
-· 測試網站的證明紀錄會不定期清空。其他人已下載保存的紀錄無法收回。測試網站保留舊的卡面選擇及未清除的換卡面許可資料，這些資料不再使用。
 ```
 
-依據：[公開檔案的保存期限](../../../worker/docs/pages-and-files.md#保存期限與還原)、[連線紀錄](../../../worker/docs/connection-log.md)、[使用統計](../../../worker/docs/counts.md)、[選卡面的許可](../../../worker/docs/face-list.md#選卡面)、[回饋](../../../worker/docs/feedback.md)、[設計師後台的保存期限](../../../studio/docs/accounts-and-workers.md#保存與清理)、[清空測試的證明紀錄](../../../worker/docs/clear-test-proof-log.md#清空測試的證明紀錄)。卡片狀態檔的期限依 ADR-0025 與 ADR-0027。
+依據：[公開檔案的保存期限](../../../worker/docs/pages-and-files.md#保存期限與還原)、[連線紀錄](../../../worker/docs/connection-log.md)、[使用統計](../../../worker/docs/counts.md)、[選卡面的許可](../../../worker/docs/face-list.md#選卡面)、[回饋](../../../worker/docs/feedback.md)、[設計師後台的保存期限](../../../studio/docs/accounts-and-workers.md#保存與清理)。卡片狀態檔的期限依 ADR-0025 與 ADR-0027。
+
+測試網站上，這一段最後多一條（`test-site.md`「隱私權說明」）。
 
 停止顯示的處置紀錄存於 SQLite Durable Object，公開的處置紀錄存於 R2。依據：ADR-0005、#1172。

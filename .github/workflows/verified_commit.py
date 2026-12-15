@@ -147,16 +147,20 @@ def stamps(rows):
                    r["created_at"], r["updated_at"], r["actor"]["login"], r["display_title"]) for r in rows)
 
 
-def query(mode, request):
-    require(mode in ("exact", "latest"), "invalid_query")
-    require(number(FULL_ID) and ACTIVE_FROM, "unregistered_workflow")
+def activated(limit):
+    """First-parent commits from limit back to the commit that added the reviewed entry."""
     chain = history()
-    limit = request["main"]
     git("cat-file", "-e", "refs/remotes/origin/main:" + ACTIVE_FROM)
     additions = git("log", "--first-parent", "--format=%H", "--diff-filter=A", "--no-renames",
                     "refs/remotes/origin/main", "--", ACTIVE_FROM).decode().splitlines()
     require(limit in chain and len(additions) == 1 and additions[0] in chain, "invalid_history")
-    eligible = chain[chain.index(limit):chain.index(additions[0]) + 1]
+    return chain[chain.index(limit):chain.index(additions[0]) + 1]
+
+
+def query(mode, request):
+    require(mode in ("exact", "latest"), "invalid_query")
+    require(number(FULL_ID) and ACTIVE_FROM, "unregistered_workflow")
+    eligible = activated(request["main"])
     if mode == "exact":
         require(request["sha"] in eligible, "outside_activation")
         return exact(request["sha"])

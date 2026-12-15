@@ -1,4 +1,5 @@
-// design/copy/privacy/14-retention.md, section 14.
+// design/copy/privacy/14-retention.md, section 14; on a test log's site one
+// more point (design/copy/test-site.md, 隱私權說明).
 import type { Section } from "./section.ts";
 
 export const RETENTION: Section = {
@@ -16,6 +17,8 @@ export const RETENTION: Section = {
     "· 回饋及附上的截圖也可能含有該名稱，最多保存 90 天。Gmail 往來信件、維護者電腦上的 Claude 對話、以及 Anthropic 收到的資料不受此期限限制。",
     "· 設計師帳號與未公開作品的保存期限，以及停用後保留的資料，見下方「設計師的帳號」。已上架卡面的公開資料會保留。",
     "· 資料庫可還原到過去 30 天內的狀態，還原後可能看得到遮蔽前的帳號名稱。連線紀錄、回饋、使用統計和公開檔案不適用。",
+  ],
+  testLogParagraphs: [
     "· 測試網站的證明紀錄會不定期清空。其他人已下載保存的紀錄無法收回。測試網站保留舊的卡面選擇及未清除的換卡面許可資料，這些資料不再使用。",
   ],
 };

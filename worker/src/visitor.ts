@@ -599,7 +599,7 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "check") return page(site, 200, await checkPage(site), { page: kind });
   if (kind === "prepare") return page(site, 200, await preparePage(), { page: kind });
   if (kind === "terms") return page(site, 200, await termsPage(), { page: kind });
-  if (kind === "privacy") return page(site, 200, await privacyPage(), { page: kind });
+  if (kind === "privacy") return page(site, 200, await privacyPage(faqSite.testLog), { page: kind });
   if (kind === "developers") return page(site, 200, await developersPage(), { page: kind });
   if (kind === "why") return page(site, 200, await whyPage(await facesOfExamples(parts, kind) ?? exampleFaces(null)), { page: kind });
   if (kind === "how") return page(site, 200, await howPage(), { page: kind });
