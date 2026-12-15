@@ -582,7 +582,8 @@ test("review counts follow pending registrations, work submissions and decisions
   const detail = await (await ask(`/admin/works/${work}`)).text();
   const approveButton = /^\[ (通過[^\n]+) \]$/m.exec(copySection("studio.md", "審核頁"))![1];
   assert.ok(detail.includes(`>${approveButton}</button>`));
-  assert.doesNotMatch(detail, /島民證明/);
+  // A designer's work is not credited to the official faces' credit.
+  assert.doesNotMatch(detail, />島民證明</);
   assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"] })).status, 303);
   assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
 });

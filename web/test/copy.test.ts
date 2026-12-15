@@ -130,9 +130,10 @@ const VALUES = new Set([
  * A face's name and credit, and a category's name, shown as the list of
  * faces the server gives has them (docs/api/card-proof.md, faces): taken out
  * of a line before the entries, as one of them may hold an entry's words
- * (the credit 島民證明).
+ * (the credit 島民證明). The credit is taken out with the full-width space
+ * before it, as it follows a name: the words 島民證明 are in entries too.
  */
-const FACE_VALUES = ["海棠花玻璃・白", "島民證明", "台灣藍鵲", "海棠花玻璃", "台灣的動物", "熱門"];
+const FACE_VALUES = ["海棠花玻璃・白", "　島民證明", "台灣藍鵲", "海棠花玻璃", "台灣的動物", "熱門"];
 /** Entries that are not in card-proof.md on purpose. */
 const NOT_IN_MD = new Set<string>();
 
