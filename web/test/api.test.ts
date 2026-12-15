@@ -123,6 +123,16 @@ describe("the platform table of config (src/api.ts)", () => {
     }
   });
 
+  test("early_access: true or false as sent; absent (an older server), false; anything else, not read (#1759)", async () => {
+    for (const [early_access, want] of [[true, true], [false, false], [undefined, false]] as const) {
+      const c = await requestConfig(answer({ ...(early_access === undefined ? {} : { early_access }), crl_max_age_days: 3, platforms: [row("threads", "[a]{1,1}")] }));
+      assert.equal(c.earlyAccess, want, String(early_access));
+    }
+    for (const early_access of ["true", 1]) {
+      await assert.rejects(requestConfig(answer({ early_access, crl_max_age_days: 3, platforms: [row("threads", "[a]{1,1}")] })), (e) => e instanceof ServerError && e.code === "malformed_response");
+    }
+  });
+
   test("a stopped config only makes the maintenance promise for an explicit maintenance reason", async () => {
     for (const [reason, expected] of [["maintenance", "maintenance"], ["proof_untrusted", "proof_untrusted"], ["future", "unknown"], [null, "unknown"], [undefined, "unknown"]] as const) {
       const c = await requestConfig(answer({ paused: true, pause_reason: reason, crl_max_age_days: 3, platforms: [row("threads", "[a]{1,1}")] }));

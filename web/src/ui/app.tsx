@@ -50,7 +50,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, beforeConfig, cardFaces, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { Button, buttonVariants } from "iamreal-ui/button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.tsx";
 import { Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefObject, createRef } from "react";
@@ -363,6 +363,11 @@ export function startApp(o: AppOptions): void {
 
   /** What `config` answered when the cardholder last pressed common.next on step 1 (askToStart): the card proofs that follow fall back on it. */
   let startConfig: Config | null = null;
+  /**
+   * The early-access code the cardholder typed on step 1 (#1759; card-proof.md, the early-access code), sent with the card proofs that follow.
+   * In memory only: a reload asks again, and so does the server refusing it. Dropped when `config` says none is needed.
+   */
+  let earlyAccessCode: string | null = null;
 
 
   function newFlow(redactedChoice?: RedactedChoice, onKeyDownload?: (progress: KeyDownloadProgress) => void): CardProofFlow {
@@ -371,6 +376,7 @@ export function startApp(o: AppOptions): void {
       card,
       prover: o.prover,
       startConfig,
+      earlyAccessCode,
       redactedChoice,
       onTiming: o.onTiming,
       onIdle: (stop) => flow === f && before(stopMessage(stop)),
@@ -447,9 +453,10 @@ export function startApp(o: AppOptions): void {
    * has common.back to the choice of a way where the site has one, and none
    * where it starts here (card-proof.md, step 1).
    */
-  function before(why: Message | null = null): void {
+  function before(why: Message | null = null, code: "ask" | "refused" | null = null): void {
     drop();
     const c = COPY.before;
+    const e = COPY.early_access;
     const view = beforeView();
     const s = stepScreen(1);
     const faq = (q: string, ...answers: ReactNode[]): ReactNode => (
@@ -468,9 +475,41 @@ export function startApp(o: AppOptions): void {
      * (card-proof.md, step 1). No answer: common.next stays, and step 2 asks again.
      */
     let paused: PauseReason | null = null;
+    /**
+     * `config` says a card proof needs an early-access code and none is held, or the server asked for one (`code`): the
+     * code's field above common.next, which stays disabled while the field is empty (card-proof.md, the early-access code).
+     * `refused`: the server refused a code that was sent, said above the field.
+     */
+    let askCode = code !== null;
+    let refused = code === "refused";
+    const codeField = createRef<HTMLInputElement>();
+    let codeFilled = false;
+    /**
+     * What `config` says of early access, applied: off drops the code held, and the field with its sentence (turned off
+     * since a refusal); on with no code held shows the field. Whether the field is to be filled in first.
+     */
+    const needsCode = (earlyAccess: boolean): boolean => {
+      if (!earlyAccess) earlyAccessCode = null;
+      askCode = earlyAccess && earlyAccessCode === null;
+      if (!askCode) refused = false;
+      return askCode;
+    };
     // The start of a card proof: `config` asked with its mark, the one request counted against the site-wide
     // limit (ADR-0026), before a card is read or the component's window opens. No answer: on to step 2, which asks again.
     const start = (): void => {
+      if (askCode) {
+        // Full-width letters and digits as their ASCII ones (an IME's full-width 7K2 is 7K2). A code is visible ASCII
+        // (worker/docs/early-access.md), and only such text can go in a header: anything else is refused here.
+        const typed = (codeField.current?.value ?? "").normalize("NFKC").trim();
+        if (typed === "") return;
+        if (!/^[\x21-\x7e]+$/.test(typed)) {
+          refused = true;
+          return void draw();
+        }
+        earlyAccessCode = typed;
+        askCode = false;
+        refused = false;
+      }
       starting = true;
       busy = false;
       draw();
@@ -487,21 +526,22 @@ export function startApp(o: AppOptions): void {
           paused = answer.pauseReason;
           return void draw();
         }
+        if (answer !== null && needsCode(answer.earlyAccess)) return void draw();
         startConfig = answer;
         read();
       });
     };
     const link = o.appLink;
-    cardProofPauseReason().then((reason) => {
-      if (reason !== null && s.current && !starting) {
-        paused = reason;
-        draw();
-      }
+    beforeConfig().then((config) => {
+      if (config === null || !s.current || starting) return;
+      needsCode(config.earlyAccess);
+      if (config.pauseReason !== null) paused = config.pauseReason;
+      draw();
     });
 
     function draw(): void {
       const back = link === null ? null : <Secondary onClick={() => chooseWay(link)}>{COPY.common.back}</Secondary>;
-      const next = <Primary onClick={start} disabled={starting}>{COPY.common.next}</Primary>;
+      const next = <Primary onClick={start} disabled={starting || (askCode && !codeFilled)}>{COPY.common.next}</Primary>;
       s.draw(
         <section className="step" data-step="before">
           <MessageArea m={why} />
@@ -523,6 +563,36 @@ export function startApp(o: AppOptions): void {
             </>
           ) : (
             <>
+              {askCode ? (
+                <div className="early-access" data-early-access="">
+                  <h2>{e.title}</h2>
+                  <p>{e.lead}</p>
+                  {refused ? <p className="stop" role="status" data-early-access-refused="">{e.refused}</p> : null}
+                  <label htmlFor="early-access-code">{e.label}</label>
+                  <InputGroup>
+                    <InputGroupInput
+                      ref={codeField}
+                      id="early-access-code"
+                      type="text"
+                      autoComplete="off"
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      spellCheck="false"
+                      disabled={starting}
+                      onInput={() => {
+                        const now = codeField.current!.value.trim() !== "";
+                        if (now !== codeFilled) {
+                          codeFilled = now;
+                          draw();
+                        }
+                      }}
+                      onKeyDown={(ev) => {
+                        if (ev.key === "Enter" && codeFilled && !starting) start();
+                      }}
+                    />
+                  </InputGroup>
+                </div>
+              ) : null}
               {busy ? <p className="stop" role="status" data-busy="">{c.busy}</p> : null}
               {back ? <Actions>{back}{next}</Actions> : <Actions end>{next}</Actions>}
             </>
@@ -621,6 +691,7 @@ export function startApp(o: AppOptions): void {
           return void draw();
         }
         const stop = stopOf(e);
+        if (afterRefusedCode(stop)) return;
         const states = readItemStates(seen, { running: false, stoppedAt: null });
         const at = readItemOf(stop) ?? READ_ITEMS[firstNotDone(states)]!.key;
         list.render(readItemStates(seen, { running: false, stoppedAt: at }), { at: READ_ITEMS.findIndex((item) => item.key === at), message: stopMessage(stop) });
@@ -673,6 +744,20 @@ export function startApp(o: AppOptions): void {
         draw();
       });
     }
+  }
+
+  /**
+   * The server refused the early-access code (`early_access`, #1759): the card proof ended with nothing recorded, the code
+   * is dropped, and step 1 asks for it again, with early_access.refused when one was sent (card-proof.md, the early-access code).
+   * False for any other stop.
+   */
+  function afterRefusedCode(stop: Stop): boolean {
+    if (stop.code !== "server" || stop.server !== "early_access") return false;
+    // No code sent (the switch was turned on since step 1): asked for, with no sentence of a refusal.
+    const sent = earlyAccessCode !== null;
+    earlyAccessCode = null;
+    before(null, sent ? "refused" : "ask");
+    return true;
   }
 
   /**
@@ -761,7 +846,7 @@ export function startApp(o: AppOptions): void {
       if (flow !== f) return;
       const stop = stopOf(e);
       if (stop.code === "redacted_current") return redactedCurrent(stop.scopedId, stop.switchesLeft);
-      if (afterWrongPin(stop)) return;
+      if (afterWrongPin(stop) || afterRefusedCode(stop)) return;
       working = false;
       backDisabled = false;
       message = stopMessage(stop);
@@ -1482,6 +1567,8 @@ export function startApp(o: AppOptions): void {
           if (e instanceof NewDay) return confirmScreen(f, e.consequence, back, { template: COPY.confirm.new_day, values: {} });
           // At the second signature as at the first. Nothing was submitted.
           if (afterWrongPin(stop)) return;
+          // The early-access code refused at the last challenge or the submission: nothing was recorded.
+          if (afterRefusedCode(stop)) return;
           if (!atSubmission) renderStopped();
           // The PIN still in the engine (a blocked window: nothing reached the card):
           // back to step 5, the same button again. Otherwise the engine dropped the

@@ -234,7 +234,7 @@ class MainActivity : ComponentActivity() {
                         // The record is sent: no way back from what comes after it.
                         Step.RECORDED, Step.FACES, Step.HANG, Step.WITHDRAWN -> finish()
                         // The first screen of its card proof, or not one yet.
-                        Step.CARD, Step.NEW_CARD, Step.ANOTHER_CARD, Step.REDACTED -> model.cancel()
+                        Step.EARLY_ACCESS, Step.CARD, Step.NEW_CARD, Step.ANOTHER_CARD, Step.REDACTED -> model.cancel()
                         Step.READ -> model.backFromRead()
                         Step.PIN -> model.backFromPin()
                         Step.CONFIRM -> model.backToAccounts()

@@ -78,6 +78,10 @@
 
 列出第 1 步的字，包括「停止收過卡時」和「人太多的時候」寫什麼。見 [`card-proof/1-before.md`](card-proof/1-before.md)。
 
+### 邀請碼
+
+列出正式開放之前，取得和更新島民證明要先輸入的邀請碼的字。見 [`card-proof/early-access.md`](card-proof/early-access.md)。
+
 ## 2. 讀取卡片
 
 列出第 2 步的字，包括 PIN 碼不正確之後寫什麼。見 [`card-proof/2-read-card.md`](card-proof/2-read-card.md)。

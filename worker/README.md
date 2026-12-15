@@ -138,3 +138,7 @@ pnpm typecheck   # 型別檢查
 ## 副本的 AWS
 
 列出副本（ADR-0033）在 AWS 上建了什麼、怎麼照著重建和核對，以及抄副本的工作流程要照的。見 [`docs/offsite-copy.md`](docs/offsite-copy.md)。
+
+## 早期使用的邀請碼
+
+說明正式開放之前，只讓拿到邀請碼的人過卡的開關：怎麼打開、換碼、關掉。見 [`docs/early-access.md`](docs/early-access.md)。
