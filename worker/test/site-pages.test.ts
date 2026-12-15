@@ -117,13 +117,13 @@ describe("the FAQ", () => {
       assert.equal(shown?.[1], faqAnswerHtml(testSiteFaqAnswer(q.answer, 20)).replaceAll(">\n<", "><"), `${q.question}: the answer is faq.md's`);
     }
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
-    // faq.md allows links to features: the account lookup input and the designers' studio sign-up form.
+    // faq.md allows a link to a feature: the account lookup input. (The sign-up form of the designers' studio is
+    // test-site.md's, on a test log's site only.)
     // The one exception faq.md writes: 島民證明服務安全嗎？ ends with a link to /how (#713).
     for (const q of questions) {
       for (const { words, href } of faqLinks(q.answer)) {
         if (q.id === "security" && href === "/how") assert.equal(words, "島民證明如何運作");
         else if (q.id === "owner-settings" && href === "/proof-log#q") assert.equal(words, "查詢你的 Threads 帳號");
-        else if (q.id === "support") assert.equal(href, "https://studio.iamreal.tw/signup");
         else assert.match(href, /^https:\/\/(?![^/]*iamreal\.tw)/, `${q.question}: ${words} goes to ${href}, not out of the site`);
       }
     }
@@ -178,18 +178,25 @@ describe("the FAQ", () => {
     assert.deepEqual(testSiteFaqAnswer(answer, 3), answer, "with 3, the test site's sentence is the production site's");
   });
 
-  test("the link to the sign-up page of the designers' studio: the test studio's on a test log's site, faq.md's own on the production site", async () => {
-    const link = async (): Promise<string | undefined> => {
+  test("我想支持島民證明，可以做什麼？: faq.md's two things on the production site, which names no designers' studio; test-site.md's three, with the test studio's sign-up page, on a test log's site", async () => {
+    const page = async (): Promise<string> => {
       // Not getPage: its headers are a test log's site's.
       const res = await worker.fetch("/faq");
       assert.equal(res.status, 200);
-      return /<a href="([^"]*)">註冊設計師帳號<\/a>/.exec(await res.text())?.[1];
+      return await res.text();
     };
-    const written = faqLinks(faqByQuestion("我想支持島民證明，可以做什麼？").answer)[0]!.href;
+    const shown = (html: string): string | undefined => /<details class="question" id="support"><summary>[^<]*<\/summary>(.*?)<\/details>/s.exec(html)?.[1];
+    const written = faqByQuestion("我想支持島民證明，可以做什麼？").answer;
+    const onTest = block("test-site.md", "我想支持島民證明，可以做什麼？");
+    assert.deepEqual(faqLinks(written), [], "faq.md's answer has no link");
+    assert.deepEqual(faqLinks(onTest).map((l) => l.href), ["https://test-studio.iamreal.tw/signup"]);
+    assert.deepEqual(testSiteFaqAnswer(written, 20), onTest);
     await pagesWorld(worker, "2026-11-18", []);
-    assert.equal(await link(), written.replace("//studio.", "//test-studio."));
+    assert.equal(shown(await page()), faqAnswerHtml(onTest).replaceAll(">\n<", "><"));
     await pagesWorld(worker, "2026-11-18", [], { kind: "production" });
-    assert.equal(await link(), written);
+    const production = await page();
+    assert.equal(shown(production), faqAnswerHtml(written).replaceAll(">\n<", "><"));
+    assert.doesNotMatch(production, /studio\.iamreal\.tw/, "the production site's FAQ names no designers' studio");
   });
 
   test("the home page's six questions are the FAQ's, the same HTML, the ones faq.md marks, in home.md's order", async () => {

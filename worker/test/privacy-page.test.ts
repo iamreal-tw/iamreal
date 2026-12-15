@@ -164,6 +164,7 @@ describe("the privacy statement", () => {
       const production = await statement();
       assert.equal(production, want(lines));
       assert.doesNotMatch(production, /test[.-]|測試/, "the production site's statement names no test site");
+      assert.doesNotMatch(production, /studio\.iamreal\.tw/, "nor the designers' studio's address, which is not open with the production site");
     } finally {
       // The other tests' world: a test log's site (getPage).
       await pagesWorld(worker, "2026-11-18", []);
