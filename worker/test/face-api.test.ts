@@ -56,7 +56,7 @@ before(async () => {
   for (const [f, categories, picture] of [
     [fields("glass-night", "海棠花玻璃・夜晚", { series: glassSeries }), ["glass"], dark],
     [fields("glass-white", "海棠花玻璃・白", { ink: "dark", shade: false, series: glassSeries }), ["glass"], light],
-    [fields("black-bear", "台灣黑熊", { credit: "島民證明提供", creditUrl: "https://example.com/bear", designer: DESIGNER }), ["animals", "glass"], dark],
+    [fields("black-bear", "台灣黑熊", { credit: "島民證明", creditUrl: "https://example.com/bear", designer: DESIGNER }), ["animals", "glass"], dark],
     [fields("gone", "下架的卡面", { series: series[1] }), ["animals"], dark],
   ] as const) assert.equal((await worker.faces.list(f, categories, picture)).listed, true, String(f.code));
   assert.equal(await worker.faces.setRow(["black-bear", "glass-white", "gone"]), "done");
@@ -77,7 +77,7 @@ describe("the list of faces", () => {
     // Exactly these keys, of the answer and of each face: an app that was built while the answer had more reads it without them (#913).
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null, designer_sees_use: true },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null, designer_sees_use: true },
         { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false },
         { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false },
       ],
@@ -207,7 +207,7 @@ describe("what a card page says now", () => {
     try {
       const res = await post("/api/v1/card-page", { short_id: CARD_A });
       const body = (await res.json()) as { cards: Record<string, unknown>[] };
-      assert.deepEqual(body.cards[0]!.face, { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear" });
+      assert.deepEqual(body.cards[0]!.face, { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear" });
       assert.equal(body.cards[0]!.card_image_version, versionOf("black-bear", "alice", "2026-11-06", 1));
     } finally {
       await worker.faces.choose(SCOPED_A, null);

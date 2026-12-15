@@ -312,7 +312,7 @@ final class HomeTests: XCTestCase {
         let pages = Pages(.success(Pages.cards([Self.stopped("other")])))
         let store = MemoryKeptProofStore(Self.alice)
         let kept = KeptProofs(store: store, backend: pages)
-        let face = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil)
+        let face = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditURL: nil)
         pages.onCardPage = { kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: face, version: "ba9876543210", image: Data([9])) }
         let today = await kept.askToday()
         XCTAssertEqual(today?.proofs, 0)
@@ -396,7 +396,7 @@ final class HomeTests: XCTestCase {
         let pages = Pages(.success(Pages.cards([card])))
         let store = MemoryKeptProofStore(Self.alice)
         let kept = KeptProofs(store: store, backend: pages)
-        let face = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil)
+        let face = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditURL: nil)
         pages.onCardPage = { kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: face, version: "ba9876543210", image: Data([9])) }
         let refreshed = await kept.refresh()
         XCTAssertEqual(refreshed, .failed)
@@ -605,7 +605,7 @@ final class HomeTests: XCTestCase {
         let kept = KeptProofs(store: MemoryKeptProofStore(with), backend: pages)
         let refreshed = await kept.refresh()
         XCTAssertEqual(refreshed, .kept)
-        kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供"), version: "fedcba987654", image: nil)
+        kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明"), version: "fedcba987654", image: nil)
         XCTAssertEqual(kept.proof?.facePermit, Self.permit)
         XCTAssertEqual(kept.proof?.lastCardProof, "2026-12-01")
     }

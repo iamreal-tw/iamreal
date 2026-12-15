@@ -134,7 +134,7 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       if (category !== "done") throw new Error(`the face's category was not made: ${JSON.stringify(category)}`);
       const series = await worker.faces.makeSeries("official", "動物");
       if (!series.made) throw new Error(`the series was not made: ${JSON.stringify(series)}`);
-      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", designer: "official", series: series.series.code };
+      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", designer: "official", series: series.series.code };
       const listing = await worker.faces.list(face, ["animals"], await facePicture());
       if (!listing.listed) throw new Error(`the face was not listed: ${JSON.stringify(listing)}`);
       const related = await worker.faces.list({ ...face, ...RELATED_FACE, creditUrl: "", ink: "dark", shade: "none" }, ["animals"], await lightFacePicture());

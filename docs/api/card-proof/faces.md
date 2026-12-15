@@ -37,7 +37,7 @@ new app.
     #919): `designer` is the public number of a designer's account (`ds-`
     and 8 lowercase letters or digits), and the faces with the same number
     are one designer's; or it is `official`, for a face this project
-    provides, which no designer made (the pages write "島民證明提供"); `series` is a series' code or
+    provides, which no designer made (the pages write "島民證明"); `series` is a series' code or
     `null`, and `null` on a designer's face. Both are `null` for a face listed before they were written
     down. `designer_sees_use` is a boolean. It is true for a listed
     designer's face, and false for project-provided faces, including older

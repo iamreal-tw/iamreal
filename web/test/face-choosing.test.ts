@@ -5,7 +5,7 @@ import { beforeEach, describe, mock, test } from "node:test";
 import { type CardFace, type CardPage, type FaceList, ServerError } from "../src/api.ts";
 import { categoryOfFace, FaceChoosing, hasStoppedFace, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
 
-const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明提供", creditUrl: null });
+const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明", creditUrl: null });
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };

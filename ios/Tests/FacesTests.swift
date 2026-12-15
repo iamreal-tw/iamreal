@@ -27,9 +27,9 @@ final class FacesTests: XCTestCase {
     /// Three faces, two categories (one face in both), a row of two; and what the app cannot show, left out.
     static let listBody = Data(#"""
     {"faces":[
-      {"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(thumb("a"))","votes":3,"designer_sees_use":false},
-      {"code":"glass-night","name":"海棠花玻璃・夜晚","credit":"島民證明提供","credit_url":"http://example.com/night","thumbnail":"\#(thumb("b"))"},
-      {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":"https://example.com/glass","thumbnail":"\#(thumb("c"))","designer_sees_use":true},
+      {"code":"black-bear","name":"台灣黑熊","credit":"島民證明","credit_url":null,"thumbnail":"\#(thumb("a"))","votes":3,"designer_sees_use":false},
+      {"code":"glass-night","name":"海棠花玻璃・夜晚","credit":"島民證明","credit_url":"http://example.com/night","thumbnail":"\#(thumb("b"))"},
+      {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明","credit_url":"https://example.com/glass","thumbnail":"\#(thumb("c"))","designer_sees_use":true},
       {"code":"Bad Code","name":"不收","credit":"","credit_url":null,"thumbnail":"\#(thumb("d"))"},
       {"code":"elsewhere","name":"別的網站","credit":"","credit_url":null,"thumbnail":"https://example.com/x.png"}
     ],
@@ -41,7 +41,7 @@ final class FacesTests: XCTestCase {
     "row":["glass-night","nowhere","black-bear"]}
     """#.utf8)
 
-    private static let bear = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil)
+    private static let bear = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditURL: nil)
     /// A designer's face the list no longer has: its offering stopped, or it is banned. Which of the two the list does not say.
     private static let frog = KeptProof.Face(code: "rain-frog", name: "雨蛙", credit: "@alice", creditURL: nil)
 
@@ -91,7 +91,7 @@ final class FacesTests: XCTestCase {
         let faces = try XCTUnwrap(screen.faces)
         XCTAssertEqual(faces.title, copy("app_sign.face_title"))
         XCTAssertEqual(faces.image, Data([1]))
-        XCTAssertEqual(faces.caption, "台灣黑熊\u{3000}島民證明提供")
+        XCTAssertEqual(faces.caption, "台灣黑熊\u{3000}島民證明")
         XCTAssertEqual(faces.categories.map(\.label), ["海棠花玻璃", "台灣的動物"])
         XCTAssertEqual(faces.category, 0)
         XCTAssertEqual(faces.tiles.map(\.code), ["glass-white", "glass-night", "black-bear"])
@@ -131,7 +131,7 @@ final class FacesTests: XCTestCase {
             // Not drawn yet: the spinner, not the card's own image as if it were the face picked.
             XCTAssertTrue(faces.loading)
             XCTAssertNil(faces.image)
-            XCTAssertEqual(faces.caption, "海棠花玻璃・夜晚\u{3000}島民證明提供")
+            XCTAssertEqual(faces.caption, "海棠花玻璃・夜晚\u{3000}島民證明")
             XCTAssertEqual(faces.tiles.map(\.picked), [false, true, false])
             // 使用中 stays on the card's own.
             XCTAssertEqual(faces.tiles.map(\.badge), [nil, nil, copy("faces.in_use")])
@@ -147,13 +147,13 @@ final class FacesTests: XCTestCase {
         var state = try state()
         state.picked = "glass-white"
         let faces = try XCTUnwrap(screens.firstFace(state).faces)
-        XCTAssertEqual(faces.caption, "海棠花玻璃・白\u{3000}島民證明提供")
-        XCTAssertEqual(faces.credit, "島民證明提供")
+        XCTAssertEqual(faces.caption, "海棠花玻璃・白\u{3000}島民證明")
+        XCTAssertEqual(faces.credit, "島民證明")
         XCTAssertEqual(faces.creditURL, URL(string: "https://example.com/glass"))
         XCTAssertFalse(faces.creditOpensInApp)
         let line = FacesView.Caption.linked(try XCTUnwrap(faces.caption), faces.credit, faces.creditURL)
         let links = line.runs.compactMap { run in run.link.map { (String(line[run.range].characters), $0) } }
-        XCTAssertEqual(links.map(\.0), ["島民證明提供"])
+        XCTAssertEqual(links.map(\.0), ["島民證明"])
         XCTAssertEqual(links.map(\.1), [URL(string: "https://example.com/glass")!])
         let legacyURL = try XCTUnwrap(links.first?.1)
         _ = FacesView.Caption(faces: faces).openCredit(legacyURL) { _ in XCTFail("Legacy credit belongs in the system browser") }
@@ -163,14 +163,14 @@ final class FacesTests: XCTestCase {
 
     func testTheCreditOpensTheDesignersPageOnBothFaceScreens() throws {
         let body = String(decoding: Self.listBody, as: UTF8.self)
-            .replacingOccurrences(of: #""code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供""#, with: #""code":"glass-white","designer":"ds-x3p8d0qa","name":"海棠花玻璃・白","credit":"@alice""#)
+            .replacingOccurrences(of: #""code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明""#, with: #""code":"glass-white","designer":"ds-x3p8d0qa","name":"海棠花玻璃・白","credit":"@alice""#)
             .replacingOccurrences(of: #""code":"black-bear","#, with: #""code":"black-bear","designer":"official","#)
             .replacingOccurrences(of: #""code":"glass-night","#, with: #""code":"glass-night","designer":null,"#)
         var state = try state()
         state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
         for (code, designer, credit) in [("glass-white", "ds-x3p8d0qa", "@alice"),
-                                        ("black-bear", "official", "島民證明提供"),
-                                        ("glass-night", "official", "島民證明提供")] {
+                                        ("black-bear", "official", "島民證明"),
+                                        ("glass-night", "official", "島民證明")] {
             state.picked = code
             let expected = try XCTUnwrap(URL(string: "https://iamreal.tw/designers/\(designer)"))
             for screen in both(state) {
@@ -366,11 +366,11 @@ final class FacesTests: XCTestCase {
         let codes = (1...8).map { "face-\($0)" }
         let faces = codes.enumerated().map { index, code in
             let designer = code == "face-2"
-            let credit = designer ? "測試設計師" : "島民證明提供"
+            let credit = designer ? "測試設計師" : "島民證明"
             return #"{"code":"\#(code)","name":"台灣百合・\#(index + 1)","credit":"\#(credit)","credit_url":null,"thumbnail":"\#(Self.thumb("a"))","designer_sees_use":\#(designer)}"#
         }
         let body = #"{"faces":[\#(faces.joined(separator: ","))],"categories":[{"code":"hot","name":"熱門","faces":[\#(codes.map { "\"\($0)\"" }.joined(separator: ","))]},{"code":"glass","name":"海棠花玻璃","faces":["face-1"]},{"code":"animals","name":"台灣的動物","faces":["face-2"]},{"code":"taiwan","name":"台灣","faces":["face-3"]}],"row":[]}"#
-        var state = Screens.FaceState(image: image, face: KeptProof.Face(code: "face-1", name: "台灣百合・1", credit: "島民證明提供", creditURL: nil), account: "@alice")
+        var state = Screens.FaceState(image: image, face: KeptProof.Face(code: "face-1", name: "台灣百合・1", credit: "島民證明", creditURL: nil), account: "@alice")
         state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
         state.thumbnails = Dictionary(uniqueKeysWithValues: codes.map { ($0, thumbnail) })
         state.permit = permit
@@ -658,7 +658,7 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(model.screen.buttons.last?.enabled, false)
         model.perform(.pickFace("glass-white"))
         try await until("the preview") { model.screen.faces?.image == Data("glass-white".utf8) }
-        XCTAssertEqual(model.screen.faces?.caption, "海棠花玻璃・白\u{3000}島民證明提供")
+        XCTAssertEqual(model.screen.faces?.caption, "海棠花玻璃・白\u{3000}島民證明")
         XCTAssertEqual(model.screen.buttons.last?.enabled, true)
         // The short ID in the body of face-preview (HTTPBackend), never chosen without a card proof.
         XCTAssertTrue(faces.asked.contains("face-preview 7K2Q9FM4XD glass-white"))
@@ -683,7 +683,7 @@ final class FacesTests: XCTestCase {
         await FaceLink.deliver(link, to: model.openFaceLink)
         let picker = try XCTUnwrap(model.screen.faces)
         XCTAssertEqual(picker.tiles.filter(\.picked).map(\.code), ["glass-night"])
-        XCTAssertEqual(picker.caption, "海棠花玻璃・夜晚\u{3000}島民證明提供")
+        XCTAssertEqual(picker.caption, "海棠花玻璃・夜晚\u{3000}島民證明")
         XCTAssertEqual(picker.account, "@alice")
         XCTAssertTrue(pages.asked.isEmpty)
         XCTAssertFalse(faces.asked.contains { $0.hasPrefix("face-preview") || $0.hasPrefix("card-face") })
@@ -1106,7 +1106,7 @@ final class FacesTests: XCTestCase {
     // MARK: A face no longer offered, or banned (#1675, #1692)
 
     private static let frogAnswer: [String: Any] = ["code": "rain-frog", "name": "雨蛙", "credit": "@alice", "credit_url": NSNull()]
-    private static let bearAnswer: [String: Any] = ["code": "black-bear", "name": "台灣黑熊", "credit": "島民證明提供", "credit_url": NSNull()]
+    private static let bearAnswer: [String: Any] = ["code": "black-bear", "name": "台灣黑熊", "credit": "島民證明", "credit_url": NSNull()]
 
     /// The server's image of a card in one colour: each state of the face its own.
     private static func drawn(_ colour: UIColor) -> Data {
@@ -1300,7 +1300,7 @@ final class FacesTests: XCTestCase {
         func faces() async throws -> Data {
             try await Task.sleep(nanoseconds: 900_000_000)
             let faces = Self.codes.enumerated().map { i, code -> [String: Any] in
-                ["code": code, "name": code, "credit": "島民證明提供", "credit_url": NSNull(), "thumbnail": "/face-img/\(String(format: "%064x", i)).360.png"]
+                ["code": code, "name": code, "credit": "島民證明", "credit_url": NSNull(), "thumbnail": "/face-img/\(String(format: "%064x", i)).360.png"]
             }
             let order = Self.first + Self.codes.filter { !Self.first.contains($0) }
             return try JSONSerialization.data(withJSONObject: ["faces": faces, "categories": [["code": "popular", "name": "熱門", "faces": order]], "row": Self.first])

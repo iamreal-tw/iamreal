@@ -12,7 +12,7 @@
 
 ## 分類「新上架」
 
-最近 30 天上架的卡面，包含剛好 30 天前上架的卡面和島民證明提供的卡面。最新的在前，最多 30 張，排在「熱門」後面，沒有符合的卡面時省略（#1051）。後端 `worker/src/face-list.ts` 的 `NEW_LISTINGS` 逐字照這裡，`worker/test/face-api.test.ts` 比對。
+最近 30 天上架的卡面，包含剛好 30 天前上架的卡面和官方卡面。最新的在前，最多 30 張，排在「熱門」後面，沒有符合的卡面時省略（#1051）。後端 `worker/src/face-list.ts` 的 `NEW_LISTINGS` 逐字照這裡，`worker/test/face-api.test.ts` 比對。
 
 ```
 新上架

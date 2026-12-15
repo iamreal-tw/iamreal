@@ -22,7 +22,7 @@ after(() => worker.close());
 
 const ALICE = "ds-7k2q9fm4";
 const BOB = "ds-0000zzzz";
-const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", licence: "repository", designer: OFFICIAL, series: null, ...more });
+const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明", creditUrl: "", ink: "light", shade: "standard", licence: "repository", designer: OFFICIAL, series: null, ...more });
 const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
 const made = async (designer: string, name: string): Promise<string> => {
   const series = await worker.faces.makeSeries(designer, name);
@@ -167,7 +167,7 @@ test("an object made before designers were written down: its faces have neither,
 });
 
 test("the lines written before designers were: a listing with neither key is a face with no designer and no series, and relisting writes the equivalent shade level", () => {
-  const old = '{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"' + "0".repeat(64) + '","licence":"repository","political":true}';
+  const old = '{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明","credit_url":"","ink":"light","shade":true,"sha256":"' + "0".repeat(64) + '","licence":"repository","political":true}';
   assert.equal(facesOfLines(old.replace('"shade":true', '"shade":false'))[0]!.shade, "none");
   const [face] = facesOfLines(`${old}\n`);
   assert.equal(face!.shade, "standard");

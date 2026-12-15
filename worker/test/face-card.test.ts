@@ -26,7 +26,7 @@ import { readPng } from "./png.ts";
 import { assertSameBytes } from "./same-bytes.ts";
 
 const SHA = "ab".repeat(32);
-const face = (ink: "dark" | "light", shade: Shade): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, listed: { name: "測試的卡面", credit: "島民證明提供", designer: "official" } });
+const face = (ink: "dark" | "light", shade: Shade): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, listed: { name: "測試的卡面", credit: "島民證明", designer: "official" } });
 const hexOf = (c: Colour): string => `#${Buffer.from(c).toString("hex").toUpperCase()}`;
 
 /** A picture in the card's proportions: a field, and whatever `draw` lays on it (in a box 856 by 540, the card's own units). */
@@ -102,10 +102,10 @@ test("the line that credits a face links to its page and the designer’s page, 
   const credited = async (name: string, credit: string, designer: string | null): Promise<string> =>
     (await fromReact(faceCredit({ ...face("light", "standard"), listed: { name, credit, designer } }))).text;
   const [copy] = block("proof-page.md", "1. ", 3);
-  const line = (name: string, credit: string): string => `<p class="face-credit">${copy!.replace("台灣黑熊", `<a href="/faces/test-face">${name}</a>`).replace("島民證明提供", credit)}</p>`;
+  const line = (name: string, credit: string): string => `<p class="face-credit">${copy!.replace("台灣黑熊", `<a href="/faces/test-face">${name}</a>`).replace("島民證明", credit)}</p>`;
   assert.equal(faceCredit(ISLAND_FACE), null);
   assert.equal(await credited("<b>台灣黑熊</b>", "某某 & 某某", "ds-7k2q9fm4"), line("&lt;b&gt;台灣黑熊&lt;/b&gt;", '<a href="/designers/ds-7k2q9fm4">某某 &amp; 某某</a>'));
-  assert.equal(await credited("台灣黑熊", "島民證明提供", "official"), line("台灣黑熊", '<a href="/designers/official">島民證明提供</a>'));
+  assert.equal(await credited("台灣黑熊", "島民證明", "official"), line("台灣黑熊", '<a href="/designers/official">島民證明</a>'));
   assert.equal(await credited("台灣黑熊", "某某 & 某某", null), line("台灣黑熊", "某某 &amp; 某某"));
 });
 

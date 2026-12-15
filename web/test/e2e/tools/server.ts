@@ -51,11 +51,11 @@ export const { worker } = site;
  * card that chose none is the one the Worker draws itself.
  */
 const FACES = [
-  { designer: "official", code: "glass-white", name: "海棠花玻璃・白", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
+  { designer: "official", code: "glass-white", name: "海棠花玻璃・白", credit: "島民證明", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
   { designer: "ds-7k2q9fm4", code: "glass-night", name: "海棠花玻璃・夜晚", credit: "測試設計師", creditUrl: "", ink: "light", shade: true, categories: ["glass"], light: false },
   { designer: "ds-7k2q9fm4", code: "glass-day", name: "海棠花玻璃・白日", credit: "測試設計師", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
-  { designer: "official", code: "glass-red", name: "海棠花玻璃・紅", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass", "politics"], light: true },
-  { designer: "official", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
+  { designer: "official", code: "glass-red", name: "海棠花玻璃・紅", credit: "島民證明", creditUrl: "", ink: "dark", shade: false, categories: ["glass", "politics"], light: true },
+  { designer: "official", code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
 ] as const;
 export const CATEGORIES = [
   ["glass", "海棠花玻璃"],

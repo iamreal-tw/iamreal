@@ -189,7 +189,7 @@ export function OfficialListing({ start }: { start: ListingStart }) {
         <Text name="code" label={`代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空時，伺服器會在檢查時產生代號）`} value={typed.code} invalid={wrong("code")} maxLength={MAX_FACE_ID_LENGTH} />
         <p className="field"><span>設計師</span>{start.official}</p>
         <Field className="field gap-1">
-          <FieldLabel htmlFor="listing-series" className={CAPTION}>系列（限島民證明提供的系列）</FieldLabel>
+          <FieldLabel htmlFor="listing-series" className={CAPTION}>系列（限官方卡面的系列）</FieldLabel>
           <NativeSelect id="listing-series" name="series" defaultValue={typed.series} aria-invalid={wrong("series") || undefined} className={TOOL}>
             <NativeSelectOption value="">不屬於任何系列</NativeSelectOption>
             {start.series.map(s => <NativeSelectOption key={s.code} value={s.code}>{s.name}</NativeSelectOption>)}
@@ -212,7 +212,7 @@ export function OfficialListing({ start }: { start: ListingStart }) {
         </Field>
         <FieldSet className="licence gap-0">
           <FieldLegend>授權</FieldLegend>
-          <p>島民證明提供的新卡面選「{start.licences["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「{start.licences.repository}」。上架後不能改。</p>
+          <p>新的官方卡面選「{start.licences["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「{start.licences.repository}」。上架後不能改。</p>
           <RadioGroup name="licence" required defaultValue={typed.licence || undefined} onValueChange={setLicence} className="grid-cols-2 gap-1.5">
             {(["iamreal-only", "repository", "face-terms"] as const).map(value =>
               <Choice key={value} id={"licence-" + value} value={value} invalid={wrong("licence")}>{start.licences[value]}</Choice>)}

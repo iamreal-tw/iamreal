@@ -20,7 +20,7 @@ function server(res: () => Response): { fetch: Fetch; asked: { path: string; met
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const png = (): Response => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200, headers: { "Content-Type": "image/png" } });
 
-const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明提供", credit_url: null, thumbnail: `/face-img/${"a".repeat(64)}.360.png`, ...o });
+const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明", credit_url: null, thumbnail: `/face-img/${"a".repeat(64)}.360.png`, ...o });
 
 describe("the list of faces (GET /api/v1/faces)", () => {
   test("only the server's explicit flag calls for the designer notice", async () => {
@@ -88,14 +88,14 @@ describe("the list of faces (GET /api/v1/faces)", () => {
 });
 
 describe("the short ID goes in the body, never in the address (#736, 定了的, 25)", () => {
-  const bear = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: null };
+  const bear = { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: null };
   const card = (ordinal: number, face: unknown, version: string | null) => ({ account: "alice", ordinal, last_card_proof: "2026-11-16", face, card_image_version: version, proofs_today: 1 });
   const cards = (...list: unknown[]) => server(() => json(200, { cards: list, daily_limit: 3 }));
   const isMalformed = (e: unknown) => e instanceof ServerError && e.code === "malformed_response";
 
   test("card-page: the face the card has, and the version", async () => {
     const s = cards(card(128, bear, "0123456789ab"));
-    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 128), { face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: null }, cardImageVersion: "0123456789ab" });
+    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 128), { face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: null }, cardImageVersion: "0123456789ab" });
     assert.deepEqual(s.asked, [{ path: "/api/v1/card-page", method: "POST", body: JSON.stringify({ short_id: SHORT }) }]);
   });
 

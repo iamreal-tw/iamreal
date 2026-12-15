@@ -182,15 +182,15 @@ try {
   const series = await worker.faces.makeSeries("official", "範例的系列");
   if (!series.made) throw new Error(`the series is not made: ${series.why}`);
   for (const [code, name, ink, picture] of [["dark", "範例的卡面一", "light", await darkPicture()], ["light", "範例的卡面二", "dark", await lightPicture()]] as const) {
-    const listing = await worker.faces.list({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
+    const listing = await worker.faces.list({ code, name, credit: "島民證明", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
   }
   await worker.faces.ban("light");
   // More of them, one a designer's, and a category of this project's faces: what the page of the order puts in order.
-  must((await worker.faces.makeCategory("official", "島民證明提供")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
+  must((await worker.faces.makeCategory("official", "島民證明")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
   for (const [i, name] of ["範例的卡面四", "範例的卡面五", "範例的卡面六"].entries()) {
     const hers = i === 2;
-    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明提供", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", designer: hers ? "ds-7k2q9fm4" : "official", series: null }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
+    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", designer: hers ? "ds-7k2q9fm4" : "official", series: null }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
     must(listing.listed, `the face more-${i + 4} is listed`, JSON.stringify(listing));
   }
   // The one that is listed is the default face and in the row too: what asks before it is banned says both.
@@ -503,7 +503,7 @@ try {
   await page.click('[role=checkbox][value="sample"]');
   await page.type('input[name="name"]', "範例的卡面三");
   await page.type('input[name="code"]', "third");
-  await page.type('input[name="credit"]', "島民證明提供");
+  check((await page.eval<string>(`document.querySelector('input[name="credit"]').value`)) === "島民證明", "the form starts with the credit 島民證明");
   for (const [field, value] of [["ink", "light"], ["licence", "repository"]]) await page.click(`[role=radio][value="${value}"]`);
   const shade = 'select[name="shade"]';
   check((await page.eval<string>(`document.querySelector('${shade}').value`)) === "standard", "the form starts with the standard shade");
@@ -525,7 +525,7 @@ try {
   await page.clickButton(official[0]!);
   await page.waitFor('document.querySelector(".wrong")?.textContent.includes("圖檔超過 12 MB。")', "an oversized picture is refused", 10000);
   const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
-  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"]];
+  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"]];
   check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
@@ -547,7 +547,7 @@ try {
   await page.clickButton(official[0]!);
   await page.waitFor('!document.querySelector(".official-confirmation").hidden', "preview with an available code", 10000);
   const competing = await worker.faces.list({
-    code: "collision", name: "其他卡面", credit: "島民證明提供", creditUrl: "", ink: "light",
+    code: "collision", name: "其他卡面", credit: "島民證明", creditUrl: "", ink: "light",
     shade: "deep", licence: "repository", designer: "official", series: null,
   }, ["official"], await darkPicture());
   must(competing.listed, "another window lists the same code first");

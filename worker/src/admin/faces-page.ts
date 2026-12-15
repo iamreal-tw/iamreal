@@ -68,7 +68,7 @@ export const LISTING_COPY = {
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
 
 /** What is said of a designer's face and the category of the faces this project provides (face-list.ts, OFFICIAL_CATEGORY). */
-export const OFFICIAL_ONLY = `代號 ${OFFICIAL_CATEGORY} 的分類只放島民證明提供的卡面，設計師的卡面放不進去。`;
+export const OFFICIAL_ONLY = `代號 ${OFFICIAL_CATEGORY} 的分類只放官方卡面，設計師的卡面放不進去。`;
 
 /** Why a face was not listed, as the page says it: which check it was. */
 export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast[]): string {
@@ -86,7 +86,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     shade: "沒有選加不加漸層。",
     licence: "沒有選授權。",
     designer: "沒有設計師編號，或格式不對。",
-    series: "沒有這個系列，或它不是島民證明提供的系列。",
+    series: "沒有這個系列，或它不是官方卡面的系列。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
     official_only: OFFICIAL_ONLY,
     picture_taken: "這個圖檔已經有別的卡面用了（下架的也算）。",
@@ -102,9 +102,9 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
   return problems[why];
 }
 
-/** Who made a face or has a series, as the page says it: 島民證明提供 for `official`, which is no designer, or a designer number. */
+/** Who made a face or has a series, as the page says it: 島民證明 for `official`, which is no designer, or a designer number. */
 /** Who made this project's own faces, where a designer's number would be. */
-const OFFICIAL_LABEL = "島民證明提供";
+const OFFICIAL_LABEL = "島民證明";
 export const designerLabel = (designer: string): Html | string => (designer === OFFICIAL ? OFFICIAL_LABEL : html`設計師編號 <code>${designer}</code>`);
 
 /** The picture of a face of the list, small. */
@@ -264,7 +264,7 @@ export interface FaceForm {
 }
 
 /** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
-const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, series: "", categories: [] };
+const NEW_FACE: FaceForm = { code: "", name: "", credit: OFFICIAL_LABEL, creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, series: "", categories: [] };
 
 export function officialPreview(face: FaceFields & { sha256: string }, now: FacesNow, categories: readonly string[]): string {
   const series = now.series.find(s => s.code === face.series);

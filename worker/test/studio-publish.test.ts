@@ -307,7 +307,7 @@ test("listed topics require the original publication and intact image after an a
 
 test("a first publication cannot take a picture another face has, official or a designer's, listed or not (#1688)", async () => {
   const official = await darkPicture();
-  const officialFace = { code: "samepic", name: "官方", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true,
+  const officialFace = { code: "samepic", name: "官方", credit: "島民證明", creditUrl: "", ink: "light", shade: true,
     licence: "repository", designer: "official", series: null };
   const officialListing = await worker.faces.list(officialFace, ["plants"], official);
   assert.ok(officialListing.listed, JSON.stringify(officialListing));
