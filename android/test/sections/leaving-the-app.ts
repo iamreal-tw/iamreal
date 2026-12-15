@@ -26,31 +26,29 @@ export async function leavingTheApp(): Promise<void> {
   // Not left: another app beside it on a split screen (3 is the half above, 4 the one below), touched and left again.
   // Each step waits for the window that has the focus, not for a fixed time: what is on the screen is read of that window.
   const settings = "com.android.settings";
-  const beside = async (): Promise<string> => await emulator.shell("dumpsys window | grep mCurrentFocus");
-  const focusOn = async (pkg: string, what: string): Promise<void> => {
-    if (!(await waitUntil(async () => (await beside()).includes(`${pkg}/`), 20_000))) throw new Error(`${what}: ${pkg} never had the focus. ${(await beside()).trim()}`);
-  };
+  const focused = async (): Promise<string> => (await emulator.shell("dumpsys window | grep mCurrentFocus")).trim();
+  const hasFocus = async (pkg: string, ms: number): Promise<boolean> => await waitUntil(async () => (await focused()).includes(`${pkg}/`), ms);
   await emulator.shell(`am force-stop ${APP}; am force-stop ${settings}`);
   await emulator.shell(`am start --windowingMode 3 -n ${APP}/tw.iamreal.app.MainActivity`);
-  await focusOn(APP, "the app on half of a split screen");
+  await hasFocus(APP, 20_000);
   await emulator.shell("am start --windowingMode 4 -a android.settings.SETTINGS");
-  await focusOn(settings, "the system's settings on the other half");
+  await hasFocus(settings, 20_000);
   // The app has most of it: the buttons are where they can be pressed without the screen scrolled.
   await emulator.shell("am stack resize-docked-stack 0 0 1080 1750 0 0 1080 1750");
   // The app touched at the status bar's height, above everything that takes a press, until its half has the focus.
   const touchTheApp = async (): Promise<void> => {
     const touched = await waitUntil(async () => {
       await emulator.shell("input tap 540 80");
-      return await waitUntil(async () => (await beside()).includes(`${APP}/`), 2_000);
+      return await hasFocus(APP, 2_000);
     }, 20_000);
-    if (!touched) throw new Error(`a split screen: the app's half never had the focus when touched. ${(await beside()).trim()}`);
+    if (!touched) throw new Error(`a split screen: the app's half never had the focus when touched. ${await focused()}`);
   };
   await touchTheApp();
   await atHome("the home screen, on half of a split screen", 20_000);
   await getToSign();
   await typePin();
   await emulator.shell(`am start --windowingMode 4 -a android.settings.DATE_SETTINGS`);
-  await check(await waitUntil(async () => (await beside()).includes(`${settings}/`), 20_000), "a split screen: the other app has the focus");
+  await check(await hasFocus(settings, 20_000), "a split screen: the other app has the focus");
   await touchTheApp();
   await check((await field("pin")).text.length === PIN.length, "a split screen, the other app used: the PIN is in its field");
   await emulator.shell(`am force-stop ${APP}; am force-stop ${settings}`);

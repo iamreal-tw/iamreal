@@ -9,7 +9,7 @@ export const onTop = async (): Promise<string> => (await emulator.shell("dumpsys
  * are read, and each field on its own: another activity of the package, or an image of Android that writes the fields in
  * another order, neither stops the wait early nor holds it until it runs out.
  */
-export function mainActivityStopped(dump: string): boolean {
+function mainActivityStopped(dump: string): boolean {
   const ours = dump.split(/\n(?=\s*(?:TASK|ACTIVITY) )/).filter((s) => s.trimStart().startsWith(`ACTIVITY ${APP}/tw.iamreal.app.MainActivity `));
   const value = (section: string, name: string): string | undefined => new RegExp(`\\b${name}=(\\w+)`).exec(section)?.[1];
   return ours.length > 0 && ours.every((s) => value(s, "mResumed") === "false" && value(s, "mStopped") === "true" && value(s, "mFinished") === "false");
