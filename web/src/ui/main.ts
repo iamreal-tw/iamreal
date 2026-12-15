@@ -6,7 +6,7 @@ import { HipkiCard } from "../card/hipki.ts";
 import { endVisitorsVisit, pageCounts, startEngine } from "../index.ts";
 import { APP_LINK, COMPONENT_ORIGIN } from "../target.ts";
 import { startApp } from "./app.tsx";
-import { onPhoneOrTablet } from "./device.ts";
+import { isPhoneOrTablet } from "./phone-or-tablet.ts";
 
 /** Step timings as performance measures: they stay in this page (for the headless test's measurements). */
 const onTiming = (step: string, ms: number): void => {
@@ -21,7 +21,7 @@ const onTiming = (step: string, ms: number): void => {
 endVisitorsVisit();
 // The page was opened: the first count of a card proof (spec/counts.md, `open`).
 pageCounts().step("open");
-const mobile = onPhoneOrTablet({
+const mobile = isPhoneOrTablet({
   userAgent: navigator.userAgent,
   platform: navigator.platform,
   maxTouchPoints: navigator.maxTouchPoints,
