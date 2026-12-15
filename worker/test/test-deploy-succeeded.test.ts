@@ -22,6 +22,8 @@ test("a production tag requires a successful Pair job of both test sites for its
     // The fake API: two pages of runs, the jobs of run 7, and no jobs for any other run.
     writeFileSync(join(dir, "curl"), `#!/bin/bash
 set -eu
+# Read the header from stdin as curl does: otherwise printf in the script's pipe can die of SIGPIPE.
+cat > /dev/null
 base="https://api.example.test/repos/example/repo/actions"
 runs="$base/workflows/deploy-verified-test.yml/runs?branch=main&status=success&created=$RANGE&per_page=100&page="
 case "\${@: -1}" in
