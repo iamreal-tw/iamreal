@@ -30,12 +30,12 @@ async function choose(page: Page, files: readonly string[], button = pick) {
   }
 }
 
-async function drop(page: Page, files: readonly string[], target: string, hint: string) {
+async function drop(page: Page, files: readonly string[], target: string, hint: string, belowWorks = false) {
   const point = await page.eval<{ x: number; y: number }>(`(() => {
     const zone = document.querySelector(${JSON.stringify(target)});
     zone.scrollIntoView({ block: "center" });
     const box = zone.getBoundingClientRect();
-    return { x: box.left + 20, y: box.top + 20 };
+    return { x: box.left + 20, y: ${belowWorks ? "innerHeight - 100" : "box.top + 20"} };
   })()`);
   for (const type of ["dragEnter", "dragOver", "drop"]) {
     await page.send("Input.dispatchDragEvent", { type, ...point, data: { items: [], files, dragOperationsMask: 1 } });
@@ -92,6 +92,7 @@ async function exercise(ctx: StudioBrowser) {
   assert.ok(await visible(emptyDrop), "a wall with no works offers a large drop zone");
   assert.equal(await page.text(emptyDrop), copy[0]);
   assert.ok(!await visible("[data-upload-hint]"), "the drop hint only appears during a file drag");
+  assert.ok(!await visible('#picture, label[for="picture"]'), "the enhanced wall hides the native form's picker");
   const uploads = () => browser.requests.filter(r => r.method === "POST" && new URL(r.url).pathname === "/works");
   const waitForRows = (phases: string[]) => page.waitFor(
     `JSON.stringify([...document.querySelectorAll(${JSON.stringify(ROWS)})].map(row => row.dataset.phase)) === ${JSON.stringify(JSON.stringify(phases))}`,
@@ -200,8 +201,8 @@ async function exercise(ctx: StudioBrowser) {
   await page.send("Fetch.disable");
   await waitForRows(["saved", "failed", "invalid", "invalid", "invalid", "ready"]);
   assert.equal(await page.eval("location.pathname"), "/guidelines", "a partial failure leaves the reader open");
-  await page.click(wall);
   await page.waitFor(`document.querySelector('a[href="/?state=draft#works"]')?.textContent.trim().endsWith("1")`, "the wall shows the draft from the partial batch");
+  await page.click(wall);
   assert.equal(await page.eval("window.scrollY"), workScroll);
   assert.equal(await page.text(row(2) + " [data-result]"), copy[18]);
   await page.click(row(2) + " input");
@@ -213,8 +214,8 @@ async function exercise(ctx: StudioBrowser) {
   await page.send("Fetch.disable");
   await waitForRows(["saved", "saved", "invalid", "invalid", "invalid", "ready"]);
   assert.equal(await page.eval("location.pathname"), "/guidelines", "the batch finishes while the guidelines stay open");
-  await page.click(wall);
   await page.waitFor(`document.querySelector('a[href="/?state=draft#works"]')?.textContent.trim().endsWith("2")`, "the drafts filter counts both new works");
+  await page.click(wall);
   assert.equal(await page.eval("location.search"), "?state=returned");
   assert.ok(await visible('a[href="/?state=returned#works"][aria-current="page"]'), "the filter stays on returned works");
   await page.eval("history.back()");
@@ -247,6 +248,22 @@ async function exercise(ctx: StudioBrowser) {
   }
   await screenshots("results");
 
+  // A new single upload still opens the canvas when completed rows are visible.
+  for (const index of [6, 5, 4, 3]) await page.click(row(index) + " [data-remove-upload]");
+  await choose(page, [files[0]!]);
+  await waitForRows(["saved", "saved", "ready"]);
+  await page.waitFor(`!document.querySelector("${submit}").disabled`, "the new single picture can be sent");
+  await loads(page, () => page.click(submit));
+  await waitForWorkEditor(page);
+  async function deleteDraft(path: string) {
+    assert.equal((await studio.fetch(ORIGIN + path + "/delete", {
+      method: "POST",
+      headers: { ...headers, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/x-www-form-urlencoded" },
+      body: "confirm=yes&revision=1",
+    })).status, 303);
+  }
+  await deleteDraft(await page.eval<string>("location.pathname"));
+
   await width(375);
   await page.goto(ORIGIN + "/guidelines#template-downloads");
   assert.equal(await page.eval('document.querySelector(":target")?.id'), "template-downloads");
@@ -268,6 +285,7 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await page.eval("window.scrollY"), belowFold, "the drawer opens without scrolling to the top");
   await loads(page, () => page.click(wall));
   assert.equal(await page.eval("location.pathname"), "/");
+  assert.ok(!await visible(pick + ", " + emptyDrop), "the phone wall keeps its existing desktop-only upload flow");
   await width(1440);
 
   // The site now has room for only one draft. Upload it in another tab
@@ -276,13 +294,13 @@ async function exercise(ctx: StudioBrowser) {
   await page.goto(ORIGIN + "/?state=approved");
   assert.ok(!await visible(emptyDrop), "an empty filter is not a wall without works");
   assert.ok(!await visible(submit), "the queue stays out of the way before choosing files");
-  await drop(page, [files[0]!, files[0]!], "#wall-works", copy[22]!);
+  await drop(page, [files[0]!, files[0]!], "#wall-works", copy[22]!, true);
   await waitForRows(["ready", "ready"]);
   await page.waitFor(`document.querySelector("[data-upload-warning]").textContent === ${JSON.stringify(copy[12])}`, "two selected files exceed the remaining place");
-  assert.equal(await page.text("[data-upload-quota]"), copy[10]!.replace("2 件", "1 件").replace("30 次", "28 次"));
+  assert.equal(await page.text("[data-upload-quota]"), copy[10]!.replace("2 件", "1 件").replace("30 次", "27 次"));
   assert.ok(await visible(submit + ":disabled"));
   assert.notEqual(await submitLook(), enabledSubmitLook);
-  assert.equal(uploads().length, 3);
+  const beforeRoomTest = uploads().length;
   await page.click(row(2) + " input");
   const held = await pause("Request", () => page.click(submit));
 
@@ -310,11 +328,7 @@ async function exercise(ctx: StudioBrowser) {
 
   // Remove the competing draft. The first retry loses the connection before
   // it reaches Studio, so only the failed row can be sent again.
-  assert.equal((await studio.fetch(ORIGIN + draft + "/delete", {
-    method: "POST",
-    headers: { ...headers, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/x-www-form-urlencoded" },
-    body: "confirm=yes&revision=1",
-  })).status, 303);
+  await deleteDraft(draft);
   async function selectFailed() {
     await page.click(row(1) + " input");
     await page.waitFor(`!document.querySelector("${submit}").disabled`, "only the selected file can be sent again");
@@ -331,10 +345,9 @@ async function exercise(ctx: StudioBrowser) {
   await page.click(submit);
   await waitForRows(["saved", "ready"]);
   await page.waitFor('document.querySelectorAll("#wall-works .works > li").length === 3', "only one new draft appears after retry");
-  const operations = uploads().map(r => new URL(r.url).searchParams.get("operation"));
-  assert.equal(operations[3], operations[5]);
-  assert.equal(operations[3], operations[6]);
-  assert.equal(new Set(operations).size, 4);
+  const operations = uploads().slice(beforeRoomTest).map(r => new URL(r.url).searchParams.get("operation"));
+  assert.deepEqual(operations, [operations[0], operations[1], operations[0], operations[0]]);
+  assert.equal(new Set(operations).size, 2);
 
   await page.click(row(2) + " [data-remove-upload]");
   await page.waitForFocus(pick + ":focus", "removing the last queued item returns focus to file selection");

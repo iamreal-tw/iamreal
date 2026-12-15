@@ -161,6 +161,9 @@ function batchUpload(form) {
 
   async function run(chosen) {
     if (busy || readingQuota || chosen.length === 0) return;
+    // Completed rows remain visible but do not turn a new single upload into a batch.
+    const single = chosen.length === 1 && (items.size === 1 || (chosen[0].phase === "ready" &&
+      [...items.values()].every(item => item === chosen[0] || item.phase === "saved" || item.phase === "deleted")));
     busy = true;
     summary.textContent = "";
     paint();
@@ -181,7 +184,7 @@ function batchUpload(form) {
       }
       await loadQuota();
       const saved = chosen.filter(item => item.phase === "saved");
-      if (items.size === 1 && saved.length === 1 && !readingGuidelines()) {
+      if (single && saved.length === 1 && !readingGuidelines()) {
         location.assign(saved[0].link.href);
         return;
       }

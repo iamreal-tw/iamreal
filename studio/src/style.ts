@@ -375,8 +375,9 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 /* The designer's home. The editor and review lists keep their compact rows. */
 main.desk {
   --side-width: 248px;
+  --desk-bottom: 64px;
   max-width: none;
-  padding: 0 var(--gutter) 64px calc(var(--side-width) + var(--gutter));
+  padding: 0 var(--gutter) var(--desk-bottom) calc(var(--side-width) + var(--gutter));
   font-size: 14px;
   line-height: 1.65;
 }
@@ -411,9 +412,9 @@ main.desk {
 .desk .account-overview { max-width: 760px; }
 .desk-content:has(.account-overview) > h1 { padding-top: 28px; font-size: 24px; }
 .desk .note { font-size: 13px; }
-.wall { padding-top: 28px; min-width: 0; }
+.wall { position: relative; padding-top: 28px; min-width: 0; }
 .wall section { margin-top: 0; }
-.wall { position: relative; }
+.wall[data-upload-enhanced] { min-height: calc(100dvh - var(--desk-bottom)); }
 .wall:has(.work-upload:not([open])) header { padding-right: 120px; }
 .wall .work-upload:not([open]) { position: absolute; top: 28px; right: 0; }
 .wall header { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; margin-bottom: 16px; }
@@ -437,7 +438,7 @@ main.desk {
 .wall .work-upload form { margin: 0 0 16px; }
 .wall .work-upload input { padding: 8px; background: var(--bg); margin-bottom: 8px; }
 .wall [data-upload-pick] { margin-inline-start: auto; }
-.wall :is([data-upload-pick], [data-upload-empty])[hidden] { display: none; }
+.wall :is([data-upload-pick], [data-upload-empty], #picture, label[for="picture"])[hidden] { display: none; }
 .wall[data-upload-enhanced] .work-upload { max-width: none; margin: 0; padding: 0; background: transparent; }
 .wall[data-upload-enhanced] .work-upload form { margin: 0; }
 .wall[data-upload-enhanced] :is(.work-upload > summary, [data-upload-intro]) { display: none; }
@@ -1181,6 +1182,7 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   .desktop-only { display: none; }
   .phone-only { display: block; }
   main.desk { padding: 12px var(--gutter-phone) 48px; }
+  .wall[data-upload-enhanced] { min-height: 0; }
   .desk-side:not(:popover-open) { display: none; }
   .desk-side:popover-open { --side-width: 310px; padding-top: 12px; }
   .desk:has(> .desk-side:popover-open) > :not(.desk-side) { interactivity: inert; }
