@@ -76,6 +76,21 @@ export async function recoverRedacted(): Promise<void> {
     await waitText(HOME_UPDATE, "the visible receipt on the home screen");
   }
   await changeSavedOrdinal(otherOrdinal, ordinal);
+  // Threads, redacted by now, and a platform the app does not know: no list can be signed, and the Threads the core read hides the receipt.
+  await check((await emulator.shell(`cat ${KEPT_PREFS}`)).includes(">alice<") && (await keptFiles()).includes(KEPT_IMAGE), "the visible receipt before the stop");
+  server.unknownRedacted = true;
+  try {
+    await press(HOME_UPDATE);
+    await pinAndTap();
+    await waitText(say("accounts.redacted_unknown"), "a redacted account on a platform the app does not know", 120_000);
+    await check(!(await emulator.shell(`cat ${KEPT_PREFS}`)).includes(">alice<"), "the receipt no longer has the redacted name");
+    await check(!(await keptFiles()).includes(KEPT_IMAGE), "the receipt's image is deleted");
+  } finally {
+    server.unknownRedacted = false;
+  }
+  // The stop offers no way home (重新輸入 PIN 碼 and 回報問題): the app is opened again.
+  await emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await waitText(HOME_UPDATE, "the home screen after the stop");
   await toTop();
   await pull();
   await waitText(say("display_stop.redacted"), "the saved card's own page confirms the redaction");

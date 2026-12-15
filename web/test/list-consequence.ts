@@ -64,6 +64,8 @@ export async function listConsequenceResult(c: ListConsequenceCase): Promise<Lis
   } catch {
     return { unread: "card_state" };
   }
+  // No list is declared from it: its consequence is that of an answer that cannot be read (spec/list-consequence.md).
+  if (state.redactedUnknown.length > 0) return { unread: "card_state" };
   const status = statusOf(state, table, SCOPED_ID, today);
   // The screen offers every platform of the table with an entry in the state, empty unless the list names it.
   const entries: Record<string, string> = Object.fromEntries(status.slots.filter((s) => s.row !== null).map((s) => [s.platform, ""]));

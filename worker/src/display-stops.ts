@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import type { Impact, Selection } from "./admin/account-lookup.ts";
+import type { PageCard } from "./page-data.ts";
 import { prefixes } from "./pages/proof.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { now } from "#target";
@@ -17,7 +18,35 @@ export interface Declaration {
   readonly username: string;
 }
 
-type Stop = Evidence & { readonly shortId: string; readonly ordinal: number; readonly username: string; readonly date: string; readonly stopId: string };
+/** An official stop in effect, as the admin lists it. */
+export type ActiveStop = Evidence & { readonly shortId: string; readonly ordinal: number; readonly username: string; readonly date: string; readonly stopId: string };
+
+/** What the maintainer asks of an official stop: one to make, by what the document names, or one to lift. */
+export type OfficialAsk =
+  | { readonly action: "stop"; readonly shortId: string; readonly username: string; readonly ordinal: number | null; readonly evidence: Evidence }
+  | { readonly action: "resume"; readonly stopId: string };
+/** How the pages treat one declaration: shown, or hidden by its account owner's setting or by an official stop. */
+export type Shown = "shown" | "account_owner" | "official_document";
+/** What an official stop or its lifting would do, as the admin shows it before and after. */
+export interface OfficialReview {
+  readonly action: "stop" | "resume";
+  readonly target: { readonly shortId: string; readonly ordinal: number; readonly username: string; readonly current: boolean };
+  readonly evidence: Evidence;
+  readonly before: Shown;
+  readonly after: Shown;
+  /** The line the public file gets. */
+  readonly line: Audit & { readonly action: "stop" | "resume" };
+  readonly version: string;
+  /** For a resume, the stop it lifts. */
+  readonly stopId?: string;
+}
+export type OfficialAnswer =
+  | { readonly status: 200; readonly review: OfficialReview; readonly done?: true }
+  | { readonly status: 409 | 503; readonly review: OfficialReview; readonly problem: "stale" | "not_written" }
+  | { readonly status: 404 | 409; readonly problem: "no_match" | "gone" | "already_stopped" }
+  | { readonly status: 409; readonly problem: "ambiguous"; readonly ordinals: readonly number[] };
+
+const shownOf = (stop: DisplayStop | null): Shown => stop === null ? "shown" : stop === "other" ? "official_document" : "account_owner";
 export interface OwnerReply {
   readonly username: string;
   readonly text: string;
@@ -178,6 +207,65 @@ export class DisplayStops extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Previews an official stop or its lifting, or with `expected`, the version
+   * of the preview the maintainer confirmed, makes it if nothing it depends on
+   * has changed since: the card and account matched, the stop, the account
+   * owner's setting, and the date of the public line. Read and written in the
+   * same queue as every other change of display.
+   */
+  reviewOfficial(ask: OfficialAsk, expected: string | null): Promise<OfficialAnswer> {
+    return this.#serialize(async () => {
+      const at = now().getTime();
+      const sql = this.ctx.storage.sql;
+      let scopedId: string, ordinal: number, username: string, evidence: Evidence, stopId: string | null = null, candidates: string[];
+      let matched: PageCard | undefined;
+      if (ask.action === "resume") {
+        const row = sql.exec<{ scopedId: string; ordinal: number; username: string; authority: string; reference: string }>(
+          "SELECT scoped_id AS scopedId, ordinal, username, authority, reference FROM display_stops WHERE stop_id = ?", ask.stopId,
+        ).toArray()[0];
+        if (row === undefined) return { status: 404, problem: "gone" };
+        ({ scopedId, ordinal, username } = row);
+        evidence = { category: "official_document", authority: row.authority, reference: row.reference };
+        stopId = ask.stopId;
+        candidates = [scopedId];
+      } else {
+        ({ username, evidence } = ask);
+        const { cards } = await proofLogOf(this.logEnv).pageCards(ask.shortId);
+        const declared = cards.filter(card => card.history.some(row => row.platform === "threads" && (row.before === username || row.after === username)));
+        const matches = declared.filter(card => ask.ordinal === null || card.ordinal === ask.ordinal);
+        if (matches.length !== 1) {
+          return declared.length > 1 ? { status: 409, problem: "ambiguous", ordinals: declared.map(card => card.ordinal).sort((a, b) => a - b) } : { status: 404, problem: "no_match" };
+        }
+        ({ scopedId, ordinal } = matches[0]!);
+        candidates = declared.map(card => card.scopedId);
+        matched = matches[0]!;
+        if (this.#category(scopedId, username) !== undefined) return { status: 409, problem: "already_stopped" };
+      }
+      const card = matched ?? (await proofLogOf(this.logEnv).pageCards(shortId(scopedId))).cards.find(card => card.scopedId === scopedId);
+      const current = card?.slots.some(slot => slot.platform === "threads" && slot.current === username) ?? false;
+      const owner = this.#ownerSetting(username);
+      const before = shownOf(displayStop(this.#category(scopedId, username), owner, scopedId));
+      const after = shownOf(displayStop(ask.action === "stop" ? "official_document" : undefined, owner, scopedId));
+      const line = { date: dateOf(at), action: ask.action, category: "official_document" } as const;
+      const state = [this.logEnv.PROOF_LOG_OBJECT_NAME, ask.action, scopedId, ordinal, username, evidence, stopId, candidates, current, owner?.settingId ?? null, before, line];
+      const version = await sha256Hex(new TextEncoder().encode(JSON.stringify(state)));
+      const review: OfficialReview = {
+        action: ask.action, target: { shortId: shortId(scopedId), ordinal, username, current }, evidence, before, after, line, version,
+        ...(stopId === null ? {} : { stopId }),
+      };
+      if (expected === null) return { status: 200, review };
+      if (expected !== version) return { status: 409, review, problem: "stale" };
+      const result = await this.#change(stopId === null
+        ? { action: "stop", declaration: { scopedId, ordinal, username }, evidence }
+        : { action: "resume", stopId }, at);
+      if (result === "not_written") return { status: 503, review, problem: "not_written" };
+      // The version covers every row #change reads, and the queue is this one: it cannot be unchanged here.
+      if (result === "unchanged") return { status: 409, review, problem: "stale" };
+      return { status: 200, review, done: true };
+    });
+  }
+
   ownerSettings() {
     return this.ctx.storage.sql.exec<Pick<OwnerRow, "username" | "only" | "source" | "setAt">>(
       'SELECT username, only_scoped_id AS "only", source, set_at AS setAt FROM owner_settings ORDER BY username',
@@ -203,7 +291,7 @@ export class DisplayStops extends DurableObject<Env> {
     ).toArray()[0];
   }
 
-  list(): Stop[] {
+  list(): ActiveStop[] {
     const rows = this.ctx.storage.sql.exec<{
       scopedId: string; ordinal: number; username: string; date: string; stopId: string; category: StopCategory;
       authority: string; reference: string;

@@ -73,7 +73,8 @@ import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
 import { proofLogOf } from "../proof-log.ts";
 import { changeRedaction, REDACTIONS_PATH, redactionsPage, type Waiting } from "./redactions.ts";
-import { changeDisplayStop, DISPLAY_STOP_PROBLEMS, DISPLAY_STOPS_PATH, displayStopsPage, singleChoiceStopCount } from "./display-stops.ts";
+import { DISPLAY_STOPS_PATH, type Places, REPLY_PROBLEMS, type StopForm, officialForm, singleChoiceStopCount } from "./display-stops.ts";
+import { officialDonePage, officialPreviewPage, officialStopsPage } from "./display-stops-page.tsx";
 import { changeFromReply, proofId } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
@@ -610,13 +611,50 @@ const stepOf = (form: URLSearchParams): Step | null => {
   return before !== "" ? { before } : after !== "" ? { after } : null;
 };
 
-async function turnDisplayStop(asked: Asked, action: "stop" | "resume" | "reply"): Promise<Response> {
-  const form = await formOf(asked.request);
-  if (form === null) return notForm(asked, DISPLAY_STOPS_PATH);
-  const result = await (action === "reply" ? changeFromReply(asked.env, form) : changeDisplayStop(asked.env, form, action));
-  if (result === "changed") return seeOther(DISPLAY_STOPS_PATH);
-  const status = { invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result];
-  return problem(asked, status, DISPLAY_STOP_PROBLEMS[result], DISPLAY_STOPS_PATH);
+/** The public file of display stops, spelled out whole: the deploy build allows exactly these links to the data domains (scripts/deploy-build-checks.ts). */
+const STOP_LOGS = { production: "https://data.iamreal.tw/display-stops.jsonl", test: "https://test-data.iamreal.tw/display-stops.jsonl" } as const;
+/** Where the pages and the public file of display stops are, on this admin's site. */
+function placesOf(env: Env): Places {
+  const { kind, siteHost } = proofLogSettingsOf(env);
+  return { site: publicSiteRoot({ host: siteHost }), log: STOP_LOGS[kind] };
+}
+
+async function stopsPage(asked: Asked, status: number, form: StopForm = {}): Promise<Response> {
+  const [frame, stops] = await Promise.all([frameOf(asked), displayStopsOf(asked.env).list()]);
+  return page(status, officialStopsPage(frame, stops, placesOf(asked.env), form));
+}
+
+/**
+ * A form of 公文處置 (display-stops-page.tsx): previews a stop or its lifting, or
+ * with the version of the preview and its box ticked, makes it. A form that
+ * is turned away is shown again with what was typed.
+ */
+async function officialStop(asked: Asked, action: "stop" | "resume"): Promise<Response> {
+  const posted = await formOf(asked.request);
+  const read = posted === null ? null : officialForm(posted, action);
+  if (read === null) return stopsPage(asked, 400, { problem: "invalid" });
+  const { fields, ask, version, checked, edit } = read;
+  if (ask === null) return stopsPage(asked, edit ? 200 : 400, { ...(fields === null ? {} : { fields }), ...(edit ? {} : { problem: "invalid" }) });
+  const store = displayStopsOf(asked.env);
+  /** The cards to choose among when several match, for the form shown again: the one chosen stays chosen. */
+  const choices = async (): Promise<readonly number[] | undefined> => {
+    if (ask.action !== "stop" || ask.ordinal === null) return undefined;
+    const matching = await store.reviewOfficial({ ...ask, ordinal: null }, null);
+    return "ordinals" in matching ? matching.ordinals : undefined;
+  };
+  const again = (ordinals: readonly number[] | undefined) => ({ ...(fields === null ? {} : { fields }), ...(ordinals === undefined ? {} : { ordinals }) });
+  if (edit) return stopsPage(asked, 200, again(await choices()));
+  const answer = await store.reviewOfficial(ask, checked ? version : null);
+  if (!("review" in answer)) {
+    return stopsPage(asked, answer.status, { ...again(answer.problem === "ambiguous" ? answer.ordinals : await choices()), problem: answer.problem });
+  }
+  const [frame, places] = [await frameOf(asked), placesOf(asked.env)];
+  if ("done" in answer) return page(200, officialDonePage(frame, answer.review, places));
+  // A stale confirmation, or one whose public line was not written: the preview again, as it is now.
+  if ("problem" in answer) return page(answer.status, officialPreviewPage(frame, answer.review, places, fields, answer.problem));
+  // A confirmation without its box ticked: the preview again.
+  if (version !== null) return page(400, officialPreviewPage(frame, answer.review, places, fields, "unchecked"));
+  return page(200, officialPreviewPage(frame, answer.review, places, fields));
 }
 
 async function redact(asked: Asked, step: "preview" | "confirm" | "restore"): Promise<Response> {
@@ -840,13 +878,17 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/redactions/preview": asked => redact(asked, "preview"),
   "POST /admin/redactions/confirm": asked => redact(asked, "confirm"),
   "POST /admin/redactions/restore": asked => redact(asked, "restore"),
-  "GET /admin/display-stops": async (asked) => {
-    const [frame, stops] = await Promise.all([frameOf(asked), displayStopsOf(asked.env).list()]);
-    return page(200, displayStopsPage(frame, stops));
+  "GET /admin/display-stops": (asked) => stopsPage(asked, 200),
+  "POST /admin/display-stops/stop": (asked) => officialStop(asked, "stop"),
+  "POST /admin/display-stops/resume": (asked) => officialStop(asked, "resume"),
+  "POST /admin/display-stops/reply": async (asked) => {
+    const form = await formOf(asked.request);
+    if (form === null) return notForm(asked, "/admin/accounts");
+    const result = await changeFromReply(asked.env, form);
+    // A reply is the account owner's: its setting is in 帳號顯示管理.
+    if (result === "changed") return seeOther("/admin/accounts");
+    return problem(asked, { invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result], REPLY_PROBLEMS[result], "/admin/accounts");
   },
-  "POST /admin/display-stops/stop": (asked) => turnDisplayStop(asked, "stop"),
-  "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
-  "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
   "GET /admin/patrol": async asked => {
     const cases = await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now);
     const frame = await frameOf(asked, { patrolPending: unresolvedCount(cases) });

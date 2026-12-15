@@ -335,7 +335,7 @@ describe("the frame every page is in", () => {
       ["/admin/faces/list", 200, ["卡面"]],
       ["/admin/face-settings", 200, ["分類和排列"]],
       ["/admin/card-proofs", 200, ["過卡"]],
-      ["/admin/display-stops", 200, ["停止顯示"]],
+      ["/admin/display-stops", 200, ["公文處置"]],
       ["/admin/patrol", 200, ["作品巡查"]],
       ["/admin/redactions", 200, ["遮蔽帳號名稱"]],
       // Not found.

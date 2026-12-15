@@ -37,7 +37,7 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../w
 import { darkPicture, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
 import { startWorker } from "../../worker/test/harness.ts";
 import { block } from "../../worker/test/copy.ts";
-import { workspace } from "../../worker/test/account-workspace.ts";
+import { documentFields, officialStops, workspace } from "../../worker/test/account-workspace.ts";
 import { CARD_A, CARD_B, cardStarting, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START } from "../../worker/test/records.ts";
 import { Browser, loads, withCleanup } from "./e2e/cdp.ts";
@@ -268,7 +268,7 @@ try {
     ["/admin/faces/dark/ban", "禁止使用「範例的卡面一」", "卡面", "faces-ban"],
     ["/admin/face-settings", "分類和排列", "分類和排列", "arrange"],
     ["/admin/card-proofs", "現在照常收過卡", "過卡", "card-proofs"],
-    ["/admin/display-stops", "停止顯示", "停止顯示", "display-stops"],
+    ["/admin/display-stops", "公文處置", "公文處置", "display-stops"],
     ["/admin/nothing", "找不到", null, "not-found"],
   ];
   /** Opens a page at a width, checks it is there, under its item, and does not scroll sideways, and saves its screenshot. */
@@ -1340,11 +1340,8 @@ try {
   await page.click("button.columns");
   await expectPanel(panel[5]!);
   await choose("clear");
-  const order = await worker.fetch(ORIGIN + "/admin/display-stops/stop", {
-    method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
-    body: new URLSearchParams({ short_id: CARD_A, username: "alice", category: "official_document", authority: "測試機關", reference: "測字第001號" }),
-  });
-  must(order.status === 303, "a document arrives while checking the request");
+  const order = await officialStops(worker, ORIGIN, { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN }).stop(documentFields(CARD_A));
+  must(order.status === 200, "a document arrives while checking the request");
   await confirmChoice();
   await expectPanel(warnings[0]!);
   check((await page.text("#account-panel")).includes(choices[12]!) && await page.eval('!(document.querySelector(".confirm [role=checkbox]").getAttribute("aria-checked") === "true")'), "a changed impact requires confirmation");
@@ -1482,6 +1479,59 @@ try {
   await page.goto(accounts);
   await page.waitFor('!!document.querySelector("button.columns")', "setting from a reply", 5000);
   check((await page.text("button.columns")).includes(one[8]!), "the list keeps the reply source");
+  // 公文處置 (#1555): lift the document's stop from the list, then stop again through the form, at both widths.
+  const officialPage = ORIGIN + "/admin/display-stops";
+  const officialList = block("display-stops.md", "管理後台");
+  const officialPreview = block("display-stops.md", "管理後台的預覽");
+  const officialDone = block("display-stops.md", "管理後台的結果");
+  const shotHere = async (name: string, device: string) => {
+    check((await sideways()) === 0, `${device}: ${name} does not scroll sideways`, String(await sideways()));
+    await shot(`official-${name}-${device}.png`);
+  };
+  for (const [w, device] of [[1440, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await page.goto(officialPage);
+    check((await page.text("h1")) === officialList[0], `${device}: 公文處置 opens`);
+    await shotHere("list", device);
+    const ordinal = /第 (\d+) 張/.exec(await page.text("#current li"))?.[1] ?? "";
+    // Lift it: preview from its row, tick, confirm.
+    await loads(page, () => page.clickButton(officialList[11]!));
+    check((await page.text("h1")) === officialPreview[1], `${device}: lifting is previewed first`);
+    check((await page.text("main")).includes(officialPreview[24]!), `${device}: the owner's setting still hides it`, await page.text("main"));
+    await shotHere("resume-preview", device);
+    check(await page.eval<boolean>('document.querySelector("input[name=checked]").required'), `${device}: the box must be ticked before confirming`);
+    await page.click("input[name=checked]");
+    await loads(page, () => page.clickButton(officialPreview[30]!));
+    check((await page.text("h1")) === officialDone[1], `${device}: lifted`, await page.text("main"));
+    await shotHere("resume-done", device);
+    await loads(page, () => page.click(`a[href="/admin/display-stops#current"]`));
+    check(await page.eval<boolean>('location.hash === "#current"') && (await page.text("#current")).includes(officialList[10]!), `${device}: back at the list, now empty`);
+    // Stop it again from the form: a link of the site and a typed account; 修改 keeps them.
+    await page.type("#proof", `https://test.iamreal.tw/p/${CARD_A}`);
+    await page.type("#username", "@alice");
+    await page.type("#authority", "測試機關");
+    await page.type("#reference", "測字第002號");
+    await loads(page, () => keyPress("Enter", 13));
+    // Two cards of this short ID have declared @alice in this world: the form asks which, choosing none, and keeps what was typed.
+    check((await page.text("#stop")).includes(block("display-stops.md", "管理後台的錯誤")[2]!) && await page.eval<boolean>(`document.querySelectorAll("input[name=ordinal]").length === 2 && !document.querySelector("input[name=ordinal]:checked") && document.querySelector("#reference").value === "測字第002號"`),
+      `${device}: two matching cards are asked about`, await page.text("main"));
+    await shotHere("stop-ordinal", device);
+    await page.click(`input[name=ordinal][value="${ordinal}"]`);
+    await loads(page, () => page.clickButton(officialList[7]!));
+    check((await page.text("h1")) === officialPreview[0], `${device}: choosing the card previews`, await page.text("main"));
+    check((await page.text("main")).includes(officialPreview[15]!) && (await page.text("main")).includes(officialPreview[20]!), `${device}: the preview says the owner's setting already hides it`, await page.text("main"));
+    await shotHere("stop-preview", device);
+    await loads(page, () => page.clickButton(officialPreview[31]!));
+    check(await page.eval<boolean>(`document.querySelector("#proof").value === "https://test.iamreal.tw/p/${CARD_A}" && document.querySelector("#reference").value === "測字第002號" && document.querySelector("input[name=ordinal]:checked")?.value === "${ordinal}"`), `${device}: 修改 keeps what was typed and the card chosen`);
+    await loads(page, () => page.clickButton(officialList[7]!));
+    await page.click("input[name=checked]");
+    await loads(page, () => page.clickButton(officialPreview[29]!));
+    check((await page.text("h1")) === officialDone[0], `${device}: stopped`, await page.text("main"));
+    check(await page.eval<boolean>('document.querySelector(`a[href="https://test-data.iamreal.tw/display-stops.jsonl"]`) !== null'), `${device}: the result links the public file`);
+    await shotHere("stop-done", device);
+    await loads(page, () => page.click(`a[href="/admin/display-stops#current"]`));
+    check((await page.text("#current")).includes("測字第002號"), `${device}: the stop is listed`);
+  }
   check(browser.requests.slice(start).every(req => req.url.startsWith(ORIGIN + "/admin/") || req.url === ORIGIN + "/favicon.ico"), "no external requests", browser.requests.slice(start).map(req => req.url).join(", "));
 
   // 遮蔽帳號名稱 (#1556), by keyboard. Both records are in the published shard by now; a pending one is worker/test/redaction-operation.test.ts's.

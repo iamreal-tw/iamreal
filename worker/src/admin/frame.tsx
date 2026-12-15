@@ -159,7 +159,7 @@ function Sidebar({ frame }: { frame: Frame | StudioReviewFrame }) {
         </>}
         <Group name="系統管理" current={current} items={[
           { key: "card-proofs", href: adminLink("/admin/card-proofs"), name: "過卡", says: cardProofs },
-          { key: "display-stops", href: adminLink("/admin/display-stops"), name: "停止顯示" },
+          { key: "display-stops", href: adminLink("/admin/display-stops"), name: "公文處置" },
           { key: "redactions", href: adminLink("/admin/redactions"), name: "遮蔽帳號名稱" },
         ]} />
         {managing(frame) ? <time dateTime={frame.readAt}>{`讀取時間 ${taiwanTimeWithZone(frame.readAt)}`}</time> : null}
