@@ -1,5 +1,7 @@
 # Daily iOS regression with the local Worker and fake cards (#1377).
 # The two Mac jobs build and record, and Linux verifies the full proof log.
+# The build job also runs check-app-test.sh, the reverse test of check-app.sh,
+# on the simulator's Debug app (#1789).
 # GitHub Actions sends its usual failure notification for scheduled runs.
 # worker/test/workflows.test.ts checks that both workflows use the same
 # build, recording and verification steps apart from the cases selected.
@@ -75,6 +77,10 @@ jobs:
       - name: Build the app and its tests for the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build-for-testing
+      # checks-ios.yml runs this on main only when the commit changes its list (#1789).
+      - name: check-app.sh turns away what it should
+        working-directory: ios
+        run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
       - name: Build the host CRL tree builder
         run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: Pack the simulator test products with their executable permissions

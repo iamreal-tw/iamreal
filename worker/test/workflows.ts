@@ -496,6 +496,12 @@ const ANDROID_SETUP: readonly YamlMap[] = [
  * in ios-tests and check-archive-test.sh for both archives in ios-builds.
  * Both jobs wait for changes, which chooses the reverse tests by path.
  * If changes fails, both jobs are skipped and the aggregate ios check fails.
+ * On main (a candidate) changes compares the commit with its first parent,
+ * and only check-app-test.sh follows its answer: the archive tests run every
+ * time, and ios-card-proof-nightly.yml runs check-app-test.sh every night
+ * (#1789). A change outside the list, or one in a commit whose verification
+ * a later push replaced while it waited, is then seen the next day at the
+ * latest.
  *
  * The list: the two checks, their tests and the script that archives; what
  * the checks read besides the app and the sources of App/ (Config/, the

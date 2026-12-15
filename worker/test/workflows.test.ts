@@ -2450,6 +2450,8 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
       ...source,
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
+        // The nightly run's reverse test of check-app.sh (#1789), checked with the others of #1084.
+        !step.run?.startsWith("./check-app-test.sh ") &&
         !(job === "ios-card-proof-verify" &&
           (step.run === startTimer || isReport(step) || isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
         .map((step) => {
@@ -2494,14 +2496,22 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],
-    ["needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
-    ["needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001"],
+    // On main only check-app-test.sh follows the paths; the archive tests always run there (#1789).
+    ["needs.changes.outputs.reverse-tests != 'false' || inputs.candidate != ''", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
+    ["needs.changes.outputs.reverse-tests != 'false' || inputs.candidate != ''", "./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001"],
   ]);
+  // The nightly run runs check-app-test.sh on the Debug app it built, whatever changed (#1789).
+  const nightly = stepsOf(IOS_NIGHTLY_WORKFLOW, "ios-card-proof-build");
+  const build = nightly.findIndex((s) => s.name === "Build the app and its tests for the simulator");
+  const reverse = nightly.findIndex((s) => s.run === "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app");
+  assert.ok(build >= 0 && reverse === build + 1, "the nightly build runs check-app-test.sh right after building the app");
+  assert.deepEqual(nightly[reverse], { name: "check-app.sh turns away what it should", "working-directory": "ios", run: "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app" });
   const always = builds.filter((s) => s.if === undefined).map((s) => s.run ?? "");
   assert.equal(always.filter((r) => /^xcodebuild .* -configuration Release build$/.test(r)).length, 1);
   assert.deepEqual(always.filter((r) => r.startsWith("./archive.sh ")).map((r) => r.includes("--test-app")), [false, true]);
   assert.match(readFileSync(join(REPO, "ios/archive.sh"), "utf8"), /^"\$here\/check-archive\.sh" /m);
-  assert.equal((jobs[CHANGES_JOB]!.env as Job).EVENT_NAME, "${{ inputs.candidate && 'candidate' || github.event_name }}");
+  assert.equal((jobs[CHANGES_JOB]!.env as Job).EVENT_NAME, "${{ inputs.candidate && 'candidate-by-path' || github.event_name }}");
+  assert.equal((jobs[CHANGES_JOB]!.env as Job).HEAD_SHA, "${{ github.event.pull_request.head.sha || inputs.candidate }}");
   assert.deepEqual(jobs[CHANGES_JOB]!.outputs, { [IOS_REVERSE_TESTS]: "${{ steps.paths.outputs.reverse-tests }}" });
 
   // Written out, not read from the list: what the ticket names.
@@ -3518,9 +3528,13 @@ test("main verification runs every iOS job, whatever files the PR paths leave ou
   for (const [id, job] of Object.entries(jobsOf(I))) {
     assert.ok(passed.includes(`jobs.${id}.result == 'success'`), `passed requires ${id}`);
     assert.ok(conditions.has(job.if as string | undefined), `${id}: ${String(job.if)}`);
-    // A step may read what the changes job decided only to run unless it said false: on a candidate it says true.
+    // A step may read what the changes job decided only to run unless it said false. On a candidate it
+    // compares the commit with its first parent, and only check-app-test.sh follows that (#1789); every other
+    // such step runs on a candidate whatever it said.
     for (const step of (job.steps ?? []) as Step[]) {
-      if (step.if?.includes("changes.outputs")) assert.match(step.if, /^needs\.changes\.outputs\.[a-z-]+ != 'false'$/, `${id}: ${step.name}`);
+      if (!step.if?.includes("changes.outputs")) continue;
+      if (step.run?.startsWith("./check-app-test.sh ")) assert.match(step.if, /^needs\.changes\.outputs\.reverse-tests != 'false'$/, `${id}: ${step.name}`);
+      else assert.match(step.if, /^needs\.changes\.outputs\.[a-z-]+ != 'false' \|\| inputs\.candidate != ''$/, `${id}: ${step.name}`);
     }
   }
 });
@@ -4151,9 +4165,37 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
   }
   git("checkout", "--quiet", "--force", "-B", "pr", fork);
   git("clean", "--quiet", "-fd");
-  // On main after a merge and when started by hand they always run; `head` here changes nothing of the list.
+  // When started by hand, and for the candidates of checks.yml, they always run; `head` here changes nothing of the list.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "false" });
   for (const event of ["candidate", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
+  // On main (#1789): a commit against its first parent, main before the merge. A change of the list in an
+  // earlier commit, or on the merged branch before its last merge of main, does not count.
+  git("checkout", "--quiet", "--force", "-B", "main-line", base);
+  write("ios/check-app.sh", "changed earlier\n");
+  const earlier = commit("an earlier commit of main changes the list");
+  git("checkout", "--quiet", "--force", "-B", "topic", earlier);
+  write("ios/App/Screens.swift", "a source of the app\n");
+  commit("the branch, off the list");
+  git("checkout", "--quiet", "main-line");
+  git("merge", "--quiet", "--no-ff", "--no-edit", "topic");
+  const offList = git("rev-parse", "HEAD");
+  git("checkout", "--quiet", "--force", "-B", "topic", offList);
+  write("ios/Config/Shared.xcconfig", "changed\n");
+  commit("the branch, on the list");
+  git("checkout", "--quiet", "main-line");
+  write("README.md", "main moves on\n");
+  commit("main moves on");
+  git("merge", "--quiet", "--no-ff", "--no-edit", "topic");
+  const onList = git("rev-parse", "HEAD");
+  for (const [what, sha, runs] of [["the merge of a branch off the list", offList, false], ["the merge of a branch on the list", onList, true], ["a commit that changes the list", earlier, true]] as const) {
+    const r = run({ EVENT_NAME: "candidate-by-path", BASE_SHA: "", HEAD_SHA: sha }, iosLists);
+    assert.equal(r.status, 0, `${what}: ${r.log}`);
+    assert.deepEqual(r.outputs, { [IOS_REVERSE_TESTS]: String(runs) }, `${what}: ${r.log}`);
+  }
+  // No commit, or one without a parent, fails the changes job. The job conditions then skip ios-tests and ios-builds.
+  for (const sha of ["", git("rev-list", "--max-parents=0", "HEAD")]) assert.notEqual(run({ EVENT_NAME: "candidate-by-path", BASE_SHA: "", HEAD_SHA: sha }, iosLists).status, 0, sha);
+  git("checkout", "--quiet", "--force", "-B", "pr", fork);
+  git("clean", "--quiet", "-fd");
 
   // A bad comparison fails the changes job. The job conditions then run every check.
   const pr = { EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head };
