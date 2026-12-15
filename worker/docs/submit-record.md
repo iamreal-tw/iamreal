@@ -81,7 +81,19 @@
 - **最後一檔**最多 99 行，和搬檔一樣直接寫進一塊緩衝區（`#writeLastFile` 呼叫 `#writeProofLogFile`），只有一份位元組，快寫滿 G3 紀錄時約 15 MB；它和雜湊清單寫完、放掉之後才開始寫卡片狀態檔。
 - 複本在 SQLite 裡複製，不經過 JavaScript。SQLite 複製時用的記憶體算不算在 isolate 的 128 MB 裡（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)：「Each isolate can consume up to 128 MB of memory, including the JavaScript heap and WebAssembly allocations」，2026-11-20 讀的），還沒量（#196）。
 
-**遮蔽紀錄**（`proof-log/redactions.jsonl`）的上限是 4 MiB（`src/redaction-write.ts` 的 `HISTORY_BYTE_LIMIT`），比 Go 的驗證器讀的 64 MiB（`spec/record.md`）小。遮蔽一筆時，物件同時握著 R2 讀回的整份、從物件的表接起來的另一份、解析過的紀錄（每行一個字串和幾個 Map 的項目）、算前綴雜湊時接起來的字串和位元組，約為遮蔽紀錄大小的 15 倍。在 Node 22 量的（2026-12-15，遮蔽和恢復成對、每行約 98 位元組）：1 萬行 0.9 MiB，峰值約 14 MiB；10 萬行 9.4 MiB，約 141 MiB；20 萬行 18.9 MiB，約 283 MiB。4 MiB 約 4.4 萬行、2.2 萬對遮蔽和恢復，峰值約 60 MiB，留一半給其他東西。到上限時，管理後台拒絕新的遮蔽和恢復。分批讀、讓上限能往上調的做法在 [#1728](https://github.com/iamreal-tw/iamreal/issues/1728)。
+**遮蔽紀錄**（`proof-log/redactions.jsonl`）的上限是 16 MiB（`src/redaction-write.ts` 的 `HISTORY_BYTE_LIMIT`），比 Go 的驗證器讀的 64 MiB（`spec/record.md`）小。約 17 萬行、8.5 萬對遮蔽和恢復。待公布的行也算在內；到上限時，管理後台拒絕新的遮蔽和恢復，用到 75% 起，遮蔽頁（`/admin/redactions`）提醒維護者。
+
+為了讓上限能比改之前的 4 MiB 大，物件不在記憶體裡留遮蔽紀錄的每一行（#1728）：邊讀邊解析、前綴雜湊邊讀邊算，只留每行指到的帳號和每個帳號的狀態（`protocol/src/redactions.ts`；WebCrypto 只能一次算整份，所以雜湊用 `protocol/src/sha256-stream.ts`）；和物件的表比雜湊，寫回 R2 時把原本的檔再讀一次接上新的行，當串流寫出（`src/proof-log.ts` 的 `#writeHistory`）。換日時要固定的行數讀完才知道，它的雜湊要再讀一次 R2。只有開始重建（`beginRebuild`）把整份讀成一段文字，因為它在同一個交易裡把每一行抄進暫存的表。
+
+每條路徑單獨在 Node 22 跑，限制 heap 大小（`--max-old-space-size`，每次少 2 MiB），能跑完的最小值，單位 MiB，含 Node 自己的 8～10 MiB（2026-12-15，Apple Silicon 的 Mac；遮蔽和恢復成對、每行約 99 位元組）。開始重建另外在 heap 外握著 R2 給的位元組，大小和遮蔽紀錄相同，表上寫成「＋」。Node 的 V8 不壓縮指標，workerd 的會，Worker 上用得更少：
+
+| 遮蔽紀錄 | 行數 | 遮蔽一筆 | 寫回遮蔽紀錄 | 延後公布 | 換日 | 重建一步、填衍生表 | 開始重建 |
+|---|---|---|---|---|---|---|---|
+| 4 MiB | 42,366 | 10 | 10 | 10 | 10 | 10 | 14＋4 |
+| 16 MiB | 169,467 | 18 | 12 | 12 | 14 | 12 | 28＋16 |
+| 32 MiB | 338,934 | 30 | 16 | 16 | 24 | 16 | 48＋32 |
+
+平常會走的路徑裡「遮蔽一筆」最多：恢復時同時握著從 R2 讀的紀錄、每個序號的行數，和物件自己的紀錄加待公布的行（`localHistory`）。改之前，4 MiB 時遮蔽一筆的峰值約 60 MiB，約為遮蔽紀錄大小的 15 倍。上限選 16 MiB，最多的開始重建約 44 MiB，在 Worker 的 128 MB 一半以內；32 MiB 時開始重建約 80 MiB，超過一半。量法：[`test/redaction-memory.ts`](../test/redaction-memory.ts)，`node --experimental-strip-types test/redaction-memory.ts [行數…]`，它不是 `pnpm test` 的一部分。
 
 **換日固定遮蔽前綴**（#1277）不再每次讀全部的紀錄檔（#1296，做法見 [`src/redaction-shards.ts`](../src/redaction-shards.ts)）。數字和理由：
 - 讀一個紀錄檔（100 筆）約 62 毫秒 CPU，幾乎都花在逐行檢查紀錄。全部重讀時 1 萬筆 6.1 秒、5 萬筆 31 秒，約 48 萬筆就用完 `cpu_ms` 的 300 秒，比子請求的上限更早出問題。
