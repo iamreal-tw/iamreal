@@ -13,22 +13,22 @@ work=$(cd "$1" && pwd)
 shift
 
 version=6.3.0
-name="gmp-$version.tar.xz"
-archive="$work/$name"
+tarball="gmp-$version.tar.xz"
+archive="$work/$tarball"
 expected=a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
 
 # GMP_SOURCE_CACHE is a directory kept across builds, such as a CI cache.
 # A source archive there is used instead of a download; after a download, the
 # verified archive is left there for the next build.
-cached=${GMP_SOURCE_CACHE:+$GMP_SOURCE_CACHE/$name}
+cached=${GMP_SOURCE_CACHE:+$GMP_SOURCE_CACHE/$tarball}
 if [ -n "${GMP_SOURCE_ARCHIVE:-}" ]; then
     cp "$GMP_SOURCE_ARCHIVE" "$archive"
 elif [ -n "$cached" ] && [ -e "$cached" ]; then
     cp "$cached" "$archive"
 else
     sh "$here/../../../circuits/download.sh" "$archive" \
-        "https://ftp.gnu.org/gnu/gmp/$name" \
-        "https://gmplib.org/download/gmp/$name"
+        "https://ftp.gnu.org/gnu/gmp/$tarball" \
+        "https://gmplib.org/download/gmp/$tarball"
 fi
 if [ "$("$sha256" "$archive")" != "$expected" ]; then
     echo "GMP $version source checksum differs from the pinned checksum" >&2

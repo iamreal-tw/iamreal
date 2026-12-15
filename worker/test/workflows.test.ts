@@ -2384,7 +2384,7 @@ test("three iOS builds verify the same run's portable inputs before compiling fo
     assert.equal(core.if, undefined);
   }
   assert.deepEqual(stepsOf(I, "ios-builds").filter(step => step.run === "./build-core.sh device"), [
-    { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
+    { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device", env: { GMP_SOURCE_CACHE: GMP_SOURCE.path } },
   ]);
 });
 
@@ -2744,6 +2744,8 @@ test("every iOS build of device-core/ restores the GMP source archive that cache
       const builds = steps.filter((step) => /\.\/build-core\.sh /.test(step.run ?? ""));
       if (!builders[file]?.includes(job)) {
         assert.deepEqual(sources, [], `${file}: ${job} restores the GMP source`);
+        // The uploads build from nothing; any other job that builds device-core/ for iOS belongs above.
+        if (!file.startsWith("upload-")) assert.deepEqual(builds, [], `${file}: ${job} builds device-core/ without the GMP source cache`);
         continue;
       }
       assert.equal(sources.length, 1, `${file}: ${job}`);
