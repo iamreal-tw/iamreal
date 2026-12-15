@@ -948,7 +948,7 @@ final class ScreensTests: XCTestCase {
     func testTheSettingsSayWhatAppMDWrites() async throws {
         let (reminders, pages) = reminderPages()
         let texts = [
-            "返回", "設定", "關於", "版本", "dev", "提供回饋", "常見問題", "隱私權說明",
+            "返回", "設定", "關於", "版本", "dev", "提供回饋", "常見問題", "使用條款", "隱私權說明",
         ]
         XCTAssertEqual(pages.settings.texts, texts)
         await reminders.turnOn(interval: .weeks12, time: .evening)
@@ -962,9 +962,9 @@ final class ScreensTests: XCTestCase {
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier()), appCopy: appCopy, serviceName: "",
             site: URL(string: "https://test.iamreal.tw")!, version: "dev", open: { opened.append($0.absoluteString) }))
         // Each row as the settings list it: the feedback is the app's own (FeedbackTests), the rest the browser's.
-        XCTAssertEqual(pages.settings.links.map(\.opens), [.feedback, .faq, .privacy])
+        XCTAssertEqual(pages.settings.links.map(\.opens), [.feedback, .faq, .terms, .privacy])
         for link in pages.settings.links.dropFirst() { pages.open(link.opens) }
-        XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/privacy"])
+        XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/terms", "https://test.iamreal.tw/privacy"])
     }
 
     /// The home screen's state: nothing to say above it, unless given.

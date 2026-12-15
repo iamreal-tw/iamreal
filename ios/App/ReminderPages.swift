@@ -125,11 +125,13 @@ final class ReminderPages: ObservableObject {
         switch page {
         case .feedback: openFeedback()
         case .faq: openFAQ()
+        case .terms: openTerms()
         case .privacy: openPrivacy()
         }
     }
 
     func openFAQ() { deps.open(deps.site.appendingPathComponent("faq")) }
+    func openTerms() { deps.open(deps.site.appendingPathComponent("terms")) }
     func openPrivacy() { deps.open(deps.site.appendingPathComponent("privacy")) }
 
     private func drawSettings() {

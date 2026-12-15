@@ -490,6 +490,7 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
             SettingRow(a.say("settings.version")) { Value(version, Modifier.testTag("version")) }
             SettingRow(a.say("settings.feedback"), Modifier.clickable(role = Role.Button) { r.openFeedback() }.testTag("settings-feedback")) { Arrow() }
             SettingRow(a.say("settings.faq"), Modifier.clickable(role = Role.Button) { outside.open("$site/faq") }) { Arrow() }
+            SettingRow(a.say("settings.terms"), Modifier.clickable(role = Role.Button) { outside.open("$site/terms") }) { Arrow() }
             SettingRow(a.say("settings.privacy"), Modifier.clickable(role = Role.Button) { outside.open("$site/privacy") }) { Arrow() }
         }
         Spacer(Modifier.height(8.dp))
