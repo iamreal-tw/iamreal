@@ -28,6 +28,7 @@
   "thumbnailWidthPx": 360,
   "smallCard": {
     "widthPx": 440,
+    "zoomPercent": { "min": 58, "max": 156 },
     "cropUnits": { "x": 365, "y": 126, "width": 491, "height": 310 }
   },
   "contrastMinimumRatio": 3,

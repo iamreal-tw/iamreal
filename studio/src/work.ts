@@ -108,6 +108,7 @@ export function firstAppearance(measurements: AppearanceContrasts): Appearance |
 
 /** What its designer says of a work. */
 export interface WorkFields extends WordsOn {
+  readonly crop?: string;
   /** Its name, or "" while it has none. */
   readonly name: string;
   readonly subjects: readonly string[];

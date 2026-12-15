@@ -55,7 +55,7 @@ test("an update cannot change the original picture, appearance, designer or lice
   assert.deepEqual(facesOfLines(updated), [{ ...face, name: "乙" }]);
   assert.deepEqual(facesOfLines(updated + JSON.stringify(relist)), [{ ...face, name: "乙", listedAt: relist.time }]);
 
-  for (const change of [{ sha256: "2".repeat(64) }, { ink: "dark" }, { shade: "deep" }, { designer: "ds-0000zzzz" }, { licence: "repository" }]) {
+  for (const change of [{ crop: "0-0-150" }, { sha256: "2".repeat(64) }, { ink: "dark" }, { shade: "deep" }, { designer: "ds-0000zzzz" }, { licence: "repository" }]) {
     assert.throws(() => facesOfLines(updated + JSON.stringify({ ...relist, ...change })), /line 3.*other fields/, JSON.stringify(change));
     assert.throws(() => facesOfLines(first + JSON.stringify({ ...update, ...change })), /line 2.*update/, JSON.stringify(change));
   }

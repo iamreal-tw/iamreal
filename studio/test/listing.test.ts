@@ -149,9 +149,13 @@ describe("with the back end", () => {
 
   test("approved, the face is in the list, its picture is in the public data and the public file has one line more; the designer sees it is listed and gets the mail; the code the back end made is the one that is kept", async () => {
     const alice = await designer();
-    const id = await submit(alice, { shade: "deep" });
+    const id = await submit(alice, { shade: "deep", crop: "0-0-150" });
+    const small = `/admin/works/${id}/small.png`;
+    assert.ok((await review(`/admin/works/${id}`)).includes(small));
+    const preview = await studio.fetch(small, { headers: await jwt() });
+    assert.equal(preview.status, 200);
     const whole = Buffer.from(String((await studio.stored()).pictures.find((p) => p.kind === "whole" && p.part === 0)!.bytes), "base64");
-    const done = await approve(id);
+    const done = await approve(id, { revision: "4" });
     assert.deepEqual([done.status, done.headers.get("Location")], [303, `/admin/works?listed=${id}`]);
 
     const now = await backEnd.faces.now();
@@ -165,6 +169,11 @@ describe("with the back end", () => {
     assert.equal(face.sha256, createHash("sha256").update(whole).digest("hex"), "the picture the studio kept, byte for byte");
     assert.deepEqual((await backEnd.files("faces/")).map((f) => f.key).sort(), [`faces/${face.sha256}.png`, facePageCopyKey(face.sha256), FACES_KEY].sort());
     const raw = await listFile();
+    assert.equal(face.crop, "0-0-150");
+    const published = await backEnd.fetch(`/face-img/${face.sha256}.small.${face.crop}.png`);
+    assert.equal(published.status, 200);
+    const digest = async (response: Response) => createHash("sha256").update(new Uint8Array(await response.arrayBuffer())).digest("hex");
+    assert.equal(await digest(published), await digest(preview));
     assert.match(raw, /"shade":"deep"/, "the appended public record writes the actual level");
     assert.deepEqual(facesOfLines(raw), now.faces);
     assert.ok(!(await listFile()).includes("alice@example.com"));

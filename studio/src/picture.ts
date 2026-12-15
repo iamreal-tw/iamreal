@@ -10,14 +10,14 @@
 // else: whatever else the file held (text, a place, a profile) is
 // gone, whether this code knows of it or not.
 import { type BlockContrast, checkWords, contrastsForFaces, tooFaint } from "../../worker/src/face-check.ts";
-import { pageCopyOf, thumbnailOf } from "../../worker/src/face-copies.ts";
+import { pageCopyOf, smallOf, thumbnailOf } from "../../worker/src/face-copies.ts";
 import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
 import { TOKENS, type WordBlock, drawCardImage, layCardWords, lineOutlines, markShapes } from "../../worker/src/pages/card-image.ts";
 import { CARD_VIEW, type PictureFace } from "../../worker/src/pages/proof-card.ts";
 import { html, type Html } from "../../worker/src/pages/html.ts";
 import { type PngRefusal, PngRefused, readPng } from "../../worker/src/png-read.ts";
 import { type Outline, type Pixels, colour, png } from "../../worker/src/raster.ts";
-import { APPEARANCES, type AppearanceContrasts, type Pictures, type WordsOn, completeAppearances, completeCheck, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, type AppearanceContrasts, type Pictures, type Work, type WordsOn, completeAppearances, completeCheck, wordsForAppearance } from "./work.ts";
 
 /** A work as the drawing takes a face: of the list's fields only how its words are drawn is drawn. */
 export const faceOf = ({ ink, shade }: WordsOn): PictureFace => ({ name: "work", ink, shade, sha256: "", listed: { name: "", credit: "", designer: null } });
@@ -47,6 +47,10 @@ export function measureAppearances(pixels: Pixels): AppearanceContrasts | null {
   } catch {
     return null;
   }
+}
+
+export async function commentPreview(copy: Uint8Array, work: Work) {
+  return smallOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT), work.crop);
 }
 
 export async function measureKept(whole: Uint8Array): Promise<AppearanceContrasts | null> {

@@ -41,6 +41,7 @@ export const REVIEW_ROUTES = [
   { method: "GET", path: "/admin/works/:work/short.png", changes: false, who: ["maintainer"], what: "the card of a short account on it" },
   { method: "GET", path: "/admin/works/:work/long.png", changes: false, who: ["maintainer"], what: "the card of an account of 30 characters on it" },
   { method: "GET", path: "/admin/works/:work/thumbnail.png", changes: false, who: ["maintainer"], what: "it, small" },
+  { method: "GET", path: "/admin/works/:work/small.png", changes: false, who: ["maintainer"], what: "its comment card" },
   { method: "POST", path: "/admin/works/:work/approve", changes: true, who: ["maintainer"], what: "approves a work in review: `subject` (one or more), `code` (may be empty), `revision` the one the page showed; the back end lists it and the designer is mailed; 303 to the works, or the page again with what the back end refused" },
   { method: "POST", path: "/admin/works/:work/list", changes: true, who: ["maintainer"], what: "asks the back end again to list an approved work, with what was said when it was approved; mails the designer; 303 to the works" },
   { method: "POST", path: "/admin/works/:work/return", changes: true, who: ["maintainer"], what: "returns a work in review: `revision`, one or more `rule` IDs and/or `reason`; mails the designer; 303 to the works" },

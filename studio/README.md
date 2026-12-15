@@ -270,7 +270,7 @@ pnpm typecheck   # 型別檢查
 | `POST /admin/designers/disable` | 停用設計師帳號前核對 `email`、`designer` 和清單顯示的 `threads`，`confirm` 要是 `yes`；再請後端讓這個設計師編號的卡面停止提供，後端沒有回覆時 `503`、帳號保留。`303` 回清單 | 是 | 維護者 |
 | `GET /admin/works` | 待審的作品，最早送審的在最前面：縮圖、名稱、署名、送審的時間 | | 維護者 |
 | `GET /admin/works/:work` | 審一件作品：設計師的 email、署名、連結，檢查的結果，兩張預覽，通過和退回的表單 | | 維護者 |
-| `GET /admin/works/:work/picture.png`、`short.png`、`long.png`、`thumbnail.png` | 它的原尺寸的圖、兩張預覽、縮圖 | | 維護者 |
+| `GET /admin/works/:work/picture.png`、`short.png`、`long.png`、`thumbnail.png`、`small.png` | 它的原尺寸的圖、兩張預覽、縮圖、留言小卡 | | 維護者 |
 | `POST /admin/works/:work/approve` | 通過並上架：`subject`（至少一個）、`code`（可以留空）、`revision`。上架了：寄「已上架」的信，`303` 回待審的作品。後端不讓它上架：`409`，同一頁寫原因。後端沒有回應：`502` | 是 | 維護者 |
 | `POST /admin/works/:work/list` | 已通過、還沒上架的作品，再請後端上架一次。沒有欄位。回答和上一條相同 | 是 | 維護者 |
 | `POST /admin/works/:work/return` | `revision` 和至少一個 `rule` 或一段 `reason`（最多 1000 個字）。寄「被退回」的信，`303` 回待審的作品 | 是 | 維護者 |

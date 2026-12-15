@@ -24,6 +24,20 @@ if (reloadWork) history.replaceState(null, "", reloadWork.href);
 const newPictureForm = document.querySelector("#new-picture-form");
 if (newPictureForm && !batchUpload(newPictureForm)) newPicturePicker(newPictureForm);
 ${listedWorkScript(accountWidths, sizesByLength)}
+const commentFrame = ${JSON.stringify(contract.smallCard.cropUnits)};
+function showComment(image, x, y, percent) {
+  const width = commentFrame.width * 100 / percent;
+  const height = commentFrame.height * 100 / percent;
+  image.style.width = 100 * ${contract.card.widthUnits} / width + "%";
+  image.style.height = 100 * ${contract.card.heightUnits} / height + "%";
+  image.style.left = -100 * x / width + "%";
+  image.style.top = -100 * y / height + "%";
+}
+function displayCrop(image, crop) {
+  const { x, y } = commentFrame;
+  showComment(image, ...(crop ? crop.split("-").map(Number) : [x, y, 100]));
+}
+for (const image of document.querySelectorAll("img[data-crop-value]")) displayCrop(image, image.dataset.cropValue);
 if (document.querySelector("#work-editor")) {
   const editor = document.querySelector("#work-editor");
   const options = document.querySelector("#work-appearance");
@@ -135,7 +149,7 @@ if (document.querySelector("#work-editor")) {
         return;
       }
 
-      if (canvas && !canvas.matches(result, form.get("appearance"))) {
+      if (canvas && (!canvas.matches(result, form.get("appearance")) || result.crop !== form.get("crop"))) {
         failed(error.dataset.failed);
         return;
       }
@@ -212,6 +226,19 @@ if (document.querySelector("#work-editor")) {
       }
     }
 
+    const adjust = dropTarget.querySelector("[data-comment-crop]");
+    const artwork = dropTarget.querySelector("img[data-crop-value]");
+    adjust.onclick = async () => {
+      if (replacing || !artwork.naturalWidth) return;
+      const field = editor.elements.namedItem("crop");
+      const crop = await framePicture(artwork, 1, ${contract.card.widthUnits}, ${contract.card.heightUnits}, null, {
+        ...commentFrame, ...${JSON.stringify(contract.smallCard.zoomPercent)}, value: field.value, show: showComment,
+      });
+      if (crop === null || crop === field.value) return;
+      field.value = crop;
+      for (const image of dropTarget.querySelectorAll("img[data-crop-value]")) displayCrop(image, crop);
+      changed();
+    };
     // Use the live view on the right. The left uses the same account and
     // appearance controls, but never the new picture's measurement frames.
     const before = document.querySelector("#picture-before");
@@ -233,7 +260,7 @@ if (document.querySelector("#work-editor")) {
         after.append(...parts);
         before.append(...parts.map(part => part.cloneNode(true)));
         for (const element of before.querySelectorAll("[id]")) element.removeAttribute("id");
-        for (const frame of before.querySelectorAll(".contrast-frames")) frame.remove();
+        for (const frame of before.querySelectorAll(".contrast-frames, [data-comment-crop]")) frame.remove();
         displayPicture(before, previousUrl);
         previousViewport = before.querySelector(".preview-card-window");
         previousViewport.addEventListener("scroll", syncScroll);

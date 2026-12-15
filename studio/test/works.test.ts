@@ -1219,7 +1219,7 @@ describe("submitting a work", () => {
     for (const res of [await get(`${path}/submit`, null), await send(path, AGREED, null)]) assert.deepEqual([res.status, res.headers.get("Location")], [303, "/login"]);
     assert.equal((await send(path, AGREED, alice, { "Sec-Fetch-Site": "cross-site", Origin: "https://example.com" })).status, 403);
     assert.equal((await stored()).state, "draft");
-    for (const what of ["", "/picture.png", "/short.png", "/long.png", "/thumbnail.png"]) assert.equal((await review(`/admin${path}${what}`)).status, 404, what);
+    for (const what of ["", "/picture.png", "/short.png", "/long.png", "/thumbnail.png", "/small.png"]) assert.equal((await review(`/admin${path}${what}`)).status, 404, what);
     assert.equal((await review(`/admin${path}/approve`, { ...PASS, revision: "2" })).status, 404);
     assert.equal((await review(`/admin${path}/return`, { revision: "2", reason: "x" })).status, 404);
   });

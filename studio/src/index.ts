@@ -34,7 +34,7 @@ import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { offeringOperation, topicOperation, type TopicResult } from "../../worker/src/studio-listing.ts";
 import type { AskedByStudio, DesignerOrder, FaceProof, ListingStatus, OfferingStatus, OrderResult } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
-import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isFaceCode, isWords } from "../../worker/src/face-list.ts";
+import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isFaceCode, isWords, validCrop } from "../../worker/src/face-list.ts";
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, formOf, hasSeriesField, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
@@ -751,7 +751,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // Each checkbox occurs once. A duplicate is a malformed form, not a retired topic.
     if (new Set(subjects).size !== subjects.length) return text(400, "bad request\n");
     const keepSubjects = step === "canvas" || !subjects.length && form.get("keep-subjects") === "yes";
-    const fieldsOf = (of: Work): WorkFields => ({ name, ink, shade: selected ?? of.shade, subjects: keepSubjects ? of.subjects : subjects });
+    const requested = form.get("crop");
+    if (requested !== null && (step !== "canvas" || requested !== "" && !validCrop(requested))) return text(400, "bad request\n");
+    const fieldsOf = (of: Work): WorkFields => {
+      const crop = requested ?? of.crop;
+      return { name, ink, shade: selected ?? of.shade, ...(crop && { crop }), subjects: keepSubjects ? of.subjects : subjects };
+    };
     const refused = (problem: WorkProblem): Response | Promise<Response> =>
       autosave ? saveProblem(problem) : showDetails(asked, token, work, problem, { typed: fieldsOf(work), topics });
     if (subjects.length && !allowedSubjects(subjects, topics)) return refused(topics === null ? "unavailable" : topics.length ? "stale" : "empty");

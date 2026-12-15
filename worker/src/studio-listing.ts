@@ -26,6 +26,7 @@ export interface StudioWork {
   readonly threads: string;
   readonly ink: Ink;
   readonly shade: Shade | boolean;
+  readonly crop?: string;
   /** The designer number of the account: never `official`. */
   readonly designer: string;
   readonly categories: readonly string[];

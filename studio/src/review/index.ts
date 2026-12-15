@@ -33,7 +33,7 @@ import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS, reviewListHeaders } from "../headers.ts";
 import { type Came, listingStatus, listWork } from "../listing.ts";
 import { sendMail } from "../mail.ts";
-import { previewOf } from "../picture.ts";
+import { commentPreview, previewOf } from "../picture.ts";
 import { reportReviewCounts } from "../review-counts.ts";
 import { PREVIEW_CSS } from "../style.ts";
 import { threadsOf } from "../threads.ts";
@@ -215,6 +215,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
   "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /admin/works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
   "GET /admin/works/:work/thumbnail.png": pictureOf("thumbnail"),
+  "GET /admin/works/:work/small.png": pictureOf("copy", commentPreview),
   "POST /admin/works/:work/approve": ofWork(async (asked, found) => {
     const { request, env, setting, work } = asked;
     const form = await formOf(request);

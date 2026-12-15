@@ -145,6 +145,7 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   name: string;
   ink: string;
   shade: number;
+  crop: string | null;
   subjects: string;
   contrasts: string;
   appearance_contrasts: string | null;
@@ -165,6 +166,7 @@ const workOfRow = (r: WorkRow): Work => ({
   name: r.name,
   ink: r.ink as Work["ink"],
   shade: storedShade(r.shade) ?? "none",
+  ...(r.crop && { crop: r.crop }),
   subjects: JSON.parse(r.subjects) as Work["subjects"],
   contrasts: JSON.parse(r.contrasts) as Work["contrasts"],
   appearanceContrasts: r.appearance_contrasts === null ? undefined : JSON.parse(r.appearance_contrasts) as AppearanceContrasts,
@@ -178,7 +180,7 @@ const workOfRow = (r: WorkRow): Work => ({
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
 /** What `workOfRow` reads, of `works w`. Only the public code of a listed face is read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.terms AS terms, w.reason AS reason, w.reason_rules AS reason_rules, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.crop AS crop, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.terms AS terms, w.reason AS reason, w.reason_rules AS reason_rules, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
 export type Submitted = "submitted" | "locked" | "changed" | "missing";
@@ -268,6 +270,7 @@ export class Accounts extends DurableObject<Env> {
     }
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'appearance_contrasts'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN appearance_contrasts TEXT");
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'picture_version'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN picture_version INTEGER NOT NULL DEFAULT 1");
+    if (!sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'crop'").toArray().length) sql.exec("ALTER TABLE works ADD COLUMN crop TEXT");
     // Version the image and invalidate its measurements even on releases that predate comparison.
     sql.exec("CREATE TRIGGER IF NOT EXISTS clear_appearance_contrasts AFTER DELETE ON pictures WHEN OLD.kind = 'whole' AND OLD.part = 0 BEGIN UPDATE works SET appearance_contrasts = NULL, picture_version = picture_version + 1 WHERE id = OLD.work; END");
     // An object made before the review pages has accounts without `told`: none of them was told of.
@@ -927,10 +930,11 @@ export class Accounts extends DurableObject<Env> {
       if (designer === null) return "changed";
       const sql = this.ctx.storage.sql;
       const { rowsWritten } = sql.exec(
-        "UPDATE works SET name = ?, ink = ?, shade = ?, subjects = ?, contrasts = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
+        "UPDATE works SET name = ?, ink = ?, shade = ?, crop = ?, subjects = ?, contrasts = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
         fields.name,
         fields.ink,
         SHADE_LEVELS[fields.shade].storedCode,
+        fields.crop ?? null,
         JSON.stringify(fields.subjects),
         JSON.stringify(measurements[appearanceOf(fields)]),
         of.id,
@@ -1001,7 +1005,7 @@ export class Accounts extends DurableObject<Env> {
       const { name, ink, shade, subjects } = work;
       const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
       const snapshot: Omit<Publication, "picture"> = {
-        id, designer, operation, revision, terms, rights: true, agree: true, threads, name, ink, shade: ink === "dark" ? "none" : shade, categories: subjects,
+        id, designer, operation, revision, terms, rights: true, agree: true, ...(work.crop && { crop: work.crop }), threads, name, ink, shade: ink === "dark" ? "none" : shade, categories: subjects,
       };
       sql.exec("INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?, 'pending')", operation, id, revision, time, terms, JSON.stringify(snapshot));
       sql.exec("UPDATE works SET state = 'publishing' WHERE id = ?", id);
@@ -1097,8 +1101,8 @@ export class Accounts extends DurableObject<Env> {
       .toArray()[0];
     if (row === undefined) return null;
     if (row.threads === null) return "threads_missing";
-    const { name, ink, shade, subjects, revision } = workOfRow(row);
-    return { revision, work: { id, code: row.code, name, threads: row.threads, ink, shade, designer: row.designer, categories: subjects, terms: row.terms ?? "", picture: this.#picture(id, "whole") } };
+    const { name, ink, shade, crop, subjects, revision } = workOfRow(row);
+    return { revision, work: { id, ...(crop && { crop }), code: row.code, name, threads: row.threads, ink, shade, designer: row.designer, categories: subjects, terms: row.terms ?? "", picture: this.#picture(id, "whole") } };
   }
 
   /**
