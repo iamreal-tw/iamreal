@@ -29,31 +29,40 @@ function assertMasksChanged(first, second) {
 mkdirSync(new URL("../web/test-output/", import.meta.url), { recursive: true });
 mkdirSync(out);
 const frames = [];
+const circuits = [["2048", "testG2"], ["4096", "testG3"]].map(([bits, test]) => {
+  const circuit = `card_proof_rs${bits}`;
+  const row = spec.split("\n").find((line) => line.startsWith(`| \`${circuit}\` |`));
+  assert.ok(row, `no verifier specification for ${circuit}`);
+  const [, , , count, proofBytes, digest] = row.split("|").map((part) => part.trim().replaceAll("`", ""));
+  return { circuit, test, count, proofBytes, digest };
+});
 try {
-  for (const [bits, test] of [["2048", "testG2"], ["4096", "testG3"]]) {
-    const circuit = `card_proof_rs${bits}`;
-    const row = spec.split("\n").find((line) => line.startsWith(`| \`${circuit}\` |`));
-    assert.ok(row, `no verifier specification for ${circuit}`);
-    const [, , , count, proofBytes, digest] = row.split("|").map((part) => part.trim().replaceAll("`", ""));
+  const inputs = new Map();
+  for (const { circuit, count, digest } of circuits) {
     const fixture = nativeProofFixture(circuit, { spartan: true });
     assert.equal(fixture.publicInputs.length, Number(count));
-    const inputs = Buffer.concat(fixture.publicInputs.map((hex) => Buffer.from(hex.slice(2), "hex")));
+    inputs.set(circuit, Buffer.concat(fixture.publicInputs.map((hex) => Buffer.from(hex.slice(2), "hex"))));
     writeFileSync(new URL(`${circuit}.json`, out), JSON.stringify({ ...fixture, verificationKeyHash: digest }));
+  }
 
-    execFileSync("xcodebuild", [
-      ...build, "-destination", destination,
-      ...(resultDirectory ? ["-resultBundlePath", resolve(resultDirectory, `ios-mask-${test}.xcresult`)] : []),
-      "-parallel-testing-enabled", "NO", "-test-iterations", "2", "-test-repetition-relaunch-enabled", "YES",
-      `-only-testing:IamrealAppTests/ProofRandomnessTests/${test}`,
-      "test-without-building",
-    ], { cwd: ios, stdio: "inherit" });
+  // One xcodebuild for both generations: each call waits minutes before its first test.
+  // Relaunching still gives each iteration of each test its own app process.
+  execFileSync("xcodebuild", [
+    ...build, "-destination", destination,
+    ...(resultDirectory ? ["-resultBundlePath", resolve(resultDirectory, "ios-mask-proofs.xcresult")] : []),
+    "-parallel-testing-enabled", "NO", "-test-iterations", "2", "-test-repetition-relaunch-enabled", "YES",
+    ...circuits.map(({ test }) => `-only-testing:IamrealAppTests/ProofRandomnessTests/${test}`),
+    "test-without-building",
+  ], { cwd: ios, stdio: "inherit" });
+
+  for (const { circuit, proofBytes } of circuits) {
     const files = readdirSync(out).filter((name) => name.startsWith(`${circuit}-`) && name.endsWith(".proof"));
     assert.equal(files.length, 2, `${circuit}: expected proofs from two distinct app processes`);
     const proofs = files.map((file) => readFileSync(new URL(file, out)));
     assertMasksChanged(...proofs.map((proof) => readCardProofInstance(proof).rows));
     for (const proof of proofs) {
       assert.equal(proof.length, Number(proofBytes));
-      frames.push({ circuit, body: Buffer.concat([proof, inputs]).toString("base64"), expected: "valid" });
+      frames.push({ circuit, body: Buffer.concat([proof, inputs.get(circuit)]).toString("base64"), expected: "valid" });
     }
     console.log(`ok     ${circuit} iOS simulator: every Hyrax row commitment changed, two proofs saved for verification`);
   }
