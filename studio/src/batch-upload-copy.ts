@@ -18,8 +18,10 @@ export const BATCH_UPLOAD_COPY = {
   saved: "已建立草稿。",
   open: "開啟草稿",
   deleted: "這件草稿已刪除。",
-  failed: "這次沒有完成，請重新整理後再試。",
+  failed: "無法確認上傳結果。請勾選這張圖後再上傳。",
   summary: "已建立 {saved} 件草稿。",
   noneSaved: "這次沒有建立草稿。",
   wallUnavailable: "作品清單未能更新，你仍可在上傳結果按「開啟草稿」。",
+  dropHint: "將圖檔拖到這裡。",
+  pick: "上傳卡面",
 } as const;

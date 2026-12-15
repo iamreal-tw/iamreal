@@ -20,6 +20,7 @@ import {
   notYetListedCount, problemOf, returnedReason, wallQuery, wallState,
 } from "./work-pages.ts";
 import { UploadForm, markedPreview, nameOf } from "./work-editor.tsx";
+import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { WORKS_MOST, type Work, mayDelete } from "./work.ts";
 
 /** The filters: each state there is, with how many works are in it; "all" always. */
@@ -109,19 +110,25 @@ export async function deskPage(
       <header>
         <h2>你的作品</h2>
         <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>
+        {full ? null : <Button type="button" data-upload-pick="" hidden>{BATCH.pick}</Button>}
       </header>
       <div className="desktop-only">
         {raw(problemOf(setting, full ? "works" : problem))}
         {full ? null : <details id="work-upload" className="work-upload" open={works.length === 0 || !!problem}>
-          <summary>上傳卡面</summary>
+          <summary>{BATCH.pick}</summary>
+          <Button type="button" variant="outline" data-upload-empty="" hidden>{BATCH.drop}</Button>
           <UploadForm full={full} batch fullProblem={problemOf(setting, "studio_full")} />
         </details>}
       </div>
-      <div id="wall-works" data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
+      <div id="wall-works" data-wall-empty={works.length === 0 ? "" : undefined}
+        data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
         {works.length || filter !== "all" ? <Filters works={works} byState={byState} filter={filter} /> : null}
         {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} />
           : <p role="status">{filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>}
       </div>
+      {full ? null : <div className="upload-drag-layer desktop-only" hidden aria-hidden="true" data-upload-hint="">
+        <span>{BATCH.dropHint}</span>
+      </div>}
     </div>
   </>);
   return page(setting, "設計師後台", body, { desk: await deskNavigation(setting.host, account, "/", { publicPage, ordering: !!designer }), editor: true });
