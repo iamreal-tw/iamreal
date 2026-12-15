@@ -1,6 +1,6 @@
 ## 在本機用真卡片過卡
 
-需要 Node 22（22.6 以上）、pnpm 10、讀卡機和內政部的元件（HiPKI，`http://localhost:61161`）。不需要 Cloudflare 的帳號：後端是 `worker/`，跑在本機的 workerd。
+需要 Node 26、pnpm 10、讀卡機和內政部的元件（HiPKI，`http://localhost:61161`）。不需要 Cloudflare 的帳號：後端是 `worker/`，跑在本機的 workerd。
 
 ```
 pnpm install --frozen-lockfile             # 在根目錄：pnpm workspace，web/、worker/、protocol/ 一起裝

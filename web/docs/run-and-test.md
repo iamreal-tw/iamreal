@@ -1,6 +1,6 @@
 ## 怎麼單獨執行和測試
 
-需要 Node 22、pnpm 10、Python 3.11、Go 及 rustup。瀏覽器測試可用 `CHROME` 指定無頭測試使用的 Chrome。
+需要 Node 26、pnpm 10、Python 3.11、Go 及 rustup。瀏覽器測試可用 `CHROME` 指定無頭測試使用的 Chrome。
 
 從程式庫根目錄執行：
 

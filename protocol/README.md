@@ -43,7 +43,7 @@ import { scopeOf } from "iamreal-protocol/scope.ts";
 
 ## 怎麼單獨執行
 
-需要 Node 22（22.6 以上）、pnpm 10。在根目錄裝一次套件：
+需要 Node 26、pnpm 10。在根目錄裝一次套件：
 
 ```
 pnpm install --frozen-lockfile

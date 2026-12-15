@@ -375,7 +375,7 @@ export const IOS_DEVELOPER_DIR = "/Applications/Xcode_27.2.app/Contents/Develope
  * checks-ios.yml, whether the simulator and archive jobs run their reverse tests (#1084).
  */
 export const CHANGES_JOB = "changes";
-export const NODE_VERSION = "22.23.4";
+export const NODE_VERSION = "26.15.0";
 export const PNPM_VERSION = "10.16.1";
 /** How every job installs pnpm: from npm's registry, named here so no `.npmrc` can point elsewhere, running no install script. */
 export const INSTALL_PNPM = `npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@${PNPM_VERSION}`;

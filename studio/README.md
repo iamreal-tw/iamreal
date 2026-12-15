@@ -10,7 +10,7 @@
 
 ## 單獨執行
 
-需要 Node 22 和 pnpm，在程式庫的根目錄 `pnpm install` 過。不需要 Cloudflare 的帳號。
+需要 Node 26 和 pnpm，在程式庫的根目錄 `pnpm install` 過。不需要 Cloudflare 的帳號。
 
 ```sh
 pnpm dev         # 在本機的 workerd 啟動設計師後台，印出網址

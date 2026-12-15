@@ -116,7 +116,7 @@ credit.
 ```
 
 With the workspace dependencies installed and the earlier commit in
-your local Git history, run this from the repository root (Node 22.23.4).
+your local Git history, run this from the repository root (Node 26.15.0).
 Both readers use the sample above and the same local dependencies.
 
 ```sh
