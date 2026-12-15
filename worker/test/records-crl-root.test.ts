@@ -17,3 +17,7 @@ test("with the tree builder there, the error says only which line is missing", (
   // Any file that exists stands in for the builder.
   assert.equal(noIndexLine(crl, process.execPath).message, "the index has no line for G3 1");
 });
+
+test("what the round wrote to the log comes after, one line each", () => {
+  assert.equal(noIndexLine(crl, process.execPath, ["the schedule's outcome: exception", '{"event":"crl_mirror"}']).message, 'the index has no line for G3 1\nthe schedule\'s outcome: exception\n{"event":"crl_mirror"}');
+});

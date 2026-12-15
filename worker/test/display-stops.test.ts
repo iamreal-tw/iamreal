@@ -7,7 +7,7 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./acces
 import { block, notOnPage, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { startWorker, type TestWorker } from "./harness.ts";
-import { CARD_A, CARD_B, cardStarting, element, elements, wantOwnerSettingsEntry } from "./pages.ts";
+import { CARD_A, CARD_B, cardStarting, element, elements, previewImageMeta, wantOwnerSettingsEntry } from "./pages.ts";
 import { START, freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
 import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
@@ -96,6 +96,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.equal((await worker.fetch(image)).status, 404);
   await worker.setClock(new Date(time.getTime() + 60_000));
   const stopped = await get(path);
+  assert.ok(stopped.includes(previewImageMeta("test.iamreal.tw")), "a stopped card uses the site's preview and alt text");
   assert.doesNotMatch(stopped, /@alice|owner-settings-link|owner-account-/);
   assert.ok(stopped.includes(`<title>${block("display-stops.md", "島民證明頁")[0]!}`));
   assert.doesNotMatch(stopped, /這張島民證明現在沒有任何帳號/);

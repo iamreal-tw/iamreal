@@ -75,15 +75,16 @@ import {
   cardStateFileKey,
   deleteOldSummaries,
   lengthAndSha256,
+  REDACTIONS_FILE,
   readFullFile,
   summaryKey,
   writeAndReadBack,
   writeStreamAndReadBack,
 } from "./proof-log-files.ts";
 import { accountCommitment, validSalt } from "iamreal-protocol/declaration-code.ts";
-import { type Opening, type RedactionResult, type PlannedAccount, type RedactionTarget, type RedactionJob, auditLine, fitsHistoryBudget, HISTORY_BYTE_LIMIT, historyWithJob, editOf, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
-import { RedactionLog, type RedactionKind } from "iamreal-protocol/redactions.ts";
-import { REDACTION_LINES_TABLE, deferredLines, localHistory, savedHistoryText, PUBLISHED_REDACTIONS_TABLE, redactionFile, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
+import { type Opening, type RedactionResult, type PlannedAccount, type RedactionTarget, type RedactionJob, appendJob, appendOnce, auditLine, fitsHistoryBudget, editOf, publicLines, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
+import type { RedactionLog, RedactionKind } from "iamreal-protocol/redactions.ts";
+import { REDACTION_LINES_TABLE, bucketHistory, deferredLines, localHistory, savedHistoryDigest, PUBLISHED_REDACTIONS_TABLE, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
 import type { FaceProof } from "./studio-listing.ts";
 import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
@@ -1507,6 +1508,17 @@ export class ProofLog extends DurableObject<Env> {
     return SHARD_READS_PER_ROLLOVER;
   }
 
+  /** The bytes of the redaction history with the lines waiting for their records to be published: what `fitsHistoryBudget` counts against the limit. */
+  redactionHistoryBytes(): number {
+    const { bytes } = this.ctx.storage.sql.exec<{ bytes: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS bytes FROM redaction_lines").one();
+    return bytes + this.#deferredRedactionBytes();
+  }
+
+  /** The bytes of the lines waiting for their records to be published, with their LFs. */
+  #deferredRedactionBytes(): number {
+    return this.ctx.storage.sql.exec<{ bytes: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS bytes FROM deferred_redactions").one().bytes;
+  }
+
   missingRedactionRecords(): number[] {
     return this.ctx.storage.sql.exec<{ seq: number }>("SELECT seq FROM missing_redaction_records ORDER BY seq").toArray().map(row => row.seq);
   }
@@ -1655,19 +1667,19 @@ export class ProofLog extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     const lastSeq = () => sql.exec<{ n: number | null }>("SELECT MAX(seq) AS n FROM view_history WHERE scope_string = ? AND scoped_id = ?", target.scopeString, target.scopedId).one().n;
     const until = lastSeq();
-    const content = await redactionFile(this.bucket());
-    if (content !== savedHistoryText(sql)) throw new Error("redaction history differs from the object");
-    const history = new RedactionLog(content);
+    const { history } = await bucketHistory(this.bucket());
+    const digest = history.prefixHash(history.count);
+    if (digest !== savedHistoryDigest(sql).digest) throw new Error("redaction history differs from the object");
     const versions = new Map<number, number>();
     const deferred = new Set<number>();
-    const countLine = (line: string) => {
-      const row = JSON.parse(line);
-      if (row.platform === target.platform) versions.set(row.seq, (versions.get(row.seq) ?? 0) + 1);
+    const countLine = ({ seq, platform }: { seq: number; platform: string }) => {
+      if (platform === target.platform) versions.set(seq, (versions.get(seq) ?? 0) + 1);
     };
-    for (const line of content.split("\n")) if (line) countLine(line);
+    for (const line of history.accounts()) countLine(line);
     for (const row of sql.exec<{ seq: number; line: string }>("SELECT seq, line FROM deferred_redactions ORDER BY id")) {
-      countLine(row.line);
-      if (JSON.parse(row.line).platform === target.platform) deferred.add(row.seq);
+      const line = JSON.parse(row.line);
+      countLine(line);
+      if (line.platform === target.platform) deferred.add(row.seq);
     }
     let entries: PlannedAccount[] = [];
     if (openings) {
@@ -1707,11 +1719,11 @@ export class ProofLog extends DurableObject<Env> {
     }
     const unpublished = await this.#unpublished(entries.map(entry => entry.seq));
     for (const entry of entries) if (unpublished.has(entry.seq)) entry.deferred = true;
-    const job: RedactionJob = { id: crypto.randomUUID(), target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: await history.prefixHash(history.count) };
-    const { reserved } = sql.exec<{ reserved: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS reserved FROM deferred_redactions").one();
-    if (!fitsHistoryBudget(content.length, reserved, job)) return { overBudget: true };
-    await historyWithJob(content, job);
-    if (until !== lastSeq() || savedHistoryText(sql) !== content || this.#pendingRedaction() || this.#rebuilding()) return { stale: true };
+    const job: RedactionJob = { id: crypto.randomUUID(), target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: digest };
+    if (!fitsHistoryBudget(history.bytes, this.#deferredRedactionBytes(), job)) return { overBudget: true };
+    // Checks the lines the job will write: `#finishRedaction` writes them.
+    appendJob(history, job);
+    if (until !== lastSeq() || savedHistoryDigest(sql).digest !== digest || this.#pendingRedaction() || this.#rebuilding()) return { stale: true };
     sql.exec("INSERT INTO redaction_job (id, job) VALUES (1, ?)", JSON.stringify(job));
     const skipped = await this.#resumeRedaction();
     const pendingCount = entries.filter(entry => entry.deferred).length;
@@ -1758,11 +1770,9 @@ export class ProofLog extends DurableObject<Env> {
   async #finishRedaction(job: RedactionJob): Promise<number> {
     const bucket = this.bucket();
     const sql = this.ctx.storage.sql;
-    const key = PROOF_LOG_DIRECTORY + "redactions.jsonl";
-    const object = await bucket.get(key);
-    const old = object ? await object.text() : "";
-    const history = await historyWithJob(old, job);
-    if (history !== old) await writeAndReadBack(bucket, key, encoder.encode(history), DAILY_JSON_LINES, { etag: object?.etag ?? null });
+    const { history, etag } = await bucketHistory(bucket, [job.previousCount]);
+    const lines = publicLines(job);
+    if (appendJob(history, job)) await this.#writeHistory(etag, lines, history);
     const byFile = new Map<number, PlannedAccount[]>();
     for (const entry of job.entries) {
       const before = Math.floor((entry.seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
@@ -1776,9 +1786,7 @@ export class ProofLog extends DurableObject<Env> {
     const { target } = job;
     const args = [target.scopeString, target.scopedId, target.platform, target.username];
     this.ctx.storage.transactionSync(() => {
-      for (const [i, line] of history.split("\n").slice(0, -1).entries()) {
-        if (i >= job.previousCount) sql.exec("INSERT OR REPLACE INTO redaction_lines VALUES (?, ?)", i + 1, line);
-      }
+      for (const [i, line] of lines.entries()) sql.exec("INSERT OR REPLACE INTO redaction_lines VALUES (?, ?)", job.previousCount + i + 1, line);
       for (const entry of job.entries) {
         if (!entry.deferred) continue;
         sql.exec("INSERT OR IGNORE INTO deferred_redactions (job, seq, line) VALUES (?, ?, ?)", job.id!, entry.seq, auditLine(job, entry));
@@ -1876,7 +1884,7 @@ export class ProofLog extends DurableObject<Env> {
       const original = await lengthAndSha256(old.body);
       const next = await lengthAndSha256(chunks());
       if (next.sha256 !== original.sha256) {
-        await writeStreamAndReadBack(bucket, key, { ...next, stream: streamOf(chunks()) }, DAILY_JSON_LINES, old.etag);
+        await writeStreamAndReadBack(bucket, key, { ...next, stream: streamOf(chunks()) }, DAILY_JSON_LINES, { etag: old.etag });
       }
     };
     const rewriteSummary = async (key: string, count: number) => {
@@ -2084,25 +2092,40 @@ export class ProofLog extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Writes `lines` after the redaction history the bucket holds as the object of `etag` (with null, holds none),
+   * streamed from the bucket and not held; `history` is that history with `lines` added (`RedactionLog.add`), which
+   * gives the length and the SHA-256 of what is written. Throws if the object is no longer that one.
+   */
+  async #writeHistory(etag: string | null, lines: readonly string[], history: RedactionLog): Promise<void> {
+    const bucket = this.bucket();
+    async function* chunks(): AsyncGenerator<Uint8Array> {
+      if (etag !== null) {
+        const old = await bucket.get(REDACTIONS_FILE);
+        if (old?.etag !== etag) {
+          await old?.body.cancel();
+          throw new Error("redaction history changed while it was being written");
+        }
+        for await (const chunk of old.body) yield chunk;
+      }
+      yield encoder.encode(lines.map(line => line + "\n").join(""));
+    }
+    await writeStreamAndReadBack(bucket, REDACTIONS_FILE, { stream: streamOf(chunks()), length: history.bytes, sha256: history.prefixHash(history.count) }, DAILY_JSON_LINES, { etag });
+  }
+
   async #publishDeferred(before: number, last: number): Promise<void> {
     const sql = this.ctx.storage.sql;
     if (!sql.exec("SELECT 1 FROM deferred_redactions WHERE seq > ? AND seq <= ? LIMIT 1", before, last).toArray().length) return;
     if (this.#pendingRedaction()) throw new Error("deferred publication waits for the redaction job");
     sql.exec("INSERT OR IGNORE INTO deferred_file_work VALUES (1, ?, ?)", before, last);
-    const key = PROOF_LOG_DIRECTORY + "redactions.jsonl";
-    const object = await this.bucket().get(key);
-    const content = object ? await object.text() : "";
-    const previous = savedHistoryText(sql);
-    if (!content.startsWith(previous)) throw new Error("redaction history differs from the object");
-    const suffix = content.slice(previous.length);
-    const date = suffix ? JSON.parse(suffix.trimEnd().split("\n").at(-1)!).date : formatDay(taiwanDay(now().getTime()));
-    const lines = deferredLines(sql, previous, before, last, date);
-    const append = lines.join("\n") + "\n";
-    if (suffix && suffix !== append) throw new Error("unexpected deferred redaction history");
-    const next = previous + append;
-    if (next.length > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds its byte limit");
-    new RedactionLog(next);
-    if (!suffix) await writeAndReadBack(this.bucket(), key, encoder.encode(next), DAILY_JSON_LINES, { etag: object?.etag ?? null });
+    const saved = savedHistoryDigest(sql);
+    const { history, etag } = await bucketHistory(this.bucket(), [saved.count]);
+    if (history.count < saved.count || history.prefixHash(saved.count) !== saved.digest) throw new Error("redaction history differs from the object");
+    // An earlier try may have written the lines already, dated as they were then.
+    const written = history.count > saved.count;
+    const date = written ? history.lastDate : formatDay(taiwanDay(now().getTime()));
+    const lines = deferredLines(sql, saved.lastDate, before, last, date);
+    if (appendOnce(history, saved.count, lines)) await this.#writeHistory(etag, lines, history);
     this.ctx.storage.transactionSync(() => {
       for (const line of lines) sql.exec("INSERT INTO redaction_lines (line) VALUES (?)", line);
       sql.exec("DELETE FROM deferred_redactions WHERE seq > ? AND seq <= ?", before, last);
@@ -2351,9 +2374,9 @@ export class ProofLog extends DurableObject<Env> {
         sql.exec("UPDATE publication_intents SET state_file = 'verified' WHERE date = ?", date);
         // A line is dated the day it is written: not this one, if the date changed while the bucket was written.
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the date changed while the proof log was being published");
-        const history = new RedactionLog(await redactionFile(this.bucket()));
         const previous = sql.exec<{ redactions: number; redactions_hash: string }>("SELECT redactions, redactions_hash FROM published_redactions ORDER BY date DESC LIMIT 1").toArray()[0];
-        if (previous) await history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
+        const { history, etag } = await bucketHistory(this.bucket(), [previous?.redactions ?? 0]);
+        if (previous) history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
         // With more log files to read than one rollover may, the prefix stays where it was (#1296).
         const accounts = (previous?.redactions ?? 0) === history.count ? null
           : await prefixAccounts(this.bucket(), PROOF_LOG_DIRECTORY, this.#shardSummaries(), this.settings.kind, moment.count, history, this.shardReadsPerRollover());
@@ -2362,7 +2385,8 @@ export class ProofLog extends DurableObject<Env> {
             "SELECT kind FROM view_history WHERE seq = ? AND platform = ?", seq, platform,
           ).toArray()[0]?.kind === kind,
         );
-        const digest = await history.prefixHash(fixed);
+        // A count found only once the history was read: its hash is read again, from the same object.
+        const digest = fixed === (previous?.redactions ?? 0) || fixed === history.count ? history.prefixHash(fixed) : await this.#bucketPrefixHash(fixed, etag);
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the publication date changed");
         this.ctx.storage.transactionSync(() => {
           if (fixed) sql.exec("INSERT INTO published_redactions VALUES (?, ?, ?)", formatDay(moment.date), fixed, digest);
@@ -2372,6 +2396,13 @@ export class ProofLog extends DurableObject<Env> {
     }
     await this.#writeFingerprintFile();
     if (moment) this.#finishPublication(formatDay(moment.date));
+  }
+
+  /** The SHA-256 of the first `count` lines of the redaction history in the bucket, which must still be the object of `etag`. */
+  async #bucketPrefixHash(count: number, etag: string | null): Promise<string> {
+    const again = await bucketHistory(this.bucket(), [count]);
+    if (again.etag !== etag) throw new Error("redaction history changed while it was being read");
+    return again.history.prefixHash(count);
   }
 
   /** The summaries of the published log files in `redaction_shards`. */

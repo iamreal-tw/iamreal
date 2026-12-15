@@ -534,6 +534,8 @@ describe("a card drawn with a face", () => {
   before(async () => {
     await pagesWorld(worker, "2026-11-20", [r("2026-11-06", SCOPED, "threads:alice"), r("2026-11-07", OTHER, "threads:bob")]);
     proofLogFiles = (await worker.files("proof-log/")).map((f) => [f.key, sha256(f.bytes)]);
+    // The tests move the clock past dates the proof log has not published: its alarm, if the object set it again, would publish them in the middle of a test (#1765).
+    await worker.proofLog.holdAlarm(true);
   });
   const cardOf = (page: string): string => /<div class="proof-card.*?\n<\/div>\n<\/div>/s.exec(page)![0];
   /** The line under the card that names its face and credits it (proof-page.md, section 1, 署名), or null for none. */

@@ -211,9 +211,9 @@ struct Screens {
         case .stopped(let why):
             blocks += why.map(Block.message)
             blocks += stop.map(report) ?? []
-            // The phone could not talk to the card at the tap for another list, or the server takes no card proof for now:
+            // The phone could not talk to the card at the tap for another list, or a card proof begun again would stop at the same:
             // back to the start (card-proof.md, step 5, and its app).
-            let start = (again && stop == .card(.channel)) || stop.map(Self.isPaused) == true
+            let start = (again && stop == .card(.channel)) || stop.map(Self.stopsAgain) == true
             buttons = [start ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain]
             (way, cancel) = (nil, nil)
         }
@@ -383,7 +383,7 @@ struct Screens {
             return Screen(step: .read, blocks: [title, halted(stop, at: list.checked)], buttons: [back, Button(label: copy("progress.retry"), action: .retryCardState)], cancel: cancel)
         case .over(let stop, let reached):
             let why = reached.map { [halted(stop, at: $0)] } ?? message(stop, tap: 1).map(Block.message) + report(stop)
-            return Screen(step: .read, blocks: [title] + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : Self.isExpired(stop) ? changeCard : pinAgain],
+            return Screen(step: .read, blocks: [title] + why, buttons: [Self.stopsAgain(stop) ? Button(label: copy("accounts.restart"), action: .restart) : Self.isExpired(stop) ? changeCard : pinAgain],
                           // The settings, which the sentence may name, are on the home screen.
                           cancel: Self.isExpired(stop) ? cancel : nil)
         }
@@ -849,7 +849,7 @@ struct Screens {
     func progressOver(_ stop: Flow.Stop) -> Screen {
         Screen(
             step: .confirm, blocks: [.title(copy("progress.title"))] + message(stop, tap: 1).map(Block.message) + report(stop),
-            buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain])
+            buttons: [Self.stopsAgain(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain])
     }
 
     // After the record was sent ------------------------------------------------
@@ -1218,6 +1218,13 @@ struct Screens {
     static func isPaused(_ stop: Flow.Stop) -> Bool {
         if case .server(let failure) = stop { return failure.code == "paused" }
         return false
+    }
+
+    /// A card proof begun again would stop at the same: the server takes none for now, or the card has a redacted account on a
+    /// platform the app does not know, until a newer app (card-proof/app-screens.md). Its only button is 回到開頭.
+    static func stopsAgain(_ stop: Flow.Stop) -> Bool {
+        if case .unknownRedactedPlatform = stop { return true }
+        return isPaused(stop)
     }
 
     /// A certificate's time, YYMMDDHHMMSS (UTC), as its date in Taiwan.

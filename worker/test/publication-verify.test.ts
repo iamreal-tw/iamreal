@@ -91,9 +91,10 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
 
     // 2026-11-23: two records that no fingerprint line covers, written while the card state file of the date is being
     // written, after the publication's moment: one changes a card that is in the file, one is of a new card.
+    // Set before the clock passes midnight: the challenges of the requests below set the alarm a second ahead, and if it rings by itself, its publication waits on the same write (#1765).
+    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-23.jsonl", how: "put waits" });
     await worker.setClock(tw("2026-11-23", "00:00:10"));
     const late = [await sub(worker, withdraws, root, "threads:dave"), await sub(worker, newCard(), root, "threads:alice")] as const;
-    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-23.jsonl", how: "put waits" });
     const publishing = worker.proofLog.runAlarm();
     await worker.proofLog.untilWriteWaits();
     assert.deepEqual(await worker.files("proof-log/card-state/2026-11-23"), [], "the publication is writing the card state file");
