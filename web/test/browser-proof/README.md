@@ -1,6 +1,6 @@
 # 重跑合併電路的桌機瀏覽器量測
 
-在程式庫根目錄執行。先依[電路重建說明](../../../circuits/card-proof/README.md)產生兩代電路與金鑰，並依[驗證指令的說明](../../../verifier/spartan-verify/README.md)建置 `spartan-verify`。量測使用 Node.js 26、Python 3.11 以上、獨立安裝的 Chrome for Testing 與 Firefox。
+在程式庫根目錄執行。先依[電路重建說明](../../../circuits/card-proof/README.md)產生兩代電路與金鑰，並依[驗證指令的說明](../../../verifier/spartan-verify/README.md)建置 `spartan-verify`。量測使用 Node.js 26、Python 3.11 以上、獨立安裝的 Chrome for Testing 與 Firefox。下面「本次」的結果是專案改用 Node.js 26 之前、用 Node.js 22 量的。
 
 ```sh
 rustup +1.99.1 target add wasm32-wasip1
