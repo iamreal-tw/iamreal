@@ -38,7 +38,7 @@ await withStudio("worker-studio-arrange", async ctx => {
 
   await width(DESKTOP);
   await page.goto(ORIGIN + "/");
-  const selected = await page.eval<string>('document.querySelector(".works a[id]").hash');
+  const selected = await page.eval<string>('"#" + document.querySelector(".works a[id]").id');
   await page.goto(ORIGIN + "/?state=listed" + selected);
   await arrange();
   assert.equal(await page.text("main h2"), title);
