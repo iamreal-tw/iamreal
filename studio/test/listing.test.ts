@@ -118,6 +118,14 @@ function pagesOf(studio: () => TestStudio) {
   };
 }
 
+/** The sentences of the order's page (design/copy/studio.md, "排列公開作品"). */
+const ORDER = (n: number) => block("studio.md", "排列公開作品", n);
+/** The faces in the order's form, as its hidden fields have them. */
+const orderOf = (page: string): string[] => [...page.matchAll(/name="face" value="([^"]+)"/g)].map((m) => m[1]!);
+/** The fields the order's form sends, with `more`. */
+const orderFields = (page: string, more: [string, string][]): [string, string][] =>
+  [...[...page.matchAll(/<input type="hidden" name="(previous|face|hidden)" value="([^"]+)"/g)].map((m) => [m[1]!, m[2]!] as [string, string]), ...more];
+
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
@@ -829,6 +837,65 @@ describe("with the back end", () => {
     assert.equal(await backEnd.faces.unban("alice-usage"), "authorization_required");
     assert.doesNotMatch(await page(path, alice), /proof-uses|\/offering"/);
   });
+  test("a designer orders their listed works; the public page takes the order saved, and an order made of an old one is not saved (#1698)", async () => {
+    const alice = await designer();
+    for (const code of ["jia", "yi", "bing"]) assert.equal((await approve(await submit(alice), { code })).status, 303);
+    const number = (await backEnd.faces.now()).faces.find((f) => f.code === "jia")!.designer!;
+    const publicOrder = async () => [...(await (await backEnd.fetch(`/designers/${number}`)).text()).matchAll(/href="\/faces\/([a-z]+)"/g)].map((m) => m[1]!);
+    assert.ok((await page("/", alice)).includes('href="/order"'), "the sidebar leads to the order once a work is listed");
+
+    const first = await page("/order", alice);
+    assert.ok(first.includes(`<h2>${ORDER(0)[0]}</h2>`) && first.includes(ORDER(0)[1]!));
+    assert.deepEqual(orderOf(first), ["jia", "yi", "bing"]);
+    assert.ok(first.includes('value="jia down" aria-label="往下：') && !first.includes('value="jia up"'), "the first has no way up");
+    assert.ok(!first.includes(ORDER(3)[0]!) && first.includes('<a href="/">取消</a>'));
+
+    const moved = await post("/order", orderFields(first, [["move", "bing up"]]), alice);
+    assert.equal(moved.status, 200);
+    const draft = await moved.text();
+    assert.deepEqual(orderOf(draft), ["jia", "bing", "yi"]);
+    assert.ok(draft.includes(ORDER(3)[0]!), "not saved yet");
+    assert.match(draft, /value="bing up" aria-label="往上：[^"]+" autofocus=""/);
+    assert.deepEqual(await publicOrder(), ["jia", "yi", "bing"], "a move saves nothing");
+    assert.equal((await post("/order", orderFields(draft, [["move", "jia up"]]), alice)).status, 400);
+    const top = await (await post("/order", orderFields(draft, [["move", "bing up"]]), alice)).text();
+    assert.match(top, /value="bing down" aria-label="往下：[^"]+" autofocus=""/, "at the top, the focus is on the button it still has");
+
+    const saved = await post("/order", orderFields(draft, [["save", "yes"]]), alice);
+    assert.equal(saved.status, 303);
+    assert.equal(saved.headers.get("Location"), "/order?saved");
+    const after = await page("/order?saved", alice);
+    assert.ok(after.includes(ORDER(4)[0]!) && after.includes(`/designers/${number}`));
+    assert.deepEqual(orderOf(after), ["jia", "bing", "yi"]);
+    assert.deepEqual(await publicOrder(), ["jia", "bing", "yi"]);
+
+    // Another tab still has the first order: what it saves is not taken.
+    const stale = await post("/order", orderFields(first, [["save", "yes"]]).map(([k, v]) => [k, k === "face" ? { jia: "yi", yi: "jia", bing: "bing" }[v]! : v] as [string, string]), alice);
+    assert.equal(stale.status, 409);
+    const latest = await stale.text();
+    assert.ok(latest.includes(ORDER(4)[1]!));
+    assert.deepEqual(orderOf(latest), ["jia", "bing", "yi"], "the page has the order as it is now");
+    assert.deepEqual(await publicOrder(), ["jia", "bing", "yi"]);
+
+    assert.equal(await backEnd.faces.changeOffering("bing", "stop"), "done");
+    const stopped = await page("/order", alice);
+    assert.ok(stopped.includes(ORDER(2)[0]!) && stopped.includes('name="hidden" value="bing"'));
+    assert.deepEqual(await publicOrder(), ["jia", "yi"]);
+    for (const code of ["jia", "yi"]) assert.equal(await backEnd.faces.changeOffering(code, "stop"), "done");
+    const none = await page("/", alice);
+    assert.ok(none.includes('href="/order"') && !none.includes(`/designers/${number}`), "with no work shown, the sidebar does not lead to a page that is not found");
+    for (const code of ["jia", "yi", "bing"]) assert.equal(await backEnd.faces.changeOffering(code, "resume"), "done");
+    assert.ok((await page("/", alice)).includes(`/designers/${number}`));
+
+    await studio.mails();
+    const bob = await designer("bob@example.com");
+    assert.ok((await page("/order", bob)).includes(ORDER(4)[4]!), "nothing listed, nothing to order");
+    assert.equal((await post("/order", orderFields(after, [["save", "yes"]]), bob)).status, 409, "nobody saves an order of another's works");
+    for (const fields of [[["previous", "jia"], ["save", "yes"]], [...orderFields(after, [["save", "yes"]]), ["move", "jia down"]], [...orderFields(after, []), ["save", "no"]], [...orderFields(after, [["save", "yes"]]), ["face", "BAD"]]] as [string, string][][]) {
+      assert.equal((await post("/order", fields, alice)).status, 400, JSON.stringify(fields));
+    }
+    assert.deepEqual(await publicOrder(), ["jia", "bing", "yi"]);
+  });
 });
 
 describe("with a stand-in for the back end", () => {
@@ -931,6 +998,39 @@ describe("with a stand-in for the back end", () => {
     assert.equal((await remove(id, alice)).status, 409);
     assert.equal((await stored()).state, "listed");
     assert.equal((await studio.askedOfBackEnd()).length, 0);
+  });
+
+  test("the order that cannot be read or saved says so, keeps the moves and saves them when asked again; a lost reply is read back (#1698)", async () => {
+    const alice = await designer();
+    assert.equal((await approve(await submit(alice), { code: "jia" })).status, 303);
+    const one = await page("/order", alice);
+    assert.deepEqual(orderOf(one), ["jia"]);
+    assert.ok(!one.includes('name="move"'), "one work has nowhere to move");
+    assert.equal((await approve(await submit(alice), { code: "yi" })).status, 303);
+    await studio.setSettings({ REVIEW, TEST_ORDER_UNAVAILABLE: true });
+    const unread = await studio.fetch("/order", { headers: alice });
+    assert.equal(unread.status, 503);
+    assert.ok((await unread.text()).includes(ORDER(4)[3]!));
+    await studio.setSettings({ REVIEW });
+    const first = await page("/order", alice);
+    assert.deepEqual(orderOf(first), ["jia", "yi"]);
+    const draft = await (await post("/order", orderFields(first, [["move", "yi up"]]), alice)).text();
+
+    await studio.setBackEnd("throws");
+    const failed = await post("/order", orderFields(draft, [["save", "yes"]]), alice);
+    assert.equal(failed.status, 503);
+    const kept = await failed.text();
+    assert.ok(kept.includes(ORDER(4)[2]!));
+    assert.deepEqual(orderOf(kept), ["yi", "jia"], "the moves are kept");
+    await studio.setBackEnd(null);
+
+    await studio.askedOfBackEnd();
+    await studio.setSettings({ REVIEW, TEST_ORDER_LOST: true });
+    const lost = await post("/order", orderFields(kept, [["save", "yes"]]), alice);
+    assert.equal(lost.status, 303);
+    assert.deepEqual((await studio.askedOfBackEnd() as { method: string }[]).map((a) => a.method), ["changeOrder"]);
+    await studio.setSettings({ REVIEW });
+    assert.deepEqual(orderOf(await page("/order?saved", alice)), ["yi", "jia"]);
   });
 
   test("a stop whose reply is lost is read back once and answered as made", async () => {

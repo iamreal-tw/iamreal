@@ -1310,6 +1310,8 @@ export default {
       });
       return json(result);
     }
+    if (route === "POST /__test/faces/designer-order") return json(await new ForStudio(ctx, deployedEnv).designerOrder(await request.json() as never));
+    if (route === "POST /__test/faces/change-order") return json(await new ForStudio(ctx, deployedEnv).changeOrder(await request.json() as never));
     if (route === "POST /__test/faces/offering") return json(await new ForStudio(ctx, deployedEnv).offer(await request.json() as never));
     if (route === "POST /__test/faces/close-designer") return json(await new ForStudio(ctx, deployedEnv).closeDesigner(await request.json() as never));
     if (route === "POST /__test/faces/offering-status") return json(await new ForStudio(ctx, deployedEnv).offeringStatus(await request.json() as never));

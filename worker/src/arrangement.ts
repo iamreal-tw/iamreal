@@ -29,7 +29,7 @@ export function orders(state: Arrangement): Order[] {
   return state.lists.map(list => ({ ...list, faces: [...list.faces] }));
 }
 
-export const sameOrder = (a: string[], b: string[]) => a.length === b.length && a.every((code, i) => code === b[i]);
+export const sameOrder = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((code, i) => code === b[i]);
 
 /** Restore hidden slots without counting them as positions in the editor. */
 export function withHidden(visible: string[], original: string[], available: Set<string>): string[] {

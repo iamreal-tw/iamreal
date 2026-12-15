@@ -16,7 +16,7 @@ import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition, REVIEW_TERMS_SHA256 } from "./studio-listing.ts";
 import type { OfferingChange, OfferingStatus } from "./studio-listing.ts";
-import type { AskedByStudio, TopicChange, TopicResult, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { AskedByStudio, DesignerOrder, OrderChange, OrderResult, TopicChange, TopicResult, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -129,6 +129,23 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
       return await facesOf(this.env).listingStatus(query);
     } catch {
       return { result: "unavailable" };
+    }
+  }
+
+  /** Not behind the self-publishing edition: a designer orders their faces in the review flow too (#1698). */
+  async designerOrder(designer: string): Promise<DesignerOrder | null> {
+    if (!isDesigner(designer) || designer === OFFICIAL) return null;
+    return facesOf(this.env).designerOrder(designer);
+  }
+
+  async changeOrder(change: OrderChange): Promise<OrderResult> {
+    const codes = (value: unknown) => Array.isArray(value) && value.every(isFaceCode);
+    if (!change || !isDesigner(change.designer) || change.designer === OFFICIAL || !codes(change.previous) || !codes(change.faces) ||
+        Object.keys(change).some(key => !["designer", "previous", "faces"].includes(key))) return "refused";
+    try {
+      return await facesOf(this.env).changeOrder(change);
+    } catch {
+      return "unavailable";
     }
   }
 

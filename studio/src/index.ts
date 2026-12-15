@@ -32,9 +32,9 @@ import { now } from "#target";
 import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { offeringOperation, topicOperation, type TopicResult } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, FaceProof, ListingStatus, OfferingStatus } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerOrder, FaceProof, ListingStatus, OfferingStatus, OrderResult } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
-import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
+import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isFaceCode, isWords } from "../../worker/src/face-list.ts";
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, formOf, hasSeriesField, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
@@ -64,6 +64,7 @@ import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type WallStatus, type WorkProblem, hasNewPictureForm, savedPicture, savedSettings, publicationPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 import { deskPage } from "./works-wall.tsx";
+import { type Move, type OrderItem, type OrderNote, moved, orderPage } from "./order-page.tsx";
 import { submitPage } from "./submit-page.tsx";
 
 export { Accounts } from "./accounts.ts";
@@ -199,8 +200,8 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const works = await accounts.works(token, time);
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
-  const statuses = await listingStatuses(env, works, { token });
-  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"));
+  const [statuses, order] = await Promise.all([listingStatuses(env, works, { token }), readOrder(env, designerOf(account))]);
+  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order === null ? null : order.some((f) => f.shown));
   return hasNewPictureForm(works)
     ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
@@ -401,6 +402,70 @@ async function changeOffering(asked: WorkRequest, { token }: Designer, work: Wor
   if (status.result === "written") return seeOther(workAddress(work.id) + wallQuery(new URL(request.url).searchParams.get("state")) + "#offering");
   if (status.result === "stale" || status.result === "refused") return showWork(asked, token, work, { problem: "unlist_changed", status: 409 });
   return showWork(asked, token, work, { problem: "offering_unavailable" });
+}
+
+/** The designer number of an account, once a work of it was listed. */
+const designerOf = (account: Account): string | undefined =>
+  "designer" in account && typeof account.designer === "string" ? account.designer : undefined;
+
+/** The order of the designer's faces (#1698): empty before any is listed; null if the back end does not answer. */
+async function readOrder(env: Env, designer: string | undefined): Promise<DesignerOrder | null> {
+  if (designer === undefined) return [];
+  try {
+    return await (env.BACK_END as unknown as AskedByStudio).designerOrder(designer);
+  } catch {
+    return null;
+  }
+}
+
+/** The faces in this order with the works of the account they are of. */
+async function orderItems(env: Env, token: string, order: readonly { code: string; shown: boolean }[]): Promise<OrderItem[]> {
+  const works = new Map((await accountsOf(env).works(token, now().getTime())).flatMap((work) => work.listed ? [[work.listed.code, work] as const] : []));
+  return order.map(({ code, shown }) => ({ code, shown, work: works.get(code) ?? null }));
+}
+
+/** The order as the back end has it now, with what the page says of it. */
+async function showOrder({ env, setting }: Asked, { token, account }: Designer, note: OrderNote | null = null, status = 200): Promise<Response> {
+  const order = await readOrder(env, designerOf(account));
+  const items = order === null ? null : await orderItems(env, token, order);
+  return page(order === null ? 503 : status, await orderPage(setting, account, { items, previous: order?.map((f) => f.code) ?? [], note }));
+}
+
+/**
+ * A move of one face, answered with the order moved and not saved; or the
+ * order saved, if it was made of the order as the back end has it still. A
+ * save whose reply is lost is read back once: saved, if the order is it.
+ */
+async function changeOrder(asked: Asked, designer: Designer): Promise<Response> {
+  const { env, request, setting } = asked;
+  const number = designerOf(designer.account);
+  const form = await formOf(request);
+  if (!form || !number || [...form.keys()].some((key) => !["previous", "face", "hidden", "move", "save"].includes(key))) return text(400, "bad request\n");
+  const [previous, faces, hidden] = (["previous", "face", "hidden"] as const).map((key) => form.getAll(key));
+  const move = form.getAll("move");
+  const save = form.getAll("save");
+  if (![...previous!, ...faces!, ...hidden!].every(isFaceCode) || previous!.length !== faces!.length || move.length + save.length !== 1 ||
+      (save.length === 1 && save[0] !== "yes")) return text(400, "bad request\n");
+  const items = async (order: readonly string[]) => orderItems(env, designer.token, order.map((code) => ({ code, shown: !hidden!.includes(code) })));
+  if (move.length === 1) {
+    const next = moved(faces!, move[0]!);
+    if (next === null) return text(400, "bad request\n");
+    return page(200, await orderPage(setting, designer.account, { items: await items(next), previous: previous!, note: "moved", focus: move[0] as Move }));
+  }
+  const backEnd = env.BACK_END as unknown as AskedByStudio;
+  let result: OrderResult;
+  try {
+    result = await backEnd.changeOrder({ designer: number, previous: previous!, faces: faces! });
+  } catch {
+    result = "unavailable";
+  }
+  if (result === "unavailable") {
+    const current = await readOrder(env, number);
+    if (current !== null && current.length === faces!.length && current.every((f, i) => f.code === faces![i])) result = "saved";
+  }
+  if (result === "saved") return seeOther("/order?saved");
+  if (result === "unavailable") return page(503, await orderPage(setting, designer.account, { items: await items(faces!), previous: previous!, note: "unavailable" }));
+  return showOrder(asked, designer, "stale", 409);
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
@@ -805,6 +870,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /works/:work/copy.png": pictureOf("copy"),
   "GET /works/:work/original.png": pictureOf("whole"),
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
+  "GET /order": forDesigner(async (asked, designer) => showOrder(asked, designer, new URL(asked.request.url).searchParams.has("saved") ? "saved" : null)),
+  "POST /order": forDesigner(changeOrder),
   "GET /guidelines": async ({ setting }) => {
     const indexable = setting.host === "studio.iamreal.tw";
     const body = guidelinesPage(setting, indexable);

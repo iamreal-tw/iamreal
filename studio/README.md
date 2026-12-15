@@ -32,7 +32,7 @@ pnpm typecheck   # 型別檢查
 |---|---|
 | `ACCOUNTS` | 存帳號的 Durable Object（SQLite），這個 Worker 自己的類別。不公開，只有這個 Worker 讀得到 |
 | `MAIL` | 寄信（`send_email`）。沒有 `destination_address`，所以寄得到任何地址；`allowed_sender_addresses` 只有 `no-reply@studio.iamreal.tw` |
-| `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口提供[確認帳號](docs/accounts-and-workers.md)、[上架](#上架)、[停用或刪除帳號時停止提供卡面](#停用設計師帳號)和[上報審核件數](docs/review-counts.md)。後端的頁面、API 和管理後台經這個綁定都叫不到 |
+| `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口提供[確認帳號](docs/accounts-and-workers.md)、[上架](#上架)、[停用或刪除帳號時停止提供卡面](#停用設計師帳號)、讀和存本人作品的順序（`designerOrder`、`changeOrder`）和[上報審核件數](docs/review-counts.md)。後端的頁面、API 和管理後台經這個綁定都叫不到 |
 | `RATE_STUDIO`、`RATE_STUDIO_CODES` | 照 IP 的上限（[限流](#限流)）。`namespace_id` 是 2001、2002，和後端的 1001 到 1007 不重複 |
 | `REVIEW` | 審核頁的設定：`team_domain`、`aud`（審核頁自己的 Access 應用程式）、`notify_to`（通知信寄給誰）。**可以沒有**：沒有時審核頁是 `404`、不寄通知信。測試環境有 |
 | `STUDIO` | 設定：`host`（後台的網域）、`site`（它所屬的網站的網域，頁面連到隱私權說明和首頁用）、`data`（那個網站的資料網域，寫上架的圖檔的網址用）、`mail_from`（寄件地址，和 `MAIL` 允許的那一個相同） |
@@ -81,6 +81,8 @@ pnpm typecheck   # 型別檢查
 | `GET /works/:work/topics` | 本人在架作品目前開放投稿的題材、已選項目和版本 | |
 | `POST /works/:work/topics` | 以 `version` 和一個以上的 `subject` 調整開放題材。重新整理只讀取現況，不再送出 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
+| `GET /order` | 本人每件上架過的作品在設計師頁的順序（#1698）。讀不到：`503` | |
+| `POST /order` | `previous` 是讀到時的順序、`face` 是頁面上的順序、`hidden` 是不在公開頁顯示的作品。帶 `move`（`<卡面代號> up` 或 `down`）時只回移動後的頁面，不儲存；帶 `save=yes` 時儲存，`303` 到 `/order?saved`。順序在這段時間變了回 `409` 和目前的順序，後端沒有回應回 `503` 並保留頁面上的順序 | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |
 | `GET /works/:work/thumbnail.png` | 縮圖 | |

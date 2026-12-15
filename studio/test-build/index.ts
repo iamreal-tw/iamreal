@@ -74,6 +74,8 @@ const offerings = new Map<string, OfferingNow>();
 const offeringOf = (code: string): OfferingNow => offerings.get(code) ?? { version: 1, current: { state: "offered" } };
 /** What each offering change the fake back end made answered, by operation. */
 const offeringReceipts = new Map<string, OfferingStatus>();
+/** The order of each designer's faces the fake back end was told; any other is the order they were listed in. */
+const orders = new Map<string, readonly string[]>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
@@ -155,6 +157,21 @@ const backEnd: AskedByStudio = {
     if (receipt) return receipt;
     const { version, current } = offeringOf(query.code);
     return { result: "not_written", version, offering: current };
+  },
+  async designerOrder(designer) {
+    if (backEndDoes === "throws" || testSettings.TEST_ORDER_UNAVAILABLE === true) throw new Error("no answer");
+    const codes = [...published].filter(([, work]) => work.designer === designer).map(([code]) => code);
+    return (orders.get(designer) ?? codes).map((code) => ({ code, shown: true }));
+  },
+  async changeOrder(change) {
+    asked.push({ method: "changeOrder", ...change });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    const now = (await backEnd.designerOrder(change.designer))!.map((f) => f.code);
+    if (now.join() === change.faces.join()) return "saved";
+    if (now.join() !== change.previous.join()) return "stale";
+    orders.set(change.designer, [...change.faces]);
+    if (testSettings.TEST_ORDER_LOST === true) throw new Error("the test loses the reply after the change is made");
+    return "saved";
   },
   async changeTopics(query) {
     asked.push({ method: "changeTopics", ...query });

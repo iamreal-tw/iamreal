@@ -65,12 +65,14 @@ test("a designer's face links to the designer's other listed faces, and to no se
 
 test("a designer's face an older line put in a series is shown with the designer's others, not by series", async () => {
   const old = "s-0ld5er1e";
-  const faces = (await worker.faces.now()).faces.map((f) => (f.designer === ALICE ? { ...f, series: old } : f));
+  const now = await worker.faces.now();
+  const faces = now.faces.map((f) => (f.designer === ALICE ? { ...f, series: old } : f));
+  const { designerOrder } = now;
   const day = faces.find((f) => f.code === "alice-day")!;
-  const page = String((await facePage(day, { faces, stopped: [] }, false, null)).content);
+  const page = String((await facePage(day, { faces, stopped: [], designerOrder }, false, null)).content);
   assert.ok(page.includes(`<h2>${designerFaces}</h2>`) && !page.includes(`<h2>${otherFaces}</h2>`));
   // A stopped face is not one to choose: with the designer's only other one stopped, none is listed (#1690).
-  assert.ok(!String((await facePage(day, { faces, stopped: ["alice-night"] }, false, null)).content).includes('class="face-related"'));
+  assert.ok(!String((await facePage(day, { faces, stopped: ["alice-night"], designerOrder }, false, null)).content).includes('class="face-related"'));
   assert.ok(page.includes('href="/faces/alice-night"') && !page.includes('href="/faces/alice-gone"'));
   const hers = faces.filter((f) => f.designer === ALICE && f.unlistedAt === null);
   const portfolio = String((await designerPage({ threads: "alice", faces: hers, series: [{ code: old, designer: ALICE, name: "舊的系列" }] })).content);
