@@ -81,15 +81,20 @@ export const SECTIONS = {
 } as const satisfies Record<string, Section>;
 export type SectionName = keyof typeof SECTIONS;
 
-/** The parts: each about 7 minutes of the flow on GitHub's runner (2026-12-05), and what the runner does before it. */
+/**
+ * The parts, balanced by the time each section takes on GitHub's runner (#1757: the median of six runs, 2026-12-14). With the runner's
+ * own steps a part takes about 8 to 14 minutes; a part that begins with an island proof of its own spends about a minute and a half on it.
+ * Part 5 is the longest: its sections are one chain of states, and no part can begin in the middle of it. stoppedTakingCardProofs comes
+ * before a part's own island proof, which is what shows that a card proof goes through once they are taken again.
+ */
 export const PARTS: readonly (readonly SectionName[])[] = [
-  ["interruptions"],
-  ["anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp"],
+  ["interruptions", "anotherCardThenCancel"],
+  ["noSecureChannel", "noClockOfThePin", "leavingTheApp", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate", "pinTypedAgainForTheThirdTap"],
   ["oldVersionAndNoNfc", "feedbackForms", "earlyAccess"],
-  ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof", "recoverRedacted"],
-  ["leftAnUpdate", "updateTurnedAway", "facesOfferingAndBan", "facesFromHome", "atDailyLimit", "pullDown"],
+  ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof", "leftAnUpdate"],
+  ["updateTurnedAway", "facesOfferingAndBan", "facesFromHome", "atDailyLimit", "pullDown"],
   ["forgetFromSettings", "firstWithTheCardsAccount", "anotherAccountTyped", "switchAccount"],
-  ["stoppedTakingCardProofs", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate", "pinTypedAgainForTheThirdTap"],
+  ["stoppedTakingCardProofs", "recoverRedacted"],
   ["updateWithAnotherCard", "newCard", "withdrawal", "reminderComes"],
 ];
 

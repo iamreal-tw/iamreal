@@ -10,8 +10,10 @@
 // In two halves, each with a back end, a component and a browser of its own,
 // so that the workflow can run them at the same time (#1034,
 // checks-browser.yml): the first is one card's days, to the proof log
-// published and re-verified; the second is what stops a card proof, the other
-// cards, and the two other builds. Without an argument, one after the other.
+// published and re-verified, then card proofs stopped, early access and too many people,
+// each with cards of its own; the second is what else stops a card proof, the
+// other cards, and the two other builds. The two take about as long on
+// GitHub's runner (#1757). Without an argument, one after the other.
 // Every step is in one of them (`run.half`, tools/run.ts). Of 6., the headers are looked
 // at in the first; the connections, the windows and the storage in both, each
 // of its own run.

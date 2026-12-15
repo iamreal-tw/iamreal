@@ -4,6 +4,7 @@ import { DEVICE_ID_KEY } from "../../../src/counts.ts";
 import { STORAGE_KEY_PREFIX } from "../../../src/storage.ts";
 import { run, check } from "../tools/run.ts";
 import { page } from "../tools/browser.ts";
+import { open } from "../tools/screen.ts";
 import { g3Number } from "../tools/days.ts";
 import { tryStep } from "../tools/try-step.ts";
 
@@ -11,6 +12,9 @@ import { tryStep } from "../tools/try-step.ts";
 
 run.half = "both";
 await tryStep("storage", async () => {
+  // On the card proof page, whatever page the half ended on: a visitor's page (the card's) keeps a visit ID in sessionStorage,
+  // which the card proof page takes away as it opens (endVisit, ADR-0039).
+  await open();
   const st = await page.eval<any>(`(async () => ({
     local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).map((k) => [k, localStorage.getItem(k)])),
     session: sessionStorage.length,

@@ -1,7 +1,7 @@
 // The maintainer stops taking card proofs, and resumes.
 
 import { readFileSync } from "node:fs";
-import { check, THREADS } from "../tools/run.ts";
+import { run, check, THREADS } from "../tools/run.ts";
 import { C, A } from "../tools/copy.ts";
 import { makeCard } from "../tools/cards.ts";
 import { worker, component } from "../tools/server.ts";
@@ -16,6 +16,10 @@ import { checkNoReport, tooManyOn } from "../tools/turned-away.ts";
 import { toAccounts } from "../tools/proof.ts";
 
 // The maintainer stops taking card proofs (CARD_PROOFS_PAUSED, #105) and resumes ---------
+
+// In the first half, as early-access.ts and too-many-people.ts after it: each has fresh cards of its own, and the
+// first half was the shorter (#1757).
+run.half = "1";
 
 const pausedCard = await makeCard({ serial: "0b90567890abcdef1234567890abcdef" });
 /** Card proofs stopped or taken: the Worker's setting, laid over wrangler.jsonc's (`setSettings`). */
