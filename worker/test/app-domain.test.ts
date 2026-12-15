@@ -246,8 +246,10 @@ describe("the app domain's setting, as the Worker reads it", () => {
 describe("the check of a deploy build", () => {
   const good = configuredAppDomains();
 
-  test("wrangler.jsonc passes: the test environment's app domain is test-app.iamreal.tw, with the production app and the test app", () => {
-    assert.deepEqual(Object.keys(good), ["test"]);
+  test("wrangler.jsonc gives the test app domain to both apps and leaves the production app domain unset", () => {
+    assert.deepEqual(Object.keys(good).sort(), ["production", "test"]);
+    assert.equal(good.test!.kind, "test");
+    assert.deepEqual(good.production, { kind: "production", appDomain: undefined });
     checkAppDomains(good);
   });
 
@@ -290,7 +292,7 @@ describe("the check of a deploy build", () => {
   }
 
   test("a production log's environment with no app domain passes, until launch day (ADR-0036)", () => {
-    checkAppDomains({ ...good, production: { kind: "production", appDomain: undefined } });
+    checkAppDomains({ production: { kind: "production", appDomain: undefined } });
   });
 });
 

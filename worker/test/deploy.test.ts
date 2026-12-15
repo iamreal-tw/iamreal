@@ -142,7 +142,7 @@ test("the builds the tests make run wrangler in the same environment, without a 
 });
 
 test("deploying is two commands: a build of the test environment, then an upload of that build as it is", () => {
-  // Why each argument: scripts/deploy.ts, at WRANGLER_ARGS. The test build (test/build.ts) adds an
+  // Why these arguments: scripts/deploy.ts, at wranglerSafeFlags. The test build (test/build.ts) adds an
   // entry point, `--alias` and `--define` to the first; nothing here may.
   assert.deepEqual(buildArgs("/tmp/out"), [
     "deploy",
@@ -225,7 +225,7 @@ test("both ways of deploying build and check the card proof page before the Work
   assert.match(local, /finally \{[\s\S]*?rmSync\(PROOF_DIR, \{ recursive: true, force: true \}\);/);
 
   const workflow = statements("build-deploy.ts");
-  assert.ok(increasing(order(workflow, ["buildSite();", "buildDeploy(args[0]!)"])), "build-deploy.ts: the page, then the Worker's build");
+  assert.ok(increasing(order(workflow, ["buildSite(kind);", "buildDeploy(outDir, kind)"])), "build-deploy.ts: the page, then the Worker's build");
   assert.ok(!/deployTokenOf|uploadArgs|WRANGLER\b/.test(workflow), "build-deploy.ts reads no token and uploads nothing");
 });
 

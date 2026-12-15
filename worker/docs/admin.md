@@ -208,4 +208,4 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 3. 維護者自己建 service token `iamreal-admin-ai`，值寫進 `.env.local` 的 `ADMIN_ACCESS_CLIENT_ID`、`ADMIN_ACCESS_CLIENT_SECRET`
 4. 正式環境的設定寫正式應用程式的 AUD
 5. 測試的應用程式和 service token 留著：測試網站的管理後台照舊用
-6. 新回饋的通知信（[回饋](feedback.md#回饋)「通知信」）：正式環境加同樣的 `send_email` 綁定 `FEEDBACK_MAIL` 和設定 `FEEDBACK_NOTICE`，寄件地址用同一個子網域 `notify.iamreal.tw`（已經登記過，不用再登記）。信裡寫「正式網站」，連到 `admin.iamreal.tw`。正式環境沒有這兩項時，部署前的檢查讓它過，但正式網站不寄通知信
+6. 新回饋的通知信（[回饋](feedback.md#回饋)「通知信」）：正式環境加同樣的 `send_email` 綁定 `FEEDBACK_MAIL` 和設定 `FEEDBACK_NOTICE`，寄件地址用同一個子網域 `notify.iamreal.tw`（已經登記過，不用再登記）。信裡寫「正式網站」，連到 `admin.iamreal.tw`

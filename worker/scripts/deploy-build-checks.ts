@@ -53,7 +53,7 @@ import { APP_STORE, GOOGLE_PLAY } from "../src/pages/face.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
-import { COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, MORE_FILE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
+import { type ProofLogKind, COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, MORE_FILE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -321,31 +321,70 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 }
 
 /**
- * The test environment's only settings are the proof log's object, the data
- * bucket, the object's name, which proof log it is, the date it was last
- * cleared on, the most records of one card it writes with one date
- * (`TEST_DAILY_LIMIT`, which the maintainer changes on the dashboard: README.md,
- * "一天的上限"), whether card proofs are taken (`CARD_PROOFS_PAUSED`, which
- * the maintainer changes on the dashboard, and the object of the admin's
- * switch: README.md, "停止和恢復收過卡"), the live submit timing switch, and the
+ * The deployed Worker holds only the bindings and variables of its target site.
+ *
+ * Both environments' settings are the proof log's object, the data
+ * bucket, the object's name, which proof log it is, whether card proofs are
+ * taken (`CARD_PROOFS_PAUSED`, which the maintainer changes on the dashboard,
+ * and the object of the admin's switch: README.md, "停止和恢復收過卡"), the
  * name of a rebuild from the proof log the maintainer asks for
  * (`REBUILD_PROOF_LOG`, changed the same way: README.md, "從證明紀錄重建"), the
  * object that takes the counts and how many a minute holds (README.md, "使用統計"),
  * the object for private daily verifier totals (docs/count-totals.md),
  * the per-IP limits and the object that keeps the site-wide limit with its
- * number (README.md, "限流"), the app domain with the apps it opens (README.md, "app 網域"), the admin's
- * domain with the Access team domain and AUD its JWT is checked against (README.md, "管理後台"), and the mail of
- * new feedback, its binding and its two addresses (README.md, "回饋"; `checkFeedbackNotices`): so the issuer keys, MOICA's addresses and the clock cannot be
- * read from a setting, and the Worker has no binding to read the files of
- * Static Assets by (`checkSiteFiles`). (A secret set on the Worker with
- * `wrangler secret` is not in the configuration and is not seen here.)
+ * number (README.md, "限流"), the admin's domain with the Access team domain
+ * and AUD its JWT is checked against (README.md, "管理後台"), and the mail of
+ * new feedback, its binding and its two addresses (README.md, "回饋";
+ * `checkFeedbackNotices`). A test log's also has the date it was last cleared
+ * on, the most records of one card it writes with one date
+ * (`TEST_DAILY_LIMIT`, which the maintainer changes on the dashboard:
+ * README.md, "一天的上限"), the live submit timing switch, and the app domain
+ * with the apps it opens (README.md, "app 網域"). So the issuer keys, MOICA's
+ * addresses and the clock cannot be read from a setting, and the Worker has
+ * no binding to read the files of Static Assets by (`checkSiteFiles`). (A
+ * secret set on the Worker with `wrangler secret` is not in the configuration
+ * and is not seen here.)
  */
-export function checkBindings(wranglerOutput: string): void {
-  assert.deepEqual(
-    bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", PROOF_CONTAINER: "Durable Object", VERIFIER_STATS: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_CARD_FACE: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", RATE_FACE_PREVIEWS: "Rate Limit", RATE_CARD_PAGES: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", DISPLAY_STOPS: "Durable Object", FACES: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", FEEDBACK_MAIL: "Send Email", FEEDBACK_NOTICE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", SUBMIT_TIMING: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
-    "the deploy build's bindings",
-  );
+export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test"): void {
+  const common = {
+    PROOF_LOG: "Durable Object",
+    PROOF_CONTAINER: "Durable Object",
+    VERIFIER_STATS: "Durable Object",
+    DATA: "R2 Bucket",
+    CONNECTION_LOG: "R2 Bucket",
+    RATE_CHALLENGES: "Rate Limit",
+    RATE_CARD_STATE: "Rate Limit",
+    RATE_RECORDS: "Rate Limit",
+    RATE_CARD_FACE: "Rate Limit",
+    RATE_PUBLIC_READS: "Rate Limit",
+    RATE_PAGES: "Rate Limit",
+    RATE_COUNTS: "Rate Limit",
+    RATE_FEEDBACK: "Rate Limit",
+    RATE_FACE_PREVIEWS: "Rate Limit",
+    RATE_CARD_PAGES: "Rate Limit",
+    COUNTS: "Durable Object",
+    COUNT_EVENTS_PER_MINUTE: "Environment Variable",
+    STARTS: "Durable Object",
+    CARD_PROOFS_SWITCH: "Durable Object",
+    DISPLAY_STOPS: "Durable Object",
+    FACES: "Durable Object",
+    CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable",
+    FEEDBACK_PER_DAY: "Environment Variable",
+    FEEDBACK_MAIL: "Send Email",
+    FEEDBACK_NOTICE: "Environment Variable",
+    PROOF_LOG_OBJECT_NAME: "Environment Variable",
+    PROOF_LOG_KIND: "Environment Variable",
+    CARD_PROOFS_PAUSED: "Environment Variable",
+    REBUILD_PROOF_LOG: "Environment Variable",
+    ADMIN: "Environment Variable",
+  };
+  const testOnly = {
+    TEST_PROOF_LOG_CLEARED_ON: "Environment Variable",
+    SUBMIT_TIMING: "Environment Variable",
+    TEST_DAILY_LIMIT: "Environment Variable",
+    APP_DOMAIN: "Environment Variable",
+  };
+  assert.deepEqual(bindingsIn(wranglerOutput), kind === "test" ? { ...common, ...testOnly } : common, "the deploy build's bindings");
 }
 
 /** The verifier and tree builder run in the Container. */
@@ -499,14 +538,13 @@ export function configuredAdmins(): Record<string, { readonly kind: unknown; rea
  * The admin's setting of every environment (README.md, "管理後台"): in the
  * form src/admin/setting.ts reads, and its domain that kind's (`ADMIN_HOSTS`,
  * src/headers.ts), the one on which site/_headers keeps the files of Static
- * Assets from running a script (`ADMIN_SITE_FILE_HEADERS`). A test log's
- * environment has one; the production log's may not have it yet.
+ * Assets from running a script (`ADMIN_SITE_FILE_HEADERS`). Every
+ * environment has one.
  */
 export function checkAdmins(configured: Readonly<Record<string, { readonly kind: unknown; readonly admin: unknown }>>): void {
   assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
   for (const [env, { kind, admin }] of Object.entries(configured)) {
     assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
-    if (admin === undefined && kind === "production") continue;
     assert.equal(adminSettingProblem(admin), null, `ADMIN of the ${env} environment has the form src/admin/setting.ts reads`);
     assert.equal((admin as AdminSetting).host, ADMIN_HOSTS[kind], `the admin's domain of the ${env} environment is ${ADMIN_HOSTS[kind]}, the one site/_headers names`);
   }
@@ -537,14 +575,12 @@ export interface ConfiguredFeedbackNotice {
 const NOTICE_SENDER = /^[a-z0-9._+-]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+iamreal\.tw$/;
 
 /**
- * The mail of new feedback of every environment (README.md, "回饋"): a test
- * log's environment has it; the production log's may not have it yet, and
- * then has neither the setting nor the binding. Where it is, the setting is
- * in the form src/feedback-notice.ts reads, the environment has an admin
- * for the mail to link to, and its one `send_email` binding, FEEDBACK_MAIL,
- * holds the setting's two addresses and nothing more: it sends to `to`
- * alone and from `from` alone, whatever the Worker asks of it. `from` is on
- * a subdomain of iamreal.tw.
+ * The mail of new feedback of every environment (README.md, "回饋"): the
+ * setting is in the form src/feedback-notice.ts reads, the environment has
+ * an admin for the mail to link to, and its one `send_email` binding,
+ * FEEDBACK_MAIL, holds the setting's two addresses and nothing more: it
+ * sends to `to` alone and from `from` alone, whatever the Worker asks of it.
+ * `from` is on a subdomain of iamreal.tw.
  */
 export function checkFeedbackNotices(configured: Readonly<Record<string, ConfiguredFeedbackNotice>>): void {
   assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
@@ -552,7 +588,6 @@ export function checkFeedbackNotices(configured: Readonly<Record<string, Configu
     assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
     const bindings = sendEmail === undefined ? [] : sendEmail;
     assert.ok(Array.isArray(bindings), `send_email of the ${env} environment is a list`);
-    if (notice === undefined && bindings.length === 0 && kind === "production") continue;
     assert.equal(feedbackNoticeProblem(notice), null, `FEEDBACK_NOTICE of the ${env} environment has the form src/feedback-notice.ts reads`);
     const { from, to } = notice as FeedbackNotice;
     assert.match(from, NOTICE_SENDER, `the mail of new feedback of the ${env} environment is sent from a subdomain of iamreal.tw`);
@@ -634,16 +669,17 @@ export function sha256InHead(path: string): string | null {
 }
 
 /**
- * Static Assets of every environment of wrangler.jsonc, each read the way
+ * Static Assets of the selected environment, or all if omitted. Read the way
  * wrangler reads it for `--env <name>`, with the two files of its directory
  * as they are in this checkout: what an upload of that environment sends
  * (deploy.ts, `uploadArgs`). Read as `configuredCpuMs` reads: in this
  * process, sending nothing.
  */
-export function configuredSites(): Record<string, ConfiguredSite> {
+export function configuredSites(kind?: ProofLogKind): Record<string, ConfiguredSite> {
   const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
   const out: Record<string, ConfiguredSite> = {};
   for (const env of Object.keys(rawConfig.env ?? {})) {
+    if (kind !== undefined && env !== kind) continue;
     const config = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
     // wrangler resolves the directory against the configuration file's.
     const directory = config.assets?.directory === undefined ? undefined : join(dirname(WRANGLER_CONFIG), config.assets.directory);
@@ -762,15 +798,16 @@ export interface ConfiguredProofPage {
 }
 
 /**
- * The card proof page of every environment of wrangler.jsonc: the build
+ * The card proof page of the selected environment, or all if omitted: the build
  * under proof/ of its `assets.directory`, in this checkout, with the kind
  * of proof log and the date it is to be checked against. Read as
  * `configuredSites` reads.
  */
-export function configuredProofPages(): Record<string, ConfiguredProofPage> {
+export function configuredProofPages(kind?: ProofLogKind): Record<string, ConfiguredProofPage> {
   const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
   const out: Record<string, ConfiguredProofPage> = {};
   for (const env of Object.keys(rawConfig.env ?? {})) {
+    if (kind !== undefined && env !== kind) continue;
     const config = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
     const directory = config.assets?.directory === undefined ? undefined : join(dirname(WRANGLER_CONFIG), config.assets.directory);
     out[env] = { kind: config.vars.PROOF_LOG_KIND, clearedOn: config.vars.TEST_PROOF_LOG_CLEARED_ON, page: directory === undefined ? null : readProofPage(join(directory, "proof")) };
@@ -802,16 +839,16 @@ export function checkProofPages(pages: Readonly<Record<string, ConfiguredProofPa
 export { PROOF_DIR };
 
 /** Every check above but the card proof page's, on the build in `dir`; throws on the first that fails. */
-export function checkDeployBuild(dir: string, wranglerOutput: string): void {
+export function checkDeployBuild(dir: string, wranglerOutput: string, kind: ProofLogKind = "test"): void {
   const b = readBuild(dir);
   checkAddresses(b);
   checkOgImagePath(b);
   checkKeys(b);
   checkNothingOfTheTestBuild(b);
-  checkBindings(wranglerOutput);
+  checkBindings(wranglerOutput, kind);
   checkBundleModules(b);
   checkCpuLimit(configuredCpuMs());
-  checkSiteFiles(configuredSites());
+  checkSiteFiles(configuredSites(kind));
   checkClearedOn(configuredClearedOn());
   checkAppDomains(configuredAppDomains());
   checkAdmins(configuredAdmins());

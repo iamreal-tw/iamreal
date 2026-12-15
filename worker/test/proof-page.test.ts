@@ -43,6 +43,16 @@ test("a build as the test site's is passes for a test log's site with that date"
   checkProofPage(good, "test", CLEARED_ON, APP_HOST);
 });
 
+test("a production page uses the production domains and carries no test log mark", () => {
+  const page = {
+    ...good,
+    code: `const component="http://localhost:61161";const data="https://data.iamreal.tw";const provingKeyOrigin="https://keys.iamreal.tw";const keys=["${G2}","${G3}"];const site="iamreal.tw";`,
+  };
+  checkProofPage(page, "production", null, null);
+  assert.throws(() => checkProofPage({ ...page, code: page.code.replace("keys.iamreal.tw", "test-keys.iamreal.tw") }, "production", null, null), /test-keys\.iamreal\.tw/);
+  assert.throws(() => checkProofPage({ ...page, code: `${page.code}const mark="測試的證明紀錄";` }, "production", null, null), /mark of a test log/);
+});
+
 test("a build with a file missing or empty, or a file that is no part of the page, is turned away", () => {
   const cases: [string, ProofPage | null, RegExp][] = [
     ["no build at all: /proof would be 404", null, /no build of web\//],
@@ -94,8 +104,7 @@ test("a build of another target is turned away: the tests', the production log's
   for (const [name, page, message] of cases) assert.throws(() => checkProofPage(page, "test", CLEARED_ON, APP_HOST), message, name);
   // The date the build must carry is the one it is checked against.
   assert.throws(() => checkProofPage(good, "test", "2026-11-20", APP_HOST), /2026-11-20/);
-  // No deploy of a production log's site is made here yet: its page is not this build.
-  assert.throws(() => checkProofPage(good, "production", null, null), /production/);
+  assert.throws(() => checkProofPage(good, "production", null, null), /test-data\.iamreal\.tw/);
 });
 
 test("every environment's page is checked against its own kind of proof log and date; an environment without a page is turned away", () => {
@@ -113,7 +122,7 @@ test("the test site's build of web/ passes, with the date it was given; and chec
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "proof-page-"));
   try {
-    buildProofPage(dir, CLEARED_ON);
+    buildProofPage(dir, "test", CLEARED_ON);
     const page = readProofPage(dir);
     assert.ok(page !== null && page.code.length > 100_000 && page.files["index.html"]! > 0);
     const artifacts = Object.fromEntries(Object.entries(good.files).filter(([path]) => path.startsWith("spartan/")));
@@ -123,6 +132,10 @@ test("the test site's build of web/ passes, with the date it was given; and chec
     const whole = { ...page, files: { ...artifacts, ...page.files } };
     checkProofPage(whole, "test", CLEARED_ON, APP_HOST);
     assert.throws(() => checkProofPage(whole, "test", "2026-11-20", APP_HOST), /2026-11-20/);
+    buildProofPage(dir, "production", null);
+    const production = readProofPage(dir);
+    assert.ok(production !== null);
+    checkProofPage({ ...production, files: { ...artifacts, ...production.files } }, "production", null, null);
     assert.equal(readProofPage(join(dir, "nothing-here")), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });

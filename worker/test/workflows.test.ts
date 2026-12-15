@@ -53,6 +53,8 @@ import {
   RERUN_IOS_SCRIPT,
   REVERIFY_SCRIPT,
   TESTED_COMMIT_SCRIPT,
+  TEST_DEPLOY_SUCCEEDED_SCRIPT,
+  PRODUCTION_DEPLOY_WORKFLOW,
   UPLOAD_ANDROID_SCRIPTS,
   LEVEL_ONE,
   LEVEL_TWO,
@@ -74,7 +76,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["test_deployment.py", "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["test_deployment.py", "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, TEST_DEPLOY_SUCCEEDED_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -192,6 +194,27 @@ test("the deploy checks this run's public proving keys without credentials befor
     assert.equal(check!.env, undefined);
   }
 });
+
+test("the production deploy checks this run's public proving keys without credentials before and after the Worker upload", () => {
+  const P = PRODUCTION_DEPLOY_WORKFLOW;
+  assert.ok(stepsOf(P, "build").some((s) => s.run?.includes('proving-keys.ts pack "$RUNNER_TEMP/card-proof"')));
+  const deploy = stepsOf(P, "deploy");
+  const names = deploy.map((s) => s.name);
+  const upload = names.indexOf("Publish the web proving keys");
+  assert.deepEqual(names.slice(upload), [
+    "Publish the web proving keys",
+    "Check the public web proving keys before deploying",
+    "Upload to iamreal",
+    "Check the published web proving keys",
+  ]);
+  assert.equal(jobsOf(P).deploy!.environment, "production");
+  assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
+  assert.equal(deploy[upload]!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts upload production "$RUNNER_TEMP/proving-keys"');
+  for (const check of [deploy[upload + 1], deploy.at(-1)]) {
+    assert.equal(check!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts check production "$RUNNER_TEMP/proving-keys"');
+    assert.equal(check!.env, undefined);
+  }
+});
 const GO_JOB = "  go:\n";
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
@@ -277,6 +300,12 @@ const CHANGES: Record<string, Change[]> = {
   "26a proof key credentials in the post-deploy check": [replace(D, "      - name: Check the published web proving keys\n", "      - name: Check the published web proving keys\n        env:\n          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}\n          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}\n")],
   "26b the key upload points at the DATA bucket": [replace(D, 'proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"', 'proving-keys.ts upload iamreal-test-data "$RUNNER_TEMP/proving-keys"')],
   "26c the key upload takes an account-wide R2 token": [replace(D, "secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST", "secrets.CLOUDFLARE_API_TOKEN_TEST")],
+  "production deploy also runs on a branch push": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    tags:\n", "    branches:\n      - main\n    tags:\n")],
+  "production build bypasses the tested commit requirement": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    needs: tested\n", "")],
+  "production deploy bypasses its environment": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    environment: production\n", "")],
+  "production deploy uses the checkout's test headers": [replace(PRODUCTION_DEPLOY_WORKFLOW, DOWNLOAD + "        with:\n          name: production-headers-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site\n", "")],
+  "production deploy verifies the test keys": [replace(PRODUCTION_DEPLOY_WORKFLOW, "proving-keys.ts check production", "proving-keys.ts check test")],
+  "production deploys the commit of another input": [replace(PRODUCTION_DEPLOY_WORKFLOW, "  DEPLOY_SHA: ${{ github.sha }}\n", "  DEPLOY_SHA: ${{ github.event.head_commit.id }}\n")],
   "30 on: [pull_request] in checks.yml": [replace(C, "on:\n  pull_request:\n", "on: [pull_request]\n")],
   "31 run: | before the upload": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - run: |\n          echo hi\n`)],
   "32 a job that calls another workflow": [replace(D, DEPLOY_JOB, `  other:\n    uses: ./.github/workflows/x.yml\n${DEPLOY_JOB}`)],
@@ -3167,14 +3196,16 @@ test("deploying runs no command of the repository: the wrangler configuration ha
   assert.equal(config.build.command, undefined);
 });
 
-test("the G2, G3 and CRL tree objects have room for three instances in the same Container application", () => {
-  const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" });
-  const containers = config.containers ?? [];
-  assert.equal(containers.length, 1);
-  const [application] = containers;
-  assert.equal(application!.class_name, "ProofContainer");
-  assert.equal(application!.max_instances, 3);
-  assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 });
+test("the G2, G3 and CRL tree objects have room for three instances in each environment's Container application", () => {
+  for (const env of ["test", "production"]) {
+    const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env });
+    const containers = config.containers ?? [];
+    assert.equal(containers.length, 1, env);
+    const [application] = containers;
+    assert.equal(application!.class_name, "ProofContainer", env);
+    assert.equal(application!.max_instances, 3, env);
+    assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 }, env);
+  }
 });
 
 test("the Gradle wrapper of android/ is the one of the Gradle it names: its jar and the distribution's SHA-256 are the published ones", () => {

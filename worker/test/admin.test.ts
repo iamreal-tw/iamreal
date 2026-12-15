@@ -816,19 +816,19 @@ describe("the files of Static Assets on the admin's domain", () => {
 });
 
 describe("the setting of a deploy", () => {
-  test("wrangler.jsonc's test environment has the admin at the domain site/_headers names", () => {
+  test("wrangler.jsonc's environments have the admin at the domain site/_headers names", () => {
     checkAdmins(configuredAdmins());
   });
-  test("an admin's domain that is not that kind's, a setting not in its form, or a test log's environment without one, does not pass", () => {
+  test("an admin's domain that is not that kind's, a setting not in its form, or an environment without one, does not pass", () => {
     const good = { kind: "test", admin: ADMIN };
-    checkAdmins({ test: good, production: { kind: "production", admin: undefined } });
-    checkAdmins({ production: { kind: "production", admin: { ...ADMIN, host: "admin.iamreal.tw" } } });
+    checkAdmins({ test: good, production: { kind: "production", admin: { ...ADMIN, host: "admin.iamreal.tw" } } });
     const bads: Record<string, { kind: unknown; admin: unknown }>[] = [
       { test: { kind: "test", admin: { ...ADMIN, host: "admin.iamreal.tw" } } },
       { test: { kind: "test", admin: { ...ADMIN, host: "test.iamreal.tw" } } },
       { test: { kind: "test", admin: undefined } },
       { test: { kind: "test", admin: { ...ADMIN, aud: "x" } } },
       { production: { kind: "production", admin: ADMIN } },
+      { production: { kind: "production", admin: undefined } },
     ];
     for (const bad of bads) {
       assert.throws(() => checkAdmins(bad), JSON.stringify(bad));
