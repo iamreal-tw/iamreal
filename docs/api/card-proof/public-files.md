@@ -67,9 +67,16 @@ leading or trailing whitespace.
 - The first `list` for a code fixes its original fields and sets its
   current name and series. Use `sha256` alone to locate the picture.
   Compare legacy values after normalization, ignoring `political`.
+  The optional `crop` string is `x-y-zoom` in unsigned decimal integers
+  without leading zeros. On an 856 × 540 canvas, the top left is (x, y)
+  and the size is (491 × 100 / zoom, 310 × 100 / zoom). Reject rectangles
+  outside the canvas or zoom outside 58–156. Absent means (365, 126)
+  at 100%. Only the comment card uses this rectangle. Its path is
+  `/face-img/<sha256>.small.<crop>.png`, or `/face-img/<sha256>.small.png`
+  when absent.
 - A later `list` for that code repeats the original fields, marks it
   listed again and sets the listing time. Reject a mismatch in any
-  original field, including `sha256`, `ink`, `shade`, `designer`, `licence`,
+  original field, including `sha256`, `ink`, `shade`, `crop`, `designer`, `licence`,
   the original name, series and listing credits. Keep the current name
   and series assignment from the latest `update`, if any.
 - An `unlist` marks the face unlisted without erasing its fields.

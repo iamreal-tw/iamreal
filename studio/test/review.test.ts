@@ -22,7 +22,7 @@ import { disableFields, confirmRegistration, registrationCode, registrationField
 import { workInReview } from "./work-forms.ts";
 
 /** Every route of the review pages, as `<method> <path>`: the table of src/review/routes.ts, written out again. */
-const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/review.js", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/registrations", "POST /admin/registrations/confirm", "POST /admin/registrations/reject", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
+const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/review.js", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/registrations", "POST /admin/registrations/confirm", "POST /admin/registrations/reject", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "GET /admin/works/:work/small.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
 /** What each answers a maintainer, when what it is asked for is there. */
 const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") || route === "GET /admin/" ? 303 : 200]));
 

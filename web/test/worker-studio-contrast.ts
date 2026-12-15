@@ -190,6 +190,48 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await select("deep");
   await waitForWorkSave(page, previous + 1, "save even with no passing combination");
 
+  // The replacement has a bright top and dark bottom. Keep the top left, then reset.
+  const comment = async () => {
+    await page.click('[name=preview-context][value=comment]');
+    await page.waitFor('document.querySelector(".preview-comment-face img").naturalWidth > 0', "comment picture");
+    return page.eval<number[]>(`(() => {
+      const frame = document.querySelector(".preview-comment-face").getBoundingClientRect();
+      const image = document.querySelector(".preview-comment-face img").getBoundingClientRect();
+      return [frame.width, image.left - frame.left, image.top - frame.top, image.width].map(Math.round);
+    })()`);
+  };
+  const initial = await comment();
+  const adjust = async () => {
+    await page.click("[data-comment-crop]");
+    await page.waitFor('!!document.querySelector("dialog.picture-crop[open]")', "comment crop opens");
+  };
+  await adjust();
+  await page.eval('document.querySelector(".picture-crop input").focus()');
+  await keyPress("End", 35);
+  const point = await page.eval<{ x: number; y: number }>(`(() => {
+    const box = document.querySelector(".picture-crop canvas").getBoundingClientRect();
+    return { x: box.left + 10, y: box.top + 10 };
+  })()`);
+  await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", buttons: 1, clickCount: 1 });
+  for (const [x, y] of [[point.x + 20, point.y + 20], [point.x + 1500, point.y + 900]]) {
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "left", buttons: 1 });
+  }
+  await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x + 1500, y: point.y + 900, button: "left" });
+  await page.click("[data-crop-confirm]");
+  await waitForWorkSave(page, previous + 2, "save comment crop");
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  const cropped = await comment();
+  assert.deepEqual(cropped.slice(0, 3), [60, 0, 0]);
+  assert.ok(cropped[3]! > initial[3]!);
+  await adjust();
+  await page.click("[data-crop-reset]");
+  await page.click("[data-crop-confirm]");
+  await waitForWorkSave(page, previous + 3, "reset comment crop");
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  assert.deepEqual(await comment(), initial);
+
   await other.send("Page.bringToFront");
   await other.click('.appearance-option:has(input[value="light"])');
   await other.waitFor('!document.querySelector("#work-save-error").hidden', "a stale tab must reload");

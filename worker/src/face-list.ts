@@ -61,6 +61,22 @@ export interface FacePart {
  */
 export const SMALL_PART: FacePart = contract.smallCard.cropUnits;
 
+/** Top left in card units and zoom as a percentage of the original right-hand crop. */
+export function smallPart(crop?: string): FacePart {
+  if (crop === undefined) return SMALL_PART;
+  const [x, y, zoom] = crop.split("-").map(Number) as [number, number, number];
+  return { x, y, width: SMALL_PART.width * 100 / zoom, height: SMALL_PART.height * 100 / zoom };
+}
+
+export function validCrop(crop: unknown): crop is string {
+  if (typeof crop !== "string" || !/^(0|[1-9][0-9]{0,2})-(0|[1-9][0-9]{0,2})-[1-9][0-9]{1,2}$/.test(crop)) return false;
+  const { min, max } = contract.smallCard.zoomPercent;
+  const zoom = Number(crop.split("-")[2]);
+  const part = smallPart(crop);
+  return zoom >= min && zoom <= max && part.x + part.width <= contract.card.widthUnits &&
+    part.y + part.height <= contract.card.heightUnits;
+}
+
 /** The width of the picture of that part: twice the widest a page shows a small card (220, the row at the end of the home page). */
 export const SMALL_WIDTH = contract.smallCard.widthPx;
 export const SMALL_HEIGHT = Math.round((SMALL_WIDTH * SMALL_PART.height) / SMALL_PART.width);
@@ -78,7 +94,8 @@ export const FACE_IMAGE_DIR = "/face-img/";
 export const faceThumbnailPath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.${THUMBNAIL_WIDTH}.png`;
 
 /** The path on this site of the part of a face a small card shows (SMALL_PART), by the SHA-256 of its picture; drawn when it is asked for, never stored. */
-export const faceSmallPath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.small.png`;
+export const faceSmallPath = (sha256: string, crop?: string): string =>
+  `${FACE_IMAGE_DIR}${sha256}.small${crop ? "." + crop : ""}.png`;
 
 /** The data bucket's key of a picture as it was uploaded (docs/api/card-proof.md, "Public files"). */
 export const faceKey = (sha256: string): string => `faces/${sha256}.png`;
@@ -201,6 +218,7 @@ export interface FaceFields {
   readonly ink: Ink;
   /** The setting of the shade between it and the words; it is laid under white words only (pages/proof-card.ts, `shadeUnderWords`). */
   readonly shade: Shade;
+  readonly crop?: string;
   readonly licence: Licence;
   /** Who made it (`isDesigner`). */
   readonly designer: string;
@@ -342,7 +360,7 @@ export function isCreditUrl(v: unknown): v is string {
  */
 export type FaceLine =
   | UpdateLine
-  | { time: string; action: "list"; code: string; name: string; credit?: string; credit_url?: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null }
+  | { time: string; action: "list"; code: string; name: string; credit?: string; credit_url?: string; ink: Ink; shade: Shade; crop?: string; sha256: string; licence: Licence; designer?: string; series?: string | null }
   | { time: string; action: "designer"; designer: string; threads: string }
   | { time: string; action: "unlist"; code: string }
   | { time: string; action: "series"; code: string; designer: string; name: string };
@@ -356,6 +374,7 @@ export const listLine = (time: string, f: Face): FaceLine => ({
   ...(f.credit === "" ? {} : { credit: f.credit, credit_url: f.creditUrl }),
   ink: f.ink,
   shade: f.shade,
+  ...(f.crop && { crop: f.crop }),
   sha256: f.sha256,
   licence: f.licence,
   ...(f.designer === null ? {} : { designer: f.designer, series: f.series }),
@@ -363,7 +382,7 @@ export const listLine = (time: string, f: Face): FaceLine => ({
 
 /** Whether two faces are one: every field but when they were listed and unlisted. */
 export function sameFace(a: Face, b: Face): boolean {
-  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.licence, f.designer, f.series, f.sha256];
+  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.crop, f.licence, f.designer, f.series, f.sha256];
   return JSON.stringify(fields(a)) === JSON.stringify(fields(b));
 }
 
@@ -436,7 +455,8 @@ export function facesOfLines(text: string, attribution = true): Face[] {
       if (!isWords(l.name, NAME_MOST)) throw new Error(`faces: line ${n} has an invalid name`);
       const shade = readShade(l.shade);
       if (shade === undefined) throw new Error(`faces: line ${n} has an invalid shade`);
-      const face: Face = { code: l.code, name: l.name, credit: l.credit ?? "", creditUrl: l.credit_url ?? "", ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
+      if (l.crop !== undefined && !validCrop(l.crop)) throw new Error(`faces: line ${n} has an invalid crop`);
+      const face: Face = { ...(l.crop && { crop: l.crop }), code: l.code, name: l.name, credit: l.credit ?? "", creditUrl: l.credit_url ?? "", ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
       if (original === undefined) {
         checkMembership(series, face.series, face.designer, n);
         originals.set(l.code, face);

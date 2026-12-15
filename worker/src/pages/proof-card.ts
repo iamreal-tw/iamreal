@@ -48,12 +48,13 @@ export interface PictureFace extends FaceOfAnyKind {
   readonly listed: Pick<Face, "name" | "credit" | "designer">;
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
+  readonly crop?: string;
   /** The face's own shade level, regardless of the colour of the words. */
   readonly shade: Shade;
 }
 
 /** A face of the list as a card is drawn with it. */
-export const pictureFaceOf = (f: Pick<Face, "code" | "name" | "credit" | "designer" | "ink" | "shade"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, designer: f.designer } });
+export const pictureFaceOf = (f: Pick<Face, "code" | "name" | "credit" | "designer" | "ink" | "shade" | "crop"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ...(f.crop && { crop: f.crop }), ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, designer: f.designer } });
 
 /** A face of the card. */
 export type CardFace = DrawnFace | PictureFace;
@@ -260,7 +261,7 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
  * when it is about to be seen. A drawing only, so a screen reader passes it.
  */
 export function cardFace(face: CardFace = ISLAND_FACE, { whole = false }: { whole?: boolean } = {}): Html {
-  if (isPicture(face)) return pictureFrame(whole ? faceThumbnailPath(face.sha256) : faceSmallPath(face.sha256), face.ink, true);
+  if (isPicture(face)) return pictureFrame(whole ? faceThumbnailPath(face.sha256) : faceSmallPath(face.sha256, face.crop), face.ink, true);
   return faceFrame(face, faceDrawing(face, whole ? { x: 0, y: 0, ...CARD_VIEW } : SMALL_PART));
 }
 

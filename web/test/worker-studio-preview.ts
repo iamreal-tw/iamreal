@@ -293,7 +293,7 @@ try {
     await resize(admin, width);
     await admin.eval('document.querySelector(".previews").scrollIntoView()');
     await shot(admin, width, "review");
-    await marked(admin, ".previews figure", 2);
+    await marked(admin, ".previews figure", 3);
   }
   assert.ok(!sent.some(r => r.includes(custom)), "no custom username during edits, replacement, submission or review");
   assert.ok(!studio.logLines().some(r => r.includes(custom)));

@@ -190,8 +190,8 @@ const FACE_PICTURE = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.png$`);
 /** The path of a face's thumbnail, as the list of faces gives it (face-list.ts, `faceThumbnailPath`): /face-img/<SHA-256>.360.png. */
 const FACE_THUMBNAIL = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.${THUMBNAIL_WIDTH}\\.png$`);
 
-/** The path of the part of a face a small card shows (face-list.ts, `faceSmallPath`): /face-img/<SHA-256>.small.png. */
-const FACE_SMALL = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.small\\.png$`);
+/** The path of a comment card, with its optional crop in the cache key (face-list.ts, `faceSmallPath`). */
+const FACE_SMALL = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.small(?:\\.([0-9]{1,3}-[0-9]{1,3}-[0-9]{2,3}))?\\.png$`);
 
 /** What a page handler answers, before the headers every answer of its kind has. */
 interface Answer {
@@ -370,9 +370,11 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
  * stored outside the cache. Check that a listed face still uses the picture
  * before looking it up in the cache.
  */
-async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: RegExp, draw: (pageCopy: Pixels) => Promise<Uint8Array>): Promise<Answer> {
-  const sha256 = path.exec(url.pathname)![1]!;
-  const listed = await parts.faces.hasListedPicture(sha256).catch((e: unknown) => { throw new Internal("faces", e); });
+async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: RegExp, draw: (pageCopy: Pixels, crop?: string) => Promise<Uint8Array>): Promise<Answer> {
+  const match = path.exec(url.pathname)!;
+  const sha256 = match[1]!;
+  const crop = match[2];
+  const listed = await parts.faces.hasListedPicture(sha256, path === FACE_SMALL ? crop ?? null : undefined).catch((e: unknown) => { throw new Internal("faces", e); });
   // Kept by the address with no query: another query is the same image.
   const key = `${url.origin}${url.pathname}`;
   if (!listed) {
@@ -388,7 +390,7 @@ async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: Re
     }
     if (copy === null) return null;
     try {
-      return await draw(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
+      return await draw(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT), crop);
     } catch (e) {
       throw new Internal("render", e);
     }

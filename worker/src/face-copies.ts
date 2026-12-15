@@ -3,7 +3,7 @@
 // and the two that are drawn from that copy when they are asked for
 // (visitor.ts; the thumbnail by admin/index.ts too). Nothing here is of the Worker's runtime: the bench for
 // candidate faces (scripts/face-bench.ts) and the tests make them too.
-import { type FacePart, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, SMALL_HEIGHT, SMALL_PART, SMALL_WIDTH, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "./face-list.ts";
+import { type FacePart, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, SMALL_HEIGHT, smallPart, SMALL_WIDTH, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "./face-list.ts";
 import { CARD_VIEW } from "./pages/proof-card.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";
 
@@ -24,4 +24,4 @@ export const pageCopyOf = (picture: Pixels): Promise<Uint8Array> => partOf(pictu
 export const thumbnailOf = (pageCopy: Pixels): Promise<Uint8Array> => partOf(pageCopy, WHOLE, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
 
 /** The part of a face's picture a small card with no words shows (SMALL_PART): SMALL_WIDTH wide, made from the copy the pages show. */
-export const smallOf = (pageCopy: Pixels): Promise<Uint8Array> => partOf(pageCopy, SMALL_PART, SMALL_WIDTH, SMALL_HEIGHT);
+export const smallOf = (pageCopy: Pixels, crop?: string): Promise<Uint8Array> => partOf(pageCopy, smallPart(crop), SMALL_WIDTH, SMALL_HEIGHT);

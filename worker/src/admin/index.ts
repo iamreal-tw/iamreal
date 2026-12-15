@@ -437,7 +437,7 @@ async function clearUnlistedPictureCache(env: Env, code: string): Promise<void> 
   const root = publicSiteRoot({ host: proofLogSettingsOf(env).siteHost });
   await Promise.all([
     removeFromLocalCache(new URL(faceThumbnailPath(face.sha256), root).href),
-    removeFromLocalCache(new URL(faceSmallPath(face.sha256), root).href),
+    removeFromLocalCache(new URL(faceSmallPath(face.sha256, face.crop), root).href),
   ]);
 }
 

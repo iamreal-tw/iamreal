@@ -93,6 +93,12 @@ test("a small card with no words shows the part of the face where its subject is
   for (const py of [2, small.height - 3]) for (const px of [2, small.width - 3]) {
     assert.equal(colourAt(small, px, py), hexOf(red), `${px}, ${py}`);
   }
+  const crop = "0-0-150";
+  const custom = readPng(await smallOf(marked, crop));
+  assert.equal(colourAt(custom, 220, 139), hexOf(DARK_FIELD));
+  const adjusted = { ...face("light", "standard"), crop };
+  assert.ok(cardFace(adjusted).text.includes(`/face-img/${SHA}.small.0-0-150.png`));
+  assert.equal(cardFace(adjusted, { whole: true }).text, cardFace(face("light", "standard"), { whole: true }).text);
   // A spot at the middle of its right edge is at the middle of the small picture's.
   const spotted = readPng(await smallOf(picture(DARK_FIELD, (c) => c.fill([roundedRect(x + width - 10, y + height / 2 - 5, 10, 10, 0)], red))));
   assert.equal(colourAt(spotted, spotted.width - 4, Math.floor(spotted.height / 2)), hexOf(red));

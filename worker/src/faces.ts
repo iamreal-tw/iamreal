@@ -50,7 +50,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -106,6 +106,7 @@ interface FaceRow extends Record<string, SqlStorageValue> {
   credit_url: string;
   ink: string;
   shade: number;
+  crop: string | null;
   sha256: string;
   licence: string;
   designer: string | null;
@@ -153,7 +154,7 @@ function sameListing(stored: Face | undefined, face: Face): boolean {
 
 type SeriesRow = Series & Record<string, SqlStorageValue>;
 const seriesOfRow = (r: SeriesRow): Series => ({ code: r.code, designer: r.designer, name: r.name });
-const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: storedShade(r.shade)!, licence: r.licence as Licence, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: storedShade(r.shade)!, ...(r.crop && { crop: r.crop }), licence: r.licence as Licence, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 /** What a maintainer reads before changing a face's offering or ban (`Faces.handling`). */
 export interface FaceHandling {
@@ -270,7 +271,10 @@ export class Faces extends DurableObject<Env> {
     this.#sql.exec("DROP TABLE IF EXISTS series_receipts");
     // Designers no longer rename a listed work (#1689): a rename left unfinished is dropped with it.
     this.#sql.exec("DROP TABLE IF EXISTS pending_face_rename");
-    for (const column of ["designer", "series", "work"]) {
+    if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('face_publications') WHERE name = 'crop'").toArray().length) {
+      this.#sql.exec("ALTER TABLE face_publications ADD COLUMN crop TEXT");
+    }
+    for (const column of ["designer", "series", "work", "crop"]) {
       if (this.ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) this.ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
     }
     // A face's place among its designer's own (#1698): kept here alone, in no line of the public file. The faces
@@ -530,6 +534,11 @@ export class Faces extends DurableObject<Env> {
     return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND code != ? LIMIT 1", sha256, except).toArray().length !== 0;
   }
 
+  /** A shared PNG does not make another face's crop available. */
+  hasListedCrop(sha256: string, crop: string | null): boolean {
+    return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND crop IS ? LIMIT 1", sha256, crop).toArray().length !== 0;
+  }
+
   /** Public works and current attribution, read together from the list. */
   designerWorks(designer: string): DesignerWorks | null {
     const sql = this.#sql;
@@ -652,7 +661,7 @@ export class Faces extends DurableObject<Env> {
     const time = thisSecond();
     const { code, name, ink, shade, licence, designer, series } = fields;
     const { credit, creditUrl } = work === null ? fields : withoutCredit(fields);
-    const face: Face = { code, name, credit, creditUrl, ink, shade, licence, designer, series, sha256, listedAt: time, unlistedAt: null };
+    const face: Face = { code, name, credit, creditUrl, ink, shade, ...(fields.crop && { crop: fields.crop }), licence, designer, series, sha256, listedAt: time, unlistedAt: null };
     // A line of this code that is in the file although its face is not in the list (written while the object could not
     // tell, append-line.ts) holds the code to that line's face: the same fields list it, any other is refused, so that
     // the file never lists one code with two faces.
@@ -680,9 +689,9 @@ export class Faces extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       // Existing databases require a value for the retired column.
       // A first listing comes last among its designer's faces (#1698).
-      this.#sql.exec(`INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at, designer_position)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, (SELECT COALESCE(MAX(designer_position), 0) + 1 FROM faces WHERE designer = ?))`,
-      code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, sha256, licence, designer, series, work, time, designer);
+      this.#sql.exec(`INSERT INTO faces (code, name, credit, credit_url, ink, shade, crop, sha256, licence, political, designer, series, work, listed_at, unlisted_at, designer_position)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, (SELECT COALESCE(MAX(designer_position), 0) + 1 FROM faces WHERE designer = ?))`,
+      code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, face.crop ?? null, sha256, licence, designer, series, work, time, designer);
       if (work) this.#sql.exec("UPDATE face_publications SET first_at = ?, appending = 0 WHERE work = ? AND code = ? AND first_at IS NULL", time, work, code);
       if (terms !== null) this.#sql.exec("INSERT OR IGNORE INTO face_terms (code, terms) VALUES (?, ?)", code, terms);
       for (const category of categories) this.#append(category, code);
@@ -791,7 +800,7 @@ export class Faces extends DurableObject<Env> {
     const there = this.#ofWork(work.id);
     if (there !== null) {
       if (there.designer !== work.designer || (work.code !== null && work.code !== there.code) ||
-          there.sha256 !== sha256 || there.ink !== work.ink || there.shade !== work.shade) return { why: "code_taken" };
+          there.sha256 !== sha256 || there.ink !== work.ink || there.shade !== work.shade || there.crop !== work.crop) return { why: "code_taken" };
       return await this.#matchesHistory(there) ? { there } : { why: "not_written" };
     }
     if (!Array.isArray(categories) || !categories.every(isCode)) return { why: "categories" };
@@ -952,7 +961,7 @@ export class Faces extends DurableObject<Env> {
       if (this.#sql.exec("SELECT 1 FROM refused_publications WHERE operation = ?", operation).toArray().length) return conflict;
       if (saved) {
         if (operation !== saved.operation || revision !== saved.revision || fingerprint !== saved.fingerprint ||
-            designer !== saved.designer || picture.sha256 !== saved.sha256 || ink !== saved.ink || shade !== saved.shade ||
+            designer !== saved.designer || picture.sha256 !== saved.sha256 || ink !== saved.ink || shade !== saved.shade || (work.crop ?? null) !== saved.crop ||
             saved.licence !== "face-terms") return conflict;
       } else if (face || this.#ownsOperation(operation)) {
         return conflict;
@@ -978,8 +987,8 @@ export class Faces extends DurableObject<Env> {
         return this.#add(fieldsOf(work, code), picture, categories, id, work.terms);
       }
       if (!saved) {
-        this.#sql.exec(`INSERT INTO face_publications (work, designer, operation, revision, fingerprint, code, sha256, ink, shade, licence)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'face-terms')`, id, designer, operation, revision, fingerprint, code, picture.sha256, ink, shade);
+        this.#sql.exec(`INSERT INTO face_publications (work, designer, operation, revision, fingerprint, code, sha256, ink, shade, crop, licence)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'face-terms')`, id, designer, operation, revision, fingerprint, code, picture.sha256, ink, shade, work.crop ?? null);
       }
       return this.#writeWork(work, picture, categories, code);
     });
@@ -1755,6 +1764,7 @@ export async function checkFaceListing(env: Env, fields: TypedFields, categories
   // No code, or an empty one: the server makes one, which the answer gives with the face.
   const typed = fields.code === undefined || fields.code === "" ? { ...fields, code: await faces.freshCode() } : fields;
   const fieldsWithShade = { ...typed, shade: readShade(typed.shade) };
+  if (typed.crop !== undefined) return { why: "code_taken" as const };
   const wrong = wrongField(fieldsWithShade);
   if (wrong !== null) return { why: wrong };
   const face = fieldsWithShade as FaceFields;
@@ -1807,8 +1817,8 @@ export type WorkFields = Omit<StudioWork, "categories" | "picture" | "shade"> & 
 const withoutCredit = <T extends FaceFields>(fields: T): T => ({ ...fields, credit: "", creditUrl: "" });
 
 /** A designer's face is in no series (#1697): series are the ones this project provides. */
-const fieldsOf = ({ name, threads, ink, shade, designer }: WorkFields, code: string): FaceFields =>
-  ({ code, name, credit: `@${threads}`, creditUrl: threadsProfileUrl(threads), ink, shade, licence: "face-terms", designer, series: null });
+const fieldsOf = ({ name, threads, ink, shade, crop, designer }: WorkFields, code: string): FaceFields =>
+  ({ code, name, credit: `@${threads}`, creditUrl: threadsProfileUrl(threads), ink, shade, ...(crop && { crop }), licence: "face-terms", designer, series: null });
 
 /**
  * Lists a reviewed work or a separately confirmed publication
@@ -1837,7 +1847,8 @@ export async function listStudioWork(env: Env, asked: StudioWork | Publication):
   if (shade === undefined) return refused("shade");
   // A designer's work names no series (#1697): an older studio's that does is refused.
   if ("series" in asked && (asked as { series: unknown }).series !== null) return refused("series");
-  const work: WorkFields = { id, code: "code" in asked ? asked.code ?? null : null, name, threads, ink, shade, designer, terms: asked.terms };
+  if (asked.crop !== undefined && !validCrop(asked.crop)) return refused("crop");
+  const work: WorkFields = { ...(asked.crop && { crop: asked.crop }), id, code: "code" in asked ? asked.code ?? null : null, name, threads, ink, shade, designer, terms: asked.terms };
   const faces = facesOf(env);
   // The fields as a face's: with a code the list would take, when there is none yet.
   const face = fieldsOf(work, work.code ?? (await faces.freshCode()));
@@ -1863,7 +1874,7 @@ export async function listStudioWork(env: Env, asked: StudioWork | Publication):
   let listing: Listing;
   if (publication) {
     const { operation, revision, terms } = publication;
-    const content = JSON.stringify([id, designer, threads, name, ink, shade, categories, seen.sha256, terms, face.licence]);
+    const content = JSON.stringify([id, designer, threads, name, ink, shade, categories, seen.sha256, terms, face.licence, ...(work.crop ? [work.crop] : [])]);
     const fingerprint = await digest(new TextEncoder().encode(content));
     listing = await faces.publish(work, picture, categories, { operation, revision, fingerprint });
   } else {
@@ -1875,10 +1886,10 @@ export async function listStudioWork(env: Env, asked: StudioWork | Publication):
 /** The original grant binds all public fields, even those editable later. */
 type PublicationGrant = Pick<Publication, "operation" | "revision"> & { fingerprint: string };
 type FirstPublication = PublicationGrant & {
-  code: string; designer: string; sha256: string; ink: Ink; shade: Shade; licence: Licence; first_at: string | null;
+  code: string; designer: string; sha256: string; ink: Ink; shade: Shade; crop: string | null; licence: Licence; first_at: string | null;
 };
 
 function matchesFirst(first: FirstPublication, face: Face): boolean {
   return first.code === face.code && first.designer === face.designer && first.sha256 === face.sha256 &&
-    first.ink === face.ink && first.shade === face.shade && first.licence === face.licence;
+    first.ink === face.ink && first.shade === face.shade && first.crop === (face.crop ?? null) && first.licence === face.licence;
 }
