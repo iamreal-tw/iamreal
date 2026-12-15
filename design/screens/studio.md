@@ -10,7 +10,7 @@
 | `studio-registered-desktop.png`、`studio-registered-phone.png` | 完成註冊後，還沒有作品 | 實作版 |
 | `studio-work-faint-desktop.png`、`studio-work-faint-phone.png` | 一件作品，剛上傳，有字讀不清楚。圖是官方卡面的百合 | 實作版 |
 | `studio-work-desktop.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
-| `studio-work-1024.png`、`studio-work-1440.png`、`studio-work-1920.png` | 編輯畫布，鍵盤焦點在「下一步」 | 實作版 |
+| `studio-work-1024.png`、`studio-work-1440.png`、`studio-work-1920.png` | 編輯畫布，鍵盤焦點在「填寫投稿資料」 | 實作版 |
 | `studio-contrast-preview-1024.png`、`studio-contrast-preview-1440.png`、`studio-contrast-preview-1920.png` | 用方向鍵暫看白字與深漸層，草稿仍選用墨色字 | 實作版 |
 | `studio-contrast-pass-1024.png`、`studio-contrast-pass-1440.png`、`studio-contrast-pass-1920.png` | 兩個固定帳號的對比都達到門檻，摘要收合 | 實作版 |
 | `studio-contrast-jump-1024.png`、`studio-contrast-jump-1440.png`、`studio-contrast-jump-1920.png` | 選取未達門檻的日期對比，切到長帳號預覽並加粗日期紅框 | 實作版 |
@@ -19,7 +19,7 @@
 | `studio-contrast-no-solution-1024.png`、`studio-contrast-no-solution-1440.png`、`studio-contrast-no-solution-1920.png` | 五種組合都未通過，短帳號預覽標出需要修改的區域 | 實作版 |
 | `studio-replace-confirm-1024.png`、`studio-replace-confirm-1440.png`、`studio-replace-confirm-1920.png` | 確認轉檔結果後才換圖 | 實作版 |
 | `studio-replace-pair-1024.png`、`studio-replace-pair-1440.png`、`studio-replace-pair-1920.png` | 以相同帳號、字色與縮放並排比較換圖前後 | 實作版 |
-| `studio-replace-crops-1024.png`、`studio-replace-crops-1440.png`、`studio-replace-crops-1920.png` | 並排比較選卡縮圖與留言小卡的裁切 | 實作版 |
+| `studio-replace-crops-1024.png`、`studio-replace-crops-1440.png`、`studio-replace-crops-1920.png` | 並排比較換圖前後的留言小卡 | 實作版 |
 | `studio-replace-lost-1024.png`、`studio-replace-lost-1440.png`、`studio-replace-lost-1920.png` | 還原後未收到結果，提示重新整理 | 實作版 |
 | `studio-replace-lost-replacement-1024.png`、`studio-replace-lost-replacement-1440.png`、`studio-replace-lost-replacement-1920.png` | 換圖後未收到結果，提示重新整理 | 實作版 |
 | `studio-replace-plain-conflict-1024.png`、`studio-replace-plain-conflict-1440.png`、`studio-replace-plain-conflict-1920.png` | 停用 JavaScript，舊分頁換圖時提示作品已變更 | 實作版 |

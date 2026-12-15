@@ -220,7 +220,8 @@ test("the canvas opens work details even before the name and topics are chosen",
   const draft = work({ name: "", subjects: [] });
   const canvas = await workPage(SETTING, draft, null, { topics: originalTopics });
   assert.ok(!/work-list|work-menu|work-manual-rules|name="subject"|id="name"|new-picture-form/.test(canvas));
-  assert.match(canvas, /<button [^>]*type="submit"[^>]*>下一步<\/button>/);
+  const next = block(COPY, "一件作品").at(-2)!;
+  assert.equal(/<button [^>]*type="submit"[^>]*>([^<]+)<\/button>/.exec(canvas)?.[1], shown([next]));
   const details = await submitPage(SETTING, draft);
   assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
   assert.ok(details.includes('class="preview-mark"') && details.includes('disabled="">送審'));
@@ -254,14 +255,17 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const [hint, uploading, replaced, restored, single, failure, ...comparison] = block(COPY, "作品預覽裡的換圖");
   for (const line of [hint!, ...comparison]) assert.ok(text.includes(shown([line])), line);
   for (const line of [uploading, replaced, restored, single, failure]) assert.ok(editor.includes(`="${line}"`), line);
-  const [controls, link, small] = codeBlocks(copySection(COPY, "情境預覽"));
-  assert.ok(controls && link && small);
+  const [controls, listedControls, link, small] = codeBlocks(copySection(COPY, "情境預覽"));
+  assert.ok(controls && listedControls && link && small);
   const listed = await workPage(SETTING, work(LISTED_WORK));
-  assert.ok(textOf(listed).includes(shown(block(COPY, "情境預覽", 3))));
+  for (const line of [...listedControls, ...link, ...block(COPY, "情境預覽", 4)]) {
+    assert.ok(textOf(listed).includes(shown([line])), line);
+  }
+  assert.equal((editor.match(/name="preview-context"/g) ?? []).length, 3);
   assert.ok(listed.includes('id="preview-zoom" type="checkbox"'));
   const [picker, ...artwork] = small;
   const crop = artwork.pop();
-  for (const line of [...controls, ...link, picker!, crop!]) assert.ok(text.includes(shown([line]).replace("　", "")), line);
+  for (const line of [...controls, picker!, crop!]) assert.ok(text.includes(shown([line])), line);
   assert.deepEqual([...editor.matchAll(/src="\/guidelines\/lily\.png\?artwork=[^"]+" alt="([^"]+)"/g)].map((match) => match[1]), artwork);
   const reviewChecks = codeBlocks(copySection(COPY, "審核頁")).flat();
   const passingSummary = reviewChecks.find((line) => line.startsWith("卡上的字和記號都清楚"))!;
