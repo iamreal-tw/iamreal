@@ -8,7 +8,6 @@ const paths = {
   menu: "M3 5h18M3 12h18M3 19h18",
   close: "M5 5l14 14M19 5 5 19",
   works: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-  order: "M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4",
   book: "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
   external: "M14 3h7v7M21 3 11 13M10 5H4v15h15v-6",
   settings: "M3 7h4m6 0h8M3 17h9m6 0h3M7 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0m5 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
@@ -31,8 +30,8 @@ function NavItem({ href, icon, current = false, children }: { href: string; icon
   </SidebarMenuItem>;
 }
 
-export function deskNavigation(host: string, account: Account, current: "/" | "/account" | "/order" | "/guidelines",
-  { publicPage, ordering = false }: { publicPage?: string; ordering?: boolean } = {}) {
+export function deskNavigation(host: string, account: Account, current: "/" | "/account" | "/guidelines",
+  { publicPage }: { publicPage?: string } = {}) {
   return fromReact(<>
     <button className="drawer-toggle" type="button" popoverTarget="desk-nav" popoverTargetAction="show" aria-label="開啟導覽"><Icon name="menu" /></button>
     <aside className="desk-side" id="desk-nav" popover="">
@@ -41,7 +40,6 @@ export function deskNavigation(host: string, account: Account, current: "/" | "/
       <nav>
         <SidebarMenu className="m-0 list-none p-0">
           <NavItem icon="works" href="/" current={current === "/"}>作品管理</NavItem>
-          {ordering || current === "/order" ? <NavItem icon="order" href="/order" current={current === "/order"}>排列公開作品</NavItem> : null}
           <NavItem icon="book" href="/guidelines" current={current === "/guidelines"}>卡面設計規範</NavItem>
           {publicPage ? <NavItem icon="external" href={publicPage}>查看公開的設計師頁面</NavItem> : null}
         </SidebarMenu>

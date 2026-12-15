@@ -21,8 +21,10 @@ export const WORKS_WALL_SCRIPT = String.raw`
   const workHash = /^#work-[0-9a-f]{32}$/;
   const explicitWork = workHash.test(url.hash) ? url.hash : "";
   const returning = !fromHistory && !url.searchParams.has("state");
+  const orderResult = url.searchParams.get("order");
+  const returningFromOrder = (orderResult === "saved" || orderResult === "cancelled") && previous?.filter === filter;
   const work = fromHistory ? previous?.work || explicitWork
-    : explicitWork || (returning && !url.hash ? saved?.work ?? "" : "");
+    : explicitWork || ((returning || returningFromOrder) && !url.hash ? saved?.work ?? "" : "");
   if (returning && ((saved?.filter && saved.filter !== "all") || work !== explicitWork)) {
     url.searchParams.set("state", saved?.filter ?? "all");
     if (work) url.hash = work;

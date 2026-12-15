@@ -20,6 +20,7 @@ export interface StudioRoute {
 /** Every route of the studio. */
 export const STUDIO_ROUTES = [
   { method: "GET", path: "/", changes: false, code: false, what: "the designer's own page, by the session's cookie: the account, and once its Threads account is confirmed its works and the form that uploads one; without a session, to the login page (303)" },
+  { method: "POST", path: "/", changes: true, code: false, what: "with `?arrange`, moves or saves the designer’s order: `previous`, `face`, `hidden`, and `move` or `save`" },
   { method: "GET", path: "/account", changes: false, code: false, what: "the signed-in designer's account settings" },
   { method: "GET", path: "/account/email", changes: false, code: false, what: "the form for a new email" },
   { method: "POST", path: "/account/email", changes: true, code: true, what: "mails a code to the available new email" },
@@ -54,8 +55,8 @@ export const STUDIO_ROUTES = [
   { method: "GET", path: "/works/:work/copy.png", changes: false, code: false, what: "the owner’s resized artwork for the HTML preview" },
   { method: "GET", path: "/works/:work/original.png", changes: false, code: false, what: "the owner's full-sized artwork for an editable work, only at the current `picture` version" },
   { method: "GET", path: "/works/:work/thumbnail.png", changes: false, code: false, what: "the work, small" },
-  { method: "GET", path: "/order", changes: false, code: false, what: "the order of the designer's own listed works on their public page (#1698)" },
-  { method: "POST", path: "/order", changes: true, code: false, what: "moves one work of the order up or down, not saved; or saves the order: `previous`, `face`, `hidden`, and `move` or `save`" },
+  { method: "GET", path: "/order", changes: false, code: false, what: "redirects the old address to arrange mode in works management" },
+  { method: "POST", path: "/order", changes: true, code: false, what: "accepts an order form opened before arrange mode moved to the works management page" },
   { method: "GET", path: "/guidelines", changes: false, code: false, what: "the public card face design guidelines" },
   { method: "GET", path: "/guidelines/none.png", changes: false, code: false, what: "the official example card with the none shade" },
   { method: "GET", path: "/guidelines/light.png", changes: false, code: false, what: "the official example card with the light shade" },

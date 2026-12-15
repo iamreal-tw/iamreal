@@ -132,4 +132,65 @@ export const DESK_SCRIPT = String.raw`
     });
   });
 })();
+
+// Drag changes only the draft form. Saving still submits the original
+// order alongside the reordered fields so the back end can check it.
+(() => {
+  const form = document.querySelector("[data-order-form]");
+  if (!form) return;
+  const list = form.querySelector("[data-order-list]");
+  if (list.children.length < 2) return;
+  const status = form.querySelector("[data-order-unsaved]");
+  let dragged = null;
+  let target = null;
+  const rowOf = (event) => {
+    const row = event.target.closest("li");
+    return row?.parentElement === list ? row : null;
+  };
+  function highlight(row) {
+    if (target) delete target.dataset.orderTarget;
+    target = row;
+    if (row) row.dataset.orderTarget = "";
+  }
+
+  for (const row of list.children) row.draggable = true;
+  list.addEventListener("dragstart", event => {
+    const row = rowOf(event);
+    if (!row || !event.dataTransfer) return;
+    dragged = row;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", row.querySelector('[name="face"]').value);
+  });
+  list.addEventListener("dragover", event => {
+    if (!dragged || !event.dataTransfer) return;
+    const row = rowOf(event);
+    highlight(row === dragged ? null : row);
+    if (!target) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  });
+  list.addEventListener("dragleave", event => {
+    if (!list.contains(event.relatedTarget)) highlight(null);
+  });
+  list.addEventListener("dragend", () => {
+    dragged = null;
+    highlight(null);
+  });
+  list.addEventListener("drop", event => {
+    const row = rowOf(event);
+    if (!dragged || !row || row === dragged) return;
+    event.preventDefault();
+    const rows = [...list.children];
+    if (rows.indexOf(dragged) < rows.indexOf(row)) row.after(dragged);
+    else row.before(dragged);
+    [...list.children].forEach((item, index) => {
+      item.querySelector("[data-position]").textContent = String(index + 1);
+      item.querySelector('[data-move="up"]').hidden = index === 0;
+      item.querySelector('[data-move="down"]').hidden = index === rows.length - 1;
+    });
+    status.textContent = status.dataset.orderUnsaved;
+    dragged = null;
+    highlight(null);
+  });
+})();
 `;

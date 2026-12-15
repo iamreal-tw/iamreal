@@ -1392,6 +1392,7 @@ if (process.argv[3] === "--legacy") {
     await runScript("worker-studio-trial");
     for (const script of editorScripts) await runScript(script);
     await runScript("worker-studio-wall");
+    await runScript("worker-studio-arrange");
   }
   if (scenario === "all" || scenario === "account") await runScript("worker-studio-account");
   if (runEditor) {

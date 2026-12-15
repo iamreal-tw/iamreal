@@ -12,6 +12,7 @@ import { deskNavigation } from "./desk.tsx";
 import { html } from "../../worker/src/pages/html.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
 import type { Account, Listed } from "./account.ts";
+import { ARRANGE_TITLE, OrderSaved, arrangeAddress } from "./order-page.tsx";
 import { page } from "./pages.ts";
 import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
@@ -90,7 +91,11 @@ export async function deskPage(
   problem: WorkProblem | null = null,
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
-  { shown = null, submittedId = null }: { shown?: boolean | null; submittedId?: string | null } = {},
+  { order = null, orderSaved = false, submittedId = null }: {
+    order?: readonly { shown: boolean }[] | null;
+    orderSaved?: boolean;
+    submittedId?: string | null;
+  } = {},
 ): Promise<string> {
   const filter = filterOf(state);
   const byState = new Map<Filter | "unknown", Work[]>();
@@ -103,9 +108,10 @@ export async function deskPage(
   const visible = works.filter(matches);
   const omitted = works.filter(work => !matches(work));
   const full = !hasNewPictureForm(works);
-  const designer = byState.has("listed") && "designer" in account ? account.designer : undefined;
+  const designer = "designer" in account ? account.designer : undefined;
   // A page whose works are all stopped is not found: it is not linked to.
-  const publicPage = designer && (shown ?? true) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
+  const canArrange = order === null ? works.some(work => work.listed !== null) : order.length > 0;
+  const publicPage = designer && (order?.some(face => face.shown) ?? byState.has("listed")) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
   const body = await fromReact(<>
     {raw(PHONE_NOTE)}
     <div className="wall" id="works" data-wall-owner={problem === null && "designer" in account ? account.designer : undefined}>
@@ -114,6 +120,7 @@ export async function deskPage(
         <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>
         {full ? null : <Button type="button" data-upload-pick="" hidden>{BATCH.pick}</Button>}
       </header>
+      {orderSaved ? <OrderSaved publicPage={publicPage} /> : null}
       <div className="desktop-only">
         {raw(problemOf(setting, full ? "works" : problem))}
         {full ? null : <details id="work-upload" className="work-upload" open={works.length === 0 || !!problem}>
@@ -124,6 +131,7 @@ export async function deskPage(
       </div>
       <div id="wall-works" data-wall-empty={works.length === 0 ? "" : undefined}
         data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
+        {canArrange ? <p><a href={arrangeAddress(state)} className="inline-flex min-h-(--min-target) min-w-(--min-target) items-center">{ARRANGE_TITLE}</a></p> : null}
         {works.length || filter !== "all" ? <Filters works={works} byState={byState} filter={filter} /> : null}
         {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} submitted={submitted} />
           : <p role="status">{filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>}
@@ -133,5 +141,5 @@ export async function deskPage(
       </div>}
     </div>
   </>);
-  return page(setting, "設計師後台", body, { desk: await deskNavigation(setting.host, account, "/", { publicPage, ordering: !!designer }), editor: true });
+  return page(setting, "設計師後台", body, { desk: await deskNavigation(setting.host, account, "/", { publicPage }), editor: true });
 }
