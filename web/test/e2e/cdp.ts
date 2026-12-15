@@ -97,6 +97,10 @@ export class Browser {
       // Chrome loads its own page of a site not found again after 1 s: a request the page under test did not make.
       "--disable-auto-reload",
       "--window-size=1280,900",
+      // A computer with a mouse, as on a Mac (its touchpad): headless Chrome on Linux without input devices has no
+      // pointer (`any-pointer: none`), and the page takes a Linux browser with touch points and no fine pointer for a
+      // tablet (#1359). Touch emulation still makes the pointer coarse. 4 is a fine pointer, 2 hover.
+      "--blink-settings=availablePointerTypes=4,primaryPointerType=4,availableHoverTypes=2,primaryHoverType=2",
       ...(o.args ?? []),
       "about:blank",
     ];

@@ -30,6 +30,9 @@ export const CACHE_DAILY = "public, max-age=60";
 /** The fingerprint file's place in the data bucket. */
 export const FINGERPRINT_FILE = PROOF_LOG_DIRECTORY + FINGERPRINT_FILE_NAME;
 
+/** The redaction history's place in the data bucket (spec/record.md, "Redaction log"). */
+export const REDACTIONS_FILE = PROOF_LOG_DIRECTORY + "redactions.jsonl";
+
 /** Where the card state file of a date in Taiwan goes (spec/record.md, "Data domain layout"). */
 export function cardStateFileKey(date: Day): string {
   return `${PROOF_LOG_DIRECTORY}card-state/${formatDay(date)}.jsonl`;
@@ -167,13 +170,17 @@ export interface StreamToWrite {
  *
  * Writing the same bytes again leaves the same object, so a caller that
  * does not know how far an earlier try came simply calls this again.
+ *
+ * With `over`, as with `writeAndReadBack`, the object is written only over
+ * the one the caller read, or, with null, only where there is none.
  */
-export async function writeStreamAndReadBack(bucket: FileBucket, key: string, body: StreamToWrite, headers: FileHeaders, etag?: string): Promise<void> {
+export async function writeStreamAndReadBack(bucket: FileBucket, key: string, body: StreamToWrite, headers: FileHeaders, over?: { readonly etag: string | null }): Promise<void> {
   // The bucket takes a stream only of a known length.
   const sized = body.stream.pipeThrough(new FixedLengthStream(body.length));
+  const onlyIf = over === undefined ? undefined : over.etag === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: over.etag };
   try {
-    const written = await bucket.put(key, sized, { httpMetadata: { cacheControl: headers.cacheControl, contentType: headers.contentType }, sha256: body.sha256, ...(etag !== undefined && { onlyIf: { etagMatches: etag } }) });
-    if (written === null) throw new Error("dated snapshot changed before it could be rewritten");
+    const written = await bucket.put(key, sized, { httpMetadata: { cacheControl: headers.cacheControl, contentType: headers.contentType }, sha256: body.sha256, ...(onlyIf !== undefined && { onlyIf }) });
+    if (written === null) throw new Error(`${key} is no longer the object that was read: it was not written over`);
   } catch (e) {
     // A write that failed without reading the stream to its end: the rest is not read.
     await sized.cancel().catch(() => undefined);

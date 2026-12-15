@@ -12,7 +12,7 @@
 import { scopeOf, type ProofLog as LogKind } from "iamreal-protocol/scope.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { isThreadsUsername } from "../face-list.ts";
-import type { Opening, RedactionResult, RedactionTarget } from "../redaction-write.ts";
+import { HISTORY_BYTE_LIMIT, type Opening, type RedactionResult, type RedactionTarget } from "../redaction-write.ts";
 import type { Frame } from "./frame.tsx";
 import { donePage, formPage, previewPage, restoreProblemPage, SCOPED_ID_LENGTH, type Typed, USERNAME_LENGTH, type Waiting, withheldPage } from "./redactions-page.tsx";
 
@@ -32,7 +32,7 @@ type Change = (target: RedactionTarget, step: Step, confirmation: string | null,
 
 /** The status and the words of a refused change, or null. */
 function problemOf(result: RedactionResult): [number, string] | null {
-  if (result.overBudget) return [400, "加上待公布的行後，遮蔽紀錄會超過 4 MiB 上限。"];
+  if (result.overBudget) return [400, `加上待公布的行後，遮蔽紀錄會超過 ${HISTORY_BYTE_LIMIT / 2 ** 20} MiB 上限。`];
   if (result.publicationWaiting) return [409, "證明紀錄還沒公布完，請稍後再試。"];
   if (result.waiting) return [409, "重建還沒完成，稍後再試。"];
   if (result.stale) return [409, "受影響的紀錄已變更，請重新核對。"];
