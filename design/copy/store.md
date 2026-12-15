@@ -135,7 +135,7 @@ With a card, the first time has six steps:
 
 The app then returns to the home screen, which now shows the card, with 分享到 Threads (Share to Threads), which opens the Threads composer with a line of text and the link of the card's page, and 更新島民證明 (Update), which takes one screen: it lists what will be published, the cardholder enters the PIN and holds the card to the phone once, and it is published as soon as the card has signed. The first time, it also asks once whether to set a reminder to update: 開啟提醒 (Turn on reminder) opens a screen to choose every one, three or six months; it is a local notification the phone schedules, and nothing goes to a server.
 
-Questions about the app: th33ts@gmail.com
+Questions about the app: contact@iamreal.tw
 ```
 
 - Google 要「specific instructions for accessing restricted areas of your app」，而且要英文（[Requirements for providing sign in details for review](https://support.google.com/googleplay/android-developer/answer/15748846)）。照票上的三件事寫：要什麼、沒有卡片時看得到哪些畫面、有卡片時每一步做什麼。只描述 app 做什麼，不說它安全、可信
