@@ -1071,8 +1071,17 @@ async function submit(ctx: Workspace, work: string, first = false, onPhone = fal
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   check(await page.eval<boolean>("document.querySelector('#name').value === '百合' && document.querySelector('input[name=subject][value=plants]').checked"), "the saved name and topic are filled in");
   if (onPhone) {
+    check(await page.text(".submission .phone-only") === "署名：@alice", "phone: the submission shows the credit");
+    check(await page.eval(`[...document.querySelectorAll(".submission label.check")].every(label => label.getBoundingClientRect().height >= 44)`),
+      "phone: the submission checkbox labels are at least 44px high");
     const revision = await workRevision(page);
-    await page.click('input[name="subject"][value="taiwan"]');
+    await page.send("Fetch.enable", { patterns: [{ urlPattern: "*" + work, resourceType: "Fetch", requestStage: "Request" }] });
+    const { requestId } = await page.during("Fetch.requestPaused", () => page.click('input[name="subject"][value="taiwan"]'));
+    await page.send("Fetch.failRequest", { requestId, errorReason: "Failed" });
+    await page.send("Fetch.disable");
+    await page.waitFor('document.querySelector("#work-save-retry").getClientRects().length > 0', "phone: a failed save offers a retry");
+    check(await page.eval('document.querySelector("#work-confirm button[type=submit]").disabled'), "phone: a failed edit cannot be submitted");
+    await page.click("#work-save-retry");
     await waitForWorkSave(page, revision, "the new category saves on a phone");
     check(await ctx.sideways() === 0, "phone: the submission form fits the viewport");
   }

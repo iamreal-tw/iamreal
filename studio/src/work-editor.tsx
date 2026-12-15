@@ -342,8 +342,8 @@ export function previews(work: Work, at: string, { switchable = false, live = fa
 }
 
 /** Whether the last change is saved, and the way to try again (editor.js). */
-export function SaveStatus({ problem, failed }: { problem: string | null; failed: string }) {
-  return <div className="work-saving desktop-only">
+export function SaveStatus({ problem, failed, onPhone = false }: { problem: string | null; failed: string; onPhone?: boolean }) {
+  return <div className={`work-saving${onPhone ? "" : " desktop-only"}`}>
     <p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">{problem ? "儲存失敗" : "已儲存"}</p>
     <Tool quiet id="work-save-retry" hidden>重試</Tool>
     <p id="work-save-error" className="note" role="status" data-failed={failed} hidden={!problem}>{problem ?? ""}</p>

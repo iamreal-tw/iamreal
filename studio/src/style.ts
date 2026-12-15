@@ -1197,6 +1197,8 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   .work-toolbar { padding: 12px 16px; }
   .submission { padding: 16px var(--gutter-phone) 48px; }
   .submission .work-details { grid-template-columns: minmax(0, 1fr); }
+  .submission label.check { display: flex; align-items: center; gap: 8px; min-height: var(--min-target); }
+  .submission label.check input { flex-shrink: 0; }
   :is(.readonly-work, .listed-work) .work-list { display: none; }
   .listed-work .work-preview { background: var(--bg); }
   .work-settings:has(.work-return) { grid-row: 1; padding-bottom: 0; }
