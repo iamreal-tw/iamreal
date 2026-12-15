@@ -6,7 +6,7 @@ import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../../worker/src/face-list.ts
 import type { Account, Listed } from "./account.ts";
 import { page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
-import { wallAddress, wallQuery } from "./work-pages.ts";
+import { filterOf, wallQuery } from "./work-pages.ts";
 import { nameOf } from "./work-editor.tsx";
 import type { Work } from "./work.ts";
 import { deskNavigation } from "./desk.tsx";
@@ -32,9 +32,12 @@ export function arrangeAddress(state: string | null): string {
   return query ? `/${query}&arrange` : "/?arrange";
 }
 
-export function orderSavedAddress(state: string | null): string {
-  const query = wallQuery(state);
-  return `/${query ? query + "&" : "?"}order-saved#works`;
+export function orderReturnAddress(state: string | null, result: "saved" | "cancelled"): string {
+  return `/?state=${filterOf(state)}&order=${result}`;
+}
+
+function OrderCancel({ state }: { state: string | null }) {
+  return <a href={orderReturnAddress(state, "cancelled")} className="inline-flex min-h-(--min-target) min-w-(--min-target) items-center">取消</a>;
 }
 
 export function OrderSaved({ publicPage }: { publicPage?: string }) {
@@ -67,7 +70,6 @@ function MoveButton({ code, name, way, focus, hidden }: { code: string; name: st
 }
 
 function OrderForm({ items, previous, note, focus, state }: { items: readonly OrderItem[]; previous: readonly string[]; note: OrderNote | null; focus: Move | null; state: string | null }) {
-  const cancel = wallAddress(state) + "#works";
   const [focusCode, focusWay] = focus?.split(" ") ?? [];
   return <form method="post" action={arrangeAddress(state)} data-order-form>
     {previous.map((code) => <input key={code} type="hidden" name="previous" value={code} />)}
@@ -95,8 +97,8 @@ function OrderForm({ items, previous, note, focus, state }: { items: readonly Or
     </ol>
     <p role="status" data-order-unsaved={UNSAVED}>{note === "moved" ? UNSAVED : null}</p>
     <p className="mt-6 flex flex-wrap items-center gap-4">
-      <Button type="submit" name="save" value="yes">儲存順序</Button>
-      <a href={cancel}>取消</a>
+      <Button type="submit" name="save" value="yes" className="min-h-(--min-target)">儲存順序</Button>
+      <OrderCancel state={state} />
     </p>
   </form>;
 }
@@ -122,7 +124,7 @@ export async function orderPage(
       {items === null ? <p className="problem" role="alert">目前無法讀取作品的順序，請稍後再試。</p>
         : items.length === 0 ? <p>還沒有上架過的作品。</p>
         : <OrderForm items={items} previous={previous} note={note} focus={focus} state={state} />}
-      {!items?.length ? <a href={wallAddress(state) + "#works"}>取消</a> : null}
+      {!items?.length ? <OrderCancel state={state} /> : null}
     </div>
   );
   return page(setting, ARRANGE_TITLE, body, { desk: await deskNavigation(setting.host, account, "/", { publicPage }) });

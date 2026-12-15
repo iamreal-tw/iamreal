@@ -114,7 +114,6 @@ export async function deskPage(
         <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>
       </header>
       {orderSaved ? <OrderSaved publicPage={publicPage} /> : null}
-      {canArrange ? <p><a id="arrange-works" href={arrangeAddress(state)}>{ARRANGE_TITLE}</a></p> : null}
       <div className="desktop-only">
         {raw(problemOf(setting, full ? "works" : problem))}
         {full ? null : <details id="work-upload" className="work-upload" open={works.length === 0 || !!problem}>
@@ -123,6 +122,7 @@ export async function deskPage(
         </details>}
       </div>
       <div id="wall-works" data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
+        {canArrange ? <p><a href={arrangeAddress(state)} className="inline-flex min-h-(--min-target) min-w-(--min-target) items-center">{ARRANGE_TITLE}</a></p> : null}
         {works.length || filter !== "all" ? <Filters works={works} byState={byState} filter={filter} /> : null}
         {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} />
           : <p role="status">{filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>}

@@ -66,7 +66,7 @@ import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type WallStatus, type WorkProblem, hasNewPictureForm, savedPicture, savedSettings, publicationPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 import { deskPage } from "./works-wall.tsx";
-import { type Move, type OrderItem, type OrderNote, arrangeAddress, moved, orderPage, orderSavedAddress } from "./order-page.tsx";
+import { type Move, type OrderItem, type OrderNote, arrangeAddress, moved, orderPage, orderReturnAddress } from "./order-page.tsx";
 import { submitPage } from "./submit-page.tsx";
 
 export { Accounts } from "./accounts.ts";
@@ -206,7 +206,7 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
   const [statuses, order] = await Promise.all([listingStatuses(env, works, { token }), readOrder(env, designerOf(account))]);
-  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order, query.has("order-saved"));
+  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order, query.get("order") === "saved");
   return answer(status, { ...(hasNewPictureForm(works) ? EDITOR_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
@@ -468,7 +468,7 @@ async function changeOrder(asked: Asked, designer: Designer): Promise<Response> 
     const current = await readOrder(env, number);
     if (current !== null && current.length === faces!.length && current.every((f, i) => f.code === faces![i])) result = "saved";
   }
-  if (result === "saved") return seeOther(orderSavedAddress(state));
+  if (result === "saved") return seeOther(orderReturnAddress(state, "saved"));
   if (result === "unavailable") return deskResponse(503, orderPage(setting, designer.account, { items: await items(faces!), previous: previous!, state, note: "unavailable" }));
   return showOrder(asked, designer, "stale", 409);
 }

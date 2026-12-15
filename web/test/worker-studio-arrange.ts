@@ -26,6 +26,8 @@ await withStudio("worker-studio-arrange", async ctx => {
 
   const [title] = block("studio.md", "排列公開作品");
   const [unsaved, save, cancel] = block("studio.md", "排列公開作品", 3);
+  const [workManagement] = block("studio.md", "作品管理側欄");
+  const label = (line: string) => line.slice(1, line.indexOf("]")).trim();
   const [saved] = block("studio.md", "排列公開作品", 4);
   const wall = ORIGIN + "/?state=listed#works";
   const arrange = () => loads(page, () => page.click('a[href="/?state=listed&arrange"]'));
@@ -35,10 +37,12 @@ await withStudio("worker-studio-arrange", async ctx => {
   const second = ["yi", "jia"];
 
   await width(DESKTOP);
-  await page.goto(wall);
+  await page.goto(ORIGIN + "/");
+  const selected = await page.eval<string>('document.querySelector(".works a[id]").hash');
+  await page.goto(ORIGIN + "/?state=listed" + selected);
   await arrange();
   assert.equal(await page.text("main h2"), title);
-  assert.equal(await page.text('aside a[aria-current="page"]'), "作品管理");
+  assert.equal(await page.text('aside a[aria-current="page"]'), label(workManagement!));
   await page.waitFor(`document.querySelector('${row("yi")}').draggable`, "arrange mode enables dragging");
   const points = await page.eval<{ x: number; y: number }[]>(`["yi", "jia"].map(code => {
     const row = document.querySelector('main li:has(input[name=face][value="' + code + '"])');
@@ -58,8 +62,11 @@ await withStudio("worker-studio-arrange", async ctx => {
   assert.equal(await page.text("main form [role=status]"), unsaved);
   assert.ok(await ctx.visible(`${row("yi")} button[value="yi down"]`));
   assert.ok(!await ctx.visible(`${row("yi")} button[value="yi up"]`));
-  await loads(page, () => page.click(`main a[href="/?state=listed#works"]`));
-  assert.equal(await here(), wall, cancel);
+  const cancelLink = 'main a[href="/?state=listed&order=cancelled"]';
+  assert.equal(await page.text(cancelLink), label(cancel!));
+  await loads(page, () => page.click(cancelLink));
+  assert.equal(await here(), ORIGIN + "/?state=listed&order=cancelled");
+  await page.waitFor(`document.querySelector('${selected}[data-wall-current]') !== null`, "cancel restores the selected work");
   assert.deepEqual(await studio.askedOfBackEnd(), []);
   await arrange();
   assert.deepEqual(await order(), first);
@@ -77,8 +84,8 @@ await withStudio("worker-studio-arrange", async ctx => {
   await page.waitForFocus(down, "focus follows the work to its remaining button");
   assert.deepEqual(await order(), second);
   assert.equal(await sideways(), 0);
-  await loads(page, () => page.clickButton(save!.replace(/^\[ | \]$/g, "")));
-  assert.equal(await here(), ORIGIN + "/?state=listed&order-saved#works");
+  await loads(page, () => page.clickButton(label(save!)));
+  assert.equal(await here(), ORIGIN + "/?state=listed&order=saved");
   assert.ok((await page.text("main [role=status]")).startsWith(saved!));
   await arrange();
   assert.deepEqual(await order(), second);

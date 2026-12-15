@@ -861,7 +861,7 @@ describe("with the back end", () => {
     };
     const wall = await page("/?state=listed", alice);
     assert.doesNotMatch(wall.match(/<aside.*?<\/aside>/s)![0], /排列公開作品/);
-    assert.match(wall, new RegExp(`href="/\\?state=listed&amp;arrange">${ORDER(0)[0]}</a>`));
+    assert.match(wall, new RegExp(`href="/\\?state=listed&amp;arrange"[^>]*>${ORDER(0)[0]}</a>`));
     assert.equal((await studio.fetch("/order", { headers: alice })).headers.get("Location"), "/?arrange");
 
     const first = await page("/?state=listed&arrange", alice);
@@ -870,26 +870,29 @@ describe("with the back end", () => {
     assert.deepEqual(await recommendations(), ["jia", "bing"]);
     assert.equal(await preview(), await previewOf("jia"));
     assert.ok(/value="jia down"[^>]*data-move="down"[^>]*>/.test(first) && /value="jia up"[^>]*hidden=""/.test(first), "the first has no way up");
-    assert.ok(!first.includes(`>${ORDER(3)[0]}<`) && first.includes('<a href="/?state=listed#works">取消</a>'));
+    const [unsaved, , cancel] = ORDER(3);
+    const cancelLabel = cancel!.slice(1, cancel!.indexOf("]"));
+    assert.ok(!first.includes(`>${unsaved}<`));
+    assert.match(first, new RegExp(`href="/\\?state=listed&amp;order=cancelled"[^>]*>${cancelLabel}</a>`));
 
     const moved = await post("/?state=listed&arrange", orderFields(first, [["move", "bing up"]]), alice);
     assert.equal(moved.status, 200);
     const draft = await moved.text();
     assert.deepEqual(orderOf(draft), ["jia", "bing", "yi"]);
-    assert.ok(draft.includes(ORDER(3)[0]!), "not saved yet");
+    assert.ok(draft.includes(`>${unsaved}<`), "not saved yet");
     assert.match(draft, /value="bing up" aria-label="往上：[^"]+" autofocus=""/);
     assert.deepEqual(await publicOrder(), ["jia", "yi", "bing"], "a move saves nothing");
     assert.equal((await post("/?arrange", orderFields(draft, [["move", "jia up"]]), alice)).status, 400);
     const top = await (await post("/?state=listed&arrange", orderFields(draft, [["move", "bing up"]]), alice)).text();
     assert.match(top, /value="bing down" aria-label="往下：[^"]+" autofocus=""/, "at the top, the focus is on the button it still has");
 
-    const cancelled = await page("/?state=listed#works", alice);
+    const cancelled = await page("/?state=listed&order=cancelled", alice);
     assert.deepEqual(orderOf(cancelled), []);
     assert.deepEqual(await publicOrder(), ["jia", "yi", "bing"], "cancel leaves the public order alone");
 
     const saved = await post("/?state=listed&arrange", orderFields(top, [["save", "yes"]]), alice);
     assert.equal(saved.status, 303);
-    assert.equal(saved.headers.get("Location"), "/?state=listed&order-saved#works");
+    assert.equal(saved.headers.get("Location"), "/?state=listed&order=saved");
     const savedWall = await page(saved.headers.get("Location")!, alice);
     assert.ok(savedWall.includes(ORDER(4)[0]!) && savedWall.includes(`/designers/${number}`));
     assert.deepEqual(orderOf(savedWall), [], "saving exits arrange mode");
@@ -940,6 +943,15 @@ describe("with the back end", () => {
       assert.equal((await post("/?arrange", fields, alice)).status, 400, JSON.stringify(fields));
     }
     assert.deepEqual(await publicOrder(), ["bing", "jia", "yi", "ding"]);
+
+    assert.equal(await backEnd.faces.changeOffering("bing", "stop"), "done");
+    const mixed = await page("/?arrange", alice);
+    const adjusted = await (await post("/?arrange", orderFields(mixed, [["move", "bing down"]]), alice)).text();
+    assert.deepEqual(orderOf(adjusted), ["jia", "bing", "yi", "ding"], "a designer can deliberately move a stopped work");
+    assert.equal((await post("/?arrange", orderFields(adjusted, [["save", "yes"]]), alice)).status, 303);
+    assert.deepEqual(await publicOrder(), ["jia", "yi", "ding"]);
+    assert.equal(await backEnd.faces.changeOffering("bing", "resume"), "done");
+    assert.deepEqual(await publicOrder(), ["jia", "bing", "yi", "ding"], "resuming uses the last saved slot");
   });
 });
 
