@@ -7,12 +7,12 @@ import { Badge } from "iamreal-ui/badge.tsx";
 import { Button } from "iamreal-ui/button.tsx";
 import { cn } from "iamreal-ui/cn.ts";
 import { CONFIRM_FORM, CONFIRM_POPOVER, Withdraw } from "./controls.tsx";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "iamreal-ui/sidebar.tsx";
+import { deskNavigation } from "./desk.tsx";
 import { html } from "../../worker/src/pages/html.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
 import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../../worker/src/face-list.ts";
 import type { Account, Listed } from "./account.ts";
-import { accountMenu, page } from "./pages.ts";
+import { page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
 import {
   FILTERS, type Filter, PHONE_NOTE, type WallStatus, type WorkProblem, filterOf, hasNewPictureForm, hasReturn, listingState,
@@ -20,31 +20,6 @@ import {
 } from "./work-pages.ts";
 import { UploadForm, nameOf } from "./work-editor.tsx";
 import { WORKS_MOST, type Work, mayDelete } from "./work.ts";
-
-/** An item of the sidebar: the page it opens, and whether it is this one. */
-function NavItem({ href, current = false, children }: { href: string; current?: boolean; children: string }) {
-  return <SidebarMenuItem>
-    <SidebarMenuButton asChild isActive={current} className="h-auto min-h-9 max-narrow:min-h-(--min-target) px-3 py-1 text-[length:inherit] text-foreground no-underline hover:bg-accent hover:text-foreground hover:underline data-[active=true]:bg-accent data-[active=true]:font-bold data-[active=true]:text-primary data-[active=true]:shadow-[inset_3px_0_var(--color-primary)]">
-      <a href={href} aria-current={current ? "page" : undefined}>{children}</a>
-    </SidebarMenuButton>
-  </SidebarMenuItem>;
-}
-
-/** The sidebar: the pages of the studio, the order of the works once a work is listed, the public page while it shows a work, and the account's menu. */
-export function DeskSide({ account, publicPage, ordering = false, current = "/" }: { account: Account | Listed; publicPage?: string; ordering?: boolean; current?: "/" | "/order" }) {
-  return <aside className="desk-side">
-    <nav>
-      <SidebarMenu className="m-0 list-none gap-1 p-0 max-narrow:flex-row max-narrow:flex-wrap">
-        <NavItem href="/" current={current === "/"}>作品管理</NavItem>
-        {ordering || current === "/order" ? <NavItem href="/order" current={current === "/order"}>排列公開作品</NavItem> : null}
-        <NavItem href="/guidelines">卡面設計規範</NavItem>
-        <NavItem href="/account">帳號設定</NavItem>
-        {publicPage ? <NavItem href={publicPage}>查看公開的設計師頁面</NavItem> : null}
-      </SidebarMenu>
-    </nav>
-    {raw(accountMenu(account))}
-  </aside>;
-}
 
 /** The filters: each state there is, with how many works are in it; "all" always. */
 function Filters({ works, byState, filter }: { works: readonly Work[]; byState: ReadonlyMap<Filter | "unknown", Work[]>; filter: Filter }) {
@@ -131,27 +106,24 @@ export async function deskPage(
   const publicPage = designer && (shown ?? true) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
   const body = await fromReact(<>
     {raw(PHONE_NOTE)}
-    <div className="desk">
-      <DeskSide account={account} publicPage={publicPage} ordering={designer !== undefined} />
-      <div className="wall" id="works">
-        <header>
-          <h2>你的作品</h2>
-          <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>
-        </header>
-        <div className="desktop-only">
-          {raw(problemOf(setting, full ? "works" : problem))}
-          {full ? null : <details id="work-upload" className="work-upload" open={works.length === 0 || !!problem}>
-            <summary>上傳卡面</summary>
-            <UploadForm full={full} batch fullProblem={problemOf(setting, "studio_full")} />
-          </details>}
-        </div>
-        <div id="wall-works">
-          {works.length || filter !== "all" ? <Filters works={works} byState={byState} filter={filter} /> : null}
-          {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} />
-            : <p role="status">{filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>}
-        </div>
+    <div className="wall" id="works">
+      <header>
+        <h2>你的作品</h2>
+        <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>
+      </header>
+      <div className="desktop-only">
+        {raw(problemOf(setting, full ? "works" : problem))}
+        {full ? null : <details id="work-upload" className="work-upload" open={works.length === 0 || !!problem}>
+          <summary>上傳卡面</summary>
+          <UploadForm full={full} batch fullProblem={problemOf(setting, "studio_full")} />
+        </details>}
+      </div>
+      <div id="wall-works">
+        {works.length || filter !== "all" ? <Filters works={works} byState={byState} filter={filter} /> : null}
+        {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} />
+          : <p role="status">{filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>}
       </div>
     </div>
   </>);
-  return page(setting, "設計師後台", body, { editor: !full });
+  return page(setting, "設計師後台", body, { desk: await deskNavigation(setting.host, account, "/", { publicPage, ordering: !!designer }), editor: !full });
 }

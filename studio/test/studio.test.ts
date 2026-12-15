@@ -782,7 +782,7 @@ describe("a session", () => {
     const before = (await studio.stored()).accounts[0]!.designer;
     const other = await confirmedSignUp({ email: "bob@example.com", threads: "bob" });
     const email = "alice.new@example.com";
-    assert.match(await (await get("/", { cookie })).text(), /href="\/account">帳號/);
+    assert.match(await (await get("/", { cookie })).text(), /href="\/account"/);
     const account = await get("/account", { cookie });
     assert.equal(account.status, 200);
     assert.match(await account.text(), /alice@example.com[\s\S]+@alice/);

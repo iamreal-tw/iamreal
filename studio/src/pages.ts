@@ -36,6 +36,8 @@ export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>
 /** The words of the bar's link to the studio's first page (design/copy/studio.md, "每一頁"). */
 const HOME_WORDS = "島民證明　設計師後台";
 
+export const HOME_LINK = html`<a class="home" href="/">${LOGO}${HOME_WORDS}</a>`;
+
 /**
  * The pages of a work hide the bar (style.ts, .work-page): their toolbar
  * starts with the main site's mark alone (worker/src/pages/logo.ts), named by
@@ -44,10 +46,10 @@ const HOME_WORDS = "島民證明　設計師後台";
  */
 export const HOME_MARK = html`<a class="home-mark" href="/" aria-label="${HOME_WORDS}" data-leave>${LOGO}</a>`;
 
-/** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
+/** A whole page: the bar or the desk navigation, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
 export function page(setting: StudioSetting, title: string, body: Html, {
-  indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false, trial = false, trialFrom,
-}: { indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean; trial?: boolean; trialFrom?: TrialOrigin } = {}): string {
+  desk, indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false, trial = false, trialFrom,
+}: { desk?: Html; indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean; trial?: boolean; trialFrom?: TrialOrigin } = {}): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -61,8 +63,9 @@ ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
 ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
 <body${workspace ? html` class="work-page"` : entry ? html` class="entry-page"` : NOTHING}>
-<header class="bar"><div class="bar-in"><a class="home" href="/">${LOGO}${HOME_WORDS}</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}${trialFrom ? html`　<a id="trial-entry" href="/trial#${trialFrom}">試作卡面</a>` : NOTHING}</nav></div></header>
-<main${workspace ? html` class="studio-workspace"` : entry ? html` class="studio-entry"` : NOTHING}>
+${desk ? NOTHING : html`<header class="bar"><div class="bar-in">${HOME_LINK} <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}${trialFrom ? html`　<a id="trial-entry" href="/trial#${trialFrom}">試作卡面</a>` : NOTHING}</nav></div></header>`}
+<main${desk ? html` class="desk"` : workspace ? html` class="studio-workspace"` : entry ? html` class="studio-entry"` : NOTHING}>
+${desk ?? NOTHING}
 ${workspace || entry ? NOTHING : html`<h1>${title}</h1>`}
 ${body}
 </main>
@@ -136,23 +139,6 @@ export async function codePage(setting: StudioSetting, email: string, signup: Si
     html`<p>信已寄到 ${email}。請輸入信裡的六位數驗證碼，驗證碼 10 分鐘內有效。</p>`,
     await piece(createElement(CodePanel, { email, threads: signup?.threads ?? null, problem: wrong(problem), showContactNotice })),
   );
-}
-
-export function accountSettingsLink(current = false): Html {
-  return html`<a href="/account"${current ? html` aria-current="page"` : NOTHING}>帳號設定</a>`;
-}
-
-/** Native disclosure works on signed-in pages without a script. */
-export function accountMenu(account: Account, current = false): Html {
-  return html`<details class="account-menu">
-<summary>帳號選單${account.threads === null ? NOTHING : html` <span>@${account.threads}</span>`}</summary>
-<div class="account-menu-actions">
-${accountSettingsLink(current)}
-<form method="post" action="/logout">
-<button type="submit" class="quiet">登出</button>
-</form>
-</div>
-</details>`;
 }
 
 /** What is wrong, above an account page's form: the shared components' alert. */

@@ -59,6 +59,12 @@ const bar = (): string => {
   return brand! + SETTING.host + shown(links);
 };
 
+function deskWords(listed: boolean) {
+  const [brand] = block(COPY, "每一頁");
+  const links = block(COPY, "作品管理側欄");
+  return brand! + SETTING.host + shown(listed ? links : links.filter((_, i) => i !== 1 && i !== 3));
+}
+
 const trialBar = () => bar() + shown(block("studio-trial.md", "入口"));
 
 test("the batch upload interface uses the copy file's words", async () => {
@@ -176,9 +182,8 @@ test("the wall, filters, empty states and delete menu follow the copy file", asy
   const drafts = [work(), unnamed];
   const home = await deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4" }, [...drafts, listed], null, new Map<string, WallStatus>([[listed.id, "listed"]]));
   const text = textOf(home);
-  assert.ok(text.startsWith(bar() + "設計師後台" + phoneNote()));
-  const sidebar = home.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
-  assert.equal(textOf(sidebar), shown(block(COPY, "作品管理側欄")));
+  assert.ok(text.startsWith(deskWords(true) + "設計師後台" + phoneNote()));
+  for (const name of block(COPY, "作品管理側欄", 1)) assert.ok(home.includes(`aria-label="${name}"`));
   for (const line of [...block(COPY, section), ...block(COPY, section, 2)]) assert.ok(text.includes(shown([line])), line);
   const [empty, noMatch] = block(COPY, section, 3);
   assert.ok(textOf(await deskPage(SETTING, ALICE, [])).includes(empty!));
@@ -452,7 +457,7 @@ test("the mails are the copy file's, subject and text", async () => {
 test("the account pages use the copy file's words", async () => {
   const listed = ["白天", "夜晚"];
   const variants = [await accountSettingsPage(SETTING, ALICE), await emailChangePage(SETTING), await emailChangeCodePage(SETTING, ALICE.email), await deleteAccountPage(SETTING, ALICE, { listed })];
-  for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
+  for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), (i === 0 ? deskWords(false) : bar()) + shown(block(COPY, "帳號設定", i)));
   assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
   const deleteCopy = block(COPY, "帳號設定", 3);
   const none = deleteCopy.filter((line) => line !== "會停止提供的作品：" && !listed.includes(line));
