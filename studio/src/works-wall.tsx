@@ -110,7 +110,7 @@ export async function deskPage(
       <header>
         <h2>你的作品</h2>
         <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>
-        {full ? null : <Button type="button" className="desktop-only" data-upload-pick="" hidden>{BATCH.pick}</Button>}
+        {full ? null : <Button type="button" data-upload-pick="" hidden>{BATCH.pick}</Button>}
       </header>
       <div className="desktop-only">
         {raw(problemOf(setting, full ? "works" : problem))}

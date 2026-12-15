@@ -1180,6 +1180,7 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   .entry-intro { padding-block-start: 0; }
   .entry-panel { padding: 16px; }
   .desktop-only { display: none; }
+  .wall [data-upload-pick] { display: none; }
   .phone-only { display: block; }
   main.desk { padding: 12px var(--gutter-phone) 48px; }
   .wall[data-upload-enhanced] { min-height: 0; }
