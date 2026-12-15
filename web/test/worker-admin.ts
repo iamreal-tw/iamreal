@@ -959,6 +959,8 @@ try {
     check(new URL(await page.eval<string>("location.href")).search === "?case=dark", `${which}: Enter opens the case`);
     check(await displayed("#patrol-case") && (await displayed("#patrol-list")) === (w === DESKTOP), `${which}: ${w === DESKTOP ? "the list stays beside the case" : "only the case is shown"}`);
     check((await page.text("#patrol-case")).includes(patrolCopy[25]!) && await inView("#patrol-case-title"), `${which}: the case is in sight`);
+    // Chrome focuses the fragment's target after the load event: a Tab sent before it is overtaken.
+    await page.waitFor('document.activeElement.id === "patrol-case"', `${which}: the focus moves to the case after the fragment navigation`, 5000);
     await keyPress("Tab", 9);
     await page.waitForFocus('#patrol-case a.back:focus-visible', `${which}: Tab goes on into the case`);
     check((await sideways()) === 0, `${which}: the case does not scroll sideways`);
