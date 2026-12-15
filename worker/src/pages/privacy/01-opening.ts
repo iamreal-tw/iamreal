@@ -3,6 +3,8 @@
 // sentence of the first paragraph names the sites it also covers: on the
 // production site its data and designers' studio, as 01-opening.md writes it, on
 // a test log's site the test ones (design/copy/test-site.md, 隱私權說明).
+import { CONTACT } from "./contact.ts";
+
 export const TITLE = "隱私權說明";
 
 const ALSO_APPLIES = {
@@ -14,6 +16,6 @@ const ALSO_APPLIES = {
 export function opening(testLog: boolean): readonly string[] {
   return [
     `我們透過 iamreal.tw（本網站）和 app 蒐集資料，以維持服務及可獨立驗證的公開證明紀錄、防止濫用，以及處理回饋。${ALSO_APPLIES[testLog ? "test" : "production"]}`,
-    "維護者：Opass Chang 與他所信任的維護者\n聯絡信箱：th33ts@gmail.com",
+    `維護者：Opass Chang 與他所信任的維護者\n聯絡信箱：${CONTACT}`,
   ];
 }

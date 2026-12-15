@@ -44,15 +44,21 @@ describe("the feedback page", () => {
     assert.ok(page.includes("<title>意見回饋｜島民證明</title>"));
     assert.ok(!page.includes('property="og:title"'), "no link preview");
     checkNavAndFoot("/feedback", page);
-    // What is sent of the device is not listed, nor how long feedback is kept: the privacy page says it (#634).
-    notOnPage(page, "送出時會一起帶上", "拍攝地點", "90 天");
+    // What is sent of the device is not listed: the privacy page says it (#634). How long feedback is kept is (#1797).
+    notOnPage(page, "送出時會一起帶上", "拍攝地點");
     assert.ok(page.includes("<noscript><p class=\"error\">" + block("feedback.md", "沒有 JavaScript 時")[0] + "</p></noscript>"));
     const done = element(page, "p", "data-done");
     // 收到了 is on the page, hidden until the script shows it.
     assert.equal(done.inner, block("feedback.md", "送出之後", 1)[0]);
     assert.deepEqual(attributesOf(done, "class", "role", "hidden"), { class: "done", role: "status", hidden: "" });
     assert.match(copySection("feedback.md", "頁面"), /「隱私權說明」是連結，連到 `\/privacy#feedback`/);
-    assert.ok(page.includes('<p class="small privacy">回饋怎麼保存、誰看得到，見<a href="/privacy#feedback">隱私權說明</a>。</p>'), "the line of the privacy page, on its own, with 隱私權說明 its link");
+    // Above 送出: how long, on its own line; under it, folded, who else may keep it, the last sentence's 隱私權說明 a link (#1797).
+    const form = block("feedback.md", "頁面");
+    const kept = form.indexOf("回饋和截圖會在本站後台保存 90 天。");
+    assert.ok(kept > 0);
+    const [summary, ...more] = form.slice(kept + 1, form.indexOf("[ 送出 ]") - 1);
+    assert.equal(more.length, 2);
+    assert.ok(page.includes(`<p class="small privacy">${form[kept]}</p><details class="small kept"><summary>${summary}</summary><p>${more[0]}</p><p>${more[1]!.replace("隱私權說明", '<a href="/privacy#feedback">隱私權說明</a>')}</p></details>`), "the line, then the folded part");
   });
 
   test("loads its form's script and no other: not the counts' (it is not counted), not the copy buttons'", async () => {

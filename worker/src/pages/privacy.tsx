@@ -1,20 +1,25 @@
 // The privacy statement: design/copy/privacy/, its sixteen sections in the
-// order of its README.md. Each section's words are in a file of the same name
-// in ./privacy/, so that changes to two sections have only the day of the last
-// change in common.
-// Section 1's first line is the page's title; each of the others has its
-// heading as the page's heading and its code block as the text (a blank line
-// a new paragraph, a line that starts with · an item of a list, the lines of
-// one paragraph on lines of their own). What the copy says under the blocks:
-// the links of sections 6, 8, 13 and 15, the bold of sections 2 and 4, and the
-// ids of section 12, which the feedback page links to, and of section 16,
-// which the designers' studio links to (design/copy/studio.md), are in those
+// order of its README.md, in two layers (README, 兩層). Each section's words
+// are in a file of the same name in ./privacy/, so that changes to two
+// sections have only the day of the last change in common.
+// Section 1's first line is the page's title. Section 2, the main text, is
+// six questions, each a heading of the page and its paragraph, and a line
+// that links to sections 16 and 12. Under the
+// heading 詳細說明, each of sections 3 to 16 is a <details>, its heading the
+// <summary> and its code block the text (a blank line a new paragraph, a line
+// that starts with · an item of a list, the lines of one paragraph on lines of
+// their own): it opens without a script, and the copy buttons' script
+// (site/copy.js) opens the one the address names, as browsers do not open a
+// <details> that is itself the target. What the copy says under the blocks:
+// the links of sections 6, 8, 13 and 15, the bold of section 4, and the ids
+// of section 12, which the feedback page links to, and of section 16, which
+// the designers' studio links to (design/copy/studio.md), are in those
 // sections' files. Every page's foot links here (home.md, 頁尾), and so do the
 // apps' settings (design/copy/app.md).
 import { Fragment, type ReactNode } from "react";
 import type { Document } from "./layout.ts";
 import { TITLE, opening } from "./privacy/01-opening.ts";
-import { SUMMARY } from "./privacy/02-summary.ts";
+import { MAIN, READ_FIRST } from "./privacy/02-main.ts";
 import { ON_YOUR_DEVICE } from "./privacy/03-on-your-device.ts";
 import { SENT_AND_PUBLIC } from "./privacy/04-sent-and-public.ts";
 import { CONNECTION_LOG } from "./privacy/05-connection-log.ts";
@@ -35,9 +40,11 @@ import { fromReact } from "./react.ts";
 /** The day of the last change of any section: the line of design/copy/privacy/README.md, 最後修改. */
 const UPDATED = "最後修改：2026-12-15";
 
-/** Sections 2 to 16, in the page's order. */
+/** The heading over sections 3 to 16 (design/copy/privacy/README.md, 兩層). */
+const DETAILS = "詳細說明";
+
+/** Sections 3 to 16, in the page's order. */
 const SECTIONS: readonly Section[] = [
-  SUMMARY,
   ON_YOUR_DEVICE,
   SENT_AND_PUBLIC,
   CONNECTION_LOG,
@@ -82,10 +89,10 @@ function boldFirst(text: string, links: Readonly<Record<string, string>>): React
  * The paragraphs of a section: a paragraph whose lines all start with · is items of a list, and lists that follow one another
  * are one list; another paragraph's lines are lines of one paragraph.
  */
-function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Section, "heading" | "id" | "testLogParagraphs">): ReactNode {
+function Body({ paragraphs, links = {}, boldFrom }: Omit<Section, "heading" | "id" | "testLogParagraphs">): ReactNode {
   const out: ReactNode[] = [];
   let items: ReactNode[] = [];
-  let bold = boldPoints;
+  let bold = false;
   const endList = (): void => {
     if (items.length > 0) out.push(<ul key={out.length} className="dots">{items}</ul>);
     items = [];
@@ -111,7 +118,10 @@ function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Sec
   return out;
 }
 
-/** The statement, on a test log's site (`testLog`) or the production site: section 1 names the sites it also covers, and section 14 has a point of the test site's. */
+/**
+ * The statement, on a test log's site (`testLog`) or the production site: section 1 names the sites it also covers, and
+ * section 14 has a point of the test site's.
+ */
 export async function privacyPage(testLog: boolean): Promise<Document> {
   const content = await fromReact(
     <>
@@ -120,12 +130,23 @@ export async function privacyPage(testLog: boolean): Promise<Document> {
         <p className="small">{UPDATED}</p>
         <Body paragraphs={opening(testLog)} />
       </section>
-      {SECTIONS.map((s) =>
-        <section key={s.heading} className="part">
-          <h2 id={s.id}>{s.heading}</h2>
-          <Body {...s} paragraphs={testLog ? [...s.paragraphs, ...(s.testLogParagraphs ?? [])] : s.paragraphs} />
+      {MAIN.map((q) =>
+        <section key={q.question} className="part">
+          <h2>{q.question}</h2>
+          <p>{q.answer}</p>
         </section>)}
+      <section className="part read-first">
+        <p>{linked(READ_FIRST.text, READ_FIRST.links)}</p>
+      </section>
+      <section className="part folds">
+        <h2>{DETAILS}</h2>
+        {SECTIONS.map((s) =>
+          <details key={s.heading} className="detail" id={s.id}>
+            <summary>{s.heading}</summary>
+            <Body {...s} paragraphs={testLog ? [...s.paragraphs, ...(s.testLogParagraphs ?? [])] : s.paragraphs} />
+          </details>)}
+      </section>
     </>,
   );
-  return { title: TITLE, kind: "privacy", content };
+  return { title: TITLE, kind: "privacy", script: true, content };
 }
