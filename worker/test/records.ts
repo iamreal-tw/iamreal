@@ -150,7 +150,7 @@ export const tw = (date: string, time: string): Date => new Date(`${date}T${time
  */
 export async function publishCrl(worker: TestWorker, c: { issuer: IssuerName; number: number; thisUpdate: Date; serials?: readonly number[] }): Promise<string> {
   worker.moica.serve(c.issuer, makeCrl({ issuer: c.issuer, number: BigInt(c.number), thisUpdate: c.thisUpdate, serials: (c.serials ?? []).map(BigInt) }));
-  const logged = worker.logLines().length;
+  const logged = (await worker.logLinesSoFar()).length;
   // The round ends as failed when the other issuer key has no CRL at the fake MOICA; it has done everything else by then.
   const { outcome } = await worker.runSchedule();
   const index = new TextDecoder().decode((await worker.files("crl/index.jsonl"))[0]?.bytes ?? new Uint8Array());

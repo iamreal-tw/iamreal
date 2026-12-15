@@ -260,15 +260,15 @@ describe("a publication that cannot be finished", () => {
     const root = await publishG3(worker);
     const a = newCard();
     await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+    // The last log file cannot be written: nothing of the date is published.
+    // Set before the clock passes midnight: the challenge below sets the alarm a second ahead, and if it rings by itself, its publication meets the same fault (#1765).
+    await worker.proofLog.setBucketFault({ key: `proof-log/${proofLogFileName(0)}`, how: "put fails" });
     await worker.setClock(tw("2026-11-20", "23:59:00"));
     const next = await sub(worker, newCard(), root, "threads:alice");
     const failures = notPublished();
     const nothing = { date: null, count: 0, fingerprint: EMPTY_FINGERPRINT };
     time = tw("2026-11-21", "00:00:00").getTime();
     await worker.setClock(new Date(time));
-
-    // The last log file cannot be written: nothing of the date is published.
-    await worker.proofLog.setBucketFault({ key: `proof-log/${proofLogFileName(0)}`, how: "put fails" });
     await worker.proofLog.runAlarm();
     assert.deepEqual([...(await directory()).keys()], []);
     assert.equal(notPublished(), failures + 1, "one line says that the proof log was not published");
@@ -352,11 +352,15 @@ describe("a publication that cannot be finished", () => {
     await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     const failures = notPublished();
     const fault = { key: `proof-log/${proofLogFileName(0)}`, how: "put fails" } as const;
-    /** The object starts again, and its alarm rings at `ms`; the bucket's fault, which the object kept in memory, is set again first. */
+    /**
+     * The object starts again, and its alarm rings at `ms`; the bucket's fault, which the object kept in memory, is set
+     * again first, before the clock: the object sets its alarm a second ahead when it starts, and a ring by itself after
+     * the clock meets the same fault (#1765).
+     */
     const startedAgainAt = async (ms: number, bucketFault: typeof fault | null = fault): Promise<void> => {
       await worker.proofLog.restart();
-      await worker.setClock(new Date(ms));
       await worker.proofLog.setBucketFault(bucketFault);
+      await worker.setClock(new Date(ms));
       await worker.proofLog.runAlarm();
     };
 
@@ -474,14 +478,14 @@ describe("a publication that cannot be finished", () => {
     const root = await publishG3(worker);
     await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     const moment = await worker.proofLog.stored();
+    // Everything but the fingerprint file is written: that one cannot be written, and the object starts again.
+    // Set before the clock passes midnight: the challenge below sets the alarm a second ahead, and if it rings by itself, its publication meets the same fault (#1765).
+    await worker.proofLog.setBucketFault({ key: `proof-log/${FINGERPRINTS}`, how: "put fails" });
     await worker.setClock(tw("2026-11-20", "23:59:00"));
     const next = await sub(worker, newCard(), root, "threads:alice");
     const failures = notPublished();
     time = tw("2026-11-21", "00:00:00").getTime();
     await worker.setClock(new Date(time));
-
-    // Everything but the fingerprint file is written: that one cannot be written, and the object starts again.
-    await worker.proofLog.setBucketFault({ key: `proof-log/${FINGERPRINTS}`, how: "put fails" });
     await worker.proofLog.runAlarm();
     const before = await directory();
     assert.deepEqual([...before.keys()], [proofLogFileName(0), "card-state/2026-11-21.jsonl", hashListName(0)]);

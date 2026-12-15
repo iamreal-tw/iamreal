@@ -67,7 +67,6 @@ async function untilDirectoryIs(names: readonly string[]): Promise<Map<string, S
   }
 }
 
-/** How many times the object has said that it could not move a full file. */
 /** How many lines of the log say that a full file was not moved, by now: a line can reach the test after the answer of the alarm that wrote it (#1765). */
 const notMoved = async (): Promise<number> => (await worker.logLinesSoFar()).filter((line) => line.includes('"full_file_not_moved"')).length;
 
