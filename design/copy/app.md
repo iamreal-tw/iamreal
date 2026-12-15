@@ -376,7 +376,7 @@ Email（選填）
 - 「選擇截圖」打開系統的照片選擇器，可以一次選好幾張，最多選到滿三張；不是 PNG 或 JPEG 的照片（例如 HEIC）附不上，和網頁同一句
 - 選好的截圖照 `feedback.md`「選好的截圖」，和網頁相同（Android #635、iOS #636）：「截圖 {number}」「移除截圖 {number}」是螢幕閱讀器唸的名稱，不顯示在畫面上
 - 送出時一起帶上裝置的欄位 `client`（`ios`、`android`）、`app_version`、`app_build`、`os_version`、`model`。除了 `app_build`，值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」；使用統計不帶 build 號碼，#637；app 的計數沒有 `os`，回饋也不送）；build 號碼是 1 到 7 位數字，正式 app 和測試 app 的就是設定頁括號裡的那個（`docs/api/feedback.md`「A build number」）。沒有值、或值不合格式的那一欄不送（例如 Android 開發用 build 的版本 `dev` 不合版本號的格式）；開發用 build 的 build 號碼（2,000,000）照樣送，維護者看得出回饋來自開發用 build。和網頁一樣，表單上不列出來
-- `{privacy}` 是「隱私權說明」，是連結，用瀏覽器打開這個 build 連的網站的 `/privacy#feedback`。整句單獨一行，在「送出」上方
+- 「送出」上方仍是「回饋怎麼保存、誰看得到，見{privacy}。」一行，還沒有網頁那句保存 90 天和可展開的說明（#1797 只改了網頁）。`{privacy}` 是「隱私權說明」，是連結，用瀏覽器打開這個 build 連的網站的 `/privacy#feedback`。整句單獨一行，在「送出」上方
 - 截圖、字數、送出時按不下去的條件，和重新畫截圖的做法照 `feedback.md`「頁面」
 - 沒有「這一頁要開啟 JavaScript 才能送出」那一句
 - 鍵盤：內容的 Enter 是換行；Email 欄位的鍵盤右下角是系統的「完成」，按了收起鍵盤。往下滑動畫面時，鍵盤會跟著收起（像 iPhone 的「訊息」；iOS 16 起），點輸入框以外的地方也會收起；點到按鈕（包括「選擇截圖」）時，那個按鈕照常作用。鍵盤上方不另外加「完成」（專案擁有者 2026-11-29 實測後定的。和 `card-proof.md`「app：鍵盤」不同：那裡的欄位都是單行，按右下角的「完成」就收起；這裡內容的 Enter 用來換行，鍵盤上沒有收起的鍵）

@@ -20,7 +20,7 @@ import { recordWords } from "./record-words.ts";
 const STOPPED = "本網站已停止顯示這個帳號";
 const OWNER_STOPPED = "這個帳號設定不顯示在這張島民證明上。";
 const NO_ACCOUNT = "這張島民證明現在沒有任何帳號";
-const TERMS = <a href="/terms#display">使用條款第四段</a>;
+const TERMS = <a href="/terms#display">使用條款「帳號顯示設定」</a>;
 const stoppedWords = (stop: DisplayStop): string => stop === "account_owner" ? OWNER_STOPPED : STOPPED;
 
 function hiddenTitle(card: PageCard): string {

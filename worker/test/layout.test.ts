@@ -24,7 +24,7 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
   const seen: string[] = [];
   // src/pages/ and src/admin/ are the directories under src/: the files of each import each other and the files of src/
   // above them; the admin's import the pages' escaping too. src/pages/privacy/ is the words of the privacy statement's
-  // sections, which src/pages/privacy.tsx joins: a section imports the type of one, and nothing else. The admin's
+  // sections, which src/pages/privacy.tsx joins: a section imports the type of one and the mailbox (contact.ts), and nothing else. The admin's
   // frame (src/admin/frame.tsx), the pages that ask before a face's offering or ban changes (src/admin/face-actions.tsx),
   // 公文處置 (src/admin/display-stops-page.tsx) and 遮蔽帳號名稱 (src/admin/redactions-page.tsx) are the shared components' too, written on the server as the pages are. The feedback
   // workspace's elements (src/admin/feedback-workspace.tsx) are too, but drawn in the browser (admin-ui/feedback.tsx)
@@ -46,7 +46,7 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
                 ? /^\.\/(privacy\/)?[a-z0-9-]+\.ts$/
                 : /^\.\.?\/[a-z0-9-]+\.tsx?$/
               : dir === "src/pages/privacy"
-                ? /^\.\/section\.ts$/
+                ? /^\.\/(section|contact)\.ts$/
                 : dir === "src/admin"
                   ? /^(\.\.?|\.\.\/pages)\/[a-z0-9-]+\.ts$|^\.\/(frame|face-actions|display-stops-page|redactions-page)\.tsx$/
                   : /^\.\/[a-z0-9-]+\.ts$|^\.\.\/src\/[a-z0-9-]+\.ts$/;

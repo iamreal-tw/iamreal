@@ -3527,6 +3527,70 @@ body:is(.terms, .privacy) strong {
   color: var(--ink);
 }
 
+/* The folded parts (design/copy/privacy/README.md, 兩層; terms.md): each a line under it, its summary bold with the FAQ's
+   chevron at the right, as tall as a target; open, its text at the measure, then room before the line. The privacy
+   statement's are a list under 詳細說明; a part of the terms sits under its paragraph, a line above it too. */
+body:is(.terms, .privacy) .detail {
+  max-width: var(--measure);
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 16px;
+}
+
+body:is(.terms, .privacy) .part p + .detail,
+body:is(.terms, .privacy) .intro .detail {
+  border-top: 1px solid var(--line);
+}
+
+body:is(.terms, .privacy) .detail summary {
+  position: relative;
+  min-height: var(--min-target);
+  padding: 14px 40px 14px 0;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+body:is(.terms, .privacy) .detail summary::-webkit-details-marker {
+  display: none;
+}
+
+body:is(.terms, .privacy) .detail summary::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -8px;
+  border-right: 1.5px solid var(--ink);
+  border-bottom: 1.5px solid var(--ink);
+  transform: rotate(45deg);
+}
+
+body:is(.terms, .privacy) .detail[open] summary::after {
+  margin-top: -2px;
+  transform: rotate(-135deg);
+}
+
+body:is(.terms, .privacy) .detail[open] {
+  padding-bottom: 8px;
+}
+
+body:is(.terms, .privacy) .detail p,
+body:is(.terms, .privacy) .detail ul.dots {
+  margin: 0 0 14px;
+}
+
+body:is(.terms, .privacy) .detail ul.dots li {
+  margin: 0 0 10px;
+}
+
+body:is(.terms, .privacy) .intro .detail {
+  margin-bottom: 8px;
+}
+
 /* How to check a proof (/check) ------------------------------------------- */
 
 /* Laid out after design/copy/check.md: the title and its one line; the three things side by side, each its numbered
@@ -5710,6 +5774,24 @@ body.feedback .screenshots .remove {
 /* Its own line above 送出, set apart as the other parts of the form are (and after `form .small`, which it is too). */
 body.feedback form .privacy {
   margin-top: 28px;
+}
+
+/* Under it, folded, who else may keep a feedback (feedback.md): its summary a target, the browser's marker beside it. */
+body.feedback form .kept {
+  margin: 4px 0 0;
+}
+
+body.feedback form .kept summary {
+  display: list-item;
+  min-height: var(--min-target);
+  padding: 10px 0;
+  box-sizing: border-box;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+body.feedback form .kept p {
+  margin: 0 0 8px;
 }
 
 body.feedback .error {

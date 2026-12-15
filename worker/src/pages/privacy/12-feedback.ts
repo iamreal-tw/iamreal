@@ -2,7 +2,7 @@
 import type { Section } from "./section.ts";
 
 export const FEEDBACK: Section = {
-  heading: "回饋",
+  heading: "送回饋時，誰會看到我提供的資料？",
   id: "feedback",
   paragraphs: [
     "我們蒐集回饋文字、選填的截圖及電子郵件地址、收到回饋的時間，以及隨附的裝置與軟體資訊，用來排查問題、改進服務和回覆你。伺服器只用 IP 位址限制請求，不把 IP 位址與回饋一起保存。",

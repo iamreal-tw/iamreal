@@ -91,7 +91,7 @@ export const SCRIPT_PAGE_CSP = "default-src 'none'; script-src 'self'; connect-s
 /** Whether the page at a path loads the copy buttons' script when it is found. */
 export function withScript(path: string): boolean {
   const p = path.split("?")[0]!;
-  return p === "/faq" || p === "/verify" || p.startsWith("/hang/") || /^\/threads\/@[^/]+\/settings$/.test(p);
+  return p === "/faq" || p === "/verify" || p === "/privacy" || p === "/terms" || p.startsWith("/hang/") || /^\/threads\/@[^/]+\/settings$/.test(p);
 }
 
 /**

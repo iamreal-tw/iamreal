@@ -15,7 +15,7 @@ export const CSS_PATH = "/pages.css";
  */
 export const FAVICON_PATH = "/favicon.ico";
 
-/** Where the copy buttons' script is (site/copy.js, sent by Static Assets): loaded by /faq, /verify and /hang/<short ID> only. */
+/** Where the copy buttons' script is (site/copy.js, sent by Static Assets): loaded by /faq, /verify, /hang/<short ID>, /privacy and /terms only (the last two for their folded sections). */
 export const COPY_JS_PATH = "/copy.js";
 
 /**
