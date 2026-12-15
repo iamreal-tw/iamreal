@@ -123,29 +123,29 @@ function batchUpload(form) {
     }
   }
 
-  // Uploads can finish while the desk is showing the guidelines. Refresh
-  // the wall once its own address is current again.
-  function readingGuidelines() {
-    if (location.pathname !== "/guidelines") return false;
-    window.addEventListener("studio:desk-resume", updateWall, { once: true });
-    return true;
-  }
+  // While the guidelines are open, the browser address belongs to the
+  // reader. Refresh the wall at its own URL and keep its filter in history.
+  let wallUrl = new URL(location.href);
+  const hasOpenedGuidelines = () => !!document.querySelector(".desk-guidelines");
 
   async function updateWall() {
-    if (readingGuidelines()) return;
-    const address = new URL(location.href);
+    const address = new URL(wallUrl);
     const filter = address.searchParams.get("state");
-    if (filter && filter !== "all" && filter !== "draft") address.searchParams.set("state", "draft");
+    const switchToDrafts = filter && filter !== "all" && filter !== "draft" && !hasOpenedGuidelines();
+    if (switchToDrafts) address.searchParams.set("state", "draft");
     try {
       const response = await request(address, { redirect: "error" });
       if (!response.ok) throw new Error();
       const wall = new DOMParser().parseFromString(await response.text(), "text/html");
-      if (readingGuidelines()) return;
+      if (switchToDrafts && hasOpenedGuidelines()) return updateWall();
       const works = wall.querySelector("#wall-works");
       if (!works) throw new Error();
       document.querySelector("#wall-works").replaceWith(works);
       document.querySelector("#quota").textContent = wall.querySelector("#quota").textContent;
-      history.replaceState(null, "", address);
+      if (switchToDrafts) {
+        history.replaceState(null, "", address);
+        wallUrl = address;
+      }
     } catch {
       summary.textContent = [summary.textContent, copy.wallUnavailable].filter(Boolean).join(" ");
     }

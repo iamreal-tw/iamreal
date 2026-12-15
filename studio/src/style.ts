@@ -1102,6 +1102,15 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
     background: transparent;
     color: var(--ink);
   }
+  .desk:has(> .desk-guidelines:not([hidden])) > .drawer-toggle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .desk-guidelines .guideline-chapter [id] { scroll-margin-block-start: calc(var(--min-target) + 8px); }
   .desk-side .drawer-toggle { align-self: end; }
   .desk-content:has(.account-overview) > h1 { padding-top: 12px; }
   .desk .account-overview a { display: inline-flex; align-items: center; min-height: var(--min-target); }

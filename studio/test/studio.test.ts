@@ -162,6 +162,12 @@ test("sign-up shows a Threads message and blocks work until confirmation", async
   assert.match(html, /我申請成為島民證明設計師，代碼：[A-HJ-NP-Z2-9]{6}/);
   assert.doesNotMatch(html, /action="\/works"/);
   const cookie = tokenOf(session);
+  const guidelines = await get("/guidelines", { cookie });
+  assert.equal(guidelines.status, 200);
+  const reading = await guidelines.text();
+  assert.doesNotMatch(reading, /id="desk-nav"/);
+  assert.match(reading, /id="template-downloads"/);
+  assert.match(reading, /href="\/trial#guidelines"/);
   for (const path of ["/works", `/works/${"a".repeat(32)}`, `/works/${"a".repeat(32)}/submit`]) {
     const blocked = await post(path, {}, { cookie });
     assert.equal(blocked.status, 303);
@@ -382,12 +388,15 @@ test("quick start offers direct trial before the six optional template downloads
 
 test("a confirmed designer can open the guidelines in the desk directly", async () => {
   const cookie = await confirmedSignUp();
-  const response = await get("/guidelines", { cookie });
+  const host = "studio.iamreal.tw";
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host, site: "iamreal.tw", data: "data.iamreal.tw" } });
+  const response = await get("/guidelines", { cookie, host: `https://${host}` });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("X-Robots-Tag"), "noindex");
   const body = await response.text();
   assert.match(body, /<aside[^>]*id="desk-nav"/);
   assert.ok(tagWith(body, ['href="/guidelines"', 'aria-current="page"']));
+  assert.ok(tagWith(body, ['id="trial-entry"', 'tabindex="-1"']));
   assert.match(body, /id="text-contrast"/);
   assert.match(body, /href="\/trial#guidelines"/);
 });

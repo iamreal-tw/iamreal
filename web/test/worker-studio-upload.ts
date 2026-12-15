@@ -74,7 +74,7 @@ async function exercise(ctx: StudioBrowser) {
   await loads(page, () => page.click('form[action="/login"] button'));
   await page.type("#code", await mailedCode(studio, ALICE.email));
   await loads(page, () => page.click('form[action="/login/code"] button'));
-  await page.goto(ORIGIN + "/?state=draft");
+  await page.goto(ORIGIN + "/?state=returned");
   const files = await artwork(ctx);
   const uploads = () => browser.requests.filter(r => r.method === "POST" && new URL(r.url).pathname === "/works");
   const waitForRows = (phases: string[]) => page.waitFor(
@@ -165,16 +165,22 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await page.eval('getComputedStyle(document.querySelector(".guideline-outline")).fontSize'), "16px");
   await page.click('a[href="#contrast"]');
   await page.waitForFocus("#contrast", "the chapter link focuses the heading");
-  const readingScroll = await page.eval<number>("window.scrollY");
+  const readingScroll = await page.eval<number>("window.scrollBy(0, 240); window.scrollY");
+  await page.click(guidelines);
+  assert.equal(await page.eval("window.scrollY"), readingScroll, "the active navigation link leaves the reading position alone");
 
   await page.send("Fetch.failRequest", { requestId: first, errorReason: "ConnectionClosed" });
   await page.send("Fetch.disable");
   await waitForRows(["saved", "saved", "invalid", "invalid", "invalid", "ready"]);
   assert.equal(await page.eval("location.pathname"), "/guidelines", "the batch finishes while the guidelines stay open");
   await page.click(wall);
-  await page.waitFor('document.querySelectorAll("#wall-works .works > li").length === 2', "both new drafts appear after returning");
-  assert.equal(await page.eval("location.search"), "?state=draft");
+  await page.waitFor(`document.querySelector('a[href="/?state=draft#works"]')?.textContent.trim().endsWith("2")`, "the drafts filter counts both new works");
+  assert.equal(await page.eval("location.search"), "?state=returned");
+  assert.ok(await visible('a[href="/?state=returned#works"][aria-current="page"]'), "the filter stays on returned works");
   assert.equal(await page.eval("window.scrollY"), workScroll);
+  await page.eval("history.back()");
+  await page.waitFor('location.hash === "#contrast" && window.scrollY === ' + readingScroll, "Back restores the reading position below the chapter heading", 5000);
+  await page.click(wall);
   await page.click(guidelines);
   assert.equal(await page.eval("window.scrollY"), readingScroll);
   await page.eval("history.back()");
@@ -206,7 +212,11 @@ async function exercise(ctx: StudioBrowser) {
   assert.ok(await visible(".guideline-outline a[href='#technical']"));
   assert.ok(await visible('.guideline-downloads a[href$="face-template.svg"]'));
   assert.ok(await visible('a[href="/trial#guidelines"]'));
-  await page.click('button[popovertarget="desk-nav"][popovertargetaction="show"]');
+  const drawer = 'button[popovertarget="desk-nav"][popovertargetaction="show"]';
+  const belowFold = await page.eval<number>("window.scrollBy(0, 240); window.scrollY");
+  assert.ok(await page.eval(`document.querySelector(${JSON.stringify(drawer)}).getBoundingClientRect().bottom > 0`));
+  await page.click(drawer);
+  assert.equal(await page.eval("window.scrollY"), belowFold, "the drawer opens without scrolling to the top");
   await loads(page, () => page.click(wall));
   assert.equal(await page.eval("location.pathname"), "/");
   await width(1440);

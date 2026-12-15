@@ -5,6 +5,7 @@ export const DESK_SCRIPT = String.raw`
   const nav = document.querySelector("#desk-nav");
   const work = document.querySelector(".desk-content");
   const template = document.querySelector("#desk-guidelines");
+  const drawer = document.querySelector(".desk > .drawer-toggle");
   let reading = document.querySelector(".desk-guidelines");
   const savedPosition = "studio-guidelines-scroll";
   const workTitle = document.title;
@@ -46,16 +47,17 @@ export const DESK_SCRIPT = String.raw`
     else link.removeAttribute("aria-current");
   }
 
-  function moveToReading(hash) {
+  function focusReading(hash, restore) {
     const heading = reading.querySelector("h1");
     const target = hash ? reading.querySelector("#" + CSS.escape(hash.slice(1))) : null;
     const focus = target?.matches("li") ? target.querySelector("a") : target;
     (focus ?? heading).focus({ preventScroll: true });
+    if (!restore) return;
     if (target) target.scrollIntoView();
     else window.scrollTo(0, hash ? 0 : readScroll);
   }
 
-  function showReading(hash) {
+  function showReading(hash, restore = true) {
     workScroll = window.scrollY;
     if (!reading) {
       const fragment = template.content.cloneNode(true);
@@ -67,10 +69,10 @@ export const DESK_SCRIPT = String.raw`
     markCurrent(workLink, false);
     markCurrent(readingLink, true);
     document.title = reading.querySelector("h1").textContent + workTitle.slice(workTitle.indexOf("｜"));
-    moveToReading(hash);
+    focusReading(hash, restore);
   }
 
-  function showWork() {
+  function showWork(restore = true) {
     readScroll = window.scrollY;
     rememberReading();
     reading.hidden = true;
@@ -78,11 +80,9 @@ export const DESK_SCRIPT = String.raw`
     markCurrent(readingLink, false);
     markCurrent(workLink, true);
     document.title = workTitle;
-    const drawer = document.querySelector(".desk > .drawer-toggle");
     const focus = drawer.getClientRects().length ? drawer : trigger ?? workLink;
     focus.focus({ preventScroll: true });
-    window.scrollTo(0, workScroll);
-    window.dispatchEvent(new Event("studio:desk-resume"));
+    if (restore) window.scrollTo(0, workScroll);
   }
 
   document.querySelector(".desk").addEventListener("click", event => {
@@ -93,31 +93,40 @@ export const DESK_SCRIPT = String.raw`
     const url = new URL(link.href);
     if (url.origin !== location.origin) return;
 
-    if (url.pathname === "/guidelines" && !work.hidden) {
+    if (url.pathname === "/guidelines" && (!work.hidden || link === readingLink)) {
       event.preventDefault();
       if (nav.matches(":popover-open")) nav.hidePopover();
+      if (work.hidden) {
+        focusReading(location.hash, false);
+        return;
+      }
       workUrl = location.href;
       trigger = link;
+      history.replaceState({ deskScroll: window.scrollY }, "");
       history.pushState(null, "", url);
       showReading(url.hash);
-    } else if (work.hidden && nav.contains(link) && url.pathname === new URL(workUrl).pathname) {
+    } else if (work.hidden && nav.contains(link) && url.pathname === workLink.pathname) {
       event.preventDefault();
       if (nav.matches(":popover-open")) nav.hidePopover();
-      history.pushState(null, "", workUrl);
+      const address = new URL(workUrl);
+      history.replaceState({ deskScroll: window.scrollY }, "");
+      history.pushState(null, "", address.pathname === url.pathname ? address : url);
       showWork();
     }
   });
 
-  window.addEventListener("popstate", () => {
-    if (location.pathname === "/guidelines" && !work.hidden) {
-      const hash = location.hash;
-      showReading(hash);
-      // Native history can restore its saved scroll after popstate.
-      requestAnimationFrame(() => moveToReading(hash));
-    } else if (location.pathname !== "/guidelines" && work.hidden) {
-      showWork();
-      requestAnimationFrame(() => window.scrollTo(0, workScroll));
-    }
+  window.addEventListener("popstate", event => {
+    const toReading = location.pathname === "/guidelines";
+    if (toReading === work.hidden) return;
+    // Switching panes changes the page height, so restore the saved offset
+    // after the browser has handled the history entry's fragment.
+    const scroll = event.state?.deskScroll ?? (toReading ? readScroll : workScroll);
+    if (toReading) showReading(location.hash, false);
+    else showWork(false);
+    const address = location.href;
+    requestAnimationFrame(() => {
+      if (location.href === address) window.scrollTo(0, scroll);
+    });
   });
 })();
 `;
