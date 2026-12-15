@@ -1345,12 +1345,11 @@ internal class Model(
     /** The tap stopped, or what follows it, [doneCount] items of its list done: what it says, and the way on. */
     private fun readStopped(stop: Stop, doneCount: Int) {
         readBusy = false
-        if (stop.code == "redacted_current") {
-            val card = stop.values.getValue("card")
+        val redacted = stop.values["card"]?.takeIf { stop.code == "redacted_current" || stop.code == "unknown_redacted_platform" }
+        if (redacted != null) {
             val left = stop.values.getValue("left").toInt()
-            if (!hideKept(card.take(10), left)) return
-            showRedacted(card, left)
-            return
+            if (!hideKept(redacted.take(10), left)) return
+            if (stop.code == "redacted_current") return showRedacted(redacted, left)
         }
         if (pinRefused(stop)) return
         if (stop.code == "idle") return stopped(stop)

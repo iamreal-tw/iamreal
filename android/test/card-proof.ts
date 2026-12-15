@@ -138,6 +138,7 @@ import { anotherCardThenCancel } from "./sections/another-card-then-cancel.ts";
 import { anotherListTooLate } from "./sections/another-list-too-late.ts";
 import { atDailyLimit } from "./sections/at-daily-limit.ts";
 import { facesFromHome } from "./sections/faces-from-home.ts";
+import { facesOfferingAndBan } from "./sections/faces-offering-and-ban.ts";
 import { feedbackForms } from "./sections/feedback-forms.ts";
 import { firstProof } from "./sections/first-proof.ts";
 import { nextDayWithTheCardsAccount } from "./sections/first-with-the-cards-account.ts";
@@ -192,6 +193,7 @@ const RUN: Record<SectionName, () => Promise<void>> = {
   recoverRedacted,
   leftAnUpdate: () => leftAnUpdate(HANDLE.alice),
   updateTurnedAway,
+  facesOfferingAndBan: () => facesOfferingAndBan(island.shortId),
   facesFromHome: () => facesFromHome(island.shortId),
   atDailyLimit: () => atDailyLimit(HANDLE.alice),
   pullDown: () => pullDown(island.shortId),

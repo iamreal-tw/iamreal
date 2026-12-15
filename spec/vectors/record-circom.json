@@ -1123,6 +1123,13 @@
       "line": 1
     },
     {
+      "name": "a count above the largest seq, 2^53 - 1",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\":9007199254740992,\"fingerprint\":\"77fc82e6aaf6a1b7ab21073ed826b6c20f8b45d2ce9ad6c29fac22a503ec7c4d\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
       "name": "count with a leading zero",
       "records_of": "production",
       "content": "{\"date\":\"2028-02-29\",\"count\":03,\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",

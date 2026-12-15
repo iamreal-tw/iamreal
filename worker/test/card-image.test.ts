@@ -17,6 +17,7 @@ import { CARD_VIEW, ISLAND_FACE } from "../src/pages/proof-card.ts";
 import { WORKER_DIR } from "./build.ts";
 import { cardImageAltCopy, cardImageOverLine } from "./copy.ts";
 import { readPng } from "./png.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 const day = (s: string): number => parseDay(s)!;
 
@@ -128,7 +129,7 @@ test("the colours are design/tokens.json's", () => {
 test("the two examples in design/screens/ are the drawing's: run scripts/card-image-screens.ts after it changes", async () => {
   for (const [file, image] of Object.entries(CARD_IMAGE_SCREENS)) {
     const kept = readPng(new Uint8Array(readFileSync(screenPath(file))));
-    assert.ok(kept.rgb.equals(readPng(await cardImagePng(image)).rgb), `design/screens/${file}`);
+    assertSameBytes(readPng(await cardImagePng(image)).rgb, kept.rgb, `design/screens/${file}`);
   }
 });
 

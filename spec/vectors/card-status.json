@@ -1316,6 +1316,192 @@
       }
     },
     {
+      "name": "an account redacted on a platform the device does not know is a row of its own; Threads is shown as it is",
+      "platforms": [
+        {
+          "platform": "test-example",
+          "display_name": "Example (no real service)",
+          "username_format": "[a-z0-9-]{1,20}"
+        },
+        {
+          "platform": "threads",
+          "display_name": "Threads",
+          "username_format": "[a-z0-9._]{1,30}"
+        }
+      ],
+      "card_state": {
+        "last_card_proof": "2026-11-04",
+        "proofs_on_last_date": 1,
+        "daily_limit": 3,
+        "platforms": {
+          "threads": {
+            "current": "alice",
+            "last_declared": "alice",
+            "switch_count": 1
+          },
+          "test-example": {
+            "current": {
+              "commitment": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+            },
+            "last_declared": {
+              "commitment": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+            },
+            "switch_count": 0
+          }
+        },
+        "count": 137
+      },
+      "known_platforms": [
+        "threads"
+      ],
+      "today": "2026-11-16",
+      "result": {
+        "last_card_proof": "2026-11-04",
+        "days_since": 12,
+        "daily_limit": false,
+        "records_per_day": 3,
+        "known_platforms": [
+          "threads"
+        ],
+        "rows": [
+          {
+            "platform": "test-example",
+            "known": false,
+            "current": {
+              "commitment": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+            }
+          },
+          {
+            "platform": "threads",
+            "known": true,
+            "current": "alice",
+            "last_declared": "alice",
+            "switch_count": 1,
+            "switches_left": 4
+          }
+        ]
+      }
+    },
+    {
+      "name": "Threads and a platform the device does not know both redacted: what the state says of Threads is read",
+      "platforms": [
+        {
+          "platform": "test-example",
+          "display_name": "Example (no real service)",
+          "username_format": "[a-z0-9-]{1,20}"
+        },
+        {
+          "platform": "threads",
+          "display_name": "Threads",
+          "username_format": "[a-z0-9._]{1,30}"
+        }
+      ],
+      "card_state": {
+        "last_card_proof": "2026-11-04",
+        "proofs_on_last_date": 1,
+        "daily_limit": 3,
+        "platforms": {
+          "threads": {
+            "current": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "last_declared": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "switch_count": 1
+          },
+          "test-example": {
+            "current": {
+              "commitment": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+            },
+            "last_declared": {
+              "commitment": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+            },
+            "switch_count": 0
+          }
+        },
+        "count": 137
+      },
+      "known_platforms": [
+        "threads"
+      ],
+      "today": "2026-11-16",
+      "result": {
+        "last_card_proof": "2026-11-04",
+        "days_since": 12,
+        "daily_limit": false,
+        "records_per_day": 3,
+        "known_platforms": [
+          "threads"
+        ],
+        "rows": [
+          {
+            "platform": "test-example",
+            "known": false,
+            "current": {
+              "commitment": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+            }
+          },
+          {
+            "platform": "threads",
+            "known": true,
+            "current": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "last_declared": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "switch_count": 1,
+            "switches_left": 4
+          }
+        ]
+      }
+    },
+    {
+      "name": "a state that cannot be read: a commitment on a platform the device does not know in capitals, with Threads redacted",
+      "platforms": [
+        {
+          "platform": "test-example",
+          "display_name": "Example (no real service)",
+          "username_format": "[a-z0-9-]{1,20}"
+        },
+        {
+          "platform": "threads",
+          "display_name": "Threads",
+          "username_format": "[a-z0-9._]{1,30}"
+        }
+      ],
+      "card_state": {
+        "last_card_proof": "2026-11-04",
+        "proofs_on_last_date": 1,
+        "daily_limit": 3,
+        "platforms": {
+          "threads": {
+            "current": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "last_declared": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "switch_count": 1
+          },
+          "test-example": {
+            "current": {
+              "commitment": "CDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCD"
+            }
+          }
+        },
+        "count": 137
+      },
+      "known_platforms": [
+        "threads"
+      ],
+      "today": "2026-11-16",
+      "result": {
+        "unread": "card_state"
+      }
+    },
+    {
       "name": "a table that cannot be read",
       "platforms": {
         "threads": {

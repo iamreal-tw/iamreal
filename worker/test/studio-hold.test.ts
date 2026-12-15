@@ -9,6 +9,7 @@ import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { startWorker, type TestWorker } from "./harness.ts";
 import { START } from "./records.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 const origin = `https://${ADMIN.host}`;
@@ -220,7 +221,7 @@ test("a damaged private copy cannot publish even the original or displace a vali
   }
   for (const f of before) await worker.putFile(f.key, f.bytes, f.cacheControl, f.contentType);
   await worker.runSchedule();
-  assert.deepEqual((await worker.files(original))[0]?.bytes, png);
+  assertSameBytes((await worker.files(original))[0]?.bytes, png);
   assert.equal(await file(), down);
 });
 

@@ -51,7 +51,7 @@ import { workspaceHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE 
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, changeMarks, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
-import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
+import { SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BAN_REASON_MOST, isSubmission } from "../face-hold.ts";
 import { banPage, offeringPage } from "./face-actions.tsx";
 import { AUTHORIZATION_REQUIRED, type FaceForm, LISTING_COPY, RELIST_PROBLEMS, categoriesFor, chosenCount, facesPage, historyOf, listFacePage, listProblem, officialPreview, relistPage, unconfirmedFacePage } from "./faces-page.ts";
@@ -908,8 +908,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /admin/faces/{code}/relist": relistView,
   "POST /admin/faces/{code}/relist": relistFromForm,
   "GET /admin/face-settings": async (asked) => {
-    const [frame, now] = await Promise.all([frameOf(asked), facesOf(asked.env).forAdmin()]);
-    return new Response(await arrangePage(frame, now), {
+    return new Response(await arrangePage(await frameOf(asked)), {
       headers: { ...workspaceHeaders(asked.url.origin, "face-settings"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
     });
   },
@@ -917,16 +916,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /admin/face-settings/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, arrangementAssets.css),
   "GET /admin/face-settings/data": async ({ url, env }) => url.search ? json(400, {}) : json(200, await facesOf(env).arrangement()),
   "POST /admin/face-settings/data": saveArrangement,
-  "POST /admin/face-settings/category/submissions": (asked) =>
-    setFaces(
-      asked,
-      (form) => {
-        const open = form.get("open");
-        if (form.getAll("code").length !== 1 || form.getAll("open").length !== 1 || (open !== "yes" && open !== "no")) return null;
-        return facesOf(asked.env).setSubmissions(typed(form, "code"), open === "yes");
-      },
-      atCategory,
-    ),
+  "POST /admin/face-settings/category/submissions": async (asked) => {
+    const form = await formOf(asked.request);
+    const open = form?.get("open");
+    if (form === null || form.getAll("code").length !== 1 || form.getAll("open").length !== 1 || (open !== "yes" && open !== "no")) return json(400, { result: "form" });
+    const done = await facesOf(asked.env).setSubmissions(typed(form, "code"), open === "yes");
+    // A category that is not there and one that may not be a topic (#1497) are refused alike.
+    return done === "done" ? json(200, { result: "done", topic: open === "yes" }) : json(400, { result: done });
+  },
   "POST /admin/face-settings/faces/add": (asked) =>
     setFaces(
       asked,
@@ -949,26 +946,23 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       (form) => placeOf(categoryOf(form)),
     ),
   "POST /admin/face-settings/series": async (asked) => {
-    const { request, env } = asked;
-    const form = await formOf(request);
-    if (form === null) return notForm(asked, ARRANGE);
-    const code = (form.get("code") ?? "").trim();
-    const name = (form.get("name") ?? "").trim();
+    const form = await formOf(asked.request);
+    if (form === null || form.getAll("code").length !== 1 || form.getAll("name").length !== 1) return json(400, { result: "form" });
+    const code = typed(form, "code");
+    const name = typed(form, "name");
     // The admin makes and names the series, all of them the official faces' (#1697).
-    const made = code === "" ? await facesOf(env).makeSeries(OFFICIAL, name) : await facesOf(env).nameSeries(code, name);
-    if (made.made) return seeOther(`${ARRANGE}#series`);
-    return problem(asked, made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, SERIES_PROBLEMS[made.why], ARRANGE);
+    const made = code === "" ? await facesOf(asked.env).makeSeries(OFFICIAL, name) : await facesOf(asked.env).nameSeries(code, name);
+    if (made.made) return json(200, { result: "done", series: made.series });
+    return json(made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, { result: made.why });
   },
-  "POST /admin/face-settings/default": (asked) =>
-    setFaces(
-      asked,
-      (form) => {
-        // The face the Worker draws is chosen as any other: nothing chosen is no choice.
-        const face = form.get("face");
-        return face === null ? null : facesOf(asked.env).setDefault(face === "" ? null : face);
-      },
-      () => "default",
-    ),
+  "POST /admin/face-settings/default": async (asked) => {
+    const form = await formOf(asked.request);
+    if (form === null || form.getAll("face").length !== 1) return json(400, { result: "form" });
+    // The face the Worker draws is chosen as any other: nothing chosen is no choice.
+    const face = typed(form, "face") || null;
+    const done = await facesOf(asked.env).setDefault(face);
+    return done === "done" ? json(200, { result: "done", defaultFace: face }) : json(400, { result: done });
+  },
 };
 
 /** What a part of a route's path in braces may be: a feedback's name (NAME), a screenshot's number, a face's code. */

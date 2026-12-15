@@ -554,6 +554,8 @@ export class ProofLog extends DeployedProofLog {
   /** How long the object waits before it hashes a record, in milliseconds, and how many records it has hashed. */
   #hashDelayMs = 0;
   #hashes = 0;
+  /** How many log files a rollover may read to fix the redaction prefix, or null for as many as the deployed object. */
+  #shardReads: number | null = null;
   /** How the object's writes or reads of one object of the data bucket go wrong, if the test chose so. */
   #bucketFault: BucketFault = null;
   #writeWaits = false;
@@ -681,6 +683,15 @@ export class ProofLog extends DeployedProofLog {
   /** From now on the object waits this long before it hashes a record. */
   testSetHashDelay(ms: number): void {
     this.#hashDelayMs = ms;
+  }
+
+  /** From now on a rollover reads at most this many log files to fix the redaction prefix, or, with null, as many as the deployed object. Kept in memory. */
+  testSetShardReads(reads: number | null): void {
+    this.#shardReads = reads;
+  }
+
+  protected override shardReadsPerRollover(): number {
+    return this.#shardReads ?? super.shardReadsPerRollover();
   }
 
   /** How many times the object has hashed a record since it started. */
@@ -1124,6 +1135,9 @@ export default {
    *   object waits that long before it hashes a record it is asked to
    *   write, and other requests run meanwhile; `GET` answers `{hashes}`,
    *   how many times it has hashed one.
+   * - `PUT /__test/proof-log/shard-reads` with a number, or `null`: from now
+   *   on a rollover reads at most that many log files to fix the redaction
+   *   prefix, or as many as the deployed object.
    * - `PUT /__test/proof-log/bucket-fault` with a BucketFault: from now on the
    *   object's writes or reads of one object of the data bucket go wrong
    *   in one way, or, with null, none does. `GET` answers `{waits}`: whether
@@ -1512,6 +1526,13 @@ export default {
       const ms = Number(await request.text());
       if (!Number.isSafeInteger(ms) || ms < 0) return new Response(null, { status: 400 });
       await testProofLogOf(env).testSetHashDelay(ms);
+      return done();
+    }
+    if (route === "PUT /__test/proof-log/shard-reads") {
+      const body = await request.text();
+      const reads = body === "null" ? null : Number(body);
+      if (reads !== null && (!Number.isSafeInteger(reads) || reads < 0)) return new Response(null, { status: 400 });
+      await testProofLogOf(env).testSetShardReads(reads);
       return done();
     }
     if (route === "GET /__test/proof-log/hash-delay") return json({ hashes: await testProofLogOf(env).testHashes() });

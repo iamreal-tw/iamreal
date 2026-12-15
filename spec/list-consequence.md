@@ -70,6 +70,10 @@ The chosen action starts a fresh signing session. The device reads the state
 again, preserves other platforms, and shows the consequence before submission.
 A redacted current declaration on an unknown platform always stops the session:
 the device cannot carry the account forward and asks the holder to update.
+The rest of the answer is still read in full, so the device can act on what
+it says of the platforms it knows (on Threads redacted too, hide what it
+keeps of the account). No list is declared from such an answer: its
+consequence is that of an answer that cannot be read.
 A redacted historical declaration does not trigger this screen.
 
 The answer **cannot be read** unless all of the following hold:
@@ -91,9 +95,12 @@ The answer **cannot be read** unless all of the following hold:
   is null.
 - **Every other entry of `platforms`** (a platform the device does not
   know) is an object with `current`. When `current` is null, the entry is
-  passed over. Otherwise the entry's key is a platform ID, `current` is 1 or
-  more printable ASCII characters without `"` and `\`, and
-  `last_card_proof` is not null; the account is **kept**.
+  passed over. Otherwise the entry's key is a platform ID and
+  `last_card_proof` is not null, and either `current` is the one-key object
+  `{"commitment":"C"}` with 64 lowercase hex digits (the account is
+  **redacted on a platform the device does not know**) or `current` is 1 or
+  more printable ASCII characters without `"` and `\` (the account is
+  **kept**).
 
 Fields the device does not know are ignored, in the answer and in an entry
 it reads.
@@ -160,7 +167,7 @@ today's date; every client shows the same for the same answers and date.
 | `daily_limit` | True when the card's records of today are `daily_limit` or more: the server writes no list of the card today. The records of today are `proofs_on_last_date` when `last_card_proof` is today, and 0 otherwise |
 | `records_per_day` | The answer's `daily_limit`: the most records of one card the server writes with one date. It is the server's and can differ from one server to another; the screen says it when `daily_limit` is true |
 | `known_platforms` | The platforms the device knows, in ascending order, offered or not |
-| `rows` | One row for every platform offered and one for every kept account, in ascending order of platform |
+| `rows` | One row for every platform offered, one for every kept account and one for every account redacted on a platform the device does not know, in ascending order of platform |
 
 A row of a platform offered has `platform`, `known` true, and of the
 platform's entry `current`, `last_declared` and `switch_count`; then
@@ -170,6 +177,11 @@ allow).
 A row of a kept account has `platform`, `known` false and `current`, the
 account as the server sent it. The screen shows it and does not offer to
 change it.
+
+A row of an account redacted on a platform the device does not know has
+`platform`, `known` false and `current`, the object `{"commitment":"C"}` as
+the server sent it. No screen of the accounts follows: the device stops
+(see "Reading the card's state").
 
 ## Test vectors
 

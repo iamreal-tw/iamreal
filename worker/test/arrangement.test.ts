@@ -11,6 +11,8 @@ function sample(): Arrangement {
       { code: "c", name: "C", description: "", topic: true, faces: [] },
       { code: "", name: "", description: "", topic: false, faces: ["fox"] },
     ],
+    defaultFace: null,
+    series: [],
   };
 }
 

@@ -42,7 +42,9 @@ extension CardProofTests {
         values["malformed_response"] = "`X`"
         let receipt = try XCTUnwrap(keptStore.proof)
         let today = CardProofFlow.dateInTaiwan(now)
-        for (platform, used, dailyLimit) in [("threads", 0, false), ("threads", 5, false), ("elsewhere", 0, false), ("threads", 0, true)] {
+        // Redacted: Threads, a platform the app does not know, both, and both in an answer that cannot be read.
+        for (platform, used, dailyLimit) in [("threads", 0, false), ("threads", 5, false), ("elsewhere", 0, false), ("both", 0, false),
+                                             ("unreadable", 0, false), ("threads", 0, true)] {
             keptStore.proof = receipt
             let updating = makeModel(keeping: true, expectNoProof: true)
             while let work = updating.work { await work.value }
@@ -53,7 +55,11 @@ extension CardProofTests {
                 var state = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
                 var slots = try XCTUnwrap(state["platforms"] as? [String: Any])
                 let hidden = ["commitment": String(repeating: "ab", count: 32)]
-                slots[platform] = ["current": hidden, "last_declared": hidden, "switch_count": used] as [String: Any]
+                for redacted in platform == "both" || platform == "unreadable" ? ["threads", "elsewhere"] : [platform] {
+                    slots[redacted] = ["current": hidden, "last_declared": hidden, "switch_count": used] as [String: Any]
+                }
+                // A commitment is lowercase.
+                if platform == "unreadable" { slots["elsewhere"] = ["current": ["commitment": String(repeating: "AB", count: 32)]] }
                 state["platforms"] = slots
                 if dailyLimit {
                     state["last_card_proof"] = today
@@ -62,8 +68,18 @@ extension CardProofTests {
                 return try JSONSerialization.data(withJSONObject: state)
             }
             try await signs(updating)
-            let key = platform == "threads" ? (used == 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted") : "accounts.redacted_unknown"
-            XCTAssertTrue(updating.screen.texts.contains(Copy.bundled()(key)))
+            let said = switch platform {
+            case "threads": Copy.bundled()(used == 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted")
+            case "unreadable": Copy.bundled()("stops.server_unreadable", ["code": "malformed_response"])
+            default: Copy.bundled()("accounts.redacted_unknown")
+            }
+            XCTAssertTrue(updating.screen.texts.contains(said), platform)
+            // The receipt is hidden by the Threads the core read; kept as it is when Threads is not redacted, or nothing was read.
+            let kept = try XCTUnwrap(keptStore.proof)
+            let hides = platform == "threads" || platform == "both"
+            XCTAssertEqual(kept.account, hides ? "" : receipt.account, platform)
+            XCTAssertEqual(kept.redacted, hides ? true : receipt.redacted, platform)
+            if hides { XCTAssertNil(kept.cardImage, platform) } else { XCTAssertEqual(kept.cardImage, receipt.cardImage, platform) }
             XCTAssertEqual(card.signatures, signatures + 2)
             XCTAssertEqual(asked.asked["card-state"], 1)
             XCTAssertFalse(updating.holdsSignatures)

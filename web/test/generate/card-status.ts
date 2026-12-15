@@ -47,6 +47,7 @@ const row = (platform: string, current: Slot["current"], lastDeclared: Slot["las
 const kept = (platform: string, current: string): StatusRow => ({ platform, known: false, current });
 
 const hidden = { commitment: "ab".repeat(32) };
+const unknown = { commitment: "cd".repeat(32) };
 const CASES: Case[] = [
   {
     name: "known current declaration stopped being public after two switches",
@@ -237,6 +238,41 @@ const CASES: Case[] = [
     platforms: TEST,
     card_state: state({ threads: EMPTY }, null),
     result: { last_card_proof: null, days_since: null, daily_limit: false, records_per_day: 3, known_platforms: ["test-example", "threads"], rows: [row("threads", null, null, 0, 5)] },
+  },
+  {
+    name: "an account redacted on a platform the device does not know is a row of its own; Threads is shown as it is",
+    platforms: TEST,
+    known_platforms: ["threads"],
+    card_state: state({ threads: slot("alice", "alice", 1), "test-example": slot(unknown, unknown, 0) }, "2026-11-04"),
+    result: {
+      last_card_proof: "2026-11-04",
+      days_since: 12,
+      daily_limit: false,
+      records_per_day: 3,
+      known_platforms: ["threads"],
+      rows: [{ platform: "test-example", known: false, current: unknown }, row("threads", "alice", "alice", 1, 4)],
+    },
+  },
+  {
+    name: "Threads and a platform the device does not know both redacted: what the state says of Threads is read",
+    platforms: TEST,
+    known_platforms: ["threads"],
+    card_state: state({ threads: slot(hidden, hidden, 1), "test-example": slot(unknown, unknown, 0) }, "2026-11-04"),
+    result: {
+      last_card_proof: "2026-11-04",
+      days_since: 12,
+      daily_limit: false,
+      records_per_day: 3,
+      known_platforms: ["threads"],
+      rows: [{ platform: "test-example", known: false, current: unknown }, row("threads", hidden, hidden, 1, 4)],
+    },
+  },
+  {
+    name: "a state that cannot be read: a commitment on a platform the device does not know in capitals, with Threads redacted",
+    platforms: TEST,
+    known_platforms: ["threads"],
+    card_state: state({ threads: slot(hidden, hidden, 1), "test-example": { current: { commitment: "CD".repeat(32) } } }, "2026-11-04"),
+    result: { unread: "card_state" },
   },
   {
     name: "a table that cannot be read",
