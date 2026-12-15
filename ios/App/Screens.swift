@@ -95,6 +95,19 @@ struct Screens {
         }
     }
 
+    // The early-access code ------------------------------------------------------------------------
+
+    /// The early-access code, the first screen of a card proof while the server asks for one (#1759;
+    /// design/copy/card-proof/early-access.md). `refused`: the server did not take the last code sent, or the one typed
+    /// cannot be sent.
+    func earlyAccess(code: String, refused: Bool) -> Screen {
+        var blocks: [Block] = [.title(copy("early_access.title")), .text(copy("early_access.lead"))]
+        if refused { blocks.append(.message(copy("early_access.refused"))) }
+        blocks.append(.codeField(label: copy("early_access.label"), text: code))
+        let next = Button(label: copy("early_access.next"), action: .enterCode, enabled: !EarlyAccess.tidy(code).isEmpty)
+        return Screen(step: .earlyAccess, blocks: blocks, buttons: [next], cancel: cancel)
+    }
+
     // Another card than the one of the island proof kept --------------------------------------
 
     /// 換了新的自然人憑證, from the settings.

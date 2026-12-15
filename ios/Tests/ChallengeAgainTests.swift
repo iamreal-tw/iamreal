@@ -22,9 +22,12 @@ final class ChallengeAgainTests: XCTestCase {
         private let lock = NSLock()
         private var served = 0
         private var lines: [String] = []
+        private var wholeHeads: [String] = []
 
         /// The first line of each request that came, in order.
         var requests: [String] { lock.withLock { lines } }
+        /// The head of each request that came, its header lines lowercased, in order.
+        var heads: [String] { lock.withLock { wholeHeads } }
 
         init(_ answers: [String?]) throws {
             listener = try NWListener(using: .tcp, on: .any)
@@ -41,6 +44,7 @@ final class ChallengeAgainTests: XCTestCase {
                     let answer: String? = self.lock.withLock {
                         defer { self.served += 1 }
                         self.lines.append(String(first))
+                        self.wholeHeads.append(head.lowercased())
                         return self.served < self.answers.count ? self.answers[self.served] : nil
                     }
                     guard let answer else { return connection.cancel() }
@@ -202,5 +206,23 @@ final class ChallengeAgainTests: XCTestCase {
         let stateOf = try await states.start()
         await assertNetwork("the card's state") { _ = try await HTTPBackend(site: stateOf, publicFiles: stateOf).cardState(body) }
         XCTAssertEqual(states.requests, ["POST /api/v1/card-state HTTP/1.1"])
+    }
+
+    /// The early-access code goes in its header with the request for a challenge and with the submission, and only while
+    /// there is one (#1759): not with the card's state.
+    func testTheEarlyAccessCodeGoesWithTheChallengeAndTheSubmissionOnly() async throws {
+        let code = EarlyAccess()
+        code.use("alice-early")
+        let server = try Server([Self.ok, nil, nil, Self.ok])
+        let site = try await server.start()
+        let backend = HTTPBackend(site: site, publicFiles: site, earlyAccess: code)
+        _ = try await backend.challenge()
+        await assertNetwork("a submission") { _ = try await backend.submit(Data("{}".utf8)) }
+        await assertNetwork("the card's state") { _ = try await backend.cardState(Data("{}".utf8)) }
+        code.forget()
+        _ = try await backend.challenge()
+        XCTAssertEqual(server.requests, [post, "POST /api/v1/records HTTP/1.1", "POST /api/v1/card-state HTTP/1.1", post])
+        XCTAssertEqual(server.heads.map { $0.contains("\r\nearly-access-code: alice-early") }, [true, true, false, false])
+        XCTAssertEqual(server.heads.map { $0.contains("early-access-code") }, [true, true, false, false])
     }
 }
