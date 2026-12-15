@@ -342,7 +342,8 @@ h2 {
   align-items: center;
   min-height: var(--min-target);
   padding: 0 14px;
-  border: 1.5px solid var(--ink);
+  /* The second button's frame (design/ui, secondary). */
+  border: 1px solid var(--mute);
   border-radius: var(--radius);
   color: var(--ink);
   font-size: var(--size-kicker);
@@ -5921,18 +5922,8 @@ body.feedback .done {
   border-style: var(--tw-border-style);
   border-width: 0px;
 }
-.border-2 {
-  border-style: var(--tw-border-style);
-  border-width: 2px;
-}
-.border-foreground {
-  border-color: var(--ink);
-}
 .border-input {
   border-color: var(--mute);
-}
-.border-line {
-  border-color: var(--line);
 }
 .bg-background {
   background-color: var(--bg);

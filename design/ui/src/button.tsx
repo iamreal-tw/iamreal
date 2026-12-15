@@ -17,10 +17,10 @@ export const buttonVariants = cva(
       variant: {
         /** The main button: raspberry red, white words (pages.css, .button). */
         default: "border-0 bg-primary text-primary-foreground font-bold no-underline hover:bg-primary-hover hover:text-primary-foreground",
-        /** A second button: a frame of ink on white. While it waits (aria-disabled), a grey frame and grey words. */
-        secondary: "border-2 border-foreground bg-background text-foreground font-bold no-underline hover:bg-accent hover:text-foreground aria-disabled:border-line aria-disabled:bg-background aria-disabled:text-muted-foreground aria-disabled:cursor-default",
-        /** A quiet button of a tool: a thin grey frame on white, ink words (the admin's 關閉, 再試一次). */
-        outline: "border border-line bg-background text-foreground font-normal no-underline hover:bg-accent hover:text-foreground",
+        /** A second button: white, ink words in bold, a 1px frame of the text boxes' grey (--color-input), not heavier than a box beside it. While it waits (aria-disabled), a lighter frame and grey words. */
+        secondary: "border border-input bg-background text-foreground font-bold no-underline hover:bg-accent hover:text-foreground aria-disabled:border-line aria-disabled:bg-background aria-disabled:text-muted-foreground aria-disabled:cursor-default",
+        /** A quiet button of a tool: the second button's frame (--color-input), ink words not in bold (the admin's 關閉, 再試一次). */
+        outline: "border border-input bg-background text-foreground font-normal no-underline hover:bg-accent hover:text-foreground",
         /** A quiet word under the buttons, underlined (the card proof page's 取消 and the like, web/src/ui/app.tsx); with the size text. */
         link: "border-0 bg-transparent text-muted-foreground font-normal underline underline-offset-3 hover:text-muted-foreground",
       },

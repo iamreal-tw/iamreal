@@ -341,8 +341,8 @@ button:where(:not([data-slot])) {
   cursor: pointer;
 }
 button:where(:not([data-slot])):hover { background: var(--you-hover); border-color: var(--you-hover); }
-.delete button { background: var(--bg); border-color: var(--ink); color: var(--ink); }
-.delete button:hover { background: var(--soft); border-color: var(--ink); }
+.delete button { background: var(--bg); border-color: var(--mute); color: var(--ink); }
+.delete button:hover { background: var(--soft); border-color: var(--mute); }
 /* A link to a page with a form, drawn as a button that saves nothing. */
 .press {
   display: inline-flex;
@@ -351,7 +351,7 @@ button:where(:not([data-slot])):hover { background: var(--you-hover); border-col
   min-height: var(--tool-control);
   min-width: 6em;
   padding: 0 14px;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--mute);
   border-radius: var(--radius);
   color: var(--ink);
   font-weight: var(--weight-heading);

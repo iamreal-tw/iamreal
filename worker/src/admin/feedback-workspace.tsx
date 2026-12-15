@@ -248,7 +248,7 @@ function Case({ data, names, ui, act, onDraft }: { data: CaseData; names: Worksp
           <Label htmlFor="confirm-delete" className="font-normal">刪除這一份回饋和它的處理狀態。刪了就救不回來。</Label>
         </Field>
         {/* In ink, apart from the others: deleting is not what there is to do (style.ts). Pressed only once the box is ticked. */}
-        <p><Button type="submit" variant="outline" size="sm" className={`border-foreground font-bold ${WIDE}`} disabled={ui.busy || !ui.confirmed}>提早刪除</Button></p>
+        <p><Button type="submit" variant="outline" size="sm" className={`font-bold ${WIDE}`} disabled={ui.busy || !ui.confirmed}>提早刪除</Button></p>
         <div id="feedback-delete-status" aria-live="polite"><Saying said={ui.deleteStatus} busy={ui.busy} /></div>
       </form>
     </details>
