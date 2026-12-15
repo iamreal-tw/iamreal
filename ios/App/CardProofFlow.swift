@@ -554,9 +554,26 @@ final class CardProofFlow {
         let (askedAt, backend) = (deps.clock(), deps.backend)
         let day = Self.dateInTaiwan(askedAt)
         asking = Task {
-            guard let challenge = try? await backend.challenge() else { return nil }
-            return Held(challenge: challenge, askedAt: askedAt, day: day)
+            do {
+                return Held(challenge: try await backend.challenge(), askedAt: askedAt, day: day)
+            } catch let failure as BackendFailure where failure.code == EarlyAccess.refusal {
+                self.codeRefused = failure
+                return nil
+            } catch {
+                return nil
+            }
         }
+    }
+
+    /// The server refused the early-access code the challenge connect() asked for was asked with.
+    private var codeRefused: BackendFailure?
+
+    /// Waits for the challenge connect() asked for: while the server asks for an early-access code,
+    /// the start waits for it, so that a code refused is said before anything touches the card (EarlyAccess).
+    /// Throws the server's refusal.
+    func checkCode() async throws {
+        await takeAsked()
+        if let codeRefused { throw Stop.server(codeRefused) }
     }
 
     /// The challenge connect() asked for, once its answer is there.
