@@ -1069,7 +1069,7 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   .desk-side:not(:popover-open) { display: none; }
   .desk-side:popover-open { --side-width: 310px; padding-top: 12px; }
   .desk:has(> .desk-side:popover-open) > :not(.desk-side) { interactivity: inert; }
-  .desk-side::backdrop { background: rgb(0 0 0 / 30%); }
+  .desk-side::backdrop { background: var(--ink); opacity: 0.3; }
   .desk button.drawer-toggle {
     display: grid;
     place-items: center;
