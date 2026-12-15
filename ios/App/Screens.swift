@@ -95,11 +95,11 @@ struct Screens {
         }
     }
 
-    // Another card than the one of the island proof kept --------------------------------------
+    // The early-access code ------------------------------------------------------------------------
 
-    /// 換了新的自然人憑證, from the settings.
     /// The early-access code, the first screen of a card proof while the server asks for one (#1759;
-    /// design/copy/card-proof/early-access.md): `refused`, the code the card proof before was asked with was not taken.
+    /// design/copy/card-proof/early-access.md). `refused`: the server did not take the last code sent, or the one typed
+    /// cannot be sent.
     func earlyAccess(code: String, refused: Bool) -> Screen {
         var blocks: [Block] = [.title(copy("early_access.title")), .text(copy("early_access.lead"))]
         if refused { blocks.append(.message(copy("early_access.refused"))) }
@@ -108,6 +108,9 @@ struct Screens {
         return Screen(step: .earlyAccess, blocks: blocks, buttons: [next], cancel: cancel)
     }
 
+    // Another card than the one of the island proof kept --------------------------------------
+
+    /// 換了新的自然人憑證, from the settings.
     func newCard() -> Screen {
         let platform = ["platform": Platform.threads.name]
         return Screen(step: .newCard, blocks: [

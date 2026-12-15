@@ -55,7 +55,7 @@ final class EarlyAccessTests: XCTestCase {
 
     private func setUp(held: String? = nil) -> (CardProofModel, CodeBackend, EarlyAccess) {
         let earlyAccess = EarlyAccess()
-        if let held { earlyAccess.typed(held) }
+        if let held { earlyAccess.use(held) }
         let backend = CodeBackend(earlyAccess)
         let model = CardProofModel(CardProofModel.Dependencies(
             flow: CardProofFlow.Dependencies(
@@ -133,14 +133,14 @@ final class EarlyAccessTests: XCTestCase {
 
     func testAHeldCodeNoLongerTakenIsForgottenAndAskedFor() async {
         let (model, backend, code) = setUp(held: "alice-early")
-        backend.codes = ["bob-early"]
+        backend.codes = ["alice-later"]
         await start(model)
         XCTAssertEqual(model.screen.step, .earlyAccess)
         XCTAssertTrue(model.screen.blocks.contains(.message(refused)))
         XCTAssertNil(code.code)
-        await enter(model, "bob-early")
+        await enter(model, "alice-later")
         XCTAssertEqual(model.screen.step, .card)
-        XCTAssertEqual(code.code, "bob-early")
+        XCTAssertEqual(code.code, "alice-later")
     }
 
     func testTurnedOffAHeldCodeIsForgottenAndNotSent() async {
@@ -177,10 +177,11 @@ final class EarlyAccessTests: XCTestCase {
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(model.pinText, "")
         // The code typed again, the card proof starts again for what it was for.
-        backend.codes = ["bob-early"]
-        await enter(model, "bob-early")
+        backend.codes = ["alice-later"]
+        await enter(model, "alice-later")
         XCTAssertEqual(model.screen.step, .pin)
     }
+
     func testTheCodeIsTidiedAndOnlyVisibleASCIIIsSent() async {
         XCTAssertEqual(EarlyAccess.tidy("　ａｌｉｃｅ－ｅａｒｌｙ "), "alice-early", "full width made half width, then trimmed")
         XCTAssertEqual(EarlyAccess.tidy("Alice-Early"), "Alice-Early", "capitals as they are")
@@ -212,7 +213,12 @@ final class EarlyAccessTests: XCTestCase {
         XCTAssertEqual(model.screen.step, .earlyAccess)
         XCTAssertFalse(model.screen.blocks.contains(.message(refused)))
         XCTAssertFalse(model.holdsPIN)
+        // The config kept said no code; the one asked for again says one is: the code typed is sent.
+        await enter(model, "alice-early")
+        XCTAssertEqual(model.screen.step, .pin)
+        XCTAssertEqual(backend.asked.last, "alice-early")
     }
+
     /// Against the Worker of web/test/app-backend.ts: the header HTTPBackend sends is the one the Worker reads, and the
     /// config says when it asks for a code. Skipped without that Worker.
     func testTheWorkerTakesTheCodeInTheHeader() async throws {
@@ -224,7 +230,7 @@ final class EarlyAccessTests: XCTestCase {
         let on = try await backend.config()
         XCTAssertTrue(EarlyAccess.asked(on))
         for typed in [nil, "Alice-Early"] {
-            if let typed { code.typed(typed) }
+            if let typed { code.use(typed) }
             do {
                 _ = try await backend.challenge()
                 XCTFail("a challenge with \(typed ?? "no code")")
@@ -233,7 +239,7 @@ final class EarlyAccessTests: XCTestCase {
                 XCTAssertEqual(failure.status, 403)
             }
         }
-        code.typed("alice-early")
+        code.use("alice-early")
         _ = try await backend.challenge()
         try await worker.setEarlyAccess([])
         let off = try await backend.config()

@@ -207,11 +207,12 @@ final class ChallengeAgainTests: XCTestCase {
         await assertNetwork("the card's state") { _ = try await HTTPBackend(site: stateOf, publicFiles: stateOf).cardState(body) }
         XCTAssertEqual(states.requests, ["POST /api/v1/card-state HTTP/1.1"])
     }
+
     /// The early-access code goes in its header with the request for a challenge and with the submission, and only while
     /// there is one (#1759): not with the card's state.
     func testTheEarlyAccessCodeGoesWithTheChallengeAndTheSubmissionOnly() async throws {
         let code = EarlyAccess()
-        code.typed("alice-early")
+        code.use("alice-early")
         let server = try Server([Self.ok, nil, nil, Self.ok])
         let site = try await server.start()
         let backend = HTTPBackend(site: site, publicFiles: site, earlyAccess: code)

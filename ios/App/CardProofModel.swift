@@ -394,6 +394,8 @@ final class CardProofModel: ObservableObject {
     private var codeRefused = false
     /// What the card proof waiting for the code is for.
     private var codeFor: Intent?
+    /// How many times 取消 of the code's screen was pressed: a start under way with the code typed before goes no further.
+    private var codeCancels = 0
 
     /// What the cardholder typed in the field of the early-access code.
     func typeCode(_ text: String) {
@@ -727,6 +729,7 @@ final class CardProofModel: ObservableObject {
 
     /// The rest of the start, once its `config` was asked for: also after the early-access code was typed.
     private func connectAndBegin() async {
+        let cancels = codeCancels
         let flow: CardProofFlow
         do {
             flow = try await connect()
@@ -734,7 +737,7 @@ final class CardProofModel: ObservableObject {
             return askCode(refused: false)
         } catch {
             // 取消 of the code's screen meanwhile: nothing more to say.
-            guard starting != nil else { return }
+            guard cancels == codeCancels else { return }
             if let stop = error as? CardProofFlow.Stop {
                 if stop.tooMany {
                     startTurnedAway = true
@@ -752,11 +755,11 @@ final class CardProofModel: ObservableObject {
                 try await flow.checkCode()
             } catch {
                 flow.cancel()
-                guard starting != nil else { return }
+                guard cancels == codeCancels else { return }
                 return codeRefusedOnTheWay()
             }
         }
-        guard starting != nil else { return flow.cancel() }
+        guard cancels == codeCancels else { return flow.cancel() }
         reset()
         take(flow)
         flow.recoveringCard = recoveringCard
@@ -831,6 +834,9 @@ final class CardProofModel: ObservableObject {
         let sent = deps.earlyAccess.code != nil
         deps.earlyAccess.forget()
         askCode(refused: sent)
+        // The config kept may say no code is asked for (the server began to ask meanwhile): asked again, or the code typed
+        // next would be dropped by it.
+        askConfigAgain()
     }
 
     /// The button of the code's screen: the card proof starts again with the code typed, without asking for `config` with
@@ -844,7 +850,7 @@ final class CardProofModel: ObservableObject {
             screen = screens.earlyAccess(code: codeText, refused: true)
             return
         }
-        deps.earlyAccess.typed(code)
+        deps.earlyAccess.use(code)
         starting = intent
         run { await self.connectAndBegin() }
     }
@@ -1290,6 +1296,8 @@ final class CardProofModel: ObservableObject {
         } catch {
             // 取消 was pressed meanwhile.
             guard number == workNumber else { return }
+            // The server began to ask for an early-access code: its screen first.
+            if error is NeedsCode { return askCode(refused: false) }
             // This version can no longer do a card proof: in the place of the home screen.
             guard let stop = error as? CardProofFlow.Stop else { return goHome() }
             switch from {
@@ -2338,7 +2346,10 @@ final class CardProofModel: ObservableObject {
     /// 完成: the home screen, once the card it puts down is here. After 放到 Threads 個人檔案 the button says that it waits.
     private func finish() {
         // 取消 of the early-access code's screen: the start that may be under way with the code typed goes no further.
-        if screen.step == .earlyAccess { starting = nil }
+        if screen.step == .earlyAccess {
+            starting = nil
+            codeCancels += 1
+        }
         // 取消 while something waits for the server: what it comes to changes the screen no more. Not a start, which goes on over the home
         // screen while 放到 Threads 個人檔案 is shown from there.
         if finished == nil, starting == nil { dropWork() }

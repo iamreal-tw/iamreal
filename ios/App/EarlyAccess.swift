@@ -35,10 +35,10 @@ final class EarlyAccess: @unchecked Sendable {
         !code.isEmpty && code.utf8.allSatisfy { (0x21...0x7E).contains($0) }
     }
 
-    /// The code the cardholder typed, sent from now on: none if it cannot be sent.
-    func typed(_ text: String) {
-        let code = Self.tidy(text)
-        lock.withLock { current = Self.sendable(code) ? code : nil }
+    /// The code the cardholder typed, tidied and `sendable`: sent from now on.
+    func use(_ code: String) {
+        precondition(Self.sendable(code))
+        lock.withLock { current = code }
     }
 
     /// Refused by the server, or no longer asked for.
