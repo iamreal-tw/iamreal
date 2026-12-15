@@ -1108,7 +1108,7 @@ final class ScreensTests: XCTestCase {
         let (start, again) = ([Button(label: "回到開頭", action: .restart)], [Button(label: "重新輸入 PIN 碼", action: .pinAgain)])
         XCTAssertEqual(stopped(.card(.channel)).buttons, start)
         XCTAssertEqual(stopped(.server(BackendFailure(code: "paused", requestID: nil))).buttons, start)
-        XCTAssertEqual(stopped(.unknownRedactedPlatform).buttons, start)
+        XCTAssertEqual(stopped(.unknownRedactedPlatform(card: nil, switchesLeft: nil)).buttons, start)
         XCTAssertEqual(stopped(.card(.locked)).buttons, again)
         XCTAssertEqual(stopped(.challengeNotToday).buttons, again)
     }
@@ -1116,7 +1116,7 @@ final class ScreensTests: XCTestCase {
     /// A redacted account on a platform the app does not know stays so until a newer app: from the PIN again would stop at the same,
     /// so the tap that stopped there has only 回到開頭 (#1736).
     func testARedactedAccountOnAPlatformTheAppDoesNotKnowOnlyGoesBackToTheStart() {
-        let screen = screens.read(.over(.unknownRedactedPlatform, reached: nil))
+        let screen = screens.read(.over(.unknownRedactedPlatform(card: nil, switchesLeft: nil), reached: nil))
         document.check(screen)
         XCTAssertTrue(screen.texts.contains(copy("accounts.redacted_unknown")))
         XCTAssertEqual(screen.buttons, [Button(label: "回到開頭", action: .restart)])
