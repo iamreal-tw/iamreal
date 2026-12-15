@@ -18,6 +18,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { LINES_PER_FILE, proofLogFileName } from "iamreal-protocol/record.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw, wantError } from "./records.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 let worker: TestWorker;
 const maintainer = await signingKey("rebuild");
@@ -221,6 +222,27 @@ describe("a proof log with full files in the data bucket", () => {
     assert.deepEqual(await rebuildToItsEnd(), { steps: 2, status: "swapped", reason: null, records: LINES_PER_FILE + 2 });
     assert.deepEqual(await computed(some), before);
   });
+
+  test("records the object still keeps because the file could not be moved: a step takes one file's worth of them, not the whole backlog", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    // Every move of the first file fails, so the object keeps every record: 900 lines of G3 proofs are about 136 MB, over a Worker's 128 MB.
+    await worker.proofLog.setBucketFault({ key: `proof-log/${proofLogFileName(0)}`, how: "put fails" });
+    const backlog = 9 * LINES_PER_FILE;
+    const cards = await fillTo(root, backlog);
+    await worker.proofLog.runAlarm();
+    assert.deepEqual(await worker.proofLog.kept(), { count: backlog, first: 1, last: backlog });
+    const some = [cards[0]!, cards[LINES_PER_FILE]!, cards.at(-1)!];
+    const before = await computed(some);
+    await worker.proofLog.setBucketFault(null);
+
+    assert.equal(await begin("backlog"), true);
+    await worker.proofLog.runAlarm();
+    assert.deepEqual(await worker.proofLog.rebuildStatus(), { token: "backlog", status: "running", records: LINES_PER_FILE, reason: null });
+    assert.deepEqual(await rebuildToItsEnd(), { steps: 8, status: "swapped", reason: null, records: backlog });
+    assert.deepEqual(await computed(some), before);
+    assert.deepEqual(await stagedTables(), []);
+  });
 });
 
 describe("an object that has nothing", () => {
@@ -297,7 +319,7 @@ describe("an object that has nothing", () => {
     await worker.faces.setCategory("animals", "動物", 1, []);
     const face = await worker.faces.listForStudio({
       id: "1".padStart(32, "0"), code: null, name: "黑熊", threads: "alice", designer: "ds-7k2q9fm4",
-      ink: "light", shade: true, series: null, categories: ["animals"], picture: await darkPicture(),
+      ink: "light", shade: true, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: await darkPicture(),
     });
     assert.ok(face.came === "listed");
     const uses = async () => (await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: face.code })).json();
@@ -650,6 +672,40 @@ test("a rebuild from the bucket reports unmatched dated keys and preserves their
   await midnight("2026-11-22");
   assert.deepEqual(await worker.files("summary/2026-11-01.jsonl"), [], "later publications resume the usual seven-date retention");
   assert.equal(new TextDecoder().decode((await worker.files(keys[0]!))[0]!.bytes), "unverified snapshot\n");
+});
+
+test("a dated file whose date has its fingerprint line by the time the list is shown is not listed: the swap and the date change in one round", async () => {
+  const origin = "https://" + ADMIN.host;
+  const listed = async () => {
+    const shown = await worker.fetch(origin + "/admin/redactions", { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(maintainer, maintainerClaims(tw("2026-11-22", "00:00:00"))) } });
+    const page = await shown.text();
+    assert.equal(shown.status, 200, page);
+    return { api: ((await (await worker.fetch("/api/v1/rebuild")).json()) as { unmatched_files?: unknown }).unmatched_files, page };
+  };
+  const stale = ["proof-log/card-state/2026-11-20.jsonl", "summary/2026-11-20.jsonl"];
+  const dayOfSwap = ["proof-log/card-state/2026-11-22.jsonl", "summary/2026-11-22.jsonl"];
+  const cases = [
+    { name: "a date without its line stays listed", planted: [...stale, ...dayOfSwap], stillListed: stale },
+    { name: "every date has its line, no list", planted: dayOfSwap, stillListed: [] },
+  ];
+  for (const [i, { name, planted, stillListed }] of cases.entries()) {
+    await freshProofLog(worker);
+    await worker.proofLog.holdAlarm(true);
+    await fillTo(await publishG3(worker), 1);
+    await midnight("2026-11-21");
+    for (const key of planted) await worker.putFile(key, "unverified snapshot\n");
+    await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: `test-unmatched-${i}` });
+    await worker.setClock(tw("2026-11-22", "00:00:10"));
+    await begin(`unmatched-then-published-${i}`);
+    assert.equal((await rebuildToItsEnd()).status, "swapped", name);
+    const fingerprints = new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes);
+    assert.ok(fingerprints.includes('"date":"2026-11-22"'), `${name}: the date changed in the round that swapped`);
+    const { api, page } = await listed();
+    assert.deepEqual(api, stillListed.length ? stillListed.map(key => ({ key, date: "2026-11-20" })) : undefined, name);
+    assert.deepEqual(page.match(/(?<=<code>)[^<]*\.jsonl(?=<\/code>)/g) ?? [], stillListed, name);
+    // Showing the list leaves the files as they are.
+    for (const key of stale.filter(key => planted.includes(key))) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "unverified snapshot\n", key);
+  }
 });
 
 test("a rebuild keeps the pending action of the second full shard until the swap", async () => {

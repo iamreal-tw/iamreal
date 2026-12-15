@@ -53,6 +53,13 @@ export interface BlockContrast {
   readonly contrast: number;
 }
 
+/** Both fixed accounts must have a reading for every block before taking minima. */
+export function completeCheck(results: readonly BlockContrast[] | undefined): results is readonly BlockContrast[] {
+  return Array.isArray(results) && results.length === CHECK_ACCOUNTS.length * WORD_BLOCKS.length &&
+    CHECK_ACCOUNTS.every(account => WORD_BLOCKS.every(block =>
+      results.some(c => c?.account === account && c.block === block && Number.isFinite(c.contrast) && c.contrast >= 1)));
+}
+
 /** The relative luminance of an sRGB colour (WCAG). */
 function luminance(r: number, g: number, b: number): number {
   const linear = (v: number): number => (v <= 0.04045 * 255 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
@@ -107,10 +114,14 @@ export const contrastsOf = (face: PictureFace, picture: Pixels): BlockContrast[]
  * The least contrast of each block of the card's words on `face`, whose
  * picture is `picture`: one entry a block, in the order of WORD_BLOCKS.
  */
-export const faceContrast = (face: PictureFace, picture: Pixels): BlockContrast[] => leastOf(contrastsOf(face, picture));
+export function faceContrast(face: PictureFace, picture: Pixels): BlockContrast[] {
+  const readings = contrastsOf(face, picture);
+  if (!completeCheck(readings)) throw new Error("incomplete contrast measurement");
+  return leastOf(readings);
+}
 
 /** The blocks of `contrasts` that do not come to CONTRAST_LEAST. */
-export const tooFaint = (contrasts: readonly BlockContrast[]): BlockContrast[] => contrasts.filter((c) => c.contrast < CONTRAST_LEAST);
+export const tooFaint = (contrasts: readonly BlockContrast[]): BlockContrast[] => contrasts.filter((c) => !Number.isFinite(c.contrast) || c.contrast < CONTRAST_LEAST);
 
 /** A measured contrast as a page writes it: two places, cut and not rounded, so that 2.996 is not written as the 3.00 it does not come to. */
 export const contrastShown = (contrast: number): string => (Math.floor(contrast * 100) / 100).toFixed(2);

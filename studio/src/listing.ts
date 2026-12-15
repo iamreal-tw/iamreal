@@ -13,10 +13,13 @@
 //   page says what did not pass;
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
-import type { AskedByStudio, StudioListing, StudioRefusal } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, Publication, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import { faceKey, isFaceCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
+import { hex, publicationTerms } from "./terms.ts";
 import { sendMail } from "./mail.ts";
 import type { StudioSetting } from "./setting.ts";
+import type { ReviewRefusal } from "./work.ts";
 
 /**
  * What came of it. `not_mailed`: listed, but the mail did not go.
@@ -24,7 +27,37 @@ import type { StudioSetting } from "./setting.ts";
  * more, and is not listed. `not_kept`: listed, but the studio has the
  * work no more, since its account was disabled while the back end was asked.
  */
-export type Came = { readonly came: "listed" | "already" | "not_mailed" | "not_answered" | "threads_missing" | "gone" | "not_kept" } | { readonly came: "refused"; readonly why: StudioRefusal };
+export type Came = { readonly came: "listed" | "already" | "not_mailed" | "not_answered" | "threads_missing" | "gone" | "not_kept" } | { readonly came: "refused"; readonly why: ReviewRefusal };
+
+export const isListingTime = (value: unknown): value is string =>
+  typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().replace(".000Z", "Z") === value;
+
+/** A missing method, old answer or incomplete receipt never authorizes a change. */
+function checkedStatus(query: ListingQuery, answer: ListingStatus): ListingStatus {
+  const unknown = { result: "unknown" } as const;
+  if (answer.result === "not_written") return query.at === null ? answer : unknown;
+  if (answer.result !== "written") return ["partial", "processing", "unavailable", "unknown"].includes(answer.result) ? answer : unknown;
+  const { first, version, current } = answer;
+  if (!Number.isSafeInteger(version) || version < 1 || !isFaceCode(first.code) ||
+      (query.code !== null && first.code !== query.code) || first.picture !== faceKey(query.sha256) ||
+      (query.at !== null && first.at !== query.at) ||
+      !isListingTime(first.at) || !isListingTime(current.at)) return unknown;
+  if (current.state === "listed") return answer;
+  if (current.state === "banned") return current.reason === null || typeof current.reason === "string" ? answer : unknown;
+  if (current.state !== "unlisted" || !["maintainer", "unknown"].includes(current.by) ||
+      !["requested", "curation", "technical", "review", "unknown"].includes(current.reason)) return unknown;
+  return answer;
+}
+
+export async function listingStatus(env: Env, id: string, viewer: { token: string; time: number } | "review"): Promise<ListingStatus> {
+  try {
+    const query = await accountsOf(env).listingQuery(id, viewer);
+    if (!query) return { result: "unknown" };
+    return checkedStatus(query, await (env.BACK_END as unknown as AskedByStudio).listingStatus(query));
+  } catch {
+    return { result: "unavailable" };
+  }
+}
 
 /** Asks the back end to list the approved work of this ID. */
 export async function listWork(env: Env, setting: StudioSetting, id: string): Promise<Came> {
@@ -44,10 +77,79 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
     console.error(JSON.stringify({ event: "work_not_listed", error: "not_written" }));
     return { came: "not_answered" };
   }
-  if (answer.came === "refused") return (await accounts.notListed(id, approved.revision)) ? { came: "refused", why: answer.why } : otherwise();
-  const { code, series, picture, at } = answer;
-  const kept = await accounts.wasListed(id, { code, series, picture }, Date.parse(at));
+  if (answer.came === "refused") {
+    const why = answer.why === "contrast" && !answer.contrasts?.length ? "measurement" : answer.why;
+    return (await accounts.notListed(id, approved.revision)) ? { came: "refused", why } : otherwise();
+  }
+  const { code, picture, at } = answer;
+  const kept = await accounts.wasListed(id, { code, picture }, Date.parse(at));
   if (kept === null) return { came: "not_kept" };
   if (kept === "listed") return { came: "already" };
   return { came: (await sendMail(env, setting, kept.email, { kind: "listed", code, picture })) ? "listed" : "not_mailed" };
+}
+
+/** `refused_picture`: another face has the picture (#1688), as the refusal said when it came; a refusal found on a later check says only `refused`. */
+export type PublicationResult = "listed" | "not_mailed" | "pending" | "refused" | "refused_picture";
+
+/** A reload may only finish a reserved operation. Fence an absent one before unlocking the draft. */
+export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "settle"): Promise<PublicationResult> {
+  const { id, designer, operation, revision } = work;
+  const query = { id, designer, operation, revision };
+  const accounts = accountsOf(env);
+  const backend = env.BACK_END as unknown as AskedByStudio;
+  const digest = await crypto.subtle.digest("SHA-256", work.picture as Uint8Array<ArrayBuffer>);
+  const sha256 = hex(digest);
+  let unlisted: boolean | undefined;
+  let answer: StudioListing;
+  try {
+    if (action === "publish") {
+      answer = await backend.publish(work);
+    } else {
+      const status = await backend.publicationStatus(query);
+      if (status.result === "refused") {
+        await accounts.refusePublication(query);
+        return "refused";
+      }
+      if (status.result === "reserved" || status.result === "not_written") {
+        const edition = await publicationTerms(env);
+        if (!edition) return "pending";
+        if (status.result === "not_written") {
+          answer = await backend.publish({ ...query, cancel: true });
+          if (answer.came !== "refused") return "pending";
+        } else {
+          if (edition.hash !== work.terms) return "pending";
+          answer = await backend.publish(work);
+        }
+      } else {
+        const checked = checkedStatus({ id, designer, code: null, at: null, sha256 }, status);
+        if (checked.result !== "written") return "pending";
+        unlisted = checked.current.state === "unlisted";
+        answer = { came: "listed", ...checked.first };
+      }
+    }
+    if (answer?.came === "refused") {
+      // A delayed refusal must not release a work with a reserved code or a public line.
+      if ((await backend.publicationStatus(query)).result !== "refused") return "pending";
+      await accounts.refusePublication(query);
+      return answer.why === "picture_taken" ? "refused_picture" : "refused";
+    }
+  } catch {
+    return "pending";
+  }
+  if (answer?.came !== "listed" || !isFaceCode(answer.code) || !isListingTime(answer.at) ||
+      answer.picture !== faceKey(sha256)) return "pending";
+  const { code, picture, at } = answer;
+  // A successful publish returns the first receipt, even after removal.
+  // Only a status read can tell us what to say in the notification.
+  if (unlisted === undefined) {
+    const receipt = { id, designer, code, at, sha256 };
+    try {
+      const status = checkedStatus(receipt, await backend.listingStatus(receipt));
+      if (status.result !== "written") return "pending";
+      unlisted = status.current.state === "unlisted";
+    } catch {
+      return "pending";
+    }
+  }
+  return accounts.completePublication(setting, query, { code, picture, at, unlisted });
 }

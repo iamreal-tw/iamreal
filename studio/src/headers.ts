@@ -36,6 +36,11 @@ export const PICTURE_FORM_HEADERS: Readonly<Record<string, string>> = {
   ...STUDIO_HEADERS,
   "Content-Security-Policy": `${COPY_HEADERS["Content-Security-Policy"]!.replace("img-src 'self'", "img-src 'self' blob:")}`,
 };
+// Trial pictures are local blobs. No form or connection can send them.
+export const TRIAL_HEADERS: Readonly<Record<string, string>> = {
+  ...STUDIO_HEADERS,
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'none'; worker-src 'none'",
+};
 export const EDITOR_HEADERS: Readonly<Record<string, string>> = {
   ...PICTURE_FORM_HEADERS,
   "Content-Security-Policy": `${PICTURE_FORM_HEADERS["Content-Security-Policy"]}; connect-src 'self'`,
@@ -60,4 +65,15 @@ export function sessionTokenOf(request: Request): string | null {
     }
   }
   return null;
+}
+
+/** Only the two interactive review lists can run this script and refresh their own forms. */
+export function reviewListHeaders(origin: string, list: "/admin/designers" | "/admin/registrations") {
+  const base = origin + list;
+  const actions = list === "/admin/designers" ? `${base}/disable` : `${base}/confirm ${base}/reject`;
+  return {
+    ...STUDIO_HEADERS,
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": `${STUDIO_HEADERS["Content-Security-Policy"]}; script-src ${origin}/admin/review.js; connect-src ${base} ${actions}`,
+  };
 }

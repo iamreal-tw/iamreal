@@ -130,6 +130,7 @@ describe("record-circom.json, the fingerprint file", () => {
     const date = parseDay("2026-11-16")!;
     assert.throws(() => fingerprintLine({ date, count: -1, fingerprint: EMPTY_FINGERPRINT }));
     assert.throws(() => fingerprintLine({ date, count: 1.5, fingerprint: EMPTY_FINGERPRINT }));
+    assert.throws(() => fingerprintLine({ date, count: 2 ** 53, fingerprint: EMPTY_FINGERPRINT }));
     assert.throws(() => fingerprintLine({ date, count: 1, fingerprint: EMPTY_FINGERPRINT.toUpperCase().replace("0", "A") }));
   });
 });

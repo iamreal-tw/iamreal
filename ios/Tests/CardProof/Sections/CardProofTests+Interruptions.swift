@@ -548,7 +548,7 @@ extension CardProofTests {
     func testThePINAfterTheAccountsIsNotAStepBefore() async throws {
         try await onTheLastDay()
         let model = makeModel()
-        // 停用 of a card that has no account: the accounts are the second of five, and the step of the tap for another list is that one too.
+        // 停用島民證明 for a card that has no account: the accounts are the second of five, and the step of the tap for another list is that one too.
         try await tapCard(model, for: .withdraw)
         XCTAssertEqual(model.screen.step, .accounts)
         XCTAssertEqual(model.screen.place, Route.Place(step: 2, of: 5))

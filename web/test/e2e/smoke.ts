@@ -35,7 +35,7 @@ const browser = await Browser.launch({ dir: out });
 const page = await browser.newPage();
 await page.send("Page.enable");
 await page.goto(url);
-await page.waitFor(`document.querySelector('[data-step="before"]')`, "the first screen");
+await page.waitFor(`document.querySelector('[data-step="before"]') !== null`, "the first screen");
 const doc = browser.responses.find((r) => r.url === url);
 check(
   doc?.headers["content-security-policy"] === (production ? CONTENT_SECURITY_POLICY : TEST_SITE_CONTENT_SECURITY_POLICY),

@@ -21,6 +21,8 @@ export const VARS = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jso
   REVIEW: { team_domain: string; aud: string; notify_to: string };
 };
 
+export { publicationText } from "../test-build/publication-text.ts";
+
 /** The studio's origin in the test environment. */
 export const ORIGIN = `https://${VARS.STUDIO.host}`;
 
@@ -53,8 +55,11 @@ export interface Stored {
   readonly sends: Record<string, unknown>[];
   readonly disabled: Record<string, unknown>[];
   readonly kept: Record<string, unknown>[];
+  readonly draft_uploads: Record<string, unknown>[];
+  readonly threads_confirmations: Record<string, unknown>[];
+  readonly unresolved_threads: Record<string, unknown>[];
+  readonly publications: Record<string, unknown>[];
   readonly works: Record<string, unknown>[];
-  readonly series: Record<string, unknown>[];
   /** Each part's `bytes` as base64. */
   readonly pictures: Record<string, unknown>[];
 }
@@ -63,6 +68,7 @@ export interface Stored {
 export type RateBinding = "RATE_STUDIO" | "RATE_STUDIO_CODES";
 
 export interface StartOptions {
+  readonly publicationTerms?: string;
   /** Other limits than wrangler.jsonc has for the per-IP classes, by binding: the copy of the configuration this Worker runs from gets these numbers. The file in the repository is not changed. */
   readonly rateLimits?: Readonly<Partial<Record<RateBinding, number>>>;
 }
@@ -95,6 +101,7 @@ export interface TestStudio {
   stored(): Promise<Stored>;
   /** Makes the accounts what an object made before designer numbers kept, then numbers them as that object does when it starts (src/accounts.ts, `numberAccounts`). */
   beforeThreadsChangesRequiredConfirmation(email: string, threads: string): Promise<void>;
+  beforeContactNotice(email: string, choices: boolean[]): Promise<void>;
   beforeThreadsConfirmation(): Promise<void>;
   beforeDesigners(): Promise<void>;
   asLegacyAccount(email: string, pending: boolean): Promise<void>;
@@ -102,6 +109,9 @@ export interface TestStudio {
   beforeSubmissions(): Promise<void>;
   /** Adds works of nobody's until the accounts' object keeps `n` in all. */
   fillWorks(n: number): Promise<void>;
+  incompleteMeasurements(id: string, contrasts: unknown): Promise<void>;
+  /** Makes a work in review one the designer submitted under earlier terms than the studio's (src/terms.ts). */
+  earlierTerms(id: string): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
   empty(): Promise<void>;
   logLines(): string[];
@@ -167,7 +177,7 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
 export async function startWithBackEnd(options: StartOptions = {}): Promise<{ readonly studio: TestStudio; readonly backEnd: TestWorker }> {
   const { worker, remove } = built(options, false);
   try {
-    const backEnd = await startWorker({ alongside: [worker] });
+    const backEnd = await startWorker({ alongside: [worker], publicationTerms: options.publicationTerms });
     const studio = toolOf(null, backEnd.alongside(STUDIO_WORKER), () => backEnd.logLines(), async () => {
       await backEnd.close();
       remove();
@@ -228,6 +238,9 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     async beforeThreadsChangesRequiredConfirmation(email, threads) {
       await door("before-threads-changes-required-confirmation", { method: "POST", body: JSON.stringify({ email, threads }) }, 204);
     },
+    async beforeContactNotice(email, choices) {
+      await door("before-contact-notice", { method: "POST", body: JSON.stringify({ email, choices }) }, 204);
+    },
     async beforeThreadsConfirmation() {
       await door("before-threads-confirmation", { method: "POST" }, 204);
     },
@@ -236,6 +249,12 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     },
     async beforeSubmissions() {
       await door("before-submissions", { method: "POST" }, 204);
+    },
+    async incompleteMeasurements(id, contrasts) {
+      await door("incomplete-measurements", { method: "POST", body: JSON.stringify({ id, contrasts }) }, 204);
+    },
+    async earlierTerms(id) {
+      await door("earlier-terms", { method: "POST", body: id }, 204);
     },
     async fillWorks(n) {
       await door("fill-works", { method: "POST", body: String(n) }, 204);

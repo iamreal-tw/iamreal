@@ -98,13 +98,49 @@
 //              before it left (the card's records, the day), and begins
 //              with the half and the day it is in when they change
 
+import { fork } from "node:child_process";
+import { once } from "node:events";
 import type { Browser } from "./cdp.ts";
-import { HALF, check } from "./tools/run.ts";
+import { HALF, check, checkpoint } from "./tools/run.ts";
+
+// CDP has its own deadlines. A stalled local Worker, synchronous fixture
+// build or shutdown can also stop the run, even blocking Node's event loop.
+// Give each phase of half 2 a hard deadline in a separate process.
+if (HALF === "2" && !process.send) {
+  const group = process.platform !== "win32";
+  const child = fork(new URL(import.meta.url), [HALF], { detached: group });
+  let phase = "starting the test runner";
+  const stop = () => {
+    if (!group || !child.pid) return child.kill("SIGKILL");
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  };
+  const timer = setTimeout(() => {
+    console.error(`test:ui:2 timed out after 300 s in ${phase} (pid ${child.pid})`);
+    stop();
+  }, 300_000);
+  child.on("message", message => {
+    if (typeof message === "string") {
+      phase = message;
+      timer.refresh();
+    }
+  });
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  const [status, signal] = await once(child, "exit");
+  clearTimeout(timer);
+  if (signal) console.error(`test:ui:2 stopped in ${phase} (${signal})`);
+  process.exit(status ?? 1);
+}
 
 /** Each half runs one build check. Neither needs a card or a proof. */
 async function checkBuild(browser: Browser): Promise<void> {
   const build = HALF === "1" ? await import("./sections/production-build.ts") : await import("./sections/test-site-build.ts");
   console.log(`\n== ${build.name}`);
+  checkpoint(build.name);
   try {
     await build.checkBuild(browser);
   } catch (e) {
@@ -113,8 +149,11 @@ async function checkBuild(browser: Browser): Promise<void> {
 }
 
 await import("./tools/copy.ts");
+checkpoint("generating fake cards");
 await import("./tools/cards.ts");
+checkpoint("building and starting the local site");
 await import("./tools/server.ts");
+checkpoint("opening Chrome");
 await import("./tools/browser.ts");
 await import("./tools/days.ts");
 await import("./tools/counts.ts");
@@ -149,6 +188,7 @@ await import("./sections/older-crl.ts");
 await import("./sections/connections.ts");
 await import("./sections/opened-by-another-site.ts");
 await checkBuild((await import("./tools/browser.ts")).browser);
+checkpoint("closing Chrome and local servers");
 await import("./sections/the-end.ts");
 
 export {};

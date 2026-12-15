@@ -2,9 +2,10 @@
 // scenario with: node --experimental-strip-types test/worker-studio.ts [account|editor|review]
 // A focused run gets its own directory and never replaces the full set
 // of screenshots under test-output/worker-studio/screens/.
-import { readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -14,8 +15,12 @@ import { mailedCode, VARS } from "../../studio/test/harness.ts";
 import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { readPng } from "../../worker/src/png-read.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
-import { block } from "../../worker/test/copy.ts";
-import { ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, tabTools, web, withStudio, type StudioBrowser } from "./worker-studio-browser.ts";
+import { block, copySection } from "../../worker/test/copy.ts";
+import { checkScreens } from "./screen-list.ts";
+import {
+  ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
+  waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
+} from "./worker-studio-browser.ts";
 
 const TWO_COLUMNS = 960;
 let failures = 0;
@@ -28,6 +33,24 @@ function check(ok: boolean, what: string, detail = ""): boolean {
 /** A check the next steps cannot go on without: throws when it fails. */
 function must(ok: boolean, what: string, detail = ""): void {
   if (!check(ok, what, detail)) throw new Error(`stopped: ${what}`);
+}
+
+/** The main site's mark starts the page's top row, before everything else in it, and links to the studio's first page (design/copy/studio.md, "每一頁"). */
+async function markAtTopLeft({ page }: StudioBrowser, which: string): Promise<void> {
+  const mark = await page.eval<{ left: number; top: number; size: number; href: string | null; alone: boolean; target: number; before: string[] } | null>(`(() => {
+    const logo = [...document.querySelectorAll(":is(a.home, a.home-mark) > svg.logo")].find((svg) => svg.getClientRects().length);
+    if (!logo) return null;
+    const box = logo.getBoundingClientRect();
+    const row = logo.closest("header");
+    // What else in the row is drawn to the left of the mark.
+    const before = [...row.querySelectorAll("a, button, h1, p, span, summary")]
+      .filter((el) => !logo.parentElement.contains(el) && el.getClientRects().length && el.getBoundingClientRect().right <= box.left)
+      .map((el) => el.outerHTML.slice(0, 60));
+    // Alone on a work's toolbar, the link is the whole target (design/DESIGN.md, 無障礙: 44 by 44).
+    const link = logo.parentElement.getBoundingClientRect();
+    return { left: box.left, top: box.top, size: box.width, href: logo.parentElement.getAttribute("href"), alone: logo.parentElement.matches(".home-mark"), target: Math.min(link.width, link.height), before };
+  })()`);
+  check(mark !== null && mark.before.length === 0 && mark.top < 48 && mark.size >= 24 && mark.href === "/" && (!mark.alone || mark.target >= 44), `${which}: the mark starts the top row and links to the studio's first page`, JSON.stringify(mark));
 }
 
 async function accounts(ctx: StudioBrowser) {
@@ -47,6 +70,7 @@ async function accounts(ctx: StudioBrowser) {
     must((await here()) === `${ORIGIN}/login` && (await page.text("h1")) === "登入設計師後台", `${which}: without a session, / goes to the login page`, `${await here()}: ${await page.text("body")}`);
     check((await sideways()) === 0, `${which}: the login page does not scroll sideways`, String(await sideways()));
     await shot(`studio-login-${which}.png`);
+    await markAtTopLeft(ctx, `${which}: login`);
     if (which === "desktop") await baseline("login", { focus: "#email" });
 
     // Sign up.
@@ -70,11 +94,11 @@ async function accounts(ctx: StudioBrowser) {
     // A wrong code first: the page says so, and no cookie is set.
     await page.type("#code", code === "000000" ? "000001" : "000000");
     await loads(page, () => page.clickButton("登入"));
-    check((await page.text(".problem")) === "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。", `${which}: a wrong code is refused, and the page says so`, await page.text("main"));
+    check((await page.text('[role="alert"]')) === "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。", `${which}: a wrong code is refused, and the page says so`, await page.text("main"));
     check((await sessionCookies()).length === 0, `${which}: no session's cookie after a wrong code`);
     if (which === "phone") await shot("studio-code-wrong-phone.png");
     if (which === "desktop") {
-      await baseline("code-error", { error: ".problem" });
+      await baseline("code-error", { error: '[role="alert"]' });
       await loads(page, () => page.click('form[action="/signup"] button'));
       code = await mailedCode(studio, who.email);
     }
@@ -104,12 +128,15 @@ async function accounts(ctx: StudioBrowser) {
     must(typeof pendingSession?.value === "string", `${which}: the pending designer has a session`);
     await confirmRegistration(studio, `__Host-studio-session=${pendingSession!.value}`, reviewerHeaders, ORIGIN);
     const notices = await studio.mails();
-    check(notices.length === 1 && notices[0]?.to === who.email && notices[0].subject === block("studio.md", "帳號與下架的信", 6)[0]
-      && notices[0].text.includes(block("studio.md", "帳號與下架的信", 7)[0]!), `${which}: confirmation sends one notice to the designer`);
+    check(notices.length === 1 && notices[0]?.to === who.email && notices[0].subject === block("studio.md", "帳號的信", 4)[0]
+      && notices[0].text.includes(block("studio.md", "帳號的信", 5)[0]!), `${which}: confirmation sends one notice to the designer`);
     await page.goto(`${ORIGIN}/`);
     must((await page.text("h1")) === "設計師後台", `${which}: the workspace opens after review`, await page.text("body"));
+    await loads(page, () => page.click('a[href="/account"]'));
+    const account = await page.text("main");
+    check(account.includes(who.email) && account.includes(who.threads), `${which}: settings shows the account as it was signed up`, account);
+    await page.goto(`${ORIGIN}/`);
     const main = await page.text("main");
-    check(main.includes(who.email) && main.includes(who.threads), `${which}: it shows the account as it was signed up`, main);
     const workspace = which === "desktop" ? "上傳卡面" : "請用電腦上傳和編輯";
     check(main.includes(workspace), `${which}: the workspace shows the controls for this screen width`, main);
     check((await sideways()) === 0, `${which}: the account's page does not scroll sideways`, String(await sideways()));
@@ -135,6 +162,7 @@ async function accounts(ctx: StudioBrowser) {
     // A reload is still logged in; then log out.
     await page.goto(`${ORIGIN}/`);
     check((await page.text("h1")) === "設計師後台", `${which}: still logged in after a reload`);
+    await page.click(".account-menu > summary");
     await loads(page, () => page.clickButton("登出"));
     must((await here()) === `${ORIGIN}/login`, `${which}: after 登出 the login page is back`, await here());
     check((await sessionCookies()).length === 0, `${which}: the browser keeps the cookie no more`);
@@ -150,6 +178,7 @@ async function accounts(ctx: StudioBrowser) {
     await loads(page, () => page.clickButton("登入"));
     check((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "設計師後台", `${which}: and it logs in to the same account`, `${await here()}: ${await page.text("body")}`);
     check((await page.text("main")).includes(who.threads), `${which}: signing back in retains the confirmed credit`);
+    await page.click(".account-menu > summary");
     await loads(page, () => page.clickButton("登出"));
   }
 }
@@ -176,7 +205,7 @@ function workTools(ctx: StudioBrowser) {
   const both = async (name: string): Promise<void> => {
     for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
       await width(w);
-      await page.goto(await here());
+      await page.goto((await here()).split("#")[0]!);
       check((await sideways()) === 0, `${which}: ${name} does not scroll sideways`, String(await sideways()));
       if (await visible(".preview-short")) await previewLoaded("short");
       await shot(`studio-${name}-${which}.png`);
@@ -185,7 +214,7 @@ function workTools(ctx: StudioBrowser) {
   const customChoice = 'input[name="preview"][value="custom"]';
   const customInput = "#preview-account";
   const showsAccount = (username: string) => page.eval<boolean>(`(() => {
-    const visible = [...document.querySelectorAll(".work-preview .card-account")].filter((node) => node.getClientRects().length);
+    const visible = [...document.querySelectorAll(".canvas .card-account")].filter((node) => node.getClientRects().length);
     return visible.length === 6 && visible.every((node) => node.textContent === ${JSON.stringify("@" + username)});
   })()`);
   const contextChoice = (context: string) => `input[name="preview-context"][value="${context}"]`;
@@ -245,15 +274,15 @@ async function upload(ctx: Workspace) {
       return { hash, left: [...rgb.slice(0, 3)], right: [...rgb.slice((canvas.width - 1) * 3, canvas.width * 3)] };
     })()`);
   };
-  async function storedPicture() {
+  async function storedPixels() {
     const path = await page.eval<string>("location.pathname");
     const version = await page.eval<string>('document.querySelector("#picture-form").dataset.picture');
     const [cookie] = await sessionCookies();
     const response = await fetch(ORIGIN + path + "/original.png?picture=" + version, { headers: { Cookie: `__Host-studio-session=${cookie?.value}` } });
     must(response.ok, "Studio serves back the stored original");
-    const pixels = await readPng(new Uint8Array(await response.arrayBuffer()), FACE_WIDTH, FACE_HEIGHT);
-    return createHash("sha256").update(pixels.rgb).digest("hex");
+    return readPng(new Uint8Array(await response.arrayBuffer()), FACE_WIDTH, FACE_HEIGHT);
   }
+  const storedPicture = async () => createHash("sha256").update((await storedPixels()).rgb).digest("hex");
   // Measure memory on macOS using Chrome's renderer processes. JS heap metrics
   // leave out the native image decode and canvas backing stores.
   async function measurePreview(label: string, size: number, visiblePreview: string, submit: () => Promise<void>) {
@@ -288,67 +317,46 @@ async function upload(ctx: Workspace) {
       clearInterval(timer);
     }
   }
+  const row = ".upload-queue > li";
   await choose("#picture", files.small);
-  await page.clickButton("上傳");
-  await page.waitFor<boolean>(`document.querySelector("#new-picture-error").textContent === ${JSON.stringify(dimensionsProblem)}`, "a ratio error reports actual and allowed sizes");
+  await page.waitFor(`document.querySelector("${row} [data-result]").textContent === ${JSON.stringify(dimensionsProblem)}`, "a ratio error reports actual and allowed sizes");
   await shot("studio-source-ratio-refused.png");
+  await page.click(`${row} [data-remove-upload]`);
+
   const double = join(out, "face-double.png");
   const doubleFace = new Canvas(FACE_WIDTH * 2, FACE_HEIGHT * 2, [255, 255, 255]);
   doubleFace.picture(face, 0, 0, doubleFace.width, doubleFace.height);
-  const doubleBytes = await png(doubleFace);
-  writeFileSync(double, doubleBytes);
+  writeFileSync(double, await png(doubleFace));
+  const uploads = () => browser.requests.filter(({ method, url }) => method === "POST" && new URL(url).pathname === "/works").length;
+  const before = uploads();
   await choose("#picture", double);
-  const newUploadCount = browser.requests.filter(({ method, url }) => method === "POST" && url === `${ORIGIN}/works`).length;
-  await measurePreview("two-times PNG", doubleBytes.length, "#new-picture-preview", () => page.clickButton("上傳"));
-  const doubled = await sourcePreview("#new-picture-preview");
-  check(await page.text("#new-picture-preview figcaption") === convertedSummary("4044×2552")
-    && browser.requests.filter(({ method, url }) => method === "POST" && url === `${ORIGIN}/works`).length === newUploadCount,
-  "a two-times PNG is previewed at submission size before the browser sends it");
+  await page.waitFor(`document.querySelector("${row} img")?.naturalWidth > 0 && !!document.querySelector('[data-phase=conversion]')`, "the converted PNG has a thumbnail and is waiting for confirmation");
+  check((await page.text(`${row} [data-result]`)).startsWith(convertedSummary("4044×2552"))
+    && uploads() === before, "a two-times PNG is previewed before sending it");
   await shot("studio-source-converted-preview.png");
-  await loads(page, () => page.clickButton("確認上傳"));
-  must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
-  check(await storedPicture() === doubled.hash, "the new work's stored pixels match the converted PNG preview");
+  await page.click(`${row} [data-confirm-conversion]`);
+  await page.waitFor('!document.querySelector("[data-upload-submit]").disabled', "one confirmed picture can be uploaded");
+  await loads(page, () => page.click("[data-upload-submit]"));
+  must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a single face opens its draft after uploading", `${await here()}: ${await page.text("body")}`);
+  const { rgb } = await storedPixels();
+  check([[30, 40], [120, 220], [1700, 600], [1900, 1100]].every(([x, y]) => {
+    const output = 3 * (y! * FACE_WIDTH + x!);
+    const source = 3 * (y! * 2 * doubleFace.width + x! * 2);
+    return rgb.slice(output, output + 3).every((channel, index) => Math.abs(channel - doubleFace.rgb[source + index]!) <= 2);
+  }), "the stored pixels preserve the colours of the converted image at submission dimensions");
   check((await page.text("#work-save-status")) === "已儲存"
-    && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "the toolbar shows that the draft is saved and cannot yet be submitted");
+    && await page.eval<boolean>('!document.querySelector("#work-submit button").disabled'), "the saved draft can proceed without a name or topics");
   return { files, doubleFace, conversionCopy, dimensionsProblem, convertedSummary, sourcePreview, storedPicture, measurePreview };
 }
 
 async function previews(ctx: Workspace) {
   const { page, browser, width, shot, sideways, here, visible, previewLoaded, both, customChoice, customInput,
     showsAccount, contextChoice, comparisonMeasurements, workFields } = ctx;
+  await waitForWorkEditor(page);
   // Test the low-contrast white lettering independently of the upload recommendation.
-  if (!await page.eval<boolean>('document.querySelector("input[name=appearance][value=standard]").checked')) {
-    await page.click('.appearance-option:has(input[value="standard"]) label');
-    const saved = block("studio.md", "自動儲存的狀態")[1];
-    await page.waitFor<boolean>(`document.querySelector("#work-save-status").textContent === ${JSON.stringify(saved)}
-      && document.querySelector("input[name=appearance][value=standard]").checked`, "white lettering with standard shade is saved");
-    await page.goto(await here());
-  }
-  check(await page.eval<boolean>(`(() => {
-    const rules = [...document.querySelectorAll(".work-rules li")];
-    const manual = [...document.querySelectorAll("#work-manual-rules li")];
-    const automatic = [...document.querySelectorAll("#work-automatic-rules li")];
-    const manualHeading = document.querySelector("#work-manual-heading");
-    const names = rules.map((rule) => rule.querySelector("a").textContent);
-    const shade = rules.find((rule) => rule.querySelector("a").hash === "#text-shade");
-    return rules.length === 13 && manual.length === 8 && automatic.length === 5
-      && manualHeading.textContent === "送審後由人審查"
-      && automatic.at(-1).getBoundingClientRect().bottom <= manualHeading.getBoundingClientRect().top
-      && manualHeading.getBoundingClientRect().bottom <= manual[0].getBoundingClientRect().top
-      && manual.every((rule) => rule.textContent === rule.querySelector("a").textContent)
-      && rules.every((rule) => rule.querySelector("a").getAttribute("href").startsWith("/guidelines#"))
-      && names.includes("9. 畫布") && names.includes("13. 圖檔格式、尺寸和容量")
-      && names.includes("15. 圖檔只包含卡面") && !names.some((name) => name.startsWith("8. ") || name.startsWith("14. "))
-      && shade.textContent.includes("目前檔位：標準") && !shade.textContent.includes("通過")
-      && document.querySelector(".check-total").textContent.endsWith("共 4 項");
-  })()`), "the inspector shows five automatic rules first and eight linked manual rules under one heading");
-  check(await page.eval<boolean>(`(() => {
-    const comparison = document.querySelector("#work-appearance").getBoundingClientRect();
-    const inspector = document.querySelector(".work-settings");
-    return comparison.height > 0 && comparison.top < innerHeight && inspector.scrollTop === 0
-      && Boolean(document.querySelector("#work-picture").compareDocumentPosition(
-        document.querySelector("#work-submit-note")) & Node.DOCUMENT_POSITION_FOLLOWING);
-  })()`), "1280×900: the comparison starts within the viewport and the submission note follows picture replacement");
+  if (await saveAppearance(page, "standard")) await page.goto(await here());
+  check(!await visible(".work-list, .work-menu, .work-rules, #name, .work-upload") &&
+    await visible(".work-settings #work-appearance"), "the canvas only has appearance, contrast and replacement controls");
   check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
     && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
   await page.click("#work-contrast summary");
@@ -384,7 +392,28 @@ async function previews(ctx: Workspace) {
     await page.click("#preview-zoom");
     check(await page.eval<number>('document.querySelector(".preview-short .proof-card").getBoundingClientRect().width') === contract.pageCopyWidthPx,
       "the standard card zoom reaches the artwork's page-copy width");
-    await page.click("#preview-zoom");
+    await page.click("#preview-fit");
+    await page.eval('document.querySelector("#zoom-in").focus()');
+    const fitted = await page.eval<number>('document.querySelector(".preview-card-stage").offsetWidth');
+    await ctx.keyPress("Enter", 13);
+    check(await page.eval<number>('document.querySelector(".preview-card-stage").offsetWidth') > fitted, "keyboard zoom enlarges the fitted card");
+    await page.click("#zoom-out");
+    await page.click("#preview-fit");
+    check(await page.eval<number>('document.querySelector(".preview-card-stage").offsetWidth') === fitted, "fit restores the full card");
+    // Force classic scrollbars even on systems with overlay scrollbars. Measure in the
+    // click's own task, before ResizeObserver can correct a fit based on the old zoom.
+    check(await page.eval<boolean>(`(() => {
+      const viewport = document.querySelector(".preview-card-window");
+      const stage = document.querySelector(".preview-card-stage");
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(".preview-card-window::-webkit-scrollbar { width: 15px; height: 15px; }");
+      document.adoptedStyleSheets.push(sheet);
+      document.querySelector("#preview-zoom").click();
+      const hasGutter = viewport.clientWidth < viewport.offsetWidth;
+      document.querySelector("#preview-fit").click();
+      document.adoptedStyleSheets.pop();
+      return hasGutter && stage.offsetWidth === ${fitted};
+    })()`), "fit immediately restores the full card after zoom adds scrollbars");
     for (const context of ["standard", "desktop", "phone", "link", "small"]) {
       await page.click(contextChoice(context));
       check(await visible(`[data-preview-part="${context}"]`), `the ${context} preview is visible`);
@@ -419,6 +448,8 @@ async function previews(ctx: Workspace) {
             && images.at(-1).matches(".current-face");
         })()`), "the three bundled posters, lily and the work appear side by side");
         check(!(await visible(".preview-short .proof-card")), "the artwork thumbnails replace the large card");
+        check(await page.eval<boolean>(`document.querySelector(".preview-card-window").clientWidth === 0
+          && parseInt(document.querySelector("#zoom-level").value) > 0`), "a hidden card does not report zero zoom");
       }
       await page.eval('document.querySelector(".work-preview").scrollTop = 0');
       await shot(`studio-context-${context}.png`);
@@ -431,6 +462,9 @@ async function previews(ctx: Workspace) {
         && document.querySelector(".preview-short .proof-card").getBoundingClientRect().width === 600;
     })()`), "a narrow workbench scrolls the desktop frame without shrinking its card");
     await page.click(contextChoice("standard"));
+    check(await page.eval<boolean>(`document.querySelector("#zoom-level").value ===
+      Math.round(document.querySelector(".preview-card-stage").offsetWidth / ${contract.pageCopyWidthPx} * 100) + "%"`),
+      "returning to the standard preview reports the fitted size");
     await width(DESKTOP);
   }
   await page.type(customInput, "a");
@@ -452,14 +486,12 @@ async function previews(ctx: Workspace) {
   await page.goto(workPath);
   check(await showsAccount("alice") && !(await visible(customInput)), "reloading restores the short account and hides the custom field");
   await page.click('input[name="preview"][value="long"]');
-  await page.click(".work-upload summary");
-  check(await visible(".work-list form[action='/works']"), "the editor can upload another work");
-  await page.click(".work-upload summary");
   await both("work-faint");
 }
 
 async function autosave(ctx: Workspace) {
   const { page, browser, visible, previewLoaded, here, baseline } = ctx;
+  await waitForWorkEditor(page);
   check(await page.eval<boolean>(`(() => {
     const script = document.createElement("script");
     script.textContent = 'document.documentElement.dataset.inlineRan = "yes"';
@@ -469,6 +501,7 @@ async function autosave(ctx: Workspace) {
   check(await page.eval<boolean>("!Array.from(document.querySelectorAll('#work-editor button')).length"), "the editor has no Save button");
   check(!await visible("#work-save-retry"), "the retry action is hidden until a request fails");
   check(await page.eval<boolean>('document.querySelectorAll(".preview-short .contrast-frames rect").length === 4'), "the initial preview has four faint blocks");
+  const beforeShade = await workRevision(page);
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const previous = getComputedStyle(card.querySelector(".shade")).backgroundImage;
@@ -479,10 +512,9 @@ async function autosave(ctx: Workspace) {
     return card.querySelector(".shade-deep") !== null
       && getComputedStyle(card.querySelector(".shade")).backgroundImage !== previous
       && card.getBoundingClientRect().top + window.scrollY === top
-      && document.querySelector("[data-current-shade]").textContent === "深"
       && getComputedStyle(document.querySelector("#work-checking")).visibility === "visible";
   })()`), "shade changes the HTML card before the save");
-  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "已儲存"', "the shade saves");
+  await waitForWorkSave(page, beforeShade, "the shade saves");
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const contrast = document.querySelector("#work-contrast");
@@ -496,37 +528,54 @@ async function autosave(ctx: Workspace) {
     document.querySelector('input[name="appearance"][value="deep"]').focus();
     return document.activeElement.checked;
   })()`), "the selected radio receives keyboard focus");
-  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
-  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
-  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "ink"
+  await ctx.keyPress("ArrowRight", 39);
+  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "deep"
     && document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
-    && !document.querySelector(".preview-short .shade")`), "the arrow key selects ink and updates the preview immediately");
-  await page.type("#name", "百合");
-  await page.click('input[name="subject"][value="plants"]');
-  await page.click('input[name="series"][value="new"]');
-  await page.type("#series-name", "花的");
-  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "已儲存"', "a pause while typing saves the settings");
-  check(await page.eval<boolean>('document.activeElement.id === "series-name" && document.activeElement.value === "花的"'), "autosave keeps focus and the draft series name");
-  await page.send("Input.insertText", { text: "系列" });
-  await page.waitFor<boolean>(`document.querySelector("h1").textContent === "百合"
-    && document.querySelector(".check-total").textContent === "4 項自動檢查通過，共 4 項"
-    && document.querySelector("[data-current-shade]").textContent === "不加"
-    && !document.querySelector("#work-submit button").disabled`, "the settings and contrast autosave");
-  check(await page.eval<boolean>(`(() => {
-    const previews = [...document.querySelectorAll(".preview-thumbnails .current-face, .preview-comment-face img")];
-    return previews.length === 2 && previews.every((img) => img.alt === "百合")
-      && document.querySelector("#preview-face-name").textContent === "百合";
-  })()`), "the saved name updates the preview credit and both small cards' alternatives");
-  check(await page.eval<boolean>("document.querySelector('.preview-short .contrast-frames rect') === null"), "the saved contrast removes the frames when the words can be read");
-  await previewLoaded("short");
+    && !document.querySelector(".preview-short .shade")`), "the arrow key previews ink without selecting it");
+  await ctx.keyPress("Enter", 13);
+  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "ink"`), "Enter selects ink");
   const workUrl = await here();
+  await loads(page, () => page.click("#work-submit button"));
+  check(await visible("#work-submit-note") && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "an incomplete draft can read the terms and see the missing fields");
+  await baseline("details", { focus: "#name" });
+  await baseline("terms", { focus: ".terms" });
+  await ctx.keyPress("Tab", 9);
+  await ctx.keyPress("Tab", 9);
+  await page.waitForFocus("input[name=agree]:focus-visible", "both agreements follow the scrollable terms in the tab order");
+  for (const w of [1024, 1440, 1920]) {
+    await ctx.width(w);
+    check(await page.eval<boolean>(`(() => {
+      document.querySelector("#work-submit").scrollIntoView({ block: "end" });
+      return document.activeElement.getBoundingClientRect().top > 0
+        && document.querySelector("#work-submit-note").getBoundingClientRect().bottom < innerHeight;
+    })()`), w + ": missing fields and agreement are visible together");
+    // Full-page capture resets the scroll position of the submission pane.
+    await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    const file = `studio-missing-${w}.png`;
+    writeFileSync(join(ctx.screens, file), await page.capturePng(file));
+  }
+  await ctx.width(DESKTOP);
+  const plants = 'input[name="subject"][value="plants"]';
+  await page.click(plants);
+  must(await page.eval<boolean>(`document.querySelector(${JSON.stringify(plants)}).checked`), "plants is selected");
+  const beforeName = await workRevision(page);
+  await page.type("#name", "百");
+  await waitForWorkSave(page, beforeName, "a pause while typing saves the settings");
+  check(await page.eval<boolean>('document.activeElement.id === "name" && document.activeElement.value === "百"'), "autosave keeps focus and the draft name");
+  const beforeNameSuffix = await workRevision(page);
+  await page.send("Input.insertText", { text: "合" });
+  await waitForWorkSave(page, beforeNameSuffix, "the complete name saves");
+  await page.waitFor<boolean>(`document.querySelector("h1").textContent === "送審：百合"
+    && !document.querySelector("#work-submit button").disabled`, "the settings autosave");
+  await page.click("input[name=rights]");
   const otherTab = await browser.newPage();
-  await otherTab.goto(workUrl);
+  await otherTab.goto(await here());
   await page.send("Page.bringToFront");
   await page.send("Network.setBlockedURLs", { urls: [workUrl] });
   await page.type("#name", "花");
   check(await page.eval<boolean>(`document.querySelector("#work-save-status").textContent === "儲存中"
     && document.querySelector("#work-submit button").disabled
+    && !document.querySelector("input[name=rights]").checked
     && !dispatchEvent(new Event("beforeunload", { cancelable: true }))`), "an unsaved change disables submission and warns before leaving");
   await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "儲存失敗"', "a failed request appears in the toolbar");
   check(await visible("#work-save-retry") && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "a failed save can be retried and submission stays disabled");
@@ -534,17 +583,20 @@ async function autosave(ctx: Workspace) {
   check(await page.text("#work-save-error") === errors[17], "the failed request explains how to retry");
   await baseline("save-error", { error: "#work-save-error" });
   await page.send("Network.setBlockedURLs", { urls: [] });
+  const beforeRetry = await workRevision(page);
   await page.click("#work-save-retry");
-  await page.waitFor<boolean>(`document.querySelector("#work-save-status").textContent === "已儲存"
-    && document.querySelector("h1").textContent === document.querySelector("#name").value
-    && !document.querySelector("#work-submit button").disabled`, "retry saves the original edit and enables submission");
+  await waitForWorkSave(page, beforeRetry, "the retry saves");
+  check(await page.eval<boolean>(`document.querySelector("h1").textContent === "送審：" + document.querySelector("#name").value
+    && !document.querySelector("#work-submit button").disabled`), "retry saves the original edit and enables submission");
   check(await page.eval<boolean>('dispatchEvent(new Event("beforeunload", { cancelable: true }))'), "a saved work can be left without a warning");
+  const beforeRestore = await workRevision(page);
   await page.eval(`(() => {
     const name = document.querySelector("#name");
     name.value = "百合";
     name.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
-  await page.waitFor<boolean>('document.querySelector("h1").textContent === "百合"', "the original name is restored");
+  await waitForWorkSave(page, beforeRestore, "the original name saves again");
+  check(await page.text("h1") === "送審：百合", "the original name is restored");
   await otherTab.send("Page.bringToFront");
   await otherTab.type("#name", "舊");
   await otherTab.waitFor(`document.querySelector("#work-save-error").innerText === ${JSON.stringify(errors[16])}`, "the stale editor is told to reload");
@@ -553,7 +605,13 @@ async function autosave(ctx: Workspace) {
   await tabTools(otherTab, ctx.screens).baseline("conflict", { error: "#work-save-error" });
   await browser.send("Target.closeTarget", { targetId: otherTab.targetId });
   await page.send("Page.bringToFront");
-  await page.goto(workUrl);
+  await loads(page, () => page.click("[data-back]"));
+  check(await here() === workUrl && await page.eval<boolean>(`(() => {
+    const previews = [...document.querySelectorAll(".preview-thumbnails .current-face, .preview-comment-face img")];
+    return previews.length === 2 && previews.every((img) => img.alt === "百合")
+      && document.querySelector("#preview-face-name").textContent === "百合"
+      && !document.querySelector(".preview-short .contrast-frames rect");
+  })()`), "the saved name and contrast survive returning to the canvas");
   check(await page.text("h1") === "百合", "the first tab's saved name survives the conflict");
 }
 
@@ -688,9 +746,11 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   await drag(dropZone, webp);
   await page.eval("window.releaseFirstPicture()");
   const latest = await sourcePreview("#replacement-picture-preview");
+  check(!await visible("#work-appearance, #work-contrast"), "a pending conversion hides actions on the previous card");
   check(latest.left[0]! < 60 && latest.left[1]! > 100 && latest.left[2]! > 140,
     "a WebP dropped during JPEG conversion replaces the pending preview");
   await page.click("#replacement-picture-preview [data-picture-cancel]");
+  check(await visible("#work-appearance") && await visible("#work-contrast"), "cancel restores the saved card's controls");
 
   const cases = [
     { label: "Exif JPEG", pick: () => drag(dropZone, jpeg) },
@@ -853,62 +913,25 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
 }
 
 async function editorLayout(ctx: Workspace) {
-  const { page, browser, width, shot, here, sideways, visible, previewLoaded, keyPress, baseline, both } = ctx;
+  const { page, width, here, sideways, visible, baseline, both, tabTo } = ctx;
   /** Every picture of the page is there, and how wide each is. */
   const pictures = (): Promise<number[]> => page.eval<number[]>('[...document.images].filter((i) => i.hasAttribute("src")).map((i) => (i.complete ? i.naturalWidth : 0))');
-  // Read all three positions from the same layout. The list can gain
-  // height as its thumbnails load, moving both panels to a new row top.
-  const panels = (): Promise<{
-    width: number;
-    list: { left: number; top: number };
-    preview: { left: number; top: number };
-    settings: { left: number; top: number };
-  }> => page.eval(`({
-    width: innerWidth,
-    list: document.querySelector(".work-list").getBoundingClientRect().toJSON(),
-    preview: document.querySelector(".work-preview").getBoundingClientRect().toJSON(),
-    settings: document.querySelector(".work-settings").getBoundingClientRect().toJSON(),
-  })`);
-  await page.eval('document.querySelector("#work-submit button").focus()');
-  await keyPress("Tab", 9);
-  check(await page.eval<boolean>(`document.activeElement === document.querySelector(".work-menu summary")
-    && document.activeElement.matches(":focus-visible")
-    && getComputedStyle(document.activeElement).outlineStyle === "solid"`), "keyboard focus on the delete menu is visible");
-  await keyPress("Enter", 13);
-  must(await page.eval<boolean>('document.querySelector(".work-menu").open'), "Enter opens the delete menu");
-  await keyPress("Tab", 9);
-  await keyPress("Tab", 9);
-  check(await page.eval<boolean>('document.activeElement === document.querySelector(".work-menu button")'), "the delete button is reachable with Tab");
-  const deleteRequests = browser.requests.length;
-  await keyPress("Enter", 13);
-  check(await page.eval<boolean>('document.querySelector(".work-menu input").validity.valueMissing')
-    && !browser.requests.slice(deleteRequests).some((request) => request.method === "POST"), "the menu cannot delete the work without confirmation");
-  await page.click(".work-menu summary");
-
-  const scrollsIndependently = () => page.eval<boolean>(`(() => {
-    const inspector = document.querySelector(".work-settings");
-    const card = document.querySelector(".work-preview").getBoundingClientRect();
-    const bar = document.querySelector(".work-toolbar").getBoundingClientRect();
-    const start = inspector.scrollTop;
-    inspector.scrollTop = start === 0 ? 100 : 0;
-    const scrolled = inspector.scrollTop !== start;
-    inspector.scrollTop = 0;
-    return scrolled && document.documentElement.scrollHeight === innerHeight
-      && document.querySelector(".work-preview").getBoundingClientRect().top === card.top
-      && document.querySelector(".work-toolbar").getBoundingClientRect().top === bar.top;
-  })()`);
-  check(await scrollsIndependently(), "1280×900: the inspector scrolls without moving the preview or toolbar");
-  await width(1440);
-  check(await scrollsIndependently(), "1440×900: the inspector scrolls without moving the preview or toolbar");
+  for (const w of [1024, 1440, 1920]) {
+    await width(w);
+    await page.waitFor<boolean>(`(() => {
+      const card = document.querySelector(".preview-short .proof-card").getBoundingClientRect();
+      const frame = document.querySelector(".preview-card-window").getBoundingClientRect();
+      const inspector = document.querySelector(".work-settings").getBoundingClientRect();
+      return card.width > 0 && card.left >= frame.left && card.right <= frame.right + 1
+        && card.top >= frame.top && card.bottom <= frame.bottom + 1 && frame.right <= inspector.left;
+    })()`, w + ": the entire card fits beside the inspector");
+    check(!await sideways() && !await visible(".work-list, .work-menu"), w + ": no sidebar or document overflow");
+  }
   await width(DESKTOP);
-  const desktop = await panels();
-  const { list, preview, settings } = desktop;
-  check(list.left < preview.left && preview.left < settings.left && list.top === preview.top && preview.top === settings.top, "desktop: list, preview, and settings are in three columns", JSON.stringify(desktop));
-
   const comparisonResults = block("studio.md", "組合的對比").slice(0, 2).map((line) => line.split("N"));
   const comparisonRows = () => page.eval<number>(`new Set([...document.querySelectorAll(".appearance-option")].map(
     (option) => option.getBoundingClientRect().top)).size`);
-  check(await comparisonRows() === 1 && await page.eval<boolean>(`(() => {
+  check(await comparisonRows() === 5 && await page.eval<boolean>(`(() => {
     const options = [...document.querySelectorAll(".appearance-option")];
     return options.length === 5 && options.every((option) => {
       const result = option.querySelector(".appearance-result").textContent;
@@ -920,46 +943,33 @@ async function editorLayout(ctx: Workspace) {
         : preview.querySelector(".shade-light") ? "light" : preview.querySelector(".shade") ? "standard" : "none";
     }).join(",") === "none,light,standard,deep,ink"
       && getComputedStyle(document.querySelector(".appearance-option:has(:checked) .appearance-selected")).visibility === "visible";
-  })()`), "desktop: five appearances, comparison results and selection share one row");
+  })()`), "desktop: five appearances, comparison results and selection occupy the inspector");
   await page.eval('document.querySelector("#work-appearance").scrollIntoView({ block: "nearest" })');
   await page.waitFor<boolean>('document.querySelector(".appearance-short img").naturalWidth > 0', "the comparison images load");
-  await shot("studio-comparison-three-columns.png");
-
-  await width(TWO_COLUMNS);
-  await page.goto(await here());
-  const narrow = await panels();
-  const { list: middleList, preview: middlePreview, settings: middleSettings } = narrow;
-  check(middleList.top < middlePreview.top && middlePreview.top === middleSettings.top && middlePreview.left < middleSettings.left, "narrow desktop: the list is above the two columns", JSON.stringify(narrow));
-  check((await sideways()) === 0, "narrow desktop: the editor does not scroll sideways");
-  check(await scrollsIndependently(), "narrow desktop: the inspector scrolls independently");
-  await previewLoaded("short");
-  await shot("studio-work-two-columns.png");
-  check(await comparisonRows() > 1, "narrow desktop: the comparison wraps");
-  await page.eval('document.querySelector("#work-appearance").scrollIntoView({ block: "nearest" })');
-  await page.waitFor<boolean>('document.querySelector(".appearance-short img").naturalWidth > 0', "the comparison images load");
-  await shot("studio-comparison-two-columns.png");
-
+  await markAtTopLeft(ctx, "desktop: work");
   await both("work");
   await baseline("work", { focus: "#work-submit button" });
   await width(PHONE);
   await page.goto(await here());
-  check(await visible(".phone-only") && await visible(".works") && !await visible("input[type=file], .work-preview, .work-settings, #work-submit, #work-save-status"), "phone: the list and desktop notice are visible, with no upload or editor");
+  await markAtTopLeft(ctx, "phone: work");
+  await tabTo("a.home-mark", 3);
+  check(await visible(".phone-only") && await visible("[data-back]") && !await visible("input[type=file], .work-preview, .work-settings, #work-submit, #work-save-status"), "phone: the return link and desktop notice are visible, with no upload or editor");
   await width(DESKTOP);
-  await loads(page, () => page.click('main a[href="/"]'));
+  await loads(page, () => page.click("[data-back]"));
   check((await page.text("main")).includes("還沒上架的作品：1 件，最多 10 件。") && JSON.stringify(await pictures()) === "[360]", "the designer's page lists the work", await page.text("main"));
+  check(/\/#work-[0-9a-f]{32}$/.test(await here()), "return targets the newly uploaded work");
   await both("works");
   await baseline("works", { focus: ".works a" });
 }
 
 async function editorWithoutScript(ctx: Workspace, file: string) {
   const { page, ORIGIN, visible, previewLoaded, choose, customChoice, customInput, contextChoice, showsAccount, pictureUrl } = ctx;
-  // The designer submits it (#770), in a new series.
+  // The designer submits it (#770).
   const work = await page.eval<string>("document.querySelector('.works a').getAttribute('href')");
   await page.send("Emulation.setScriptExecutionDisabled", { value: true });
   await page.goto(`${ORIGIN}${work}`);
   check(await page.eval<boolean>(`document.querySelector('input[name=appearance][value=ink]').checked
-    && document.querySelector('input[name=subject][value=plants]').checked
-    && document.querySelector("#name").value === "百合"`), "the saved appearance, subject and name survive a reload");
+    && document.querySelector("h1").textContent === "百合"`), "the saved appearance and name survive a reload");
   await previewLoaded("short");
   check(!(await visible(customChoice)) && !(await visible(customInput)) && await showsAccount("alice"),
     "without JavaScript the custom controls stay hidden and the short account is shown");
@@ -987,20 +997,23 @@ async function readyForReview({ page, out, choose }: Workspace) {
   const { files } = await artwork(out);
   await choose("#picture", files.face);
   await loads(page, () => page.click('form[action="/works"] button[type=submit]'));
-  await page.type("#name", "百合");
   await page.click('.appearance-option:has(input[value="ink"]) label');
-  await page.click('input[name="subject"][value="plants"]');
-  await page.click('input[name="series"][value="new"]');
-  await page.type("#series-name", "花的系列");
   await loads(page, () => page.click('button[form="work-editor"]'));
+  await loads(page, () => page.clickButton("下一步"));
+  await page.type("#name", "百合");
+  await page.click('input[name="subject"][value="plants"]');
+  await loads(page, () => page.click("#work-editor button"));
+  await loads(page, () => page.click("[data-back]"));
   return page.eval<string>("location.pathname");
 }
 
 async function submit(ctx: Workspace, work: string, first = false) {
   const { browser, page, both, baseline } = ctx;
-  await loads(page, () => page.clickButton("前往送審"));
+  await loads(page, () => page.clickButton("下一步"));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
+  check(await page.eval<boolean>("document.querySelector('#name').value === '百合' && document.querySelector('input[name=subject][value=plants]').checked"), "the saved name and topic are filled in");
   if (first) {
+    await baseline("submission", { focus: "#name" });
     await both("submit");
     await baseline("submit", { focus: "input[name=rights]" });
   }
@@ -1014,11 +1027,10 @@ async function submit(ctx: Workspace, work: string, first = false) {
       && !browser.requests.slice(before).some(r => r.method === "POST"), `${only} alone cannot submit the work`);
     await page.click(`input[name="${only}"]`);
   }
-  check(await page.eval<boolean>("document.querySelector('input[name=series], #series-name') === null"), "the submit form has no series controls");
   await page.click('input[name="rights"]');
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
-  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("花的系列"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
+  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("植物"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
 }
 
 async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: string) {
@@ -1037,10 +1049,9 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   must(await page.eval<boolean>(`document.querySelector('${withdraw}').getClientRects().length > 0`), "the withdrawal button is visible on a phone");
   await studio.mails();
   await loads(page, () => page.click(withdraw));
-  must((await page.eval<string>("location.pathname")) === work && (await page.text(".works")).includes("草稿"), "撤回: the same work is a draft again", await page.text("body"));
+  must((await page.eval<string>("location.pathname")) === work && (await page.text("#current-work-state")).includes("草稿"), "撤回: the same work is a draft again", await page.text("body"));
   check((await studio.mails()).length === 0, "withdrawing sends no mail");
   await width(DESKTOP);
-  check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the series is still chosen");
   await submit(ctx, work);
 
   await page.send("Emulation.setScriptExecutionDisabled", { value: false });
@@ -1051,7 +1062,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
     for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
       await widthOf(w);
       await reviewer.goto(`${ORIGIN}${path}`);
-      check(await reviewer.eval<boolean>("getComputedStyle(document.body).getPropertyValue('--tool-size').trim() === '14px' && document.querySelector('.side [aria-current]') !== null && document.querySelectorAll('.side li').length === 6"), `${which}: ${name} uses the shared admin frame`);
+      check(await reviewer.eval<boolean>("getComputedStyle(document.body).getPropertyValue('--tool-size').trim() === '14px' && document.querySelector('.side [aria-current]').getAttribute('href') === '/admin/works' && document.querySelectorAll('.side li').length === 12 && !document.querySelector('script')"), `${which}: ${name} uses the shared admin frame`);
       check((await reviewSideways()) === 0, `${which}: ${name} does not scroll sideways`, String(await reviewSideways()));
       await shotOf(`studio-${name}-${which}.png`);
     }
@@ -1059,7 +1070,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await reviewBoth("/admin/works", "review-works");
   check((await reviewer.text("main")).includes("1 件作品等待審核。"), "the maintainer's list has the work", await reviewer.text("main"));
   await loads(reviewer, () => reviewer.click(".works a"));
-  must((await reviewer.text("h1")) === "百合" && (await reviewer.text("main")).includes("alice@example.com") && (await reviewer.text("main")).includes("花的系列"), "and its page says whose it is", await reviewer.text("body"));
+  must((await reviewer.text("h1")) === "百合" && (await reviewer.text("main")).includes("alice@example.com"), "and its page says whose it is", await reviewer.text("body"));
   await reviewBoth(`/admin${work}`, "review-work");
   check(JSON.stringify(await reviewer.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))")) === "[1200,1200,2022]", "with the card of two accounts and the picture");
   await studio.mails();
@@ -1093,18 +1104,18 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await width(PHONE);
   check(await plainReasonShown(curation!) && !await visible(".work-guidelines, #work-editor"), "phone: the curation reason stays visible with the editor hidden");
   await width(DESKTOP);
-  check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the returned work keeps its series in the editor");
   await submit(ctx, work);
   await reviewer.goto(`${ORIGIN}/admin${work}`);
   // The back end (its stand-in: studio/test/listing.test.ts asks the real one) gives no answer the first time; the maintainer asks again from the list (#771).
   await studio.mails();
   await studio.setBackEnd("throws");
   await loads(reviewer, () => reviewer.clickButton("通過並上架"));
-  check((await reviewer.text("h1")) === "還沒有上架", "通過: the browser's own form is taken, and the page says the back end did not answer", await reviewer.text("body"));
+  check((await reviewer.text("h1")) === "上架結果尚未確認", "通過: the browser's own form is taken, and the page says the back end did not answer", await reviewer.text("body"));
   await studio.setBackEnd(null);
   await reviewBoth("/admin/works", "review-approved");
+  await loads(reviewer, () => reviewer.clickButton("查詢上架結果"));
   await loads(reviewer, () => reviewer.clickButton("上架"));
-  check((await reviewer.eval<string>("location.pathname")) === "/admin/works" && !(await reviewer.text("main")).includes("還沒上架"), "上架: the browser's own form is taken, and no approved work is left to list", await reviewer.text("body"));
+  check((await reviewer.eval<string>("location.pathname")) === "/admin/works" && !(await reviewer.text("main")).includes("已通過審核、待核對的作品"), "上架: the browser's own form is taken, and no approved work is left to list", await reviewer.text("body"));
   const facePage = `https://${VARS.STUDIO.site}/faces/d-standin0`;
   const listed = await studio.mails();
   check(listed.length === 1 && listed[0]!.to === "alice@example.com" && listed[0]!.subject === "你送審的一件作品已經上架" && listed[0]!.text.includes(`${facePage}\n`), "the designer is mailed the public face page when the work is listed", JSON.stringify(listed));
@@ -1122,6 +1133,13 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   })()`), "the designer sees the account linked to its public proof", await page.text("main"));
   await both("work-listed");
   await baseline("listed", { focus: ".links a" });
+  await page.click("#preview-zoom");
+  check(await page.eval<boolean>(`document.querySelector("#preview-zoom").checked
+    && document.querySelector(".listed-card .preview-card-stage").offsetWidth === ${contract.pageCopyWidthPx}`),
+    "the listed detail keeps its original full-size preview checkbox");
+  await page.click('input[name="preview-context"][value="phone"]');
+  check(await page.eval<boolean>(`!document.querySelector("#preview-zoom").checked
+    && document.querySelector("#preview-zoom-choice").hidden`), "the listed detail resets zoom when switching previews");
   check(await page.eval<boolean>(`document.scripts.length === 1 && document.scripts[0].getAttribute("src") === "/editor.js"
     && document.querySelector("#picture-form, #work-editor") === null && document.querySelector("#new-picture-form") !== null`),
   "the listed work page can start a new work and cannot edit the listed work");
@@ -1135,10 +1153,22 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
     check((await reviewSideways()) === 0, `${which}: it does not scroll sideways`, String(await reviewSideways()));
     await shotOf(`studio-review-designers-${which}.png`);
   }
-  await reviewer.click('form[action="/admin/designers/disable"] input[type="checkbox"]');
-  await loads(reviewer, () => reviewer.click(buttonOf("/admin/designers/disable", "alice@example.com")));
-  check((await reviewer.text("main")).includes("設計師帳號：1 個。已停用的帳號：1 個。"), "停用: the account is gone from the list, and one email is disabled", await reviewer.text("main"));
-  check((await reviewer.eval<number>("document.scripts.length")) === 0 && (await reviewer.eval<string>("document.cookie")) === "", "the review pages have no script and no cookie a page can read");
+  const disable = buttonOf("/admin/designers/disable", ALICE.email);
+  // 「審核頁：沒有改動」 is a subsection of 「審核頁」.
+  const unchanged = copySection("studio.md", "審核頁");
+  const NOT_CONFIRMED = unchanged.slice(unchanged.indexOf("\n### 審核頁：沒有改動")).split("\n").find(line => line.startsWith("請先勾選"))!;
+  check(NOT_CONFIRMED !== undefined, "the copy has the words of an unticked disable");
+  await reviewer.click(disable);
+  await reviewer.waitFor("document.querySelector('#decision')?.dataset.state === 'open'", "the irreversible decision opens");
+  const decision = await reviewer.text("#decision");
+  const consequences = block("studio.md", "設計師帳號處理", 2).slice(0, 4);
+  check(decision.includes(ALICE.email) && consequences.every(line => decision.includes(line)), "the dialog names the target and explains every consequence");
+  await reviewer.click("#decision button[type=submit]");
+  check(await reviewer.eval<boolean>("document.querySelector('#decision [role=checkbox]').getAttribute('aria-invalid') === 'true' && document.querySelector('#decision [role=status]').innerText === " + JSON.stringify(NOT_CONFIRMED)), "disabling requires explicit confirmation");
+  await reviewer.click("#decision [role=checkbox]");
+  await reviewer.click("#decision button[type=submit]");
+  await reviewer.waitFor("document.querySelector('main').innerText.includes('設計師帳號：1 個。已停用的帳號：1 個。')", "the account leaves the list after disabling");
+  check(await reviewer.eval<boolean>("[...document.scripts].filter(s => s.type !== 'application/json').map(s => s.getAttribute('src')).join() === '/admin/review.js' && document.cookie === ''"), "the list runs only the local review script, with no readable cookie");
   await page.goto(`${ORIGIN}/`);
   check((await here()) === `${ORIGIN}/login`, "the disabled designer's session is over", await here());
   await page.type("#email", ALICE.email);
@@ -1149,7 +1179,8 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
 
 const scenario = process.argv[2] ?? "all";
 if (!["all", "account", "editor", "review"].includes(scenario)) throw new Error("expected account, editor or review");
-await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenario}`, async (ctx) => {
+const suite = scenario === "all" ? "worker-studio" : `worker-studio-${scenario}`;
+async function legacy(ctx: StudioBrowser) {
   const { page, browser, studio, ORIGIN, reviewerHeaders } = ctx;
   if (scenario === "all" || scenario === "account") await accounts(ctx);
   else {
@@ -1181,11 +1212,61 @@ await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenari
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
-});
-
-if (failures > 0) {
-  console.error(`\n${failures} check(s) failed`);
-  process.exit(1);
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/review.js", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "GET /works/upload", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 }
-console.log("\nall checks passed");
+
+// A timer on the main thread cannot interrupt a blocked synchronous fixture
+// build. Run each existing entry point serially with an independent deadline.
+async function runScript(script: string, ...args: string[]) {
+  const file = join(web, "test", script + ".ts");
+  const flags = script === "worker-studio-account" ? ["--test"] : [];
+  // Give each scenario its own process group on Linux and macOS so the hard
+  // deadline also stops its Chrome and local Worker, leaving other tests alone.
+  const group = process.platform !== "win32";
+  const child = spawn(process.execPath, ["--experimental-strip-types", ...flags, file, ...args], {
+    stdio: "inherit", detached: group,
+  });
+  const stop = () => {
+    if (!group || !child.pid) return child.kill("SIGKILL");
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  const timer = setTimeout(() => {
+    console.error(`${script} ${args.join(" ")} exceeded 420 s (pid ${child.pid})`);
+    stop();
+  }, 420_000);
+  try {
+    const [status, signal] = await once(child, "exit");
+    if (status !== 0) throw new Error(`${script} exited with ${signal ?? status}`);
+  } finally {
+    clearTimeout(timer);
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+  }
+}
+
+if (process.argv[3] === "--legacy") {
+  await withStudio(suite, legacy);
+  if (failures > 0) throw new Error(`${failures} check(s) failed`);
+} else {
+  await runScript("worker-studio", scenario, "--legacy");
+  if (scenario === "all" || scenario === "review") await runScript("worker-studio-decisions");
+  const runEditor = scenario === "all" || scenario === "editor";
+  const editorScripts = ["worker-studio-upload", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"];
+  if (runEditor) for (const script of editorScripts) await runScript(script);
+  if (scenario === "all" || scenario === "account") await runScript("worker-studio-account");
+  if (runEditor) {
+    const screens = join(web, "test-output", suite, "screens");
+    const accountScreens = scenario === "all" ? ["worker-studio-account-menu", "worker-studio-account-delete"] : [];
+    for (const child of [...editorScripts, ...accountScreens]) {
+      cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
+    }
+    if (scenario === "all") checkScreens("studio", screens);
+  }
+  console.log("\nall checks passed");
+}

@@ -1,0 +1,213 @@
+// Run independently with node --experimental-strip-types test/worker-studio-trial.ts.
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { block } from "../../worker/test/copy.ts";
+import { mailedCode } from "../../studio/test/harness.ts";
+import { darkPicture } from "../../worker/test/face-pictures.ts";
+import { ALICE, loads, withStudio } from "./worker-studio-browser.ts";
+
+const copy = "studio-trial.md";
+const [mark] = block("studio.md", "預覽標記");
+const [cancelled, , , , converted] = block(copy, "圖檔", 1);
+const [entry] = block(copy, "入口");
+
+await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, baseline, out, studio, sessionCookies }) => {
+  const log = join(out, "requests.json");
+  const steps: { step: string; requests: string[] }[] = [];
+  let offset = 0;
+  function record(step: string, allowed: string[] = []) {
+    const requests = browser.requests.slice(offset)
+      .filter(r => !r.url.startsWith("blob:"))
+      .map(r => r.method + " " + r.url.replace(ORIGIN, ""));
+    offset = browser.requests.length;
+    steps.push({ step, requests });
+    writeFileSync(log, JSON.stringify(steps, null, 2));
+    assert.deepEqual([...requests].sort(), [...allowed].sort(), step);
+  }
+
+  const assets = ["GET /trial", "GET /trial.js", "GET /studio.css", "GET /trial.css"];
+  async function enter(from: string) {
+    assert.equal(await page.text("#trial-entry"), entry!.slice(1, entry!.indexOf("]")));
+    // A full-page screenshot needs even the guidelines' below-fold examples.
+    await page.eval('for (const image of document.images) image.loading = "eager"');
+    await baseline("trial-from-" + from, { focus: "#trial-entry" });
+    offset = browser.requests.length;
+    await loads(page, () => page.click("#trial-entry"));
+    record(from, assets);
+    assert.ok(await page.eval('!!document.querySelector("input[type=file]")'));
+    assert.equal(await page.eval('document.images.length'), 0);
+  }
+
+  // Resize a bundled illustration to the submission dimensions, then drop a JPEG.
+  const lily = readFileSync(new URL("../../design/faces/lily.png", import.meta.url)).toString("base64");
+  async function drop(width: number, height: number) {
+    await page.eval(`(async () => {
+      const image = new Image();
+      image.src = URL.createObjectURL(new Blob([Uint8Array.from(atob("${lily}"), c => c.charCodeAt(0))], {type:"image/png"}));
+      await image.decode();
+      URL.revokeObjectURL(image.src);
+      const canvas = document.createElement("canvas");
+      canvas.width = ${width};
+      canvas.height = ${height};
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([jpeg], "alice-test.jpg", {type:"image/jpeg"}));
+      document.querySelector("main").dispatchEvent(new DragEvent("drop", {bubbles:true, cancelable:true, dataTransfer}));
+    })()`);
+  }
+
+  await width(1440);
+  await page.goto(ORIGIN + "/login");
+  await enter("login");
+  await baseline("trial-empty", { focus: "#choose" });
+  await drop(2022, 1276);
+  await page.waitFor('document.querySelector("#error").textContent || document.querySelector("#status").textContent === ' + JSON.stringify(converted), "JPEG conversion", 15000);
+  assert.equal(await page.text("#error"), "");
+  assert.equal(await page.text("#stage .card-account"), "@alice");
+  assert.deepEqual(await sessionCookies(), []);
+  record("drop and convert");
+
+  async function marked() {
+    const marks = await page.eval(`[...document.querySelectorAll(".marked-preview")].filter(e => e.getClientRects().length).map(e => {
+      const badge = e.querySelector(".preview-mark");
+      const m = badge.getBoundingClientRect();
+      const r = e.getBoundingClientRect();
+      if (m.width < 20 || m.height < 10 || m.left < r.left || m.right > r.right ||
+          m.top < r.top || m.bottom > r.bottom || !badge.checkVisibility({opacityProperty:true,visibilityProperty:true})) return "clipped";
+      return badge.innerText;
+    })`);
+    assert.deepEqual(marks, Array(6).fill(mark), "main crop and five comparisons");
+  }
+  await marked();
+  for (const [value, width] of [["desktop", 600], ["phone", 335], ["link", 480], ["small", 108], ["comment", 60], ["standard", 760]] as const) {
+    await page.click(`[name=context][value=${value}]`);
+    const crop = value === "link" ? ".preview-card-window" : value === "small" ? ".preview-thumbnail" : value === "comment" ? ".preview-comment-face" : "#current";
+    assert.equal(await page.eval(`document.querySelector("${crop}").offsetWidth`), width, value);
+    await marked();
+    await baseline("trial-" + value, { focus: '[name="context"]:checked' });
+    record(value);
+  }
+  for (const value of ["none", "light", "standard", "deep", "ink"]) {
+    await page.click(`[name=appearance][value=${value}] + span`);
+    assert.equal(await page.eval('!!document.querySelector("#stage .ink-light")'), value !== "ink");
+    assert.equal(await page.eval('document.querySelector("#stage .shade")?.className ?? ""'),
+      value === "ink" || value === "none" ? "" : value === "standard" ? "shade" : "shade shade-" + value);
+    record("appearance " + value);
+  }
+  await page.click('[name=preview][value="the.longest_threads.username30"]');
+  assert.equal(await page.text("#stage .card-account"), "@the.longest_threads.username30");
+  await page.click('[name=preview][value=custom]');
+  await page.type("#preview-account", "alice.local");
+  assert.deepEqual(await page.eval('[...document.querySelectorAll(".card-account")].map(e => e.textContent)'), Array(6).fill("@alice.local"));
+  await page.type("#preview-account", "!");
+  assert.equal(await page.text("#preview-account-error"), block("studio.md", "自訂預覽帳號").at(-1));
+  assert.equal(await page.text("#stage .card-account"), "@alice.local");
+  await baseline("trial-custom", { error: "#preview-account-error" });
+  record("long, custom and invalid account");
+
+  async function pick(name: string, bytes: Uint8Array) {
+    const file = join(out, name);
+    writeFileSync(file, bytes);
+    const { root } = await page.send("DOM.getDocument");
+    const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#picture" });
+    await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
+  }
+  const source = 'document.querySelector("#stage .face").src';
+  const before = await page.eval(source);
+  const png = Buffer.from(await darkPicture());
+  await pick("alice.png", png);
+  await page.waitFor(source + " !== " + JSON.stringify(before), "replacement");
+  const replacement = await page.eval(source);
+  assert.ok(await page.eval('[...document.images].every(i => i.src === ' + JSON.stringify(replacement) + ')'));
+  assert.equal(await page.text("#stage .card-account"), "@alice.local");
+  record("choose another file");
+
+  const errors = block("studio.md", "瀏覽器轉檔");
+  await drop(1200, 757);
+  await page.waitFor('document.querySelector("#error").textContent', "wrong dimensions");
+  assert.equal(await page.text("#error"), errors[9]);
+  await baseline("trial-size", { error: "#error" });
+  record("wrong dimensions");
+
+  // Break the compressed pixels while leaving the PNG dimensions intact.
+  png.writeUInt32BE(0, png.indexOf("IDAT") + 4);
+  await pick("damaged.png", png);
+  await page.waitFor('document.querySelector("#error").textContent === ' + JSON.stringify(errors[16]), "decoder error", 10000);
+  await baseline("trial-damaged", { error: "#error" });
+  record("decoding failed");
+  // Headless Chrome has no native file dialog. Exercise its cancel event.
+  await page.eval('document.querySelector("#picture").dispatchEvent(new Event("cancel"))');
+  assert.equal(await page.text("#status"), cancelled);
+  assert.equal(await page.eval("document.activeElement.id"), "choose");
+  assert.equal(await page.eval(source), replacement);
+  await baseline("trial-cancel", { error: "#status" });
+  record("cancel");
+  assert.deepEqual(await page.eval("[localStorage.length, sessionStorage.length]"), [0, 0]);
+
+  async function leave(path: string, ...extra: string[]) {
+    await loads(page, () => page.click("#return a:target"));
+    assert.equal(await page.eval("location.href"), ORIGIN + path + "#trial-entry");
+    await page.waitFor('document.activeElement.id === "trial-entry"', "return focus", 5000);
+    if (path === "/guidelines") {
+      const images = browser.requests.slice(offset).filter(r => r.url.startsWith(ORIGIN + "/guidelines/"));
+      for (const image of images) {
+        const resource = image.url.slice(ORIGIN.length);
+        assert.match(resource, /^\/guidelines\/(?:lily|none|light|standard|deep|assurance|low-contrast)\.(png|svg)(\?artwork=lily)?$/);
+        extra.push("GET " + resource);
+      }
+    }
+    record("return to " + path, ["GET " + path, "GET /studio.css", ...extra]);
+  }
+  await leave("/login");
+  await page.eval("history.back()");
+  await page.waitFor('location.pathname === "/trial" && document.readyState === "complete" && !!document.querySelector("#choose")', "return to trial");
+  assert.equal(await page.eval("document.images.length"), 0);
+  assert.equal(await page.eval('document.querySelector("#picture").files.length'), 0);
+  assert.equal(await page.text("#status"), "");
+  record("history back", browser.requests.length === offset ? [] : assets);
+
+  await page.goto(ORIGIN + "/guidelines");
+  await enter("guidelines");
+  await leave("/guidelines");
+  await page.goto(ORIGIN + "/signup");
+  await enter("signup");
+  await leave("/signup");
+  assert.deepEqual((await studio.stored()).accounts, []);
+  assert.deepEqual(await sessionCookies(), []);
+
+  // Create a pending account outside the trial. No formal work is permitted.
+  await page.type("#email", ALICE.email);
+  await page.type("#threads", ALICE.threads);
+  await loads(page, () => page.click('form[action="/signup"] button'));
+  await page.type("#code", await mailedCode(studio, ALICE.email));
+  await loads(page, () => page.click('form[action="/login/code"] button'));
+  const cookies = await sessionCookies();
+  assert.equal(cookies.length, 1);
+  const stored = await studio.stored();
+  assert.deepEqual(stored.works, []);
+  assert.deepEqual(stored.pictures, []);
+  await enter("waiting");
+  await pick("alice.png", await darkPicture());
+  await page.waitFor('!!document.querySelector("#stage .card-account")', "pending preview");
+  assert.equal(await page.text("#stage .card-account"), "@alice");
+  await marked();
+  record("pending preview");
+  await leave("/", "GET /copy-registration.js");
+  assert.equal(await page.eval('!!document.querySelector("#copy-registration")'), true);
+  assert.deepEqual(await sessionCookies(), cookies);
+  // Check the visible return link without relying on any trial script.
+  await page.send("Emulation.setScriptExecutionDisabled", { value: true });
+  for (const [fragment, path] of [["login", "/login"], ["signup", "/signup"], ["waiting", "/"], ["guidelines", "/guidelines"]]) {
+    await page.goto(ORIGIN + "/trial#" + fragment);
+    const { root } = await page.send("DOM.getDocument");
+    const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#return a:target" });
+    assert.ok((await page.send("DOM.getBoxModel", { nodeId })).model.width > 0);
+    assert.ok((await page.send("DOM.getAttributes", { nodeId })).attributes.includes(path + "#trial-entry"));
+    await page.goto(ORIGIN + "/login");
+  }
+  await page.send("Emulation.setScriptExecutionDisabled", { value: false });
+  assert.deepEqual(browser.logs.filter(entry => entry.source === "security"), [], "no blocked attempts during the trial");
+  assert.deepEqual(await studio.stored(), stored, "no account, session, draft, upload or quota change");
+});

@@ -57,7 +57,7 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Sent with everything the admin answers (src/admin/; ADR-0041, "後台本身的
+ * Defaults for everything the admin answers (src/admin/; ADR-0041, "後台本身的
  * 攻擊面"), besides EVERY_RESPONSE: what a stranger wrote is on its pages, so
  * they are as strict as the visitors' and stricter.
  *
@@ -83,6 +83,25 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "X-Robots-Tag": "noindex",
 };
+
+/**
+ * Each interactive page names just its own script and data path, including
+ * the local test port. The page that lists a face again runs the faces'
+ * script to draw its form, which posts it, and reads no data.
+ */
+export function workspaceHeaders(origin: string, page: "accounts" | "faces" | "face-settings" | "face-list" | "face-relist" | "feedback"): Record<string, string> {
+  const script = page === "face-list" || page === "face-relist" ? "faces" : page;
+  const data = page === "faces" ? "history" : page === "face-list" ? "list" : "data";
+  // The settings' page also sends each setting kept apart from its draft (admin-ui/arrangement-settings.tsx), and no other.
+  const connect = page === "feedback" ? `${origin}/admin/feedback ${origin}/admin/feedback/`
+    : page === "face-settings" ? ["data", "category/submissions", "default", "series"].map((p) => `${origin}/admin/face-settings/${p}`).join(" ")
+    : `${origin}/admin/${script}/${data}`;
+  const policy = ADMIN_HEADERS["Content-Security-Policy"]!;
+  return {
+    ...ADMIN_HEADERS,
+    "Content-Security-Policy": `${page === "face-list" ? policy.replace("img-src 'self'", "img-src 'self' blob:") : policy}; script-src ${origin}/admin/${script}/app.js${page === "face-relist" ? "" : `; connect-src ${connect}`}`,
+  };
+}
 
 /**
  * The data domain of each kind of proof log (ADR-0027, ADR-0028): where its

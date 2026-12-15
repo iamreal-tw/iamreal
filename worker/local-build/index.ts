@@ -16,7 +16,7 @@
 import deployed from "../src/index.ts";
 import { localProvingKey } from "./proving-keys.ts";
 
-export { CardProofsSwitch, Counts, DisplayStops, Faces, ProofContainer, ProofLog, Starts } from "../src/index.ts";
+export { CardProofsSwitch, Counts, DisplayStops, Faces, ProofContainer, ProofLog, Starts, VerifierStats } from "../src/index.ts";
 
 /** The paths of the data domain (docs/api/card-proof.md, "Public files"): the CRL archive and the log directory. */
 const DATA_PATHS = /^\/(crl|proof-log)\/./;

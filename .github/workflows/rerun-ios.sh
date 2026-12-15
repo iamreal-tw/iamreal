@@ -13,7 +13,7 @@
 #    cancelled, ends as cancelled;
 # 2. At least one job was cancelled without a runner (runner_id 0).
 #    Treat the skipped proof jobs downstream of an untaken runner as blocked.
-#    All jobs besides ios and comment-ios must have passed, been untaken, or
+#    All jobs besides ios must have passed, been untaken, or
 #    been blocked this way. Never retry a job that actually ran and failed
 #    or was cancelled on a runner (#1034).
 # 3. no newer run of checks-ios.yml is there for the same branch of the same
@@ -81,7 +81,7 @@ untaken=$(printf '%s' "$jobs" | jq --raw-output '
   | $by_name["ios-card-proof"] as $proof
   | (["ios-tests", "ios-builds", "ios-card-proof"] - ($by_name | keys) == [])
     and (if $split then $build != null and $by_name["ios-card-proof-verify"] != null else true end)
-    and ($jobs | map(select(.name != "ios" and .name != "comment-ios") |
+    and ($jobs | map(select(.name != "ios") |
       if untaken then "untaken"
       elif skipped and .name == "ios-card-proof" and ($build | untaken) then "blocked"
       elif skipped and .name == "ios-card-proof-verify"

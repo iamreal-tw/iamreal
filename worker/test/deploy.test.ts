@@ -9,12 +9,22 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { join } from "node:path";
 import { test } from "node:test";
 import { REMOTE_DIFF_ENDS, REMOTE_DIFF_STARTS, WORKER_DIR, buildArgs, deployTokenOf, pushedContainerReference, hidingRemoteValues, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
-import { UPLOAD } from "./workflows.ts";
+import { STUDIO_NOT_DEPLOYED, STUDIO_UPLOAD, UPLOAD } from "./workflows.ts";
 
 const TOKEN = "made-up-token_0123456789";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const REPOSITORY = `registry.cloudflare.com/${ACCOUNT}/iamreal-proof-verifier`;
 const MANIFEST = `${REPOSITORY}@sha256:${"a".repeat(64)}`;
+
+test("Studio without a token still succeeds but reports no upload to the receipt step", (t) => {
+  const dir = mkdtempSync(join(WORKER_DIR, "studio-no-upload-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, "output");
+  const run = spawnSync("bash", ["-c", STUDIO_UPLOAD], { encoding: "utf8", cwd: dir, env: { GITHUB_OUTPUT: out } });
+  assert.equal(run.status, 0);
+  assert.equal(run.stdout.trim(), STUDIO_NOT_DEPLOYED);
+  assert.equal(readFileSync(out, "utf8"), "not_configured=true\n");
+});
 
 test("selects a single manifest digest for the repository that received the push", () => {
   const other = `docker.io/example/image@sha256:${"b".repeat(64)}`;
@@ -32,7 +42,7 @@ test("the CI upload uses the exact pushed digest and stops if Docker cannot give
     writeFileSync(join(dir, "node_modules", ".bin", "wrangler"), `#!/bin/sh
 set -eu
 case "$1" in
-  containers) [ "$2" = push ]; touch pushed ;;
+  containers) [ "$2" = push ]; [ "$3" = "iamreal-proof-verifier:$DEPLOY_SHA" ]; touch pushed ;;
   deploy) [ -f pushed ]; touch deployed ;;
   *) exit 1 ;;
 esac
@@ -41,7 +51,7 @@ esac
 set -eu
 [ -f pushed ]
 [ "$1 $2 $3" = "image inspect --format" ]
-[ "$5" = "registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier:$GITHUB_SHA" ]
+[ "$5" = "registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier:$DEPLOY_SHA" ]
 printf '%s\n' "$REPO_DIGESTS"
 `, { mode: 0o755 });
     writeFileSync(join(dir, "wrangler.jsonc"), '{"image":"./container.Dockerfile"}\n');
@@ -50,7 +60,7 @@ printf '%s\n' "$REPO_DIGESTS"
       rmSync(join(dir, "pushed"), { force: true });
       const run = spawnSync("bash", ["-c", UPLOAD], { cwd: dir, encoding: "utf8", env: {
         PATH: `${dir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-        CLOUDFLARE_ACCOUNT_ID: ACCOUNT, GITHUB_SHA: "c".repeat(40), RUNNER_TEMP: dir, REPO_DIGESTS: repoDigests,
+        CLOUDFLARE_ACCOUNT_ID: ACCOUNT, GITHUB_SHA: "c".repeat(40), DEPLOY_SHA: "a".repeat(40), RUNNER_TEMP: dir, REPO_DIGESTS: repoDigests,
       } });
       assert.equal(run.status === 0, valid, JSON.stringify({ repoDigests, status: run.status, out: run.stdout, error: run.stderr }));
       assert.equal(existsSync(join(dir, "deployed")), valid);

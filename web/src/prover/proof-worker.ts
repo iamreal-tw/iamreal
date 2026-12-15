@@ -54,6 +54,10 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string, 
         new Uint8Array(reactor.memory.buffer, key + received, value.length).set(value);
         if (!reactor.key_update(value.length)) throw new Error("could not hash key chunk");
         received += value.length;
+        // Tree workers are live during this download. Release each decompressed
+        // buffer as soon as WASM has consumed it, where transfer is available.
+        const buffer = value.buffer;
+        if ("transfer" in buffer && typeof buffer.transfer === "function") buffer.transfer(0);
       }
       if (received !== keyBytes) throw new ArtifactError(path, "truncated key", true);
       const digest = copyInto(reactor, bytesOfHex(CIRCUITS[name].keySha256));

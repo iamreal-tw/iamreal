@@ -19,8 +19,10 @@ interface TreeCapacity {
 
 export function treeSplitBits(count: number, { hardwareConcurrency = 1, deviceMemory }: TreeCapacity): SplitBits {
   if (count < 4096 || (deviceMemory !== undefined && deviceMemory <= 4)) return 0;
-  // Leave capacity for the page and the key worker. Many browsers omit
-  // deviceMemory, so use at most two subtree workers in that case.
+  // Reserve two cores for the page and key on large CRLs (G3 was
+  // 184,419 keys in web-crl-tree-time-2026-12-12.md).
+  if (hardwareConcurrency >= 10 && deviceMemory !== undefined && deviceMemory > 4 && count >= 180_000) return 3;
+  // Without a memory hint, keep the two-worker cap.
   if (hardwareConcurrency >= 5 && deviceMemory !== undefined) return 2;
   return hardwareConcurrency >= 3 ? 1 : 0;
 }

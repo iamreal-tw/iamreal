@@ -84,6 +84,13 @@ describe("the privacy statement", () => {
     assert.equal(squash(visibleText(main)), squash(want.join("")), "the statement's text is exactly the copy's");
   });
 
+  test("section 7 prints the verifier usage notice verbatim as its own paragraph", async () => {
+    const notices = lines(7).filter((line) => line.includes("評估驗證服務的用量"));
+    assert.equal(notices.length, 1, "the copy has one verifier usage notice");
+    const { page } = await getPage(worker, "/privacy");
+    assert.ok(page.includes(`<p>${notices[0]!}</p>`), "the notice matches the copy character for character");
+  });
+
   test("each section's paragraphs and points as the copy writes them: a paragraph of · lines is points of a list, any other a paragraph", async () => {
     const { page } = await getPage(worker, "/privacy");
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));

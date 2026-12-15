@@ -15,13 +15,14 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { block, copySection } from "../../worker/test/copy.ts";
+import { REVIEW_PROBLEMS } from "../src/review/pages.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
-import { confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
+import { disableFields, confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
 import { workInReview } from "./work-forms.ts";
 
 /** Every route of the review pages, as `<method> <path>`: the table of src/review/routes.ts, written out again. */
-const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/registrations", "POST /admin/registrations/confirm", "POST /admin/registrations/reject", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
+const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/review.js", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/registrations", "POST /admin/registrations/confirm", "POST /admin/registrations/reject", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
 /** What each answers a maintainer, when what it is asked for is there. */
 const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") || route === "GET /admin/" ? 303 : 200]));
 
@@ -105,7 +106,7 @@ const codeIn = (mail: Mail | undefined): string => /驗證碼是 ([0-9]{6})，/.
 /** Signs up `who` and logs in with the mailed code; the session's token. */
 async function signUp(who = ALICE, confirmed = true): Promise<string> {
   assert.equal((await post("/signup", who)).status, 200);
-  const res = await post("/login/code", { ...who, code: codeIn((await studio.mails())[0]) });
+  const res = await post("/login/code", { contact_notice: "shown", ...who, code: codeIn((await studio.mails())[0]) });
   assert.equal(res.status, 303, await res.text());
   const token = /^__Host-studio-session=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie") ?? "")![1]!;
   if (confirmed) {
@@ -116,13 +117,14 @@ async function signUp(who = ALICE, confirmed = true): Promise<string> {
 }
 
 const form = (fields: Record<string, string>): string => new URLSearchParams(fields).toString();
-const disable = (email: string): Promise<Response> => ask("/admin/designers/disable", { method: "POST", body: form({ email, confirm: "yes" }) });
+const disableForm = async () => disableFields(studio, { "Cf-Access-Jwt-Assertion": await maintainer() });
+const disable = async (email: string): Promise<Response> => ask("/admin/designers/disable", { method: "POST", body: form({ ...await disableForm(), email }) });
 
 const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 const pathOf = (route: string): string => route.slice(route.indexOf(" ") + 1).replace(":work", work);
 /** The body a route that changes something is sent, to do what it does to ALICE. */
 const BODIES: Record<string, string> = {
-  "POST /admin/designers/disable": form({ email: ALICE.email, confirm: "yes" }),
+  "POST /admin/designers/disable": "",
   "POST /admin/registrations/confirm": "",
   "POST /admin/registrations/reject": "",
   // A work that was uploaded, saved and submitted is at its third revision.
@@ -140,6 +142,7 @@ async function readyFor(route: string): Promise<void> {
   await studio.mails();
   const registration = route.includes("/registrations");
   const token = await signUp(ALICE, !registration);
+  if (route === "POST /admin/designers/disable") BODIES[route] = form(await disableForm());
   if (registration && methodOf(route) === "POST") {
     BODIES[route] = form(registrationFields(await (await ask("/admin/registrations")).text(), registrationCode(await (await home(token)).text())));
   }
@@ -169,7 +172,11 @@ describe("every route answers a maintainer", () => {
       await readyFor(route);
       const res = await ask(pathOf(route), { method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
-      assert.equal(res.headers.get("Content-Security-Policy"), CSP);
+      const paths = route === "GET /admin/designers" ? ["/admin/designers", "/admin/designers/disable"]
+        : route === "GET /admin/registrations" ? ["/admin/registrations", "/admin/registrations/confirm", "/admin/registrations/reject"] : [];
+      const extra = paths.length ? `; script-src ${ORIGIN}/admin/review.js; connect-src ${paths.map(p => ORIGIN + p).join(" ")}` : "";
+      assert.equal(res.headers.get("Content-Security-Policy"), CSP + extra);
+      if (route === "GET /admin/review.js") assert.match(res.headers.get("Content-Type")!, /javascript/);
       assert.equal(res.headers.get("Cache-Control"), "no-store");
       assert.equal(res.headers.get("Referrer-Policy"), "same-origin");
       assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
@@ -382,19 +389,15 @@ describe("registration confirmation", () => {
   });
 });
 
-test("reviewers see the current collaboration choice for a designer and their work", async () => {
+test("reviewers can review a work after invitation preferences are retired", async () => {
   const token = await signUp();
   await submit(token);
-  const paths = ["/admin/designers", "/admin/works", `/admin/works/${work}`];
-  const [consented, notConsented] = block("studio.md", "審核頁的合作邀請狀態");
-  const seeStatus = async (status: string) => {
-    for (const path of paths) assert.ok((await (await ask(path)).text()).includes(status), path);
-  };
-  await seeStatus(notConsented!);
-  assert.equal((await post("/account/collaboration", { collaboration: "yes" }, token)).status, 303);
-  await seeStatus(consented!);
-  assert.equal((await post("/account/collaboration", {}, token)).status, 303);
-  await seeStatus(notConsented!);
+  await studio.beforeContactNotice(ALICE.email, [true]);
+  for (const path of ["/admin/designers", "/admin/works", `/admin/works/${work}`]) {
+    const response = await ask(path);
+    assert.equal(response.status, 200, path);
+    assert.doesNotMatch(await response.text(), /合作邀請/u, path);
+  }
   assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"]! })).status, 303);
 });
 
@@ -432,9 +435,10 @@ describe("disabling an account", () => {
     await disabled();
     await signUp(BOB);
     const res = await post("/login", { email: ALICE.email });
-    const other = await post("/login", { email: BOB.email });
     assert.equal(res.status, 200);
-    assert.equal((await res.text()).replaceAll(ALICE.email, "EMAIL"), (await other.text()).replaceAll(BOB.email, "EMAIL"), "the same page as for an email with an account");
+    const disabledPage = (await res.text()).replaceAll(ALICE.email, "EMAIL");
+    const other = await post("/login", { email: BOB.email });
+    assert.equal(disabledPage, (await other.text()).replaceAll(BOB.email, "EMAIL"), "the same page as for an email with an account");
     const [mail] = await studio.mails();
     assert.equal(mail!.to, ALICE.email);
     assert.equal(mail!.subject, "這個 Email 的設計師帳號已經停用");
@@ -469,6 +473,41 @@ describe("disabling an account", () => {
     assert.equal((await post("/login", { email: ALICE.email })).status, 429);
   });
 
+  test("the back end stops the account's faces first: if it cannot, nothing is disabled and the maintainer is told to try again (#1691)", async () => {
+    const token = await signUp();
+    const number = String((await studio.stored()).accounts[0]!.designer);
+    await studio.askedOfBackEnd();
+    await studio.setBackEnd("throws");
+    try {
+      const failed = await disable(ALICE.email);
+      assert.equal(failed.status, 503);
+      assert.ok((await failed.text()).includes(REVIEW_PROBLEMS.close_unconfirmed));
+    } finally {
+      await studio.setBackEnd(null);
+    }
+    assert.equal((await studio.stored()).accounts.length, 1);
+    assert.deepEqual((await studio.stored()).disabled, []);
+    assert.equal((await home(token)).status, 200, "the account and its session are as they were");
+    assert.equal((await disable(ALICE.email)).status, 303, "asked again, it is done");
+    const closing = (await studio.askedOfBackEnd()).filter((a) => a.method === "closeDesigner");
+    assert.deepEqual(closing, [{ method: "closeDesigner", designer: number }, { method: "closeDesigner", designer: number }]);
+    assert.deepEqual((await studio.stored()).accounts, []);
+  });
+
+  test("a stale designer number or Threads name cannot disable the current account", async () => {
+    const token = await signUp();
+    await studio.askedOfBackEnd();
+    const listed = await disableForm();
+    const fields = { ...ALICE, designer: listed.designer === "ds-00000000" ? "ds-00000001" : "ds-00000000", confirm: "yes" };
+    const send = () => ask("/admin/designers/disable", { method: "POST", body: form(fields) });
+    assert.equal((await send()).status, 409);
+    fields.designer = listed.designer;
+    fields.threads = "";
+    assert.equal((await send()).status, 409);
+    assert.equal((await home(token)).status, 200);
+    assert.deepEqual((await studio.askedOfBackEnd()).filter((a) => a.method === "closeDesigner"), [], "no designer number is closed for a form that does not match");
+  });
+
   test("without the box ticked nothing is disabled; an email with no account is not on the list", async () => {
     await signUp();
     const res = await ask("/admin/designers/disable", { method: "POST", body: form({ email: ALICE.email }) });
@@ -477,7 +516,7 @@ describe("disabling an account", () => {
     assert.equal((await studio.stored()).accounts.length, 1);
     const none = await disable("nobody@example.com");
     assert.equal(none.status, 409);
-    assert.ok((await none.text()).includes("這個帳號已經不在設計師的清單裡。"));
+    assert.ok((await none.text()).includes("設計師帳號資料已變更，或帳號已不在清單中。"));
     assert.deepEqual((await studio.stored()).disabled, []);
   });
 
@@ -503,8 +542,17 @@ test("review lists share the admin sidebar, stylesheet and current section", asy
     const body = await (await ask(path)).text();
     assert.match(body, /href="\/admin\/admin\.css"/);
     assert.match(body, /class="side"/);
-    assert.match(body, /href="\/admin\/" aria-current="true"[^>]*>審核/);
-    for (const link of ["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/card-proofs"]) {
+    const [studioName, back] = block("admin.md", "設計師後台導覽");
+    const side = body.split("</nav>")[0]!;
+    assert.ok(side.includes(`aria-label="${studioName}"`));
+    assert.match(side, new RegExp(`href="https://test-admin\\.iamreal\\.tw/admin/" rel="noreferrer"[^>]*>${back}</a>`));
+    assert.deepEqual([...side.matchAll(/href="([^"]+)" aria-current="true"/g)].map(m => m[1]), [path]);
+    for (const local of ["/admin/registrations", "/admin/works", "/admin/designers"]) assert.ok(side.includes(`href="${local}"`));
+    assert.doesNotMatch(side, /data-slot="badge"|<time/);
+    assert.ok(body.includes(`class="environment">${block("admin.md", "分組導覽")[1]}</span>`));
+    assert.doesNotMatch(body, /accounts\.(js|css)/);
+    assert.equal(body.includes('<script defer src="/admin/review.js"></script>'), path !== "/admin/works");
+    for (const link of ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/display-stops", "/admin/redactions"]) {
       assert.ok(body.includes(`href="https://test-admin.iamreal.tw${link}"`), link);
     }
   }

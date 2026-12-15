@@ -25,8 +25,10 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { transformSync } from "esbuild";
 import { experimental_readRawConfig } from "wrangler";
-import { type BuildContents, bindingsIn, readBuild, urlsIn } from "../../worker/scripts/deploy-build-checks.ts";
+import { type BuildContents, SERVER_REACT_LITERALS, bindingsIn, readBuild, urlsIn, withoutComments } from "../../worker/scripts/deploy-build-checks.ts";
+import { REVIEW_SCRIPT } from "../src/review/review-assets.ts";
 import { CODE_LIMIT_SETTINGS, codeLimitsOf, reviewSettingProblem, studioSettingProblem } from "../src/setting.ts";
 
 /** The period of the per-IP limits, in seconds: src/limits.ts has the same number, which it cannot be read from here (that file is the Worker's runtime's). test/config.test.ts holds the two to each other. */
@@ -163,10 +165,8 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * page and picture of a listed work (src/setting.ts, `addressesOf`), all made
  * from the setting (`checkConfiguration` holds its three domains); and this
  * repository's on GitHub, where the designer's page links to the template
- * (src/work-pages.ts, TEMPLATE), the guidelines link to the submission terms,
- * and, by itself, the address the site's pages
- * write (worker/src/pages/layout.ts, which comes with the drawing of the
- * card; no page here writes it). The guidelines sketches declare the SVG
+ * (src/work-pages.ts, TEMPLATE) and the guidelines link to the submission
+ * terms. The guidelines sketches declare the SVG
  * namespace (src/guidelines.ts). That declaration sends no request.
  */
 export const ADDRESSES: readonly string[] = [
@@ -180,18 +180,34 @@ export const ADDRESSES: readonly string[] = [
   "https://${setting.site}/faces/${code}",
   "https://${setting.site}/privacy",
   "https://${setting.site}/privacy#designers",
-  "https://github.com/iamreal-tw/iamreal",
   "https://github.com/iamreal-tw/iamreal/blob/main/design/face-terms.md",
   "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd",
   "https://github.com/iamreal-tw/iamreal/tree/main/design/face-template",
 ];
 
 export function checkAddresses(b: BuildContents): void {
-  assert.deepEqual([...urlsIn(b.code)].sort(), [...ADDRESSES].sort(), "the addresses the deploy build names");
+  // The script of the review lists (src/review/review-assets.ts) is React for the browser, kept in the build as one
+  // string: it names React's DOM namespaces and its page of errors, and asks only the review pages themselves (their
+  // Content-Security-Policy, src/headers.ts). Its addresses are checked on their own, as the admin's scripts are in
+  // the back end's build (worker/scripts/deploy-build-checks.ts), and the rest of the build without it.
+  assert.deepEqual(urlsIn(REVIEW_SCRIPT), [
+    "http://www.w3.org/1998/Math/MathML",
+    "http://www.w3.org/1999/xlink",
+    "http://www.w3.org/2000/svg",
+    "http://www.w3.org/XML/1998/namespace",
+    "https://react.dev/errors/",
+  ], "the addresses the review lists' script names");
+  const script = transformSync(`var x = ${JSON.stringify(REVIEW_SCRIPT)}`).code.trim().slice("var x = ".length, -1);
+  assert.ok(b.code.includes(script), "the deploy build embeds the exact review lists' script");
+  const code = b.code.replace(script, '""');
+  // The review pages' frame is React written on the server (worker/src/admin/frame.tsx), with its literals but for the
+  // SVG namespace, which no part of the studio's build writes; the shared components' packages name pages in their
+  // comments, which are left out (worker/scripts/deploy-build-checks.ts).
+  assert.deepEqual([...urlsIn(withoutComments(code))].sort(), [...ADDRESSES, ...SERVER_REACT_LITERALS.filter((literal) => literal !== "http://www.w3.org/2000/svg")].sort(), "the addresses the deploy build names");
   // Besides the handler's own `async fetch(request, env)`, the build calls fetch( once: for the keys of the Access
   // team domain (src/target.ts, `accessCerts`), at the path written in worker/src/access-jwt.ts under a team domain
   // that is Cloudflare's (src/setting.ts, TEAM_DOMAIN). It asks no other host for anything.
-  const calls = b.code.match(/(?<!async )\bfetch\([^)]*\)/g) ?? [];
+  const calls = code.match(/(?<!async )\bfetch\([^)]*\)/g) ?? [];
   assert.deepEqual(calls, ['fetch(url, { headers: { Accept: "application/json" } })'], "the deploy build's one fetch( is the one for the Access team domain's keys");
   assert.equal(b.code.split("/cdn-cgi/access/certs").length - 1, 1, "and the one address it is given is the team domain's certs");
 }

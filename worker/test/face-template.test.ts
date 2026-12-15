@@ -11,6 +11,7 @@ import { type CardImage, TOKENS, cardBox, drawCardImage, layCardWords } from "..
 import { CARD_VIEW, ISLAND_FACE } from "../src/pages/proof-card.ts";
 import { ACCOUNTS, CHECKED_ON, DPI, HEIGHT, NAMES, ORDINAL, OVERLAYS, SMALL_BOX, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
 import { packBits } from "../scripts/psd.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 const files = await faceTemplateFiles();
 const committed = (file: string): Buffer => readFileSync(join(TEMPLATE_DIR, file));
@@ -112,7 +113,7 @@ test("the template's files are what scripts/face-template.ts writes: run it afte
   assert.ok(Buffer.from(files["face-template.psd"]!).equals(committed("face-template.psd")), "face-template.psd");
   assert.equal(committed("face-template.svg").toString("utf8"), new TextDecoder().decode(files["face-template.svg"]), "face-template.svg");
   // A PNG by its pixels: the bytes zlib writes are not the same in every runtime.
-  for (const file of Object.keys(OVERLAYS)) assert.ok(readRgbaPng(committed(file)).rgba.equals(readRgbaPng(files[file]!).rgba), file);
+  for (const file of Object.keys(OVERLAYS)) assertSameBytes(readRgbaPng(files[file]!).rgba, readRgbaPng(committed(file)).rgba, file);
 });
 
 test("each template has the dimensions required of a submission", () => {

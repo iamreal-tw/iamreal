@@ -77,6 +77,8 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   const template = copy.split("\n").find(line => line.includes("{seq}") && line.includes("{kind}"))!;
   for (const [i, entry] of entries.entries()) assert.ok(html.includes(template.replace("{seq}", String(entry.seq)).replace("{kind}", i === 0 ? "新宣告" : "再次過卡")));
   assert.ok(html.includes("<p>匿名編號：" + card + "</p>"));
+  // Both records went into the public proof log at the publication of 2026-11-21.
+  assert.ok(html.includes(`受影響的紀錄：共 ${entries.length} 筆，已公布 ${entries.length} 筆，待公布 0 筆。`), html);
   const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(html)![1]!;
   const stateKey = "proof-log/card-state/2026-11-21.jsonl";
   await worker.proofLog.holdAlarm(true);
@@ -126,15 +128,15 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.equal((await worker.fetch(path + "/" + image[0], { redirect: "manual" })).status, 404);
   const hidden = await cardState(worker, card);
   async function publicSurfaces() {
-    const endpoints = [
-      await worker.fetch(lookup),
-      await worker.fetch(path),
-      await worker.fetch(path + "/" + image![0], { redirect: "manual" }),
-      await worker.fetch("/api/v1/card-page", {
+    const read = async (response: Response) => ({ status: response.status, body: await response.text() });
+    return [
+      await read(await worker.fetch(lookup)),
+      await read(await worker.fetch(path)),
+      await read(await worker.fetch(path + "/" + image![0], { redirect: "manual" })),
+      await read(await worker.fetch("/api/v1/card-page", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ short_id: card.slice(0, 10) }),
-      }),
+      })),
     ];
-    return Promise.all(endpoints.map(async response => ({ status: response.status, body: await response.text() })));
   }
   const beforeRebuild = await publicSurfaces();
   await worker.proofLog.holdAlarm(true);
@@ -220,8 +222,11 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.notEqual(unrelated, summary);
   await worker.putFile(latestKey, unrelated);
   await worker.proofLog.setBucketFault({ key: latestKey, how: "put fails" });
-  const results = await Promise.all([post("confirm", { confirmation: renewed }), post("confirm", { confirmation: renewed })]);
-  for (const result of results) assert.equal(result.status, 200, await result.text());
+  const confirm = async () => {
+    const result = await post("confirm", { confirmation: renewed });
+    assert.equal(result.status, 200, await result.text());
+  };
+  await Promise.all([confirm(), confirm()]);
   assert.equal(new TextDecoder().decode((await worker.files(latestKey))[0]!.bytes), unrelated);
   await worker.proofLog.setBucketFault(null);
   const obsolete = await post("restore", { reason: "error", openings: JSON.stringify(entries) });
@@ -524,7 +529,11 @@ test("three actions survive an object rebuild and delayed first publication", as
     return body;
   };
   const redact = async () => {
-    const match = /name="confirmation" value="([a-f0-9]{64})"/.exec(await post("preview"));
+    const preview = await post("preview");
+    // The record is not yet published: its redaction lines wait for it.
+    assert.ok(preview.includes("受影響的紀錄：共 1 筆，已公布 0 筆，待公布 1 筆。"), preview);
+    assert.ok(preview.includes("待公布</span>"));
+    const match = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview);
     assert.ok(match);
     await post("confirm", { confirmation: match[1]! });
   };
@@ -625,4 +634,38 @@ for (const scenario of [
     assert.equal(line.redactions_hash, digest);
   }
   await verifyDirectory(t, worker, { seqs: [seq], redacted: true });
+});
+
+test("past the limit of log files a rollover may read, it publishes with the prefix it had and the next one fixes it (#1296)", async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await freshProofLog(worker);
+  await worker.proofLog.holdAlarm(true);
+  await worker.setVerifier("stand-in");
+  await worker.setClock(tw("2026-11-16", "12:00:00"));
+  const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
+  const card = newCard();
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  const date = tw("2026-11-21", "00:00:10");
+  await worker.setClock(date);
+  await worker.proofLog.runAlarm();
+  const key = await signingKey("rollover-limit");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = "https://" + ADMIN.host;
+  const jwt = await accessJwt(key, maintainerClaims(date));
+  const post = (step: string, extra: Record<string, string> = {}) => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ reason: "law", username: "alice", scoped_id: card, ...extra }).toString(),
+  });
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(await (await post("preview")).text())![1]!;
+  assert.equal((await post("confirm", { confirmation })).status, 200);
+  const latest = async () => JSON.parse(new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes).trimEnd().split("\n").at(-1)!);
+  await worker.proofLog.setShardReads(0);
+  await worker.setClock(tw("2026-11-22", "00:00:10"));
+  await worker.proofLog.runAlarm();
+  assert.deepEqual([(await latest()).date, (await latest()).redactions], ["2026-11-22", 0]);
+  await worker.proofLog.setShardReads(null);
+  await worker.setClock(tw("2026-11-23", "00:00:10"));
+  await worker.proofLog.runAlarm();
+  assert.deepEqual([(await latest()).date, (await latest()).redactions], ["2026-11-23", 1]);
 });

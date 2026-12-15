@@ -181,6 +181,39 @@ test("successful challenges warm both verifiers in parallel at most once per UTC
   assert.deepEqual(await worker.connectionLog(), []);
 });
 
+test("a transport replay counts once per submission and accepts only once", async (t) => {
+  let calls = 0;
+  const origin = await listenContainer(t, (request, response) => {
+    if (request.url === "/crl-tree") return sendTreeRoot(request, response);
+    request.resume();
+    request.on("end", () => {
+      calls++;
+      if (!request.headers["x-iamreal-retry-by"]) {
+        response.writeHead(502, { "X-Iamreal-Retry-By": String(Date.now() + 35_000) }).end();
+      } else {
+        response.end(calls === 10 ? "valid\n" : "invalid\n");
+      }
+    });
+  });
+  const worker = await startWorker({ proofContainerUrl: origin });
+  t.after(() => worker.close());
+  await worker.setClock(NOON);
+  const submission = await sub(worker, CARD, await publishG3(worker), "threads:alice");
+  const send = () => worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(submission) });
+  for (let n = 0; n < 4; n++) assert.deepEqual(await jsonOf(await send()), { error: "proof" });
+  const accepted = await send();
+  assert.equal(accepted.status, 201, await accepted.text());
+  assert.equal(accepted.headers.get("X-Iamreal-Retry-By"), null);
+  assert.equal(accepted.headers.get("X-Iamreal-Verdict-By"), null);
+  assert.deepEqual(await jsonOf(await send()), { error: "challenge_used" });
+  assert.equal(calls, 10);
+  // The API responds before the connection log write finishes.
+  await t.waitFor(async () => {
+    const entries = await worker.connectionLog();
+    assert.deepEqual(entries.map(({ entry }) => entry.result).sort(), [201, 400, 400, 400, 400]);
+  }, { timeout: 5000 });
+});
+
 test("submit timing is live only for counted test-site submissions with the switch on", async (t) => {
   let optedIn: string | undefined;
   let failure: "unavailable" | "disconnected" | undefined;
@@ -191,12 +224,13 @@ test("submit timing is live only for counted test-site submissions with the swit
     request.on("end", () => {
       if (failure === "disconnected") return response.destroy();
       if (failure === "unavailable") {
-        return response.writeHead(503, { "X-Iamreal-Verifier-Timing": "1,4200" }).end();
+        return response.writeHead(503, { "X-Iamreal-Verifier-Timing": "1,4200", "X-Iamreal-Verifier-Cold": "1" }).end();
       }
       return response.writeHead(200, {
         "X-Iamreal-Submit-Timing": "1",
-        "X-Iamreal-Container-Timing": "1,3200",
+        "X-Iamreal-Container-Timing": "1,3200,reply,1,1,230",
         "X-Iamreal-Verifier-Timing": "1,4200,750",
+        "X-Iamreal-Verifier-Cold": "1",
       }).end("valid\n");
     });
   });
@@ -229,6 +263,7 @@ test("submit timing is live only for counted test-site submissions with the swit
       assert.deepEqual(await jsonOf(replay), { error: "challenge_used" });
       for (const reply of [response, replay]) {
         for (const [name] of reply.headers) assert.doesNotMatch(name, /^x-iamreal-.*timing$/i);
+        assert.equal(reply.headers.get("X-Iamreal-Verifier-Cold"), null);
       }
       assert.equal(optedIn, enabled ? "1" : undefined);
       const lines = worker.logLines().filter((line) => line.includes('"event":"submit_timing"'));
@@ -241,6 +276,14 @@ test("submit timing is live only for counted test-site submissions with the swit
           issuer: "G3",
           cold_start: true,
           ready_ms: 3200,
+          verifier_stage: "reply",
+          joined_start: true,
+          joined_warm: true,
+          warm_wait_ms: 230,
+          retry_stage: null,
+          retryable: false,
+          overloaded: false,
+          verifier_status: 200,
           key_loaded: true,
           key_load_ms: 4200,
           verify_ms: 750,
@@ -264,6 +307,14 @@ test("submit timing is live only for counted test-site submissions with the swit
             const line = worker.logLines().find((line) => line.includes('"event":"submit_timing"') && line.includes(`"id":"${id}"`));
             assert.ok(line);
             const event = JSON.parse(line);
+            // The local proxy may turn a dropped connection into an HTTP error.
+            if (outage === "disconnected" && event.verifier_status === null) {
+              assert.equal(event.verifier_stage, "stub");
+            } else {
+              assert.equal(event.verifier_stage, "reply");
+              assert.ok(event.verifier_status >= 500 && event.verifier_status < 600);
+              if (outage === "unavailable") assert.equal(event.verifier_status, 503);
+            }
             assert.equal(event.key_loaded, keyLoaded);
             assert.equal(event.key_load_ms, keyLoadMs);
             assert.equal(event.verify_ms, null);
@@ -271,6 +322,15 @@ test("submit timing is live only for counted test-site submissions with the swit
           });
         }
       }
+      await worker.setClock(new Date("2026-11-20T17:00:00Z"));
+      await worker.runSchedule();
+      const verifierDay = (await worker.connectionLog()).find((file) => file.key === "count-totals/verifier/2026-11-20.json");
+      assert.ok(verifierDay, "the hourly schedule exports the completed Taiwan day to private R2");
+      assert.equal(verifierDay.entry.submissions_g3, enabled ? 3 : 1);
+      assert.equal(verifierDay.entry.submissions_g2, 0);
+      assert.equal(verifierDay.entry.cold_submissions, enabled ? 2 : 1);
+      assert.equal(verifierDay.entry.submit_at_most_5s, verifierDay.entry.submissions_g3);
+      assert.deepEqual(await worker.files("count-totals/verifier/"), []);
     });
   }
 });
@@ -446,12 +506,14 @@ describe("what the back end writes down about a request", () => {
       const logged = worker.logLines().length;
       const sent = { headers: { "X-Forwarded-For": "203.0.113.7", "CF-Connecting-IP": "203.0.113.7", "User-Agent": "a-browser-of-the-test/1.0", Cookie: "session=of-the-test" } };
       const challenge = ((await jsonOf(await worker.fetch("/api/v1/challenges", { method: "POST", ...sent }))) as { challenge: string }).challenge;
-      const answers: Response[] = [
-        await worker.fetch("/api/v1/config", sent),
-        await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: CARD }), ...sent }),
-        await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: OTHER_CARD, username: "alice", challenge }), ...sent }),
-        await worker.fetch(`/api/v1/card-state/${CARD}?challenge=${challenge}`, sent),
-        await worker.fetch("/api/v1/challenges", sent),
+      const answerText = async (res: Response) =>
+        [await res.text(), ...[...res.headers].map(([name, value]) => `${name}: ${value}`)].join("\n");
+      const answers = [
+        await answerText(await worker.fetch("/api/v1/config", sent)),
+        await answerText(await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: CARD }), ...sent })),
+        await answerText(await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: OTHER_CARD, username: "alice", challenge }), ...sent })),
+        await answerText(await worker.fetch(`/api/v1/card-state/${CARD}?challenge=${challenge}`, sent)),
+        await answerText(await worker.fetch("/api/v1/challenges", sent)),
       ];
       // A record that is written, the same one again, one whose proof does not verify, and one that cannot be read.
       const record = { scope_string: TEST_SCOPE, scoped_id: CARD, accounts: [{ platform: "threads", username: "alice", salt: "000G40R40M30E209185GR38E1W" }], challenge, issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF };
@@ -459,12 +521,11 @@ describe("what the back end writes down about a request", () => {
       for (const [body, status] of [[record, 201], [record, 400], [{ ...record, challenge: second, proof: BAD_PROOF }, 400], [{ ...record, challenge: second, username: "alice" }, 400]] as const) {
         const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(body), ...sent });
         assert.equal(res.status, status);
-        answers.push(res);
+        answers.push(await answerText(res));
       }
-      answers.push(await worker.fetch("/api/v1/records", sent));
+      answers.push(await answerText(await worker.fetch("/api/v1/records", sent)));
       // The state of the card names its account, as it must; nothing else that came in is in any answer.
-      for (const res of answers) {
-        const text = [await res.text(), ...[...res.headers].map(([name, value]) => `${name}: ${value}`)].join("\n");
+      for (const text of answers) {
         for (const secret of [challenge, second, CARD, OTHER_CARD, root, GOOD_PROOF.slice(0, 64), "203.0.113.7", "a-browser-of-the-test", "of-the-test"]) assert.ok(!text.includes(secret), `an answer holds ${secret}`);
       }
       assert.deepEqual(worker.logLines().slice(logged), []);
@@ -480,12 +541,13 @@ describe("what the back end writes down about a request", () => {
       const challenge = await issue(worker);
       await worker.proofLog.breakTables();
 
-      const failed = [
-        await worker.fetch("/api/v1/challenges", { method: "POST", headers: { "X-Forwarded-For": "203.0.113.7" } }),
-        await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: CARD }), headers: { "X-Forwarded-For": "203.0.113.7" } }),
+      const requests = [
+        () => worker.fetch("/api/v1/challenges", { method: "POST", headers: { "X-Forwarded-For": "203.0.113.7" } }),
+        () => worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: CARD }), headers: { "X-Forwarded-For": "203.0.113.7" } }),
       ];
       const ids: string[] = [];
-      for (const res of failed) {
+      for (const request of requests) {
+        const res = await request();
         assert.equal(res.status, 500);
         assert.equal(res.headers.get("Content-Type"), "application/json");
         assert.equal(res.headers.get("Cache-Control"), "no-store");
@@ -867,6 +929,12 @@ describe("a stored state of a card that the rules cannot have left", () => {
 describe("the setting that says which proof log the environment serves", () => {
   const cardState = (worker: TestWorker, scope: string): Promise<Response> => worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: scope, scoped_id: CARD }) });
 
+  async function expectInternalErrorAndGetRequestId(res: Response) {
+    assert.equal(res.status, 500);
+    assert.deepEqual(await jsonOf(res), { error: "internal" });
+    return res.headers.get("X-Request-Id");
+  }
+
   // The name of a test log's object starts with `test-`, that of the production log's does not.
   const WRONG: [why: string, kind: string, name: string][] = [
     ["a kind that names no proof log", "staging", "test-1"],
@@ -884,23 +952,19 @@ describe("the setting that says which proof log the environment serves", () => {
       const worker = await startWorker({ settings: { PROOF_LOG_KIND: kind, PROOF_LOG_OBJECT_NAME: name } });
       try {
         await worker.setClock(NOON);
-        const answers = [
-          await worker.fetch("/api/v1/challenges", { method: "POST" }),
-          await cardState(worker, TEST_SCOPE),
-          await cardState(worker, PRODUCTION_SCOPE),
-          await worker.fetch("/api/v1/config"),
+        const ids = [
+          await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/challenges", { method: "POST" })),
+          await expectInternalErrorAndGetRequestId(await cardState(worker, TEST_SCOPE)),
+          await expectInternalErrorAndGetRequestId(await cardState(worker, PRODUCTION_SCOPE)),
+          await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/config")),
         ];
-        for (const res of answers) {
-          assert.equal(res.status, 500);
-          assert.deepEqual(await jsonOf(res), { error: "internal" });
-        }
         assert.deepEqual(
           failuresIn(worker).map((l) => [l.endpoint, l.where, l.id]),
           [
-            ["/api/v1/challenges", "settings", answers[0]!.headers.get("X-Request-Id")],
-            ["/api/v1/card-state", "settings", answers[1]!.headers.get("X-Request-Id")],
-            ["/api/v1/card-state", "settings", answers[2]!.headers.get("X-Request-Id")],
-            ["/api/v1/config", "settings", answers[3]!.headers.get("X-Request-Id")],
+            ["/api/v1/challenges", "settings", ids[0]],
+            ["/api/v1/card-state", "settings", ids[1]],
+            ["/api/v1/card-state", "settings", ids[2]],
+            ["/api/v1/config", "settings", ids[3]],
           ],
         );
         // What does not need the settings is as ever.
@@ -968,20 +1032,16 @@ describe("the setting that says which proof log the environment serves", () => {
       await worker.proofLog.setStoredSchemaVersion("another");
       await worker.proofLog.restart();
 
-      const refuse = async (): Promise<Response[]> => {
-        const answers = [await worker.fetch("/api/v1/challenges", { method: "POST" }), await cardState(worker, TEST_SCOPE)];
-        for (const res of answers) {
-          assert.equal(res.status, 500);
-          assert.deepEqual(await jsonOf(res), { error: "internal" });
-        }
-        return answers;
-      };
+      const refuse = async () => [
+        await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/challenges", { method: "POST" })),
+        await expectInternalErrorAndGetRequestId(await cardState(worker, TEST_SCOPE)),
+      ];
       const refused = await refuse();
       assert.deepEqual(
         failuresIn(worker).map((l) => [l.endpoint, l.where, l.id]),
         [
-          ["/api/v1/challenges", "schema", refused[0]!.headers.get("X-Request-Id")],
-          ["/api/v1/card-state", "schema", refused[1]!.headers.get("X-Request-Id")],
+          ["/api/v1/challenges", "schema", refused[0]],
+          ["/api/v1/card-state", "schema", refused[1]],
         ],
       );
       // What does not ask the object is as ever: config, which the Worker answers by itself, and the paths that are no endpoint.
@@ -1018,10 +1078,10 @@ describe("the setting that says which proof log the environment serves", () => {
       // As a deploy with the wrong setting would: the setting changes and the object starts again.
       await worker.setSettings({ PROOF_LOG_KIND: "production" });
       await worker.proofLog.restart();
-      for (const res of [await worker.fetch("/api/v1/challenges", { method: "POST" }), await cardState(worker, PRODUCTION_SCOPE), await cardState(worker, TEST_SCOPE), await worker.fetch("/api/v1/config")]) {
-        assert.equal(res.status, 500);
-        assert.deepEqual(await jsonOf(res), { error: "internal" });
-      }
+      await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/challenges", { method: "POST" }));
+      await expectInternalErrorAndGetRequestId(await cardState(worker, PRODUCTION_SCOPE));
+      await expectInternalErrorAndGetRequestId(await cardState(worker, TEST_SCOPE));
+      await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/config"));
       assert.deepEqual(failuresIn(worker).map((l) => l.where), ["settings", "settings", "settings", "settings"]);
 
       // The object was stopped and nothing has started it since: with the setting put back it starts from what it stored.
@@ -1035,4 +1095,30 @@ describe("the setting that says which proof log the environment serves", () => {
       await worker.close();
     }
   });
+});
+
+test("the proof container counts a verification queued behind another on-demand key load", { timeout: 15_000 }, async (t) => {
+  const replies: (() => void)[] = [];
+  let cold = true;
+  const origin = await listenContainer(t, (request, response) => {
+    request.resume();
+    const headers = cold ? { "X-Iamreal-Verifier-Cold": "1" } : {};
+    cold = false;
+    replies.push(() => response.writeHead(200, headers).end("valid\n"));
+  });
+  const worker = await startWorker({ proofContainerUrl: origin });
+  t.after(() => worker.close());
+  const send = () => worker.fetch(`/__test/proof-container/verify/${circuitOf("G3")}`, { method: "POST" });
+  const first = send();
+  await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
+  const queued = send();
+  await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
+  replies.shift()!();
+  assert.equal((await first).headers.get("X-Iamreal-Verifier-Cold"), "1");
+  replies.shift()!();
+  assert.equal((await queued).headers.get("X-Iamreal-Verifier-Cold"), "1");
+  const alreadyWarm = send();
+  await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
+  replies.shift()!();
+  assert.equal((await alreadyWarm).headers.get("X-Iamreal-Verifier-Cold"), null);
 });

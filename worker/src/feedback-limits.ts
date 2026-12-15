@@ -1,7 +1,7 @@
 // The limits of a feedback (worker/docs/feedback.md): in a module of its own, with nothing
 // of the Workers runtime, so that the feedback page's script
 // (scripts/site-files.ts, `feedbackScript`) is written with the numbers the
-// back end checks (feedback.ts) and the page shows (pages/feedback.ts).
+// back end checks (feedback.ts) and the page shows (pages/feedback.tsx).
 
 /** The longest text, in characters (Unicode code points): 4,000. */
 export const MESSAGE_MOST = 4000;

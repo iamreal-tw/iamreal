@@ -14,7 +14,7 @@ No device reads it.
     rebuild that ended, how far it came.
   - `reason`: for `refused`, why, in a sentence of English that names a
     record's `seq` or a file where it can; otherwise `null`.
-  - `unmatched_files`: when a rebuild from the bucket found dated card state or summary files without a fingerprint for that date, a list of objects with their `key` and `date`. Omitted when the list is empty.
+  - `unmatched_files`: when a rebuild from the bucket found dated card state or summary files without a fingerprint for that date, a list of objects with their `key` and `date`, less those whose date the server has since written to the fingerprint file and read back. Omitted when the list is empty.
 - A server that never began a rebuild:
   `{"name":null,"status":null,"records":0,"reason":null}`.
 - It says what the last rebuild begun was, not whether one is asked for: a

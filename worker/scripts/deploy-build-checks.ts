@@ -37,8 +37,13 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
+import arrangement from "../src/admin/arrangement-assets.ts";
+import accounts from "../src/admin/account-assets.ts";
+import faces from "../src/admin/face-assets.ts";
+import feedback from "../src/admin/feedback-assets.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
@@ -207,15 +212,25 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://${site.host}/",
   // The admin's overview, which the mail of new feedback links to (src/feedback-notice.ts). A link only.
   "https://${noticeAdminHost}/admin/",
-  // The designers' studio's review pages, which the admin's sidebar and overview link to (src/admin/frame.ts; ADR-0043). A link only.
+  // The designers' studio's review pages, which the admin's sidebar and overview link to (src/admin/frame.tsx; ADR-0043). A link only.
   "https://${reviewStudioHost}/admin/${reviewDestination}",
   "https://${adminHost}${adminSectionPath}",
-  // The sign-up page of the designers' studio, which the FAQ links to, the test studio's on a test log's site (src/pages/faq.ts). Links only.
+  // The sign-up page of the designers' studio, which the FAQ links to, the test studio's on a test log's site (src/pages/faq.tsx). Links only.
   "https://studio.iamreal.tw/signup",
   "https://test-studio.iamreal.tw/signup",
+  // Production admin /admin/card-proofs: public log link only. The Worker sends no request.
+  "https://data.iamreal.tw/card-proof-pauses.jsonl",
+  // Test admin /admin/card-proofs: public log link only. The Worker sends no request.
+  "https://test-data.iamreal.tw/card-proof-pauses.jsonl",
+  // Production and test admin /admin/display-stops: public log links only. The Worker sends no request.
+  "https://data.iamreal.tw/display-stops.jsonl",
+  "https://test-data.iamreal.tw/display-stops.jsonl",
+  // Production and test admin /admin/redactions: public log links only. The Worker sends no request.
+  "https://data.iamreal.tw/proof-log/redactions.jsonl",
+  "https://test-data.iamreal.tw/proof-log/redactions.jsonl",
   // The admin's links to the issues a feedback became (src/admin/pages.ts).
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
-  // For developers (src/pages/developers.ts).
+  // For developers (src/pages/developers.tsx).
   "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
   "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md",
   "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md",
@@ -226,11 +241,56 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/proof-verification.md",
 ];
 
+/**
+ * What React writes as literals in the visitors' pages' server rendering
+ * (src/pages/react.ts): the namespaces of SVG and MathML, and the addresses
+ * its error messages point at. The Worker sends nothing to them.
+ */
+export const SERVER_REACT_LITERALS: readonly string[] = [
+  "http://www.w3.org/1998/Math/MathML",
+  "http://www.w3.org/2000/svg",
+  "https://react.dev/errors/",
+  "https://react.dev/link/dangerously-set-inner-html",
+  "https://react.dev/link/invalid-hook-call",
+  "https://react.dev/warnings/version-mismatch",
+];
+
+/**
+ * `code` without its comments, as esbuild writes it again with no spaces between tokens: a package's
+ * comments (tailwind-merge's, in the shared components) name the pages that
+ * explain it, which the Worker never asks for. A string, a template and a
+ * regular expression stay as they are, so an address the code writes is
+ * still seen.
+ */
+export function withoutComments(code: string): string {
+  return transformSync(code, { loader: "js", format: "esm", legalComments: "none", minifyWhitespace: true }).code;
+}
+
 export function checkAddresses(b: BuildContents): void {
+  // React's DOM namespaces and error messages are literals, not Worker
+  // destinations. Match the entire rebuilt
+  // string in wrangler's esbuild spelling before separating the two checks.
+  let code = b.code;
+  for (const [name, assets] of Object.entries({ account: accounts, face: faces, arrangement, feedback })) {
+    assert.deepEqual(urlsIn(assets.script), [
+      "http://www.w3.org/1998/Math/MathML",
+      "http://www.w3.org/1999/xlink",
+      "http://www.w3.org/2000/svg",
+      "http://www.w3.org/XML/1998/namespace",
+      "https://react.dev/errors/",
+    ]);
+    // The utilities are in /admin/admin.css (src/admin/utilities.ts), without Tailwind's address.
+    assert.deepEqual(urlsIn(assets.css), []);
+    for (const content of [assets.script, assets.css]) {
+      const literal = transformSync(`var x = ${JSON.stringify(content)}`).code.trim().slice("var x = ".length, -1);
+      assert.ok(code.includes(literal), `the deploy build embeds the exact ${name} asset`);
+      code = code.replace(literal, '""');
+    }
+  }
   assert.deepEqual(
-    urlsIn(b.code),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
-    "the deploy build may contact the internal Container, MOICA, and the page destinations",
+    urlsIn(withoutComments(code)),
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
+    "the deploy build may contact the internal Container, MOICA, and the page destinations; and has React's literals",
   );
 }
 
@@ -260,11 +320,36 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
   for (const s of NOT_DEPLOYED) assert.ok(!b.code.includes(s), `the deploy build contains ${JSON.stringify(s)}`);
 }
 
-/** The deployed Worker holds only the bindings and variables of its target site. */
+/**
+ * The deployed Worker holds only the bindings and variables of its target site.
+ *
+ * Both environments' settings are the proof log's object, the data
+ * bucket, the object's name, which proof log it is, whether card proofs are
+ * taken (`CARD_PROOFS_PAUSED`, which the maintainer changes on the dashboard,
+ * and the object of the admin's switch: README.md, "停止和恢復收過卡"), the
+ * name of a rebuild from the proof log the maintainer asks for
+ * (`REBUILD_PROOF_LOG`, changed the same way: README.md, "從證明紀錄重建"), the
+ * object that takes the counts and how many a minute holds (README.md, "使用統計"),
+ * the object for private daily verifier totals (docs/count-totals.md),
+ * the per-IP limits and the object that keeps the site-wide limit with its
+ * number (README.md, "限流"), the admin's domain with the Access team domain
+ * and AUD its JWT is checked against (README.md, "管理後台"), and the mail of
+ * new feedback, its binding and its two addresses (README.md, "回饋";
+ * `checkFeedbackNotices`). A test log's also has the date it was last cleared
+ * on, the most records of one card it writes with one date
+ * (`TEST_DAILY_LIMIT`, which the maintainer changes on the dashboard:
+ * README.md, "一天的上限"), the live submit timing switch, and the app domain
+ * with the apps it opens (README.md, "app 網域"). So the issuer keys, MOICA's
+ * addresses and the clock cannot be read from a setting, and the Worker has
+ * no binding to read the files of Static Assets by (`checkSiteFiles`). (A
+ * secret set on the Worker with `wrangler secret` is not in the configuration
+ * and is not seen here.)
+ */
 export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test"): void {
   const common = {
     PROOF_LOG: "Durable Object",
     PROOF_CONTAINER: "Durable Object",
+    VERIFIER_STATS: "Durable Object",
     DATA: "R2 Bucket",
     CONNECTION_LOG: "R2 Bucket",
     RATE_CHALLENGES: "Rate Limit",
@@ -286,18 +371,18 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable",
     FEEDBACK_PER_DAY: "Environment Variable",
     FEEDBACK_MAIL: "Send Email",
+    FEEDBACK_NOTICE: "Environment Variable",
     PROOF_LOG_OBJECT_NAME: "Environment Variable",
     PROOF_LOG_KIND: "Environment Variable",
     CARD_PROOFS_PAUSED: "Environment Variable",
     REBUILD_PROOF_LOG: "Environment Variable",
+    ADMIN: "Environment Variable",
   };
   const testOnly = {
-    FEEDBACK_NOTICE: "Environment Variable",
     TEST_PROOF_LOG_CLEARED_ON: "Environment Variable",
     SUBMIT_TIMING: "Environment Variable",
     TEST_DAILY_LIMIT: "Environment Variable",
     APP_DOMAIN: "Environment Variable",
-    ADMIN: "Environment Variable",
   };
   assert.deepEqual(bindingsIn(wranglerOutput), kind === "test" ? { ...common, ...testOnly } : common, "the deploy build's bindings");
 }
@@ -453,14 +538,13 @@ export function configuredAdmins(): Record<string, { readonly kind: unknown; rea
  * The admin's setting of every environment (README.md, "管理後台"): in the
  * form src/admin/setting.ts reads, and its domain that kind's (`ADMIN_HOSTS`,
  * src/headers.ts), the one on which site/_headers keeps the files of Static
- * Assets from running a script (`ADMIN_SITE_FILE_HEADERS`). A test log's
- * environment has one; the production log's may not have it yet.
+ * Assets from running a script (`ADMIN_SITE_FILE_HEADERS`). Every
+ * environment has one.
  */
 export function checkAdmins(configured: Readonly<Record<string, { readonly kind: unknown; readonly admin: unknown }>>): void {
   assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
   for (const [env, { kind, admin }] of Object.entries(configured)) {
     assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
-    if (admin === undefined && kind === "production") continue;
     assert.equal(adminSettingProblem(admin), null, `ADMIN of the ${env} environment has the form src/admin/setting.ts reads`);
     assert.equal((admin as AdminSetting).host, ADMIN_HOSTS[kind], `the admin's domain of the ${env} environment is ${ADMIN_HOSTS[kind]}, the one site/_headers names`);
   }
@@ -491,10 +575,12 @@ export interface ConfiguredFeedbackNotice {
 const NOTICE_SENDER = /^[a-z0-9._+-]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+iamreal\.tw$/;
 
 /**
- * An enabled feedback notice requires an admin to link to and exactly one
- * FEEDBACK_MAIL binding restricted to the configured sender and recipient.
- * Before both settings are added, production may prepare the same restricted
- * binding as test. The sender is on a subdomain of iamreal.tw.
+ * The mail of new feedback of every environment (README.md, "回饋"): the
+ * setting is in the form src/feedback-notice.ts reads, the environment has
+ * an admin for the mail to link to, and its one `send_email` binding,
+ * FEEDBACK_MAIL, holds the setting's two addresses and nothing more: it
+ * sends to `to` alone and from `from` alone, whatever the Worker asks of it.
+ * `from` is on a subdomain of iamreal.tw.
  */
 export function checkFeedbackNotices(configured: Readonly<Record<string, ConfiguredFeedbackNotice>>): void {
   assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
@@ -502,13 +588,10 @@ export function checkFeedbackNotices(configured: Readonly<Record<string, Configu
     assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
     const bindings = sendEmail === undefined ? [] : sendEmail;
     assert.ok(Array.isArray(bindings), `send_email of the ${env} environment is a list`);
-    if (notice === undefined && bindings.length === 0 && kind === "production") continue;
-    const staged = kind === "production" && admin === undefined && notice === undefined;
-    const addresses = staged ? configured.test?.notice : notice;
-    assert.equal(feedbackNoticeProblem(addresses), null, `FEEDBACK_NOTICE of the ${staged ? "test" : env} environment has the form src/feedback-notice.ts reads`);
-    const { from, to } = addresses as FeedbackNotice;
+    assert.equal(feedbackNoticeProblem(notice), null, `FEEDBACK_NOTICE of the ${env} environment has the form src/feedback-notice.ts reads`);
+    const { from, to } = notice as FeedbackNotice;
     assert.match(from, NOTICE_SENDER, `the mail of new feedback of the ${env} environment is sent from a subdomain of iamreal.tw`);
-    if (!staged) assert.equal(adminSettingProblem(admin), null, `the ${env} environment, which sends the mail of new feedback, has the admin it links to`);
+    assert.equal(adminSettingProblem(admin), null, `the ${env} environment, which sends the mail of new feedback, has the admin it links to`);
     assert.deepEqual(bindings, [{ name: "FEEDBACK_MAIL", destination_address: to, allowed_sender_addresses: [from] }], `the ${env} environment's one send_email binding is FEEDBACK_MAIL, to ${to} alone, from ${from} alone`);
   }
 }

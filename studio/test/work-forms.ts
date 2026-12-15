@@ -5,8 +5,9 @@ import { TERMS_SHA256 } from "../src/terms.ts";
 import type { TestStudio } from "./harness.ts";
 
 /** A form with a file, as a browser sends one; with no file chosen for null. */
-export async function uploadFile(studio: TestStudio, path: string, file: Uint8Array | null, headers: Record<string, string>): Promise<Response> {
+export async function uploadFile(studio: TestStudio, path: string, file: Uint8Array | null, headers: Record<string, string>, fields: Record<string, string> = {}): Promise<Response> {
   const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
   form.set("picture", new File(file === null ? [] : [file as Uint8Array<ArrayBuffer>], file === null ? "" : "face.png", { type: "image/png" }));
   const sent = new Response(form);
   return studio.fetch(path, { method: "POST", headers: { ...headers, "Content-Type": sent.headers.get("Content-Type")! }, body: new Uint8Array(await sent.arrayBuffer()) });
@@ -14,7 +15,7 @@ export async function uploadFile(studio: TestStudio, path: string, file: Uint8Ar
 
 /** What the form sends with both boxes checked, apart from its `revision`. */
 export const AGREED = { terms: TERMS_SHA256, rights: "yes", agree: "yes" };
-export type WorkSettings = Partial<Record<"series" | "series_name" | "shade", string>>;
+export type WorkSettings = Partial<Record<"shade", string>>;
 
 /** Uploads `file`, gives it a name and a subject and submits it, with the headers of its designer's pages; its ID. */
 export async function workInReview(studio: TestStudio, file: Uint8Array, headers: Record<string, string>, fields: WorkSettings = {}): Promise<string> {

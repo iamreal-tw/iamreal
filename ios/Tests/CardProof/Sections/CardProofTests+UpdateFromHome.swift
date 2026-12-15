@@ -42,7 +42,9 @@ extension CardProofTests {
         values["malformed_response"] = "`X`"
         let receipt = try XCTUnwrap(keptStore.proof)
         let today = CardProofFlow.dateInTaiwan(now)
-        for (platform, used, dailyLimit) in [("threads", 0, false), ("threads", 5, false), ("elsewhere", 0, false), ("threads", 0, true)] {
+        // Redacted: Threads, a platform the app does not know, both, and both in an answer that cannot be read.
+        for (platform, used, dailyLimit) in [("threads", 0, false), ("threads", 5, false), ("elsewhere", 0, false), ("both", 0, false),
+                                             ("unreadable", 0, false), ("threads", 0, true)] {
             keptStore.proof = receipt
             let updating = makeModel(keeping: true, expectNoProof: true)
             while let work = updating.work { await work.value }
@@ -53,7 +55,11 @@ extension CardProofTests {
                 var state = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
                 var slots = try XCTUnwrap(state["platforms"] as? [String: Any])
                 let hidden = ["commitment": String(repeating: "ab", count: 32)]
-                slots[platform] = ["current": hidden, "last_declared": hidden, "switch_count": used] as [String: Any]
+                for redacted in platform == "both" || platform == "unreadable" ? ["threads", "elsewhere"] : [platform] {
+                    slots[redacted] = ["current": hidden, "last_declared": hidden, "switch_count": used] as [String: Any]
+                }
+                // A commitment is lowercase.
+                if platform == "unreadable" { slots["elsewhere"] = ["current": ["commitment": String(repeating: "AB", count: 32)]] }
                 state["platforms"] = slots
                 if dailyLimit {
                     state["last_card_proof"] = today
@@ -62,16 +68,26 @@ extension CardProofTests {
                 return try JSONSerialization.data(withJSONObject: state)
             }
             try await signs(updating)
-            let key = platform == "threads" ? (used == 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted") : "accounts.redacted_unknown"
-            XCTAssertTrue(updating.screen.texts.contains(Copy.bundled()(key)))
+            let said = switch platform {
+            case "threads": Copy.bundled()(used == 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted")
+            case "unreadable": Copy.bundled()("stops.server_unreadable", ["code": "malformed_response"])
+            default: Copy.bundled()("accounts.redacted_unknown")
+            }
+            XCTAssertTrue(updating.screen.texts.contains(said), platform)
+            // The receipt is hidden by the Threads the core read; kept as it is when Threads is not redacted, or nothing was read.
+            let kept = try XCTUnwrap(keptStore.proof)
+            let hides = platform == "threads" || platform == "both"
+            XCTAssertEqual(kept.account, hides ? "" : receipt.account, platform)
+            XCTAssertEqual(kept.redacted, hides ? true : receipt.redacted, platform)
+            if hides { XCTAssertNil(kept.cardImage, platform) } else { XCTAssertEqual(kept.cardImage, receipt.cardImage, platform) }
             XCTAssertEqual(card.signatures, signatures + 2)
             XCTAssertEqual(asked.asked["card-state"], 1)
             XCTAssertFalse(updating.holdsSignatures)
             XCTAssertFalse(updating.holdsPIN)
             XCTAssertFalse(countsSent.dropFirst(firstCount).contains { $0["step"] == "proved" })
             XCTAssertEqual(asked.submitted, [])
+            let copy = Copy.bundled()
             if platform == "threads" {
-                let copy = Copy.bundled()
                 XCTAssertTrue(updating.screen.texts.contains(copy("accounts.redacted_original")))
                 XCTAssertEqual(updating.screen.buttons.contains { $0.label == copy("accounts.switch") }, used == 0)
                 if !dailyLimit { await Snapshot.save(updating, as: used == 0 ? "redacted-current" : "redacted-exhausted") }
@@ -100,6 +116,11 @@ extension CardProofTests {
                 }
                 XCTAssertEqual(asked.submitted, [])
                 try await press(copy("common.cancel"), in: updating)
+            } else if updating.screen.texts.contains(copy("accounts.redacted_unknown")) {
+                // It stays so until a newer app: from the PIN again would stop at the same, so only back to the start (#1736).
+                XCTAssertEqual(updating.screen.buttons.map(\.label), [copy("accounts.restart")])
+                try await press(copy("accounts.restart"), in: updating)
+                XCTAssertEqual(updating.screen.step, .home)
             }
         }
         values["malformed_response"] = nil

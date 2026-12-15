@@ -6,26 +6,15 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { startStudio, VARS } from "../../studio/test/harness.ts";
 import { registrationCode } from "../../studio/test/registration.ts";
-import { Browser, type Page } from "./e2e/cdp.ts";
+import { Browser, loads, type Page } from "./e2e/cdp.ts";
 
 const out = fileURLToPath(new URL("../test-output/worker-studio-signup/", import.meta.url));
 const widths = [1024, 1440, 1920] as const;
 const email = "alice@example.com";
 const threads = "@alice";
 
-async function navigateBy(page: Page, selector: string): Promise<void> {
-  let off: () => void = () => {};
-  const loaded = new Promise<void>((resolve) => {
-    off = page.browser.on((method, _params, session) => {
-      if (method === "Page.loadEventFired" && session === page.sessionId) resolve();
-    });
-  });
-  try {
-    await page.click(selector);
-    await loaded;
-  } finally {
-    off();
-  }
+function navigateBy(page: Page, selector: string): Promise<void> {
+  return loads(page, () => page.click(selector));
 }
 
 async function tabsTo(page: Page, ...selectors: string[]): Promise<void> {
@@ -33,8 +22,12 @@ async function tabsTo(page: Page, ...selectors: string[]): Promise<void> {
     for (const type of ["rawKeyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     }
-    assert.ok(await page.eval(`document.activeElement.matches(${JSON.stringify(selector)})`), `Tab reaches ${selector}`);
-    assert.notEqual(await page.eval("getComputedStyle(document.activeElement).outlineStyle"), "none", `${selector} has visible focus`);
+    await page.waitForFocus(selector, "Tab reaches the next control");
+    // A field of the shared components shows its focus as a ring (design/ui): on its frame (input-group), or on itself (textarea).
+    await page.waitFor(`document.activeElement.matches(${JSON.stringify(selector)}) && (() => {
+      const style = getComputedStyle(document.activeElement.closest('[data-slot="input-group"]') ?? document.activeElement);
+      return style.outlineStyle !== "none" || style.boxShadow !== "none";
+    })()`, `${selector} has visible focus`, 5000);
   }
 }
 
@@ -52,8 +45,8 @@ async function capture(page: Page, screen: string): Promise<void> {
     assert.ok(!layout.wide, `${screen} fits at ${width}px`);
     for (const field of layout.fieldWidths) assert.ok(field < width / 2, `${screen} keeps fields compact at ${width}px`);
     for (const button of layout.buttons) assert.ok(button < 200, `${screen} keeps buttons compact at ${width}px`);
-    const { data } = await page.send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width, height: 900, scale: 1 } });
-    writeFileSync(`${out}${screen}-${width}.png`, Buffer.from(data, "base64"));
+    const file = `${screen}-${width}.png`;
+    writeFileSync(out + file, await page.capturePng(file, { x: 0, y: 0, width, height: 900, scale: 1 }));
   }
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 }
@@ -72,9 +65,9 @@ test("the designer can use the desktop entry pages, recover from a wrong code, a
   await page.goto(`${origin}/login`);
   assert.equal(await page.text("h1"), "登入設計師後台");
   await capture(page, "login");
-  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', 'main a[href="/signup"]', "#email", "main button[type=submit]");
+  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#trial-entry", 'main a[href="/signup"]', "#email", "main button[type=submit]");
   await navigateBy(page, 'a[href="/signup"]');
-  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#email", "#threads", "main button[type=submit]");
+  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#trial-entry", "#email", "#threads", "main button[type=submit]");
   await page.type("#email", email);
   await page.type("#threads", threads);
   await capture(page, "signup");
@@ -100,7 +93,7 @@ test("the designer can use the desktop entry pages, recover from a wrong code, a
   assert.equal(await page.eval('document.querySelector(\'form[action="/works"]\') === null'), true);
   await page.waitFor('!document.querySelector("#copy-registration").hidden', "the copy button");
   await capture(page, "waiting");
-  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]',
+  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#trial-entry",
     "#registration-message", "#copy-registration", 'form[action="/threads/code"] button', 'form[action="/logout"] button',
     'a[href="/account/delete"]', 'a[href="/guidelines#template-and-examples"]');
   const message = await page.eval<string>('document.querySelector("#registration-message").value');

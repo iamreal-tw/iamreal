@@ -27,6 +27,8 @@ export const server = {
   /** A withdrawal whose account was redacted after the phone read the card state. */
   redactedWithdrawal: false,
   secondVisiblePlatform: false,
+  /** Whether card-state has a redacted current on a platform the app does not know. */
+  unknownRedacted: false,
   redactBeforeSubmit: null as string | null,
   currentRedactedSwitchCount: null as number | null,
   redactedDailyLimitOn: null as string | null,
@@ -378,6 +380,12 @@ export const front = createServer(async (req, res) => {
       if (server.secondVisiblePlatform) {
         const state = JSON.parse(body.toString("utf8"));
         state.platforms.elsewhere = { current: "alice.e", last_declared: "alice.e", switch_count: 0 };
+        body = Buffer.from(JSON.stringify(state));
+      }
+      if (server.unknownRedacted) {
+        const state = JSON.parse(body.toString("utf8"));
+        const hidden = { commitment: "cd".repeat(32) };
+        state.platforms.elsewhere = { current: hidden, last_declared: hidden, switch_count: 0 };
         body = Buffer.from(JSON.stringify(state));
       }
       if (server.withdrawnRedacted) {

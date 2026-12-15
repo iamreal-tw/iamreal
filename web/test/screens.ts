@@ -1,9 +1,8 @@
-// Takes the screens design/screens/README.md lists, each under the name it
-// has there:
+// Takes the screens indexed by design/screens/README.md:
 //
 //   pnpm screens                  every one of them
 //   pnpm screens web              the website's: pages, card-proof, studio and maintainer
-//   pnpm screens pages ios        only those groups (GROUPS, below)
+//   pnpm screens pages ios        only those groups (GROUPS in screen-list.ts)
 //
 //   --out <dir>    where to write them; without it design/screens/, where
 //                  git ignores them (design/screens/.gitignore)
@@ -11,7 +10,7 @@
 //                  take them left in test-output/, without running the tests
 //                  again (CI, right after running them)
 //
-// The README's table is the list: a group is done when it wrote every file
+// The tables are the inventory: a group is done when it wrote every file
 // the table has for it, and the command fails otherwise. What a group runs:
 //
 //   pages        a production proof log of made-up card proofs in the test
@@ -24,47 +23,17 @@
 //                IAMREAL_IOS_DESTINATION for another simulator than iPhone 17)
 //   android      android/test/flow.ts on an emulator (a Mac, android/README.md)
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import type { Page } from "./e2e/cdp.ts";
+import { GROUPS, SCREENS_DIR, WEB_GROUPS, checkScreens, expectedScreens, type Group } from "./screen-list.ts";
+import { REVIEW_TERMS_SHA256 } from "../../worker/src/studio-listing.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(web, "..");
-export const SCREENS_DIR = join(repo, "design", "screens");
-
-const WEB_GROUPS = ["pages", "card-proof", "studio", "maintainer"] as const;
-const GROUPS = [...WEB_GROUPS, "ios", "android"] as const;
-export type Group = (typeof GROUPS)[number];
-
-/** A screen of the README's table: its file, and the group that takes it, or null for a picture no group takes. */
-export interface Listed {
-  readonly file: string;
-  readonly group: Group | null;
-}
-
-/** Which group takes a file, by the table's 版本 column and the file's name. */
-function groupOf(file: string, version: string): Group | null {
-  if (version === "定稿版" || version === "實作版（程式畫的）") return null;
-  if (version === "實作版（iOS）") return "ios";
-  if (version === "實作版（Android）") return "android";
-  if (version !== "實作版") throw new Error(`design/screens/README.md: ${file} has a version not known here: ${version}`);
-  if (file.startsWith("card-proof-web-")) return "card-proof";
-  if (file.startsWith("studio-")) return "studio";
-  if (file.startsWith("maintainer-")) return "maintainer";
-  return "pages";
-}
-
-/** Every screen of the README's tables: a row starts with its files and ends with its version. */
-export function listed(readme = readFileSync(join(SCREENS_DIR, "README.md"), "utf8")): Listed[] {
-  return readme.split("\n").flatMap((line) => {
-    const cells = line.split("|").map((c) => c.trim());
-    const files = [...(cells[1] ?? "").matchAll(/`([a-z0-9-]+\.png)`/g)].map((m) => m[1]!);
-    return files.map((file) => ({ file, group: groupOf(file, cells.at(-2)!) }));
-  });
-}
 
 /** The file of design/screens/ a screen of pnpm test:ui (test/e2e/tools/screenshots.ts, `screenshot`) is. */
 export const CARD_PROOF: Readonly<Record<string, string>> = {
@@ -97,6 +66,7 @@ interface Shot {
   readonly name: string;
   readonly path: string;
   readonly widths?: readonly WidthKind[];
+  readonly designerWidths?: boolean;
   readonly faceState?: "listed" | "unlisted";
   /** The demonstration of /hang: as the page opens, at its last frame, or not there because its player is not loaded. */
   readonly demo?: "first-frame" | "last-frame" | "no-player";
@@ -175,7 +145,7 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
   },
   {
     make: async ({ worker }) => {
-      const unlisted = await worker.faces.unlist("black-bear");
+      const unlisted = await worker.faces.ban("black-bear");
       if (unlisted !== "done") throw new Error(`the face was not unlisted: ${JSON.stringify(unlisted)}`);
     },
     shots: [{ name: "face-unlisted", path: FACE, faceState: "unlisted", widths: ["phone"] }],
@@ -219,6 +189,22 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       { name: "why", path: "/why" },
     ],
   },
+  {
+    make: async ({ worker, facePicture, lightFacePicture }) => {
+      for (const [i, name] of ["夏夜", "晨光", "午後"].entries()) {
+        const result = await worker.faces.listForStudio({
+          id: String(i + 1).repeat(32), name, code: "alice-" + i, threads: "alice", designer: "ds-7k2q9fm4",
+          categories: ["animals"], terms: REVIEW_TERMS_SHA256, ink: i === 1 ? "dark" : "light",
+          shade: i === 2 ? "deep" : "none", picture: await (i === 1 ? lightFacePicture() : facePicture()),
+        });
+        if (result.came !== "listed") throw new Error("could not list the example face: " + JSON.stringify(result));
+      }
+    },
+    shots: [
+      { name: "designer-works", path: "/designers/ds-7k2q9fm4", designerWidths: true },
+      { name: "designer-related", path: "/faces/alice-0", designerWidths: true },
+    ],
+  },
   { make: ({ worker }) => worker.overloadProofLog(true), shots: [{ name: "busy", path: PROOF }] },
 ];
 
@@ -226,6 +212,7 @@ const WIDTHS = [["desktop", 1280], ["phone", 390]] as const;
 type WidthKind = (typeof WIDTHS)[number][0];
 
 function shotsAtWidths(shot: Shot): { file: string; width: number; kind: WidthKind }[] {
+  if (shot.designerWidths) return [1024, 1440, 1920].map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" }));
   return WIDTHS.filter(([kind]) => shot.widths?.includes(kind) ?? true)
     .map(([kind, width]) => ({ file: `${shot.name}-${kind}.png`, width, kind }));
 }
@@ -256,6 +243,11 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
   }
   // Pictures below the window are loaded only when they come near it.
   await page.eval(`document.fonts.ready.then(() => Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); }))).then(() => true)`);
+  if (shot.designerWidths) {
+    const shown = await page.eval<string[]>(`[...document.querySelectorAll(".face-related a span")].map((s) => s.textContent)`);
+    const expected = shot.name === "designer-works" ? ["夏夜", "晨光", "午後"] : ["晨光", "午後"];
+    if (JSON.stringify([...shown].sort()) !== JSON.stringify([...expected].sort())) throw new Error(`unexpected faces on ${shot.name}: ${JSON.stringify(shown)}`);
+  }
   if (faceState !== undefined) {
     await page.waitFor(`(() => {
       const name = document.querySelector('.face-related a[href="/faces/${RELATED_FACE.code}"] span');
@@ -313,10 +305,6 @@ function run(cwd: string, command: string, args: readonly string[], env: Readonl
   if (status !== 0) throw new Error(`${command} ${args.join(" ")}: exit ${status}`);
 }
 const node = (cwd: string, args: readonly string[], env?: Readonly<Record<string, string>>): void => run(cwd, process.execPath, ["--experimental-strip-types", ...args], env);
-
-function expectedScreens(group: Group): string[] {
-  return listed().filter(({ group: listedGroup }) => listedGroup === group).map(({ file }) => file);
-}
 
 /** Copies the group's files from where a test left them. `from` gives a file's name there. */
 function copy(group: Group, dir: string, out: string, from: (file: string) => string = (file) => file): void {
@@ -384,8 +372,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // What an earlier run left is not what this one took.
     for (const file of files) rmSync(join(out, file), { force: true });
     await TAKE[group](out, lastRun);
-    const missing = files.filter((file) => !existsSync(join(out, file)));
-    if (missing.length > 0) throw new Error(`${group} did not take ${missing.join(", ")}`);
+    checkScreens(group, out);
     console.log(`${group}: ${files.length} screens in ${out}`);
   }
   process.exit(0);

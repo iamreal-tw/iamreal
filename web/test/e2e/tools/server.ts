@@ -65,10 +65,10 @@ export const CATEGORIES = [
 export const ROW = ["black-bear", "glass-white", "glass-day", "glass-red"];
 {
   for (const [i, [code, name]] of CATEGORIES.entries()) if ((await worker.faces.setCategory(code, name, i + 1, [])) !== "done") throw new Error(`category ${code}`);
-  const [dark, light] = [await darkPicture(), await lightPicture()];
   for (const f of FACES) {
     const { categories, light: isLight, ...fields } = f;
-    const listing = await worker.faces.list({ ...fields, licence: "repository", series: null }, categories, isLight ? light : dark);
+    // A picture of its own each: a new code cannot take another face's (#1688).
+    const listing = await worker.faces.list({ ...fields, licence: "repository", series: null }, categories, await (isLight ? lightPicture() : darkPicture()));
     if (!listing.listed) throw new Error(`listing ${f.code}: ${JSON.stringify(listing)}`);
   }
   if ((await worker.faces.setRow(ROW)) !== "done") throw new Error("the row");

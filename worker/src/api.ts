@@ -22,7 +22,7 @@
 // `500`.
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { formatDay } from "iamreal-protocol/date.ts";
+import { type Day, formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT, MAX_SWITCHES } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
@@ -51,6 +51,8 @@ import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submit-timing.ts";
 import type { ContainerVerifier } from "./verify.ts";
+import { submitBand } from "./verifier-stats-data.ts";
+import { verifierStatsOf } from "./verifier-stats.ts";
 
 /** The default request body limit in bytes. A longer body is `malformed`. */
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -84,6 +86,7 @@ interface Notes {
   later(work: Promise<unknown>): void;
   counted?: CountedSubmission;
   timing?: {
+    readonly day: Day;
     readonly started: number;
     readonly verification: VerificationTiming;
     issuer?: IssuerName;
@@ -299,7 +302,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   const { issuer } = fields;
   if (timing !== undefined && (issuer === "G2" || issuer === "G3")) {
     timing.issuer = issuer;
-    timing.beforeVerifyMs = elapsedMs(timing.started);
+    if (timing.verification.detailed) timing.beforeVerifyMs = elapsedMs(timing.started);
   }
   let verifies: boolean;
   try {
@@ -309,12 +312,12 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   }
   if (!verifies) return fail(400, "proof");
 
-  const acceptStarted = timing === undefined ? 0 : performance.now();
+  const acceptStarted = timing?.verification.detailed ? performance.now() : 0;
   let answer: AcceptAnswer;
   try {
     answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
   } finally {
-    if (timing !== undefined) timing.acceptMs = elapsedMs(acceptStarted);
+    if (timing?.verification.detailed) timing.acceptMs = elapsedMs(acceptStarted);
   }
   if (answer.outcome === "refused") return refuse(answer.code);
   const { seq, recordHash, ordinal, kinds, page, facePermit, facePermitExpires } = answer.record;
@@ -368,8 +371,8 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
   if (fields === null) return MALFORMED;
   if (named !== null && (!lookupScope(kind, named.scope_string) || parseScopedId(named.scoped_id) === null)) return MALFORMED;
   const card = named === null ? null : { scopeString: named.scope_string, scopedId: named.scoped_id };
-  const inList = await askFaces(() => facesOf(env).inList(fields.face));
-  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, inList));
+  const availability = await askFaces(() => facesOf(env).choosable(fields.face));
+  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, availability));
   if (!choice.chosen) return fail(400, choice.why);
   return ok({ card_image_version: await previewVersion(env, choice.page) });
 }
@@ -578,7 +581,9 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const cardFaces = cardFacesOf(env);
   const [catalog, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
-  const listed = catalog.faces.filter((f) => f.unlistedAt === null);
+  // A face whose offering is stopped is chosen by no card that does not have it: it is in no list to choose from (#1690).
+  const stopped = new Set(catalog.stopped);
+  const listed = catalog.faces.filter((f) => f.unlistedAt === null && !stopped.has(f.code));
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const inUse = new Set(listed.map((f) => f.series));
@@ -811,8 +816,8 @@ function requestId(): string {
  */
 export async function api(request: Request, env: Env, parts: ApiParts, later: (work: Promise<unknown>) => void): Promise<Response> {
   const { pathname } = new URL(request.url);
-  const timing: Notes["timing"] = pathname === "/api/v1/records" && request.method === "POST" && submitTimingEnabled(env)
-    ? { started: performance.now(), verification: {} }
+  const timing: Notes["timing"] = pathname === "/api/v1/records" && request.method === "POST"
+    ? { started: performance.now(), day: taiwanDay(now().getTime()), verification: { detailed: submitTimingEnabled(env) } }
     : undefined;
   const id = requestId();
   // The entry's write is promised to the runtime when the submission is counted, not when the answer is ready:
@@ -870,6 +875,12 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
   if (reply.retryAfter !== undefined) headers.set("Retry-After", String(reply.retryAfter));
   const response = new Response(reply.image ?? (reply.body === undefined ? null : JSON.stringify(reply.body)), { status: reply.status, headers });
   if (timing !== undefined && timing.issuer !== undefined) {
+    const { day, issuer, verification } = timing;
+    const band = submitBand(performance.now() - timing.started);
+    const cold = verification.cold === true;
+    later(Promise.resolve().then(() => verifierStatsOf(env).addSubmission(day, issuer, band, cold)).catch(() => {}));
+  }
+  if (timing?.issuer !== undefined && timing.verification.detailed) {
     const verification = timing.verification;
     console.log(JSON.stringify({
       event: "submit_timing",
@@ -878,6 +889,14 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       before_verify_ms: timing.beforeVerifyMs ?? null,
       cold_start: verification.coldStart ?? null,
       ready_ms: verification.readyMs ?? null,
+      verifier_stage: verification.stage ?? null,
+      joined_start: verification.joinedStart ?? null,
+      joined_warm: verification.joinedWarm ?? null,
+      warm_wait_ms: verification.warmWaitMs ?? null,
+      retry_stage: verification.retryStage ?? null,
+      retryable: verification.retryable ?? false,
+      overloaded: verification.overloaded ?? false,
+      verifier_status: verification.status ?? null,
       key_loaded: verification.keyLoaded ?? null,
       key_load_ms: verification.keyLoadMs ?? null,
       verify_ms: verification.verifyMs ?? null,

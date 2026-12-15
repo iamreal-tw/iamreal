@@ -22,7 +22,7 @@ pnpm run deploy:test
 
 ### 從 GitHub Actions 部署
 
-合併到 `main` 時，[`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 部署測試環境（ADR-0029）。兩個工作：
+[兩站配對入口](#兩站的部署紀錄)只將已驗提交交給 [`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 的兩個工作。
 
 1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：核對見證計算器的 SHA-256，建置並檢查過卡的頁面、打包並檢查 Worker，另外從原始碼重建兩組金鑰和 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
 2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，最後再檢查兩把金鑰。
@@ -47,6 +47,17 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 
 [`test/workflows.ts`](../test/workflows.ts) 是工作流程的白名單，逐字只守部署、上傳和它們在 main 上重跑的那幾個檔；只跑檢查的檔守哪幾條，見 [`.github/docs/local-checks.md`](../../.github/docs/local-checks.md)。它防手誤和明顯的改動，不能代替逐行看；它看不到什麼，寫在那個檔的開頭。
 
+### 兩站的部署紀錄
+
+**查主線與實際部署版本。** 到[配對部署](https://github.com/iamreal-tw/iamreal/actions/workflows/deploy-verified-test.yml)看執行結果。收到 [Verify main 的成功通知](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)後，入口會核對通知來源及原輪，依當時主線的第一父系[回查最新已驗提交 S](../../.github/docs/verified-checklist.md#唯讀回查)。通知的預設 SHA 可能已是 T。只用 S 取出程式碼，核對 `HEAD`、重建金鑰、標記 Container 和傳送成品。配對和驗證各自序列執行，新通知不打斷已開始的部署。測試部署不代表正式核准。
+
+1. **查是否確實上傳。** 先後端、再後台。每站查同一輪的 `receipt-<站名>-<完整 SHA>-<run ID>-<attempt>` 成品裡的 `receipt.json`。核對站名、環境 `test`、提交、流程、執行連結、首次嘗試、時間、`upload=uploaded` 和該站上傳回傳的 `version_id`。建置、推送映像、查到金鑰或未設定權杖均不能算上傳。收據只記上傳結果，當時的 `effective_version_id` 留空。
+2. **查上傳後的流量。** 等兩站成功，依序查後端、後台、後端。每次都從 [Cloudflare 部署紀錄](https://developers.cloudflare.com/api/workers/deployments/methods/list/)讀第一筆。每站僅接受單一版本承接 100% 流量，版本 ID 必須對應該站這一輪的收據。兩站的版本 ID 不必相同。各次觀測的執行摘要記下站名、版本 ID、部署 ID 及 UTC 時間。
+3. **查兩站生效時間是否重疊。** 後端兩次必須是同一筆部署，防止後端在讀取後台前被切走、之後又重新部署相同版本。只有整輪成功且 `Pair <S> <後端版本 ID> <後台版本 ID>` 工作成功，才留下同版紀錄。這是控制平面的紀錄，不能保證所有邊緣節點同時完成傳播。見 [ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md#兩站何時算部署過同一版)。
+
+**漏通知、單站失敗或被覆蓋。** 等下一個完整驗證成功的通知，或由有權限者執行 `gh workflow run deploy-verified-test.yml --ref main`。不接受指定 SHA，不重跑舊輪，不設排程。每次都重查最新有效版本，從頭建置和上傳兩站，即使同版也能修復單站失敗或人工覆蓋。任一步驟失敗或無法確認生效版本，當輪不得放行。查兩站的工作和收據定位失敗點，修正原因後再觸發。不自動回退資料。要暫停推進時先停用配對入口。
+
+**指定版本的驗證。** [正式網站部署前](#部署正式網站)，要再次確認指定 S 的正式資格與兩站部署證據。驗證首輪確定失敗時，才可依[人工再驗規則](../../.github/docs/verified-checklist.md#失敗後如何再驗)重新完整跑一次。若 S 的驗證證據缺失或相互矛盾，停止部署。
 
 ### 證明金鑰的儲存桶憑證
 
@@ -88,7 +99,7 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 在 GitHub 的 `production` environment 設定維護者核准，只允許 `v*` 的標籤部署。把正式 Worker 的權杖放在該 environment 的 `CLOUDFLARE_API_TOKEN`，並確認它能上傳正式 Worker 與推送 Container 映像。前一節的一組 R2 憑證只限 `iamreal-keys`。第一次核准正式 Container 部署前，按 #1352 收回兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
 
-1. 依 ADR-0029，用指向已部署過測試網站之提交的日期版號標籤觸發。工作流程在建置前核對 `deploy-test.yml` 曾在 `main` 成功部署同一個提交。
+1. 維護者推送指向 S 的日期版號標籤（`vYYYY.MM.DD` 或 `vYYYY.MM.DD.N`）。`tested` 工作在建置前到 `main` 上成功的[配對部署](#兩站的部署紀錄)找名稱為 `Pair <S> …` 且成功的工作，只查最近 100 次，找不到就停下。其餘由維護者逐項核對：S 的完整驗證仍有效，且沒有待查的故障。任一項過期、缺漏、矛盾或查不到就停下，由維護者安排補驗 S，必要時重新部署並核對兩站。正式上傳工作使用 `production` environment，須由維護者核准。要重跑時選 **Re-run all jobs**：成品名稱帶執行次數，只重跑失敗的工作會找不到 `build` 的成品。
 2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
 3. 同一個建置工作從原始碼重建金鑰，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts pack <重建目錄> <輸出目錄>`，把兩個 gzip 和 `gzip.sha256` 交給同一次執行的上傳工作。
 4. 正式工作核准後，僅在發布金鑰步驟讀取該環境的 R2 憑證與帳號編號，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts upload production <封裝目錄>`。

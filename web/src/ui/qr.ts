@@ -323,23 +323,12 @@ export function qrCode(text: string, mask?: number): QrCode {
   return { version, mask: chosen, modules: grid.modules };
 }
 
-const SVG = "http://www.w3.org/2000/svg";
-
-/** The code as an SVG, with a quiet zone of 4 modules: one path of the dark modules, one unit each. */
-export function qrSvg(text: string): SVGSVGElement {
+/** The code drawn as an SVG with a quiet zone of 4 modules: the side of its viewBox, and one path of the dark modules, one unit each. */
+export function qrPath(text: string): { side: number; d: string } {
   const { modules } = qrCode(text);
   const quiet = 4;
-  const side = modules.length + quiet * 2;
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", `0 0 ${side} ${side}`);
-  svg.setAttribute("shape-rendering", "crispEdges");
-  const light = document.createElementNS(SVG, "rect");
-  light.setAttribute("width", String(side));
-  light.setAttribute("height", String(side));
-  light.setAttribute("class", "qr-light");
-  const path = document.createElementNS(SVG, "path");
-  path.setAttribute("class", "qr-dark");
-  path.setAttribute("d", modules.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x + quiet} ${y + quiet}h1v1h-1z`] : []))).join(""));
-  svg.append(light, path);
-  return svg;
+  return {
+    side: modules.length + quiet * 2,
+    d: modules.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x + quiet} ${y + quiet}h1v1h-1z`] : []))).join(""),
+  };
 }

@@ -25,7 +25,7 @@
 // test/workflows.test.ts checks that the workflow's lines are these
 // arguments. Also here: how deploy-test.ts reads the token and the
 // environment wrangler runs in.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,6 +124,8 @@ export function buildSite(kind: ProofLogKind = "test"): void {
 
 /** The deploy build of the Worker in `outDir`, checked; throws if a check fails. Returns what wrangler printed. */
 export function buildDeploy(outDir: string, kind: ProofLogKind = "test"): string {
+  execFileSync(process.execPath, ["--experimental-strip-types", "scripts/admin-assets.ts", "--check"], { cwd: WORKER_DIR });
+  execFileSync(process.execPath, ["--experimental-strip-types", "scripts/ui-css.ts", "--check"], { cwd: WORKER_DIR });
   const output = bundleWorker(outDir, undefined, kind);
   checkDeployBuild(outDir, output, kind);
   return output;

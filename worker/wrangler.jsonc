@@ -27,7 +27,8 @@
     // gives that one a new name, leaves the list.
     { "tag": "v6", "new_sqlite_classes": ["Faces"] },
     { "tag": "v7", "new_sqlite_classes": ["DisplayStops"] },
-    { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] }
+    { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] },
+    { "tag": "v9", "new_sqlite_classes": ["VerifierStats"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -94,6 +95,7 @@
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "VERIFIER_STATS", "class_name": "VerifierStats" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
@@ -148,7 +150,7 @@
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
         // The name of a test log's object always starts with "test-"; keep that when changing it.
         // The production log's never does.
-        "PROOF_LOG_OBJECT_NAME": "test-5",
+        "PROOF_LOG_OBJECT_NAME": "test-6",
         // Which proof log this environment serves, "test" or "production". It selects the scope
         // string and the platform table, which are written in protocol/ (src/settings.ts).
         // It must fit the name above: "test" with a name that starts with "test-", "production"
@@ -156,7 +158,7 @@
         // and test/environments.test.ts fails before that.
         "PROOF_LOG_KIND": "test",
         // Temporary live diagnostics for #1433. Set to "0" and redeploy after the measurement.
-        "SUBMIT_TIMING": "1",
+        "SUBMIT_TIMING": "0",
         // "true" stops taking card proofs; "false" takes them, unless the admin's switch stops them (ADR-0033,
         // ADR-0041; README.md, "停止和恢復收過卡"). The maintainer stops them from the admin; this one is for
         // when the admin is down, changed on Cloudflare's dashboard. The next deploy writes this file's value
@@ -170,7 +172,7 @@
         // The date the test log was last cleared on, YYYY-MM-DD: every page says it beside the mark
         // of a test log (design/copy/test-site.md). Change it together with PROOF_LOG_OBJECT_NAME when
         // the proof log is cleared (README.md, "清空測試的證明紀錄").
-        "TEST_PROOF_LOG_CLEARED_ON": "2026-12-08",
+        "TEST_PROOF_LOG_CLEARED_ON": "2026-12-13",
         // The most records of one card the back end writes with one date (ADR-0018; README.md, "一天的上限"): a whole number,
         // 1 to 100; anything else and the API answers 500. The production site's is 3, written in src/settings.ts and no
         // setting. The maintainer changes this one on Cloudflare's dashboard, to "1" to try the screen of a card whose day
@@ -237,6 +239,8 @@
       "name": "iamreal",
       "workers_dev": false,
       "preview_urls": false,
+      // Use Live or wrangler tail for diagnostics without storing Workers Logs, as the test site.
+      "observability": { "enabled": false },
       // The proof-g2, proof-g3 and crl-tree objects use separate instances of this image.
       "containers": [{
         "class_name": "ProofContainer",
@@ -250,6 +254,7 @@
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "VERIFIER_STATS", "class_name": "VerifierStats" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
@@ -261,7 +266,6 @@
         { "binding": "DATA", "bucket_name": "iamreal-data" },
         { "binding": "CONNECTION_LOG", "bucket_name": "iamreal-logs" }
       ],
-      // The binding is restricted before ADMIN and FEEDBACK_NOTICE are set.
       "send_email": [
         { "name": "FEEDBACK_MAIL", "destination_address": "th33ts@gmail.com", "allowed_sender_addresses": ["feedback@notify.iamreal.tw"] }
       ],
@@ -284,7 +288,13 @@
         "REBUILD_PROOF_LOG": "",
         "COUNT_EVENTS_PER_MINUTE": "600",
         "CARD_PROOF_STARTS_PER_MINUTE": "60",
-        "FEEDBACK_PER_DAY": "200"
+        "FEEDBACK_PER_DAY": "200",
+        "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
+        "ADMIN": {
+          "host": "admin.iamreal.tw",
+          "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",
+          "aud": "072161ecc1cf05c58222d705f15ce3050acd1520e87cc46a2ea7c41ed9d049b4"
+        }
       }
     }
   }

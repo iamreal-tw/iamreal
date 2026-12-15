@@ -14,6 +14,7 @@ import { DARK, darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, cardVersion, pagesWorld, r } from "./pages.ts";
 import { readPng } from "./png.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 let worker: TestWorker;
 let dark: Uint8Array;
@@ -40,11 +41,13 @@ before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
   [dark, light] = [await darkPicture(), await lightPicture()];
+  // Faces here share two pictures, as codes could before #1688: the list and its pictures are read by hash.
+  await worker.faces.sharePictures(true);
   await worker.setClock(new Date("2026-11-01T00:00:00Z"));
   assert.equal(await worker.faces.setCategory("glass", "海棠花玻璃", 1, []), "done");
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 2, []), "done");
   const series: string[] = [];
-  for (const [designer, name] of [["official", "海棠花玻璃"], ["official", "只有下架的卡面"], [DESIGNER, "還沒有卡面"]] as const) {
+  for (const [designer, name] of [["official", "海棠花玻璃"], ["official", "只有下架的卡面"], ["official", "還沒有卡面"]] as const) {
     const made = await worker.faces.makeSeries(designer, name);
     assert.ok(made.made, name);
     series.push(made.series.code);
@@ -57,7 +60,7 @@ before(async () => {
     [fields("gone", "下架的卡面", { series: series[1] }), ["animals"], dark],
   ] as const) assert.equal((await worker.faces.list(f, categories, picture)).listed, true, String(f.code));
   assert.equal(await worker.faces.setRow(["black-bear", "glass-white", "gone"]), "done");
-  assert.equal(await worker.faces.unlist("gone"), "done");
+  assert.equal(await worker.faces.ban("gone"), "done");
   await pagesWorld(worker, TODAY, [r("2026-11-06", SCOPED_A, "threads:alice"), r("2026-11-07", SCOPED_C, "threads:carol"), r("2026-11-08", SCOPED_C), r(TODAY, SCOPED_B, "threads:bob"), r(TODAY, SCOPED_B, "threads:bob")], { dailyLimit: "3" });
 });
 after(() => worker.close());
@@ -145,7 +148,7 @@ describe("a preview of a card with a face", () => {
     const image = readPng(png);
     assert.deepEqual([image.width, image.height], [1200, 630]);
     // A second time, the same image.
-    assert.ok(Buffer.from(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer()).equals(Buffer.from(png)));
+    assertSameBytes(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer(), png);
     // Nothing changed: the page, and the address of its link preview.
     assert.equal(await (await worker.fetch(`/p/${CARD_A}`)).text(), page);
     const old = await worker.fetch(`/p/${CARD_A}/card.png?v=${usual}`);
@@ -155,7 +158,7 @@ describe("a preview of a card with a face", () => {
     try {
       const chosen = await worker.fetch(`/p/${CARD_A}/card.png?v=${versionOf("black-bear", "alice", "2026-11-06", 1)}`);
       assert.equal(chosen.status, 200);
-      assert.ok(readPng(new Uint8Array(await chosen.arrayBuffer())).rgb.equals(image.rgb), "the preview is the link preview with that face");
+      assertSameBytes(readPng(new Uint8Array(await chosen.arrayBuffer())).rgb, image.rgb, "the preview is the link preview with that face");
     } finally {
       await worker.faces.choose(SCOPED_A, null);
     }
@@ -237,14 +240,15 @@ describe("the image of a card", () => {
     const res = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 });
     assert.equal(res.status, 200, await res.clone().text());
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control")], ["image/png", "no-store"]);
+    const pixels = readPng(new Uint8Array(await res.arrayBuffer())).rgb;
     const link = await worker.fetch(`/p/${CARD_A}/card.png?v=${cardVersion("alice", "2026-11-06", 1)}`);
     assert.equal(link.status, 200);
-    assert.ok(readPng(new Uint8Array(await res.arrayBuffer())).rgb.equals(readPng(new Uint8Array(await link.arrayBuffer())).rgb));
+    assertSameBytes(readPng(new Uint8Array(await link.arrayBuffer())).rgb, pixels);
     await worker.faces.choose(SCOPED_A, "black-bear");
     try {
       const chosen = readPng(new Uint8Array(await (await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 })).arrayBuffer()));
       const preview = readPng(new Uint8Array(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer()));
-      assert.ok(chosen.rgb.equals(preview.rgb), "the face it chose");
+      assertSameBytes(chosen.rgb, preview.rgb, "the face it chose");
     } finally {
       await worker.faces.choose(SCOPED_A, null);
     }
@@ -300,9 +304,10 @@ describe("a short ID of two cards", () => {
     });
     // The page of the short ID has no link preview of its own; each card's image is drawn all the same.
     const alice = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 3 });
+    const aliceImage = Buffer.from(await alice.arrayBuffer());
     const bob = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 });
     assert.deepEqual([alice.status, bob.status], [200, 200]);
-    assert.ok(!Buffer.from(await alice.arrayBuffer()).equals(Buffer.from(await bob.arrayBuffer())));
+    assert.ok(!aliceImage.equals(Buffer.from(await bob.arrayBuffer())));
     assert.equal((await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 2 })).status, 404, "the withdrawn card");
   });
 });
@@ -330,8 +335,8 @@ describe("new listings", () => {
       assert.equal((await worker.faces.list(fields(code, code), ["animals"], dark)).listed, true, code);
     }
     await worker.setClock(new Date("2026-12-01T01:00:00Z"));
-    assert.equal(await worker.faces.relist("gone"), "done");
-    assert.equal(await worker.faces.unlist("face-30"), "done");
+    assert.equal(await worker.faces.unban("gone"), "done");
+    assert.equal(await worker.faces.ban("face-30"), "done");
     assert.deepEqual((await categories())[1]!.faces, ["gone", ...codes.slice(1, 30).reverse()]);
   });
 });

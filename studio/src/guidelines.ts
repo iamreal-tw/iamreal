@@ -58,9 +58,13 @@ function inlineCopy(line: string): Html {
 function renderTable(rows: string[]): Html {
   const cells = rows.map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
   const [head, , ...body] = cells;
-  return html`<table class="guideline-specs">
+  // The specs table labels each row; the examples table pairs two equal columns.
+  const labelled = head![0] === "項目";
+  return html`<table class="${labelled ? "guideline-specs" : "guideline-specs guideline-pairs"}">
   <thead><tr>${head!.map((cell) => html`<th scope="col">${cell}</th>`)}</tr></thead>
-  <tbody>${body.map(([label, value]) => html`<tr><th scope="row">${label!}</th><td>${value!}</td></tr>`)}</tbody>
+  <tbody>${body.map(([first, second]) => labelled
+    ? html`<tr><th scope="row">${first!}</th><td>${second!}</td></tr>`
+    : html`<tr><td>${first!}</td><td>${second!}</td></tr>`)}</tbody>
 </table>`;
 }
 
@@ -133,7 +137,7 @@ const body = html`<div class="guidelines">
   </article>
 </div>`;
 
-export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable });
+export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable, trialFrom: "guidelines" });
 
 const { widthUnits: sketchWidth, heightUnits: sketchHeight, cornerRadiusWidthPercent } = contract.card;
 const sketchRadius = Math.round(sketchWidth * cornerRadiusWidthPercent / 100);

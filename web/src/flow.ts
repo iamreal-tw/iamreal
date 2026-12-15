@@ -1038,6 +1038,8 @@ export class CardProofFlow {
     this.live();
     this.checkIdle();
     const today = this.today();
+    // No list can carry an account redacted on a platform the device does not know.
+    if (state.redactedUnknown.length > 0) this.fail({ code: "server", server: "unknown_redacted_platform", status: 200 });
     for (const [platform, slot] of state.slots) {
       if (!slot.current || typeof slot.current === "string") continue;
       if (platform !== "threads") this.fail({ code: "server", server: "unknown_redacted_platform", status: 200 });
@@ -1377,6 +1379,7 @@ export class CardProofFlow {
       this.fail(toStop(e));
     }
     this.live();
+    if (state.redactedUnknown.length > 0) this.fail({ code: "server", server: "unknown_redacted_platform", status: 200 });
     const recordDay = parseDay(s.challenge.slice(0, 10));
     const now: Account[] = [...[...state.slots].flatMap(([platform, slot]) => (typeof slot.current !== "string" ? [] : [{ platform, username: slot.current }])), ...state.kept].sort(byPlatform);
     if (state.lastCardProof !== recordDay || !sameList(now, s.accounts)) this.fail(toStop(used));
@@ -1498,6 +1501,9 @@ export function statusOf(state: CardStateResponse, table: readonly PlatformRow[]
   }
   for (const k of state.kept) {
     slots.push({ platform: k.platform, row: null, current: k.username, lastDeclared: k.username, switchCount: 0, switchesLeft: MAX_SWITCHES });
+  }
+  for (const r of state.redactedUnknown) {
+    slots.push({ platform: r.platform, row: null, current: null, currentRedacted: true, lastDeclared: { commitment: r.commitment }, switchCount: 0, switchesLeft: MAX_SWITCHES });
   }
   slots.sort(byPlatform);
   return {

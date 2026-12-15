@@ -2,7 +2,7 @@
 
 import { VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
 import { fill } from "../../../src/ui/copy.ts";
-import { sleep } from "../cdp.ts";
+import { sleep, withCleanup } from "../cdp.ts";
 import { type FakeCardSpec } from "../fake-component.ts";
 import { check, PIN, SCOPE, THREADS, results } from "./run.ts";
 import { C } from "./copy.ts";
@@ -12,7 +12,7 @@ import { page } from "./browser.ts";
 import { today } from "./days.ts";
 import { componentCount, cardStateCount, recordCount } from "./counts.ts";
 import { waitStep, step1Links, whereText, stepLine, buttonTexts, open, blockedClick, noLinkOut, buttons, messageText } from "./screen.ts";
-import { items, READ_KEYS, readListShown, readCard, listsSeen, listInOrder, confirmPin, pinGone, lastCardProofGone } from "./steps.ts";
+import { items, READ_KEYS, readListShown, readCard, listsSeen, listInOrder, confirmPin, pinGone, pinFieldEmpty, reactKept, lastCardProofGone } from "./steps.ts";
 import { type AccountsSeen, waitAccounts, type RowSeen, type ConfirmSeen, waitDoneOrMessage, AFTER_SUBMISSION } from "./accounts.ts";
 import { screenshot } from "./screenshots.ts";
 import { intercept } from "./intercept.ts";
@@ -98,6 +98,8 @@ export async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boo
   check((await page.text("[data-card-read]")) === [C.pin.card_read, "測試用戶", C.pin.name_note].join("\n"), `step 3: the name, and that it stays here: ${JSON.stringify(await page.text("[data-card-read]"))}`);
   // The test build knows two platforms (test-example too): step 3 does not name one (pinView, ui.test.ts has the one platform).
   for (const s of [C.pin.purpose, C.app_sign.stays]) check(s3.includes(s), `step 3, next to the PIN field: "${s}"`);
+  // What React keeps is read (foundOnPage looks there for the PIN and the name): the name it draws on step 3 is in it.
+  check((await reactKept()).some((t) => t.includes("測試用戶")), "step 3: React's tree is read, and holds the name it draws");
   await noLinkOut("step 3");
   if (o.screenshots) await screenshot(`${o.screenshots}-3-pin`);
   if (o.wrongPinFirst) {
@@ -126,6 +128,7 @@ export async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boo
     await page.eval(`document.querySelector('#pin').focus()`);
     await page.send("Input.insertText", { text: PIN });
     await blockedClick(C.pin.confirm_card, "blocked window, confirming the card", { pinCleared: true });
+    check(await pinFieldEmpty(), "blocked window: the PIN field is empty, and so is React's note of what it holds");
     check(await pinGone(), "blocked window: the PIN field is empty, the PIN nowhere");
     check(await page.eval<boolean>(`document.querySelector('#pin') !== null`), "blocked window: still step 3");
   }
@@ -284,19 +287,23 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
       window.__submissionHiddenWhenDone = false;
       const expected = ${JSON.stringify(C.progress.submit_detail)};
       let sawProgress = false;
-      const observer = new MutationObserver((records) => {
-        for (const record of records) {
-          if (record.target.matches?.('[role="status"]') &&
-              [...record.addedNodes].some((node) => node.textContent.split("\\n").includes(expected))) {
-            window.__submissionAnnouncements++;
-          }
+      // An announcement is a live region's words changing to new words: counted each time a region's text becomes one
+      // that has the detail on a line of its own, however the page changes it (a new text node, or the one there edited).
+      const said = new WeakMap();
+      const observer = new MutationObserver(() => {
+        for (const region of document.querySelectorAll('[role="status"]')) {
+          const text = region.textContent;
+          if (said.has(region) && said.get(region) === text) continue;
+          said.set(region, text);
+          if (text.split("\\n").includes(expected)) window.__submissionAnnouncements++;
         }
         const completedDetail = document.querySelector(${JSON.stringify(`${submitRow}[data-state="done"] .task-detail`)});
         if (completedDetail) window.__submissionHiddenWhenDone = !completedDetail.checkVisibility();
         if (document.querySelector('[data-step="progress"]')) sawProgress = true;
         else if (sawProgress) observer.disconnect();
       });
-      observer.observe(document.body, { childList: true, subtree: true });
+      // Words edited in place and an item shown or hidden are changes too.
+      observer.observe(document.body, { childList: true, characterData: true, attributes: true, subtree: true });
     })()`);
   }
   const undoCapture = o.submissions || captureProgress
@@ -468,33 +475,37 @@ export async function toPin(card: FakeCardSpec): Promise<void> {
 export async function stopsBeforePin(label: string, card: FakeCardSpec | null, expected: string, item: string, o: { setup?: () => Promise<() => Promise<void>>; silent?: boolean; screenshot?: string; requestId?: boolean; link?: string } = {}): Promise<void> {
   component.card = card;
   component.silent = o.silent ?? false;
-  await open();
-  await toRead();
-  const undo = o.setup ? await o.setup() : null;
-  const signs = componentCount("MakeSignature");
-  const cardStates = cardStateCount();
-  const r = await readCard();
-  // An answer of the server the page cannot read: its request ID on the next line.
-  const why = o.requestId ? r.why.split("\n")[0] : r.why;
-  const idLine = o.requestId ? (r.why.split("\n")[1] ?? "") : "";
-  check(!r.done && r.item === item && why === expected, `${label}: under "${item}": "${r.why}"`);
-  if (o.requestId) {
-    check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
-    await checkReport(label, await page.text("[data-request-id]"));
-  } else await checkReport(label, null);
-  const list = await items("read");
-  const at = READ_KEYS.indexOf(item);
-  check(list[at]?.st === C.common.halted && list.every((i, index) => index === at || i.state === "" || i.state === "done"), `${label}: only its row says 停在這裡, finished checks stay done ${JSON.stringify(list.map((i) => i.state))}`);
-  if (o.link) {
-    const links = await page.eval<string[]>(`[...document.querySelectorAll('main a:not([data-report])')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
-    check(links.length === 1 && links[0] === `${o.link} _blank noopener noreferrer`, `${label}: the one link goes to ${o.link}, in a new tab ${JSON.stringify(links)}`);
-  }
-  if (o.screenshot) await screenshot(o.screenshot);
-  await sleep(300);
-  check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), `${label}: no PIN field`);
-  check(componentCount("MakeSignature") === signs, `${label}: nothing signed`);
-  check(cardStateCount() === cardStates, `${label}: no card-state request`);
-  check((await buttons()).some((b) => b.text === C.read.read_again && !b.disabled), `${label}: 再讀一次卡片`);
-  if (undo) await undo();
-  component.silent = false;
+  let undo: (() => Promise<void>) | undefined;
+  await withCleanup(async () => {
+    await open();
+    await toRead();
+    undo = await o.setup?.();
+    const signs = componentCount("MakeSignature");
+    const cardStates = cardStateCount();
+    const r = await readCard();
+    // An answer of the server the page cannot read: its request ID on the next line.
+    const why = o.requestId ? r.why.split("\n")[0] : r.why;
+    const idLine = o.requestId ? (r.why.split("\n")[1] ?? "") : "";
+    check(!r.done && r.item === item && why === expected, `${label}: under "${item}": "${r.why}"`);
+    if (o.requestId) {
+      check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
+      await checkReport(label, await page.text("[data-request-id]"));
+    } else await checkReport(label, null);
+    const list = await items("read");
+    const at = READ_KEYS.indexOf(item);
+    check(list[at]?.st === C.common.halted && list.every((i, index) => index === at || i.state === "" || i.state === "done"), `${label}: only its row says 停在這裡, finished checks stay done ${JSON.stringify(list.map((i) => i.state))}`);
+    if (o.link) {
+      const links = await page.eval<string[]>(`[...document.querySelectorAll('main a:not([data-report])')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
+      check(links.length === 1 && links[0] === `${o.link} _blank noopener noreferrer`, `${label}: the one link goes to ${o.link}, in a new tab ${JSON.stringify(links)}`);
+    }
+    if (o.screenshot) await screenshot(o.screenshot);
+    await sleep(300);
+    check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), `${label}: no PIN field`);
+    check(componentCount("MakeSignature") === signs, `${label}: nothing signed`);
+    check(cardStateCount() === cardStates, `${label}: no card-state request`);
+    check((await buttons()).some((b) => b.text === C.read.read_again && !b.disabled), `${label}: 再讀一次卡片`);
+  }, () => {
+    component.silent = false;
+    return undo?.();
+  });
 }

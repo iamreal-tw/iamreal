@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
@@ -27,12 +27,16 @@ import {
   ANDROID_SDK_PARTS,
   CACHE_MODE,
   BROWSER_PATHS,
+  BROWSER_SELECTOR,
+  browserSelection,
+  candidateCallProblems,
   CHANGED_PATHS_SCRIPT,
+  VERIFIED_COMMIT_SCRIPTS,
+  VERIFIED_MAIN,
   CHANGES_JOB,
   CHECK_PATHS,
   CIRCUITS_PATHS,
   type CheckLists,
-  EVERY_CHECK_PATHS,
   FULL_FLOW_COMMIT_SCRIPT,
   GRADLE_DISTRIBUTION_SHA256,
   GRADLE_RETRY_SCRIPT,
@@ -72,7 +76,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, TEST_DEPLOY_SUCCEEDED_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = ["test_deployment.py", "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, TEST_DEPLOY_SUCCEEDED_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -95,7 +99,7 @@ function commandOf(file: string, job: string, name: string): string {
   return run;
 }
 /** What the cache actions of a workflow's steps are given: the caches it restores or saves. */
-const cachesIn = (steps: readonly Step[]): Cache[] =>
+const cachesIn = (steps: readonly Step[] = []): Cache[] =>
   steps
     .filter((s) => typeof s.uses === "string" && s.uses.startsWith("actions/cache"))
     .map((s) => s.with as unknown as Cache);
@@ -119,6 +123,7 @@ test("workflows and their scripts use current ADR numbers (#1146)", () => {
   assert.deepEqual(stale, []);
 });
 
+const PAIR = "deploy-verified-test.yml";
 const D = "deploy-test.yml";
 /** The studio's deploy workflow (#767), and the token only its upload step has. */
 const S = "deploy-studio-test.yml";
@@ -127,7 +132,7 @@ const C = "checks.yml";
 const B = "checks-browser.yml";
 const I = "checks-ios.yml";
 const CIRCUITS_WORKFLOW = "checks-circuits.yml";
-const BROWSER_JOB = "  browser:\n    needs: browser-tests\n";
+const BROWSER_JOB = "  browser:\n    needs:\n      - changes\n      - browser-tests\n";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}";
 const UPLOAD_ENV = `        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n`;
@@ -136,28 +141,80 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
-for (const [workflow, kind, worker] of [[D, "test", "iamreal-test"], [PRODUCTION_DEPLOY_WORKFLOW, "production", "iamreal"]] as const) {
-  test(`the ${kind} deploy checks this run's public proving keys without credentials before and after the Worker upload`, () => {
-    const build = stepsOf(workflow, "build");
-    const deploy = stepsOf(workflow, "deploy");
-    assert.ok(build.some((s) => s.run?.includes('proving-keys.ts pack "$RUNNER_TEMP/card-proof"')));
-    const names = deploy.map((s) => s.name);
-    const upload = names.indexOf("Publish the web proving keys");
-    assert.deepEqual(names.slice(upload), [
-      "Publish the web proving keys",
-      "Check the public web proving keys before deploying",
-      `Upload to ${worker}`,
-      "Check the published web proving keys",
-    ]);
-    assert.equal(jobsOf(workflow).deploy!.environment, kind);
-    assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
-    assert.equal(deploy[upload]!.run, `node --experimental-strip-types worker/scripts/proving-keys.ts upload ${kind} "$RUNNER_TEMP/proving-keys"`);
-    for (const check of [deploy[upload + 1], deploy.at(-1)]) {
-      assert.equal(check!.run, `node --experimental-strip-types worker/scripts/proving-keys.ts check ${kind} "$RUNNER_TEMP/proving-keys"`);
-      assert.equal(check!.env, undefined);
-    }
-  });
-}
+
+test("each deployment secret used by a called workflow is required and passed by the same name", () => {
+  const files = realFiles();
+  const caller = jobsIn(files[PAIR]!);
+  for (const [name, file] of [["web", D], ["studio", S]] as const) {
+    const child = readYaml(files[file]!) as Job;
+    // Derive the two interfaces from actual job references, independently of the allowlist.
+    const references = JSON.stringify(child.jobs).matchAll(/\bsecrets\.([A-Z_][A-Z0-9_]*)\b/gi);
+    const used = [...new Set(Array.from(references, m => m[1]!))];
+    const call = (child.on as Job).workflow_call as Job;
+    assert.deepEqual(call.secrets, Object.fromEntries(used.map(key => [key, { required: "true" }])), file);
+    assert.deepEqual(caller[name]!.secrets, Object.fromEntries(used.map(key => [key, "${{ secrets." + key + " }}"])), name);
+  }
+});
+
+test("both sites only download artifacts of this build and attempt", () => {
+  for (const file of [D, S]) {
+    const build = stepsOf(file, "build");
+    const deploy = stepsOf(file, "deploy");
+    const artifacts = (steps: Step[], action: string) => steps.filter(s => s.uses?.startsWith("actions/" + action + "@"))
+      .map(s => (s.with as unknown as { name: string }).name).sort();
+    const names = artifacts(build, "upload-artifact");
+    assert.equal(names.length, file === D ? 4 : 1);
+    assert.deepEqual(artifacts(deploy, "download-artifact"), names);
+    for (const name of names) assert.ok(name.endsWith("-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}"));
+    assert.ok(!JSON.stringify([build, deploy]).includes("GITHUB_SHA"));
+    assert.ok(!JSON.stringify(build).includes("secrets."));
+  }
+});
+
+test("the deploy checks this run's public proving keys without credentials before and after the Worker upload", () => {
+  const build = stepsOf(D, "build");
+  const deploy = stepsOf(D, "deploy");
+  assert.ok(build.some((s) => s.run?.includes('proving-keys.ts pack "$RUNNER_TEMP/card-proof"')));
+  const names = deploy.map((s) => s.name);
+  const upload = names.indexOf("Publish the web proving keys");
+  assert.deepEqual(names.slice(upload), [
+    "Publish the web proving keys",
+    "Check the public web proving keys before deploying",
+    "Upload to iamreal-test",
+    "Check the published web proving keys",
+    "Record the test deployment",
+    "Keep the test deployment receipt",
+    "Require an upload receipt",
+  ]);
+  assert.equal(jobsOf(D).deploy!.environment, "test");
+  assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
+  assert.equal(deploy[upload]!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"');
+  for (const check of [deploy[upload + 1], deploy[upload + 3]]) {
+    assert.equal(check!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"');
+    assert.equal(check!.env, undefined);
+  }
+});
+
+test("the production deploy checks this run's public proving keys without credentials before and after the Worker upload", () => {
+  const P = PRODUCTION_DEPLOY_WORKFLOW;
+  assert.ok(stepsOf(P, "build").some((s) => s.run?.includes('proving-keys.ts pack "$RUNNER_TEMP/card-proof"')));
+  const deploy = stepsOf(P, "deploy");
+  const names = deploy.map((s) => s.name);
+  const upload = names.indexOf("Publish the web proving keys");
+  assert.deepEqual(names.slice(upload), [
+    "Publish the web proving keys",
+    "Check the public web proving keys before deploying",
+    "Upload to iamreal",
+    "Check the published web proving keys",
+  ]);
+  assert.equal(jobsOf(P).deploy!.environment, "production");
+  assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
+  assert.equal(deploy[upload]!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts upload production "$RUNNER_TEMP/proving-keys"');
+  for (const check of [deploy[upload + 1], deploy.at(-1)]) {
+    assert.equal(check!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts check production "$RUNNER_TEMP/proving-keys"');
+    assert.equal(check!.env, undefined);
+  }
+});
 const GO_JOB = "  go:\n";
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
@@ -177,12 +234,28 @@ const addFile =
     files[file] = text;
   };
 
-/** The permissions of the job that comments on the pull request, as written there. */
+/** The former PR comment permissions must now be rejected everywhere. */
 const COMMENT_PERMISSIONS = "    permissions:\n      pull-requests: write\n";
-const COMMENT_STEP = "      - name: Comment on the pull request\n";
 
 /** Changes the rules must turn away. 01 to 35 are the review's (#39); the rest are added here. */
 const CHANGES: Record<string, Change[]> = {
+  "pair also triggered by push": [replace(PAIR, "on:\n", "on:\n  push:\n")],
+  "pair accepts another named workflow": [replace(PAIR, "- Verify main", "- checks")],
+  "upstream rerun replaces a waiting deployment": [replace(PAIR, " && github.event.workflow_run.run_attempt == 1", "")],
+  "cancelled notification replaces a waiting deployment": [replace(PAIR, "format('skip-deploy-{0}', github.run_id)", "'deploy-verified-test'")],
+  "pair interrupted by the next run": [replace(PAIR, "cancel-in-progress: false", "cancel-in-progress: true")],
+  "pair sends HEAD to a site": [replace(PAIR, "verified_sha: ${{ needs.plan.outputs.sha }}", "verified_sha: ${{ github.sha }}")],
+  "worker omits a required R2 declaration": [replace(D, "      R2_PROVING_KEYS_ACCESS_KEY_ID_TEST:\n        required: true\n", "")],
+  "caller omits the test Worker token": [replace(PAIR, "      CLOUDFLARE_API_TOKEN_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n", "")],
+  "caller substitutes another R2 credential": [replace(PAIR, "secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST", "secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST")],
+  "pair inherits every credential": [replace(PAIR, "    secrets:\n", "    secrets: inherit\n")],
+  "pair sends a studio credential to the other site": [replace(PAIR, STUDIO_SECRET, SECRET)],
+  "pair accepts split traffic": [replace(PAIR, "percentage == 100", "percentage > 0")],
+  "pair approves a skipped site": [replace(PAIR, '.result == "success"', '.result == "skipped"')],
+  "pair observes the back end only once": [replace(PAIR, "      - recheck-web\n", "")],
+  "pair deploys on a timer": [replace(PAIR, "on:\n", "on:\n  schedule:\n    - cron: '0 0 * * *'\n")],
+  "site accepts a direct push": [replace(D, "on:\n", "on:\n  push:\n")],
+  "site accepts an empty receipt": [replace(S, '.upload == "uploaded"', 'true')],
   "01 a secret after ' #' inside a quoted run, in the build job": [replace(D, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n      - run: 'curl "https://example.invalid/ #${SECRET}"'\n`)],
   "02 a secret after ' #' in checks.yml": [replace(C, "      - run: go build ./...", `      - run: 'curl "https://example.invalid/ #${SECRET}"'\n      - run: go build ./...`)],
   "03 a step written with a bare '-' after the upload holds the token and runs something else": [
@@ -213,12 +286,15 @@ const CHANGES: Record<string, Change[]> = {
   "20 --ignore-scripts=false": [replace(D, "--ignore-scripts --ignore-pnpmfile", "--ignore-scripts=false --ignore-pnpmfile")],
   "21 the install continued on the next line": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER.trimEnd()}\n          && node scripts/anything.js\n`)],
   "22 an action that runs a script, pinned to a commit": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - uses: actions/github-script@${SHA} # v9.0.0\n        with:\n          script: require("./scripts/anything.cjs")\n`)],
-  "23 the deploy job checks out another ref": [replace(D, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - name: Install wrangler", "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          ref: some-other-branch\n      - name: Install wrangler")],
+  "23 the deploy job checks out another ref": [(f) => { f[D] = f[D]!.replaceAll("ref: ${{ env.DEPLOY_SHA }}", "ref: some-other-branch"); }],
+  "23a the studio deploy accepts a different caller": [replace(S, "if: github.workflow_ref ==", "if: always() || github.workflow_ref ==")],
+  "23b the main site uses the notification SHA for its image": [replace(D, "iamreal-proof-verifier:$DEPLOY_SHA", "iamreal-proof-verifier:$GITHUB_SHA")],
+  "23c an artifact from a previous attempt": [replace(S, "-${{ github.run_attempt }}", "")],
   "24 the build job rewrites index.js before handing it on": [replace(D, "      - uses: actions/upload-artifact@", '      - run: node scripts/anything.js > "$RUNNER_TEMP/worker-build/index.js"\n      - uses: actions/upload-artifact@')],
   "25 the artifact of another run, with github.token": [replace(D, "          path: ${{ runner.temp }}/worker-build\n      # The card proof page, to", "          path: ${{ runner.temp }}/worker-build\n          run-id: 123\n          github-token: ${{ github.token }}\n      # The card proof page, to")],
   "25a the card proof page of another run": [replace(D, "          path: worker/site/proof\n      - uses: actions/download-artifact@", "          path: worker/site/proof\n          run-id: 123\n          github-token: ${{ github.token }}\n      - uses: actions/download-artifact@")],
-  "25b the deploy job uploads without the card proof page the build job checked": [replace(D, "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: proof-page\n          path: worker/site/proof\n", "")],
-  "25c the build job hands on a page from another directory": [replace(D, "          name: proof-page\n          path: worker/site/proof\n          if-no-files-found: error\n", "          name: proof-page\n          path: web/dist\n          if-no-files-found: error\n")],
+  "25b the deploy job uploads without the card proof page the build job checked": [replace(D, "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site/proof\n", "")],
+  "25c the build job hands on a page from another directory": [replace(D, "          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site/proof\n          if-no-files-found: error\n", "          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: web/dist\n          if-no-files-found: error\n")],
 
   "26 an if: on the upload": [replace(D, "      - name: Upload to iamreal-test\n", "      - name: Upload to iamreal-test\n        if: github.actor == 'someone'\n")],
   "26a proof key credentials in the post-deploy check": [replace(D, "      - name: Check the published web proving keys\n", "      - name: Check the published web proving keys\n        env:\n          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}\n          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}\n")],
@@ -227,8 +303,9 @@ const CHANGES: Record<string, Change[]> = {
   "production deploy also runs on a branch push": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    tags:\n", "    branches:\n      - main\n    tags:\n")],
   "production build bypasses the tested commit requirement": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    needs: tested\n", "")],
   "production deploy bypasses its environment": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    environment: production\n", "")],
-  "production deploy uses the checkout's test headers": [replace(PRODUCTION_DEPLOY_WORKFLOW, DOWNLOAD + "        with:\n          name: production-headers\n          path: worker/site\n", "")],
+  "production deploy uses the checkout's test headers": [replace(PRODUCTION_DEPLOY_WORKFLOW, DOWNLOAD + "        with:\n          name: production-headers-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site\n", "")],
   "production deploy verifies the test keys": [replace(PRODUCTION_DEPLOY_WORKFLOW, "proving-keys.ts check production", "proving-keys.ts check test")],
+  "production deploys the commit of another input": [replace(PRODUCTION_DEPLOY_WORKFLOW, "  DEPLOY_SHA: ${{ github.sha }}\n", "  DEPLOY_SHA: ${{ github.event.head_commit.id }}\n")],
   "30 on: [pull_request] in checks.yml": [replace(C, "on:\n  pull_request:\n", "on: [pull_request]\n")],
   "31 run: | before the upload": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - run: |\n          echo hi\n`)],
   "32 a job that calls another workflow": [replace(D, DEPLOY_JOB, `  other:\n    uses: ./.github/workflows/x.yml\n${DEPLOY_JOB}`)],
@@ -256,19 +333,18 @@ const CHANGES: Record<string, Change[]> = {
   "53 a double-quoted value with an escape": [replace(C, "      - run: go build ./...", '      - run: "go build ./...\\x3b node x.js"')],
   "54 a local action": [replace(C, "      - run: go build ./...", "      - uses: ./.github/actions/x")],
   "55 a container action": [replace(C, "      - run: go build ./...", "      - uses: docker://alpine:3")],
-  "59 the deploy also on workflow_dispatch": [replace(D, "on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n")],
+  "59 the deploy also on workflow_dispatch": [replace(D, "on:\n  workflow_call:\n", "on:\n  workflow_dispatch:\n  workflow_call:\n")],
   "60 checks.yml with write permissions": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "63 a key written twice": [replace(D, BUILD_JOB, `${BUILD_JOB}    runs-on: ubuntu-24.04\n`)],
   "64 a character outside ASCII": [replace(C, "      - run: go build ./...", "      - run: go build ./...\u2028      - run: node x.js")],
   "65 a key with a space before its colon": [replace(C, "    timeout-minutes: 30\n", "    timeout-minutes : 30\n")],
   "66 a step in the build job that a later step depends on, with a secret by another name": [replace(D, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n        env:\n          T: \${{ secrets.OTHER }}\n`)],
-  "81 paths in deploy-test.yml": [replace(D, "    branches:\n      - main\n", "    branches:\n      - main\n    paths:\n      - worker/**\n")],
+  "81 paths in deploy-test.yml": [replace(D, "  workflow_call:\n", "  workflow_call:\n    paths:\n      - worker/**\n")],
   "82 paths-ignore in checks-browser.yml": [replace(B, "    paths:\n", "    paths-ignore:\n")],
   "83 a path less in checks-browser.yml": [replace(B, "      - spec/**\n", "")],
   "84 a path more in checks-browser.yml": [replace(B, "      - web/**\n", "      - web/**\n      - docs/**\n")],
   "85 a negated path in checks-browser.yml": [replace(B, "      - web/**\n", "      - web/**\n      - '!web/README.md'\n")],
   "86 checks-browser.yml on pull_request_target": [replace(B, "  pull_request:\n", "  pull_request_target:\n")],
-  "87 checks-browser.yml also on push": [replace(B, "on:\n", "on:\n  push:\n")],
   "90 permissions in the job of checks-browser.yml": [replace(B, BROWSER_JOB, `${BROWSER_JOB}    permissions: write-all\n`)],
   "91 checks-browser.yml with write permissions": [replace(B, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "92 a secret in the job's env of checks-browser.yml": [replace(B, "      CHROME: /usr/bin/google-chrome\n", "      CHROME: /usr/bin/google-chrome\n      T: ${{ secrets.X }}\n")],
@@ -276,29 +352,18 @@ const CHANGES: Record<string, Change[]> = {
   "97 a fourth workflow": [addFile("checks-other.yml", "name: other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n")],
   "99 checks.yml without the required device-core job": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
   "105 paths-ignore in checks-ios.yml": [replace(I, "    paths:\n      - ios/**", "    paths-ignore:\n      - ios/**")],
-  "1034 the narrower iOS filter also on main": [replace(I, "      - design/copy/**\n", "      - design/copy/app.json\n")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
   "107 checks-ios.yml on pull_request_target": [replace(I, "  pull_request:\n", "  pull_request_target:\n")],
   "111 a secret in the env of checks-ios.yml": [replace(I, "env:\n", "env:\n  T: ${{ secrets.X }}\n")],
   "112 checks-ios.yml with write permissions": [replace(I, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "117 an action not in the list in checks-ios.yml": [replace(I, "      - name: Build device-core/ for the simulator\n", `      - uses: maxim-lobanov/setup-xcode@${SHA} # v1.6.0\n      - name: Build device-core/ for the simulator\n`)],
   "121 checks.yml without the required android job": [replace(C, "\n  android:\n", "\n  android-2:\n")],
-  // The screens (#859): kept as an artifact, and a job that comments on the pull request, the one with a token that can write.
-  "402 a path less on main than on a pull request": [replace(B, "      - main\n    paths:\n      - web/**\n", "      - main\n    paths:\n")],
-  "403 the job that comments checks the pull request out": [replace(B, COMMENT_STEP, `      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n${COMMENT_STEP}`)],
-  "404 the job that comments may write the repository": [replace(B, COMMENT_PERMISSIONS, `${COMMENT_PERMISSIONS}      contents: write\n`)],
+  // The screens (#859, #1601): read-only checks, including on the same repository.
   "405 the browser job with the permissions of the job that comments": [replace(B, BROWSER_JOB, `${BROWSER_JOB}${COMMENT_PERMISSIONS}`)],
   "406 the iOS job with the permissions of the job that comments": [replace(I, "    runs-on: xcode-27\n", `    runs-on: xcode-27\n${COMMENT_PERMISSIONS}`)],
-  "407 the job that comments on pull requests from forks too": [replace(B, " && github.event.pull_request.head.repo.full_name == github.repository\n", "\n")],
-  "408 the job that comments writes what the job before it hands on": [replace(I, "[screens-ios](", "${{ needs.ios.outputs.x }} [screens-ios](")],
-  "409 the pull request's title in the command of the job that comments": [replace(B, "        run: id=$(gh api", "        run: echo ${{ github.event.pull_request.title }}; id=$(gh api")],
-  "410 one more step in the job that comments": [replace(I, COMMENT_STEP, `      - run: echo hi\n${COMMENT_STEP}`)],
-  "412 the job that comments under another name": [replace(B, "  comment-web:\n", "  comment:\n")],
   "413 the job that comments in checks.yml": [replace(C, GO_JOB, `  comment-web:\n    runs-on: ubuntu-24.04\n${COMMENT_PERMISSIONS}    steps:\n      - run: echo hi\n${GO_JOB}`)],
-  // The parts of the browser tests (#1034): each runs, and the check passes only when each passed.
-  "449 the job that comments waiting for a part alone": [replace(B, "  comment-web:\n    needs: browser\n", "  comment-web:\n    needs: browser-tests\n")],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
-  "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
+  "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  workflow_call:\n", `on:\n${MERGE_GROUP}  workflow_call:\n`)],
   "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n")],
   "136 a job of checks.yml given a name, which is the name its check reports": [replace(C, GO_JOB, `${GO_JOB}    name: Go\n`)],
   // The typescript check in parts (#1070): every part runs, each its own share, and the check passes only when all did.
@@ -329,8 +394,8 @@ const CHANGES: Record<string, Change[]> = {
   "325 the studio's upload bundling again": [replace(S, " --no-bundle --config wrangler.jsonc", " --config wrangler.jsonc")],
   "326 the studio's upload reading a .env file of the checkout": [replace(S, " --experimental-provision=false --env-file=/dev/null", " --experimental-provision=false")],
   "327 the studio's wrangler installed with install scripts": [replace(S, "--ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio", "--filter iamreal-studio")],
-  "328 the studio deployed by a pull request": [replace(S, "on:\n  push:\n    branches:\n      - main\n", "on:\n  pull_request:\n")],
-  "329 the studio deployed by hand, from any branch": [replace(S, "on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n")],
+  "328 the studio deployed by a pull request": [replace(S, "on:\n  workflow_call:\n", "on:\n  pull_request:\n")],
+  "329 the studio deployed by hand, from any branch": [replace(S, "on:\n  workflow_call:\n", "on:\n  workflow_dispatch:\n  workflow_call:\n")],
   "330 the studio's deploy allowed to restore caches": [replace(S, "cache-mode: none\n", "cache-mode: read\n")],
   "331 the studio's deploy sharing the back end's concurrency group": [replace(S, "  group: deploy-studio-test\n", "  group: deploy-test\n")],
   "332 the studio's deploy job without the build job": [replace(S, "  deploy:\n    needs: build\n", "  deploy:\n")],
@@ -338,7 +403,7 @@ const CHANGES: Record<string, Change[]> = {
   "420 the upload without pipefail, so that a failed upload is a step that passed": [replace(D, "run: set -e -o pipefail; ", "run: set -e; ")],
   "421 the studio's upload without pipefail": [replace(S, "else set -o pipefail; ", "else ")],
   "422 the upload printing the values of the Worker's settings at Cloudflare": [(f) => void (f[D] = f[D]!.replace(/ 2>&1 \| awk '.*'\n/, "\n"))],
-  "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n$/, "; fi\n"))],
+  "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n/, "; fi\n"))],
   "424 the upload's errors not through the filter": [replace(D, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],
   "426 the studio's upload's errors not through the filter": [replace(S, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],
   "425 the filter showing a value after its name": [replace(D, '"(value not shown)"', "$0")],
@@ -454,13 +519,10 @@ Object.assign(CHANGES, {
   ],
 });
 
-// The Android app's whole flow (#911): the maintainer's computer takes what main's run says for half of the
-// commit status the uploads ask for, so nothing may make that run pass without the flow, and nothing may
-// give it a token that writes.
+// Android's complete flow runs on matching PRs and through main verification.
 const F = "android-flow.yml";
-const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
-  "android-flow 3 on main only when some paths change, so that a commit there has no result": [replace(F, FLOW_PUSH, `${FLOW_PUSH}    paths:\n      - android/**\n`)],
+  "android-flow 1 a duplicate push to main": [replace(F, "  workflow_call:\n", "  push:\n    branches:\n      - main\n  workflow_call:\n")],
   "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
   "android-flow 7 a token that can write the status itself": [replace(F, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  statuses: write\n")],
@@ -537,7 +599,7 @@ const LEVEL_TWO_CHANGES: Record<string, { change: (text: string) => string; prob
   "the workflow's token allowed to read and write more": { change: (t) => t.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\n  pull-requests: write\n"), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
   "the workflow without permissions, so the repository's default": { change: (t) => t.replace("permissions:\n  contents: read\n", ""), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
   "a job's token allowed to write": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions:\n      contents: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
-  "a job's token allowed to comment, in a job that is not the one that comments": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions:\n      pull-requests: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
+  "a job's token allowed to comment": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions:\n      pull-requests: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
   "a job's token allowed everything": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions: write-all${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
   "an action at a tag": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: actions/checkout@v7\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
   "an action at a commit that is not the list's": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: actions/checkout@${SHA} # ${ACTIONS["actions/checkout"]!.version}\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
@@ -595,11 +657,53 @@ test("the two levels: every workflow is in one, a new one is in neither, and one
   }
 });
 
-test("android-flow.yml on main only when some paths change, the paths of its pull requests, so that a commit there has no result", () => {
+test("only the serialized main verification may call the five exact candidate workflows (#1642)", () => {
+  const file = "checks-verified-main.yml";
   const files = realFiles();
-  const paths = /\n  pull_request:\n(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
-  files[F] = files[F]!.replace(FLOW_PUSH, `${FLOW_PUSH}${paths}`);
-  assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
+  const original = files[file]!;
+  assert.ok(original);
+  assert.equal(CACHE_MODE[file], "read");
+  assert.ok(LEVEL_TWO.includes(file));
+  assert.deepEqual(workflowProblems(files), []);
+  for (const [from, to] of [
+    ["  workflow_dispatch:", "  push:"],
+    ["  workflow_dispatch:", "  workflow_dispatch:\n  schedule:\n    - cron: 1 2 * * *"],
+    ["cancel-in-progress: false", "cancel-in-progress: true"],
+    ["group: verified-main", "group: checks"],
+    ["      - main", "      - topic"],
+    ["needs.verified-plan.outputs.sha", "github.sha"],
+    ["Complete verified round", "Done"],
+    ["    cache-mode: none\n", ""],
+    ["    uses: ./.github/workflows/checks.yml", "    uses: ./.github/workflows/deploy-test.yml"],
+    ["    uses: ./.github/workflows/checks.yml", "    uses: ./.github/workflows/checks.yml@main"],
+    ["    name: checks.yml", "    name: checks.yml\n    permissions:\n      actions: read"],
+    ["    name: checks.yml", "    name: checks.yml\n    with:\n      other: unsafe"],
+    ["    if: always()", "    if: success()"],
+    ["    needs: verified-plan\n", "    needs: select\n"],
+    ["    name: screens-web", "    name: other"],
+    ["    fetch-depth: 0", "    fetch-depth: 1"],
+    ["    persist-credentials: false", "    persist-credentials: true"],
+    ["verified_round.py finish", "verified_round.py plan"],
+  ]) {
+    const text = original.replace(from!, to!);
+    assert.notEqual(text, original, from);
+    assert.ok(workflowProblems({ ...files, [file]: text }).length, to);
+  }
+});
+
+test("draft pull requests skip the heavy jobs until ready for review (#1590)", () => {
+  for (const [file, roots, aggregate] of [
+    [B, ["changes"], "browser"],
+    [I, ["changes"], "ios"],
+    [F, ["build-app", "build-tools"], "android-flow"],
+  ] as const) {
+    const { on } = readYaml(realFiles()[file]!) as { on: { pull_request: { types: string[] } } };
+    assert.deepEqual(on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"]);
+    const jobs = jobsOf(file);
+    assert.deepEqual(Object.keys(jobs).filter(id => !jobs[id]!.needs), roots);
+    for (const root of roots) assert.equal(jobs[root]!.if, "github.event.pull_request.draft != true");
+    assert.equal(jobs[aggregate]!.if, "always() && github.event.pull_request.draft != true");
+  }
 });
 
 test("the Android check builds all APKs and runs lint and JVM tests in their two parts (#1379)", () => {
@@ -646,11 +750,9 @@ test("every Android part runs the fake app's full flow against the local Worker"
 test("the Android parts use the checked artifacts from their two producers in this run", () => {
   const jobs = jobsOf(F);
   assert.deepEqual(jobs.part!.needs, Object.keys(ANDROID_FLOW_INPUTS));
-  assert.equal(jobs.part!.if, undefined);
+  assert.equal(jobs.part!.if, "github.event.pull_request.draft != true");
   assert.deepEqual(jobs.part!.strategy, { "fail-fast": "false", matrix: { part: ANDROID_FLOW_PARTS } });
   const part = stepsOf(F, "part");
-  const checkout = (steps: Step[]) => steps.find((s) => s.uses?.startsWith("actions/checkout@"));
-  assert.deepEqual(checkout(part)?.with, { "persist-credentials": "false" });
   const prepare = part.find((s) => s.id === "downloads");
   assert.ok(prepare);
   assert.equal(prepare.run, `bash .github/workflows/${ANDROID_FLOW_INPUT_SCRIPT} prepare-download`);
@@ -701,11 +803,10 @@ test("the Android parts use the checked artifacts from their two producers in th
       sha256: "${{ steps.digest.outputs.sha256 }}",
     });
     const producer = stepsOf(F, job);
-    assert.deepEqual(checkout(producer)?.with, checkout(part)?.with);
     const uploaded = producer.find((s) => s.id === "upload");
     assert.ok(uploaded && uploaded.uses?.startsWith("actions/upload-artifact@"));
     assert.deepEqual(uploaded.with, {
-      name: `${artifact}-\${{ github.sha }}-\${{ github.run_attempt }}`,
+      name: `${artifact}-\${{ env.FLOW_SHA }}-\${{ github.run_attempt }}`,
       path: `\${{ runner.temp }}/${artifact}`,
       "if-no-files-found": "error",
       "retention-days": "14",
@@ -827,7 +928,7 @@ test("Android parts install only the verified APK and run read-only test tools",
 test("the Android flow still checks every part's result during integration", () => {
   const aggregate = jobsOf(F)["android-flow"]!;
   assert.equal(aggregate.needs, "part");
-  assert.equal(aggregate.if, "always()");
+  assert.equal(aggregate.if, "always() && github.event.pull_request.draft != true");
   const steps = stepsOf(F, "android-flow");
   const status = steps[0]!;
   assert.equal(status.name, "Every part passed");
@@ -950,18 +1051,17 @@ for (const [job, output] of Object.entries(GATED_JOBS)) {
   }
 }
 
-test("checks.yml compares the endpoints of the event and gives every check its path decision (#1379)", () => {
+test("checks.yml compares PR endpoints and gives every check its decision (#1379, #1652)", () => {
   const changes = jobsOf(C)[CHANGES_JOB]!;
   assert.equal(changes["continue-on-error"], undefined);
   const env = changes.env as Record<string, Yaml>;
-  assert.equal(env.EVENT_NAME, "${{ github.event_name }}");
-  assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
-  assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
-  assert.equal(env.MERGE_GROUP_PATH_EXEMPTIONS, "");
-  assert.deepEqual(changes.outputs, Object.fromEntries(REQUIRED_CHECKS.map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
-  const [checkout, paths] = changes.steps as Record<string, Yaml>[];
+  assert.equal(env.EVENT_NAME, "${{ inputs.candidate && 'candidate' || github.event_name }}");
+  assert.equal(env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
+  assert.deepEqual(changes.outputs, Object.fromEntries(["backoffice", "backoffice-web", ...REQUIRED_CHECKS].map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
+  const [checkout, , paths] = changes.steps as Record<string, Yaml>[];
   assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
-  assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0" });
+  assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ inputs.candidate }}" });
   assert.equal(paths!.id, "paths");
   assert.equal(paths!.run, `bash ${CHANGED_PATHS_SCRIPT}`);
   assert.equal(paths!["continue-on-error"], undefined);
@@ -975,11 +1075,11 @@ test("checks.yml compares the endpoints of the event and gives every check its p
   }
 });
 
-test("each push to main has its own complete checks run", () => {
+test("candidate checks have their own run ID and only PR and merge group runs can be cancelled", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
   assert.deepEqual(doc.concurrency, {
-    group: "checks-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
-    "cancel-in-progress": "${{ github.event_name != 'push' }}",
+    group: "checks-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
+    "cancel-in-progress": "${{ inputs.candidate == '' }}",
   });
 });
 
@@ -1557,6 +1657,60 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
+const restoresCache = (step: Step) => /^actions\/cache(?:\/restore)?@/.test(step.uses ?? "");
+
+const timer = 'python3 -I "$RUNNER_TEMP/cache-summary.py"';
+const startTimer = 'git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && ' + timer;
+const isReport = (step: Step) => step.run?.startsWith(timer + " ");
+
+test("every restore is timed separately and reports its own action output (#1380)", () => {
+  for (const file of Object.keys(CACHE_MODE)) {
+    for (const [job, definition] of Object.entries(jobsOf(file))) {
+      const steps = (definition.steps ?? []) as Step[];
+      let clock: string | undefined;
+      for (const [i, restore] of steps.entries()) {
+        if (!restoresCache(restore)) continue;
+        assert.ok(restore.id, `${file}/${job} needs a cache step id`);
+        assert.equal(steps.filter(step => step.id === restore.id).length, 1);
+        const previous = steps[i - 1]!;
+        const report = steps[i + 1]!;
+        assert.ok(previous.run === startTimer || isReport(previous), `${file}/${job}: start before ${restore.id}`);
+        if (previous.run === startTimer) {
+          clock = previous.id;
+          assert.ok(clock);
+        }
+        assert.equal(report.run, `${timer} ${restore.id}`);
+        assert.equal(report.if, `always() && steps.${clock}.outcome == 'success'`);
+        assert.deepEqual(report.env, {
+          RESTORE: "${{ toJSON(steps." + restore.id + ") }}",
+          ...(restore.uses!.startsWith("actions/cache@") ? { KEY: (restore.with as unknown as Cache).key } : {}),
+        });
+      }
+    }
+  }
+});
+
+test("the cache summary distinguishes subsecond hits from misses, failures and skips (#1380)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-time-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary");
+  const env = { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary };
+  const script = join(WORKFLOWS_DIR, "cache-summary.py");
+  execFileSync("python3", ["-I", script], { env });
+  for (const [outcome, outputs, key, expected] of [
+    ["success", { "cache-hit": "true", "cache-primary-key": "font-key" }, "", /fonts.*hit.*\d+\.\d{3} s.*font-key/],
+    ["success", { "cache-primary-key": "new-key" }, "", /fonts.*miss.*\d+\.\d{3} s.*new-key/],
+    ["success", { "cache-hit": "true" }, "writer-key", /fonts.*hit.*writer-key/],
+    ["failure", {}, "", /fonts.*failure/],
+    ["skipped", {}, "", /fonts.*skipped.*n\/a/],
+  ] as const) {
+    execFileSync("python3", ["-I", script, "fonts"], { env: {
+      ...env, KEY: key, RESTORE: JSON.stringify({ outcome, outputs }),
+    } });
+    assert.match(readFileSync(summary, "utf8").trimEnd().split("\n").at(-1)!, expected);
+  }
+});
+
 test("every restored cache key matches a key saved by cache.yml", () => {
   const savedKeys = new Set(cachesOf(K).map((cache) => cache.key));
   for (const [file, mode] of Object.entries(CACHE_MODE)) {
@@ -1657,15 +1811,15 @@ test("only the Android build jobs use the native input caches, and only cache-an
   }
 });
 
-test("Android native cache keys track shared workflow inputs and local witness headers (#1379)", (t) => {
+test("Android native keys follow the build inputs, independent of workflow edits (#1658)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-keys-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const workflowInputs = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
+  const workflows = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
     .map((name) => `.github/workflows/${name}`);
   const inputs = [
     "android/native-cache.py", "android/build-native.sh", "android/app/build.gradle.kts",
     "android/install-ci-host-deps.sh", "circuits/sha256.sh", "circuits/card-proof/witness-cpp.sha256",
-    "device-core/prover/native", ...workflowInputs,
+    "device-core/prover/native", ...workflows,
   ];
   for (const input of inputs) {
     const destination = join(dir, input);
@@ -1682,7 +1836,12 @@ test("Android native cache keys track shared workflow inputs and local witness h
   };
   const before = keys();
   assert.deepEqual(Object.keys(before), ["gmp-arm64-v8a", "witness-arm64-v8a", "gmp-x86_64", "witness-x86_64"]);
-  for (const input of workflowInputs) {
+  for (const input of workflows) {
+    writeFileSync(join(dir, input), "# Unrelated CI change\n", { flag: "a" });
+    assert.deepEqual(keys(), before, input);
+  }
+  for (const input of ["android/build-native.sh", "android/app/build.gradle.kts", "android/install-ci-host-deps.sh",
+    "ndk/source.properties", "device-core/prover/native/build-gmp.sh"]) {
     const file = join(dir, input);
     const original = readFileSync(file, "utf8");
     writeFileSync(file, original + "\n# Changed build environment\n");
@@ -1701,7 +1860,7 @@ test("Android native cache keys track shared workflow inputs and local witness h
   }
 });
 
-test("Android native builds bypass reading and staging caches when the Gradle step sets CFLAGS (#1379)", (t) => {
+test("Android native cache builds isolate the environment and bypass the cache for explicit flags (#1379, #1658)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-env-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const script = "android/build-native.sh";
@@ -1717,6 +1876,8 @@ test("Android native builds bypass reading and staging caches when the Gradle st
   write(join(dir, "device-core/prover/native/build.sh"), [
     "#!/bin/sh",
     "set -eu",
+    'printf "GMP source: %s\\n" "${GMP_SOURCE_ARCHIVE-unset}"',
+    'printf "Inherited: %s\\n" "${CI_PROBE-unset}"',
     'printf "GMP input: %s\\n" "${IAMREAL_PREBUILT_GMP_DIR:-}"',
     'printf "Witness input: %s\\n" "${IAMREAL_PREBUILT_WITNESS:-}"',
     'mkdir "$2"',
@@ -1736,20 +1897,27 @@ test("Android native builds bypass reading and staging caches when the Gradle st
   const run = (env: Record<string, string>) => execFileSync("sh", [script, "arm64-v8a", "29", "output"], {
     cwd: dir,
     encoding: "utf8",
-    env: { PATH: join(dir, "bin") + ":" + (process.env.PATH ?? ""), ANDROID_NDK_ROOT: ndk, ...env },
+    env: { PATH: join(dir, "bin") + ":" + (process.env.PATH ?? ""), ANDROID_NDK_ROOT: ndk, CI_PROBE: "outer", ...env },
   });
   const cold = run({});
+  assert.match(cold, /^Inherited: outer$/m);
   assert.match(cold, /^GMP input: $/m);
   assert.match(cold, /^Witness input: $/m);
   assert.match(cold, /^Cargo tools: unset,unset,unset,unset$/m);
   const cacheEnv = { IAMREAL_ANDROID_NATIVE_INPUTS: prepared, IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage") };
+  const writer = run({ IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage"), GMP_SOURCE_ARCHIVE: "local.tar.xz" });
+  assert.match(writer, /^GMP source: local.tar.xz$/m);
+  assert.match(writer, /^Inherited: unset$/m);
+  assert.match(writer, /^Staged inputs$/m);
   const warm = run(cacheEnv);
+  assert.match(warm, /^Inherited: unset$/m);
   assert.ok(warm.includes(`GMP input: ${join(prepared, "arm64-v8a/gmp")}`));
   assert.ok(warm.includes(`Witness input: ${join(prepared, "arm64-v8a/witness/libiamreal_witness.a")}`));
   assert.match(warm, /^Staged inputs$/m);
   for (const CFLAGS of ["-O0", ""]) {
     const output = run({ ...cacheEnv, CFLAGS });
     assert.match(output, /bypassing the native cache because CFLAGS is set/);
+    assert.match(output, /^Inherited: outer$/m);
     assert.match(output, /^GMP input: $/m);
     assert.match(output, /^Witness input: $/m);
     assert.doesNotMatch(output, /^Staged inputs$/m);
@@ -1820,6 +1988,7 @@ test("verified Android native inputs survive an independent cache miss or bad ar
   assert.ok(!existsSync(join(different, witness)));
 });
 
+const BROWSER_PAGES = "needs.changes.outputs.pages == 'true'";
 const CIRCUIT_CACHE_FALLBACK = "steps.circuit-artifacts.outcome != 'success'";
 const CIRCUIT_CACHE_SCRIPT = "python3 circuits/card-proof/artifact-cache.py";
 const CIRCUIT_CACHE_DIR = '"$RUNNER_TEMP/circuit-artifact-cache"';
@@ -1843,8 +2012,9 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       "go-tests": ["vk"], "go-container": groups,
       "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups,
     },
+    [B]: { "browser-tests": groups },
     [F]: { "build-app": groups },
-    [I]: { "ios-card-proof-verify": ["vk"] },
+    [I]: { "ios-circuits": ["pk", "witness"], "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
   };
   const inputs = [
@@ -1865,7 +2035,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
   for (const file of [K, ...WORKFLOW_FILES.filter((name) => name !== K)]) {
     const mode = file === K ? "write" : "read";
     for (const [job, definition] of Object.entries(jobsIn(workflows[file]!))) {
-      const steps = definition.steps as Step[];
+      const steps = (definition.steps ?? []) as Step[];
       const isWriter = file === K && job === writer;
       const readGroups = isWriter ? groups : consumers[file]?.[job] ?? [];
       const writes = isWriter ? groups : [];
@@ -1902,7 +2072,8 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       const checkout = steps.find((step) => step.id === "circuit-checkout")!;
       assert.match(checkout.run!, /git status --porcelain --untracked-files=no/);
       assert.match(checkout.run!, /git restore --source=HEAD --staged --worktree/);
-      assert.equal(checkout.if, undefined);
+      const selection = file === B ? BROWSER_PAGES : undefined;
+      assert.equal(checkout.if, selection);
       const restores = archives.slice(0, readGroups.length);
       assert.ok(restores.every((step) => steps.indexOf(step) < steps.indexOf(checkout)));
       if (isWriter) {
@@ -1933,13 +2104,14 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       assert.equal(install[0]!.id, "circuit-artifacts");
       assert.equal(install[0]!["continue-on-error"], "true");
       assert.ok(steps.indexOf(install[0]!) > steps.indexOf(checkout));
-      assert.equal(install[0]!.if, [CLEAN_CIRCUIT_CHECKOUT, ...readGroups.map(circuitCacheHit)].join(" && "));
+      const selected = (condition: string) => selection ? `${selection} && ${condition}` : condition;
+      assert.equal(install[0]!.if, selected([CLEAN_CIRCUIT_CHECKOUT, ...readGroups.map(circuitCacheHit)].join(" && ")));
       assert.equal(install[0]!.run, `${CIRCUIT_CACHE_SCRIPT} install ${CIRCUIT_CACHE_DIR} ${CIRCUIT_BUILD} ${readGroups.join(" ")}`);
       const rebuild = file === C && job.startsWith("go-")
         ? `${CIRCUIT_CACHE_CLEANUP}; verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD}`
         : CIRCUIT_CACHE_REBUILD + (file === I ? " --artifacts-only" : "");
       const fallback = steps[steps.indexOf(install[0]!) + 1]!;
-      assert.equal(fallback.if, CIRCUIT_CACHE_FALLBACK);
+      assert.equal(fallback.if, selected(CIRCUIT_CACHE_FALLBACK));
       assert.equal(fallback.run, rebuild);
       assert.equal(fallback["continue-on-error"], undefined);
       if (file === K) {
@@ -2085,15 +2257,16 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
   assert.ok(!existsSync(wrapper));
 });
 
-test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
+test("the iOS check requires the circuit inputs, ordinary tests, builds and proof jobs (#1377)", (t) => {
   const jobs = jobsOf(I);
-  const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
+  const required = { CIRCUITS: "ios-circuits", TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
   assert.deepEqual(jobs.ios!.needs, Object.values(required));
-  assert.equal(jobs.ios!.if, "always()");
+  assert.equal(jobs.ios!.if, "always() && github.event.pull_request.draft != true");
   const [report, aggregate] = stepsOf(I, "ios");
   assert.ok(report && aggregate);
   assert.deepEqual(report.env, IOS_PROOF_RESULTS);
   assert.deepEqual(aggregate.env, {
+    CIRCUITS: "${{ needs.ios-circuits.result }}",
     TESTS: "${{ needs.ios-tests.result }}",
     BUILDS: "${{ needs.ios-builds.result }}",
     PROOF_BUILD: "${{ needs.ios-card-proof-build.result }}",
@@ -2105,7 +2278,7 @@ test("the iOS check requires the ordinary tests, builds and both proof jobs (#13
   assert.equal(result(success), 0);
   for (const [key, id] of Object.entries(required)) {
     assert.ok(jobs[id], `${id} must be defined`);
-    if (id !== "ios-card-proof-verify") assert.equal(jobs[id]!.if, undefined, `${id} must run when its prerequisites pass`);
+    if (id !== "ios-card-proof-verify") assert.equal(jobs[id]!.if, id === "ios-card-proof-build" ? "github.event.pull_request.draft != true" : undefined, `${id} must run when its prerequisites pass`);
     for (const state of ["failure", "cancelled", "skipped", ""]) {
       assert.notEqual(result({ ...success, [key]: state }), 0, `${id}: ${state || "missing"}`);
     }
@@ -2188,6 +2361,62 @@ for (const [file, mode, kinds, proofTest, feedback] of [
   }
 });
 
+const circuitId = "${{ needs.ios-circuits.outputs.artifact-id }}";
+const circuitTransfer = [
+  {
+    name: "Require the circuit artifact ID",
+    env: { CIRCUIT_ID: circuitId },
+    run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]',
+  },
+  {
+    uses: "actions/download-artifact@" + ACTIONS["actions/download-artifact"]!.sha,
+    with: { "artifact-ids": circuitId, "merge-multiple": "true", path: "${{ runner.temp }}/ios-circuits" },
+  },
+  {
+    name: "Verify and install the circuit inputs for build-core.sh",
+    run: 'mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness',
+  },
+];
+
+test("three iOS builds verify the same run's portable inputs before compiling for their own SDK (#1379)", () => {
+  const inputs = jobsOf(I)["ios-circuits"]!;
+  assert.equal(inputs.needs, CHANGES_JOB);
+  assert.equal(inputs.if, undefined);
+  assert.equal(inputs["continue-on-error"], undefined);
+  assert.deepEqual(inputs.outputs, { "artifact-id": "${{ steps.publish.outputs.artifact-id }}" });
+  assert.deepEqual(stepsOf(I, "ios-circuits").slice(-2), [
+    {
+      name: "Stage only the verified proving keys and witness files",
+      run: 'for group in pk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/ios-circuits" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done',
+    },
+    {
+      uses: "actions/upload-artifact@" + ACTIONS["actions/upload-artifact"]!.sha,
+      id: "publish",
+      with: {
+        name: "ios-circuits-${{ inputs.candidate || github.sha }}-${{ github.run_attempt }}",
+        path: "${{ runner.temp }}/ios-circuits",
+        "if-no-files-found": "error",
+        "retention-days": "7",
+      },
+    },
+  ]);
+  for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
+    const steps = stepsOf(I, job);
+    const build = steps.findIndex(step => step.run === "./build-core.sh simulator");
+    assert.ok(build >= circuitTransfer.length);
+    assert.deepEqual(steps.slice(build - circuitTransfer.length, build), circuitTransfer);
+    const core = steps[build];
+    assert.ok(core, `${job} builds the simulator's core`);
+    assert.equal(jobsOf(I)[job]!["runs-on"], "xcode-27");
+    assert.equal(core["working-directory"], "ios");
+    assert.equal(core["continue-on-error"], undefined);
+    assert.equal(core.if, undefined);
+  }
+  assert.deepEqual(stepsOf(I, "ios-builds").filter(step => step.run === "./build-core.sh device"), [
+    { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
+  ]);
+});
+
 test("the iOS check still runs the regular simulator tests and uploads screenshots", () => {
   const suite = stepsOf(I, "ios-tests");
   const simulatorTests = suite.find((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test"));
@@ -2196,45 +2425,59 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
   const screenshots = suite.find((step) => (step.with as unknown as { name?: string })?.name === "screens-ios");
   assert.ok(screenshots, "the regular suite uploads its screenshots");
   assert.equal(screenshots.if, undefined);
-  for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
-    const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
-    assert.ok(core, `${job} builds the simulator's core`);
-    assert.equal(core.if, undefined);
-  }
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
-  for (const event of ["pull_request", "push"]) {
-    for (const path of ["worker/src/pages/face-credit.ts", "worker/test/harness.ts", "web/test/app-backend.ts", "protocol/src/families.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go"]) {
-      assert.ok(matchesPaths(on[event]!.paths, path), `${event}: ${path}`);
-    }
+  for (const path of ["worker/src/api.ts", "protocol/src/families.ts", "ios/App/Backend.swift", "device-core/Cargo.lock"]) {
+    assert.ok(matchesPaths(on.pull_request!.paths, path), path);
   }
 });
 
 test("the nightly iOS proof jobs use the same build, runners, evidence and native verifier as the PR jobs", () => {
   for (const [job, definition] of Object.entries(jobsOf(IOS_NIGHTLY_WORKFLOW))) {
-    const withoutFlowSelection = (source: Job) => ({
+    const withoutFlowSelection = (source: Job): Job => ({
       ...source,
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
         !(job === "ios-card-proof-verify" &&
-          (isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
+          (step.run === startTimer || isReport(step) || isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
         .map((step) => {
           if (job !== "ios-card-proof-verify" || step.if !== CIRCUIT_CACHE_FALLBACK) return step;
           const { if: _condition, ...rebuild } = step;
           return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length + 2) };
         }),
     });
-    assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));
+    const pr = withoutFlowSelection(jobsOf(I)[job]!);
+    // Nightly always builds its own event SHA. Only the callable check can pin S.
+    const steps = pr.steps as Job[];
+    const at = steps.findIndex(step => String(step.uses).startsWith("actions/checkout@"));
+    assert.ok(at >= 0);
+    assert.equal(steps[at + 1]!.name, "Verify the candidate checkout");
+    steps.splice(at + 1, 1);
+    const options = steps[at]!.with as Job;
+    assert.equal(options.ref, "${{ inputs.candidate }}");
+    delete options.ref;
+    if (job === "ios-card-proof-build") {
+      assert.equal(pr.needs, "ios-circuits");
+      delete pr.needs;
+      const steps = pr.steps as Step[];
+      const build = steps.findIndex(step => step.run === "./build-core.sh simulator");
+      assert.deepEqual(steps.splice(build - circuitTransfer.length, circuitTransfer.length), circuitTransfer);
+      assert.equal(definition.if, undefined);
+      assert.equal(pr.if, "github.event.pull_request.draft != true");
+      delete pr.if;
+    }
+    assert.deepEqual(withoutFlowSelection(definition), pr);
   }
 });
 
 test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const jobs = jobsOf(I);
-  assert.equal(jobs["ios-tests"]!.needs, CHANGES_JOB);
-  assert.equal(jobs["ios-builds"]!.needs, CHANGES_JOB);
+  assert.deepEqual(jobs["ios-tests"]!.needs, [CHANGES_JOB, "ios-circuits"]);
+  assert.deepEqual(jobs["ios-builds"]!.needs, [CHANGES_JOB, "ios-circuits"]);
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
+    .filter(s => !isReport(s) && s.name !== "Verify the candidate checkout")
     .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
@@ -2246,6 +2489,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   assert.equal(always.filter((r) => /^xcodebuild .* -configuration Release build$/.test(r)).length, 1);
   assert.deepEqual(always.filter((r) => r.startsWith("./archive.sh ")).map((r) => r.includes("--test-app")), [false, true]);
   assert.match(readFileSync(join(REPO, "ios/archive.sh"), "utf8"), /^"\$here\/check-archive\.sh" /m);
+  assert.equal((jobs[CHANGES_JOB]!.env as Job).EVENT_NAME, "${{ inputs.candidate && 'candidate' || github.event_name }}");
   assert.deepEqual(jobs[CHANGES_JOB]!.outputs, { [IOS_REVERSE_TESTS]: "${{ steps.paths.outputs.reverse-tests }}" });
 
   // Written out, not read from the list: what the ticket names.
@@ -2283,7 +2527,9 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
 
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
-  assert.deepEqual(doc.on, { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } });
+  const { workflow_call, ...native } = doc.on as Job;
+  assert.ok(workflow_call);
+  assert.deepEqual(native, { pull_request: null, merge_group: { types: ["checks_requested"] } });
   assert.equal(Object.keys(doc.jobs as object)[0], CHANGES_JOB);
   const browserDoc = readYaml(realFiles()[B]!) as Record<string, Yaml>;
   // `paths`: a list of strings under pull_request, each as written (`**` is no special character in YAML here).
@@ -2511,13 +2757,118 @@ read -r hash file
   }
 });
 
-/** The parts of the browser tests, as the matrix of checks-browser.yml has them: the scripts of web/ each part runs. */
-const browserParts = (): string[] => (jobsOf(B)["browser-tests"]!.strategy as Record<string, Record<string, string[]>>).matrix!.tests!;
+test("only Browser shards running the card flow prepare circuits and hits skip the native proof generator (#1379)", () => {
+  const steps = stepsOf(B, "browser-tests");
+  const restores = steps.filter(isCircuitArchive);
+  assert.equal(restores.length, 3);
+  assert.equal(steps[steps.indexOf(restores[0]!) - 1]!.if, BROWSER_PAGES);
+  for (const step of restores) assert.equal(step.if, BROWSER_PAGES);
+  const install = steps.findIndex(step => step.id === "circuit-artifacts");
+  assert.ok(install >= 0);
+  const rebuild = steps[install + 1]!;
+  assert.equal(rebuild.name, "Rebuild the fake-card test artifacts");
+  assert.deepEqual(steps.filter(step => step.run?.includes("rebuild.sh")), [rebuild]);
+  assert.equal(steps[install + 2]!.name, "Build the browser WASM");
+});
+
+test("the browser shards build their own WASM and run against the same circuit directory (#1379)", () => {
+  const steps = stepsOf(B, "browser-tests");
+  const build = steps.findIndex(step => step.name === "Build the browser WASM");
+  const run = steps.findIndex(step => step.name === "The tests of this part, one after the other");
+  assert.ok(build >= 0 && run > build);
+  const artifacts = "${{ runner.temp }}/card-proof";
+  assert.deepEqual(steps[build], {
+    name: "Build the browser WASM",
+    if: BROWSER_PAGES,
+    env: { IAMREAL_CIRCOM_ARTIFACTS: artifacts },
+    run: "sh web/scripts/build-wasm.sh",
+  });
+  const env = steps[run]!.env as unknown as Record<string, string>;
+  assert.equal(env.IAMREAL_CARD_PROOF_BUILD, artifacts);
+  assert.equal(env.IAMREAL_CIRCOM_ARTIFACTS, artifacts);
+});
+
+test("browser selection only narrows known inputs, including both sides of a rename (#1590)", () => {
+  const all = browserSelection();
+  assert.deepEqual(all, {
+    parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages test:worker:admin test:worker:studio"],
+    screens: "pages card-proof studio maintainer", pages: "true",
+  });
+  for (const path of [
+    "design/copy/admin.md", "protocol/src/field.ts", "spec/vector.json", "pnpm-lock.yaml", BROWSER_SELECTOR,
+    ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
+    "design/screens/README.md", "design/screens/studio-extra.md", "web/test/studio-widths-extra.ts",
+    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.tsx", "worker/src/admin/style.ts",
+    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.tsx", "worker/src/index.ts", "worker/src/pages/html.ts",
+    "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
+  ]) {
+    assert.ok(matchesPaths(BROWSER_PATHS, path), path);
+    assert.deepEqual(browserSelection("web/test/worker-admin.ts", path), all, path);
+  }
+  for (const path of ["worker/admin-ui/accounts.css", "worker/src/admin/arrange-page.ts", "worker/src/admin/face-assets.ts", "web/test/worker-admin.ts"]) {
+    assert.deepEqual(browserSelection(path), { parts: ["test:worker:admin"], screens: "maintainer", pages: "false" }, path);
+  }
+  for (const path of ["studio/src/index.ts", "web/test/worker-studio-browser.ts", "design/screens/studio.md", "web/test/studio-widths.ts"]) {
+    assert.ok(matchesPaths(BROWSER_PATHS, path), path);
+    assert.deepEqual(browserSelection(path), { parts: ["test:worker:studio"], screens: "studio", pages: "false" }, path);
+  }
+  assert.deepEqual(browserSelection("worker/src/admin/arrange-page.ts", "studio/src/style.ts"), {
+    parts: ["test:worker:admin test:worker:studio"], screens: "studio maintainer", pages: "false",
+  });
+  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/prepare.tsx"]) {
+    assert.deepEqual(browserSelection(path), {
+      parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages"], screens: "pages card-proof", pages: "true",
+    }, path);
+  }
+});
+
+test("only selected browser parts run and the aggregate requires both selection and matrix success (#1590)", () => {
+  const jobs = jobsOf(B);
+  const changes = jobs.changes!;
+  assert.deepEqual(changes.outputs, {
+    tests: "${{ steps.paths.outputs.tests }}", screens: "${{ steps.paths.outputs.screens }}", pages: "${{ steps.paths.outputs.pages }}",
+  });
+  const [checkout, , select] = stepsOf(B, "changes");
+  assert.deepEqual(checkout?.with, { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ inputs.candidate }}" });
+  assert.equal(select?.id, "paths");
+  assert.equal(select?.shell, "bash");
+  assert.deepEqual(select?.env, { BASE_SHA: "${{ github.event.pull_request.base.sha }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" });
+  const matrix = jobs["browser-tests"]!;
+  assert.equal(matrix.needs, "changes");
+  assert.equal(matrix.if, undefined);
+  assert.equal(matrix["continue-on-error"], undefined);
+  assert.deepEqual(matrix.strategy, { "fail-fast": "false", matrix: { tests: "${{ fromJSON(needs.changes.outputs.tests) }}" } });
+  const run = stepsOf(B, "browser-tests").find(step => step.name === "The tests of this part, one after the other")!;
+  assert.equal(run.if, undefined);
+  assert.equal(run["continue-on-error"], undefined);
+  assert.equal((run.env as unknown as Job).TESTS, "${{ matrix.tests }}");
+  const build = stepsOf(B, "browser-tests");
+  for (const step of ["Install the pinned Rust toolchain", "Build the CRL tree builder for the Worker"]) {
+    // worker-admin.ts -> pagesWorld -> publishCrl also builds a tree.
+    assert.equal(build.find(s => s.name === step)?.if, "matrix.tests != 'test:worker:studio'");
+  }
+  for (const step of ["Build the browser WASM", "Build the verifier for the Worker and proof log replay"]) {
+    assert.equal(build.find(s => s.name === step)?.if, BROWSER_PAGES);
+  }
+  const aggregate = jobs.browser!;
+  assert.deepEqual(aggregate.needs, ["changes", "browser-tests"]);
+  const first = stepsOf(B, "browser")[0]!;
+  assert.equal(first.if, undefined);
+  assert.equal(first["continue-on-error"], undefined);
+  assert.deepEqual(first.env, { CHANGES: "${{ needs.changes.result }}", RESULT: "${{ needs.browser-tests.result }}" });
+  const screens = stepsOf(B, "browser").find(step => step.name?.startsWith("The screens of"));
+  assert.deepEqual(screens?.env, { SCREENS: "${{ needs.changes.outputs.screens }}" });
+  assert.equal(screens?.run, 'pnpm screens $SCREENS --last-run --out "$RUNNER_TEMP/screens-web"');
+});
 
 test("the parts of the browser tests are the scripts of web/ that test in a browser, each once, test:ui in its two halves (#1034)", () => {
   const { scripts } = JSON.parse(readFileSync(join(REPO, "web", "package.json"), "utf8")) as { scripts: Record<string, string> };
   const browserTests = Object.keys(scripts).filter((name) => name.startsWith("test:"));
-  assert.deepEqual(browserParts().flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui").sort());
+  assert.deepEqual(browserSelection().parts.flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui" && name !== "test:worker").sort());
+  assert.equal(scripts["test:worker"], "pnpm run test:worker:pages && pnpm run test:worker:admin && pnpm run test:worker:studio");
+  assert.equal(scripts["test:worker:pages"], "node --experimental-strip-types test/worker-card-proof.ts && node --experimental-strip-types test/worker-proof-log.ts");
+  assert.equal(scripts["test:worker:admin"], "node --experimental-strip-types test/worker-admin.ts");
+  assert.equal(scripts["test:worker:studio"], "node --experimental-strip-types test/worker-studio.ts");
   for (const half of ["1", "2"]) assert.equal(scripts[`test:ui:${half}`], `${scripts["test:ui"]} ${half}`);
 });
 
@@ -2528,15 +2879,28 @@ test("a part of the browser tests fails when one of its tests does, and the chec
   // A pnpm that says what it was asked for, and fails for $FAILS.
   writeFileSync(join(dir, "pnpm"), '#!/bin/sh\necho "$*"\n[ "$2" != "$FAILS" ]\n', { mode: 0o755 });
   const sh = (run: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, ...env } });
-  for (const part of browserParts()) {
+  for (const part of browserSelection().parts) {
     const tests = part.split(" ");
     const all = sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: "" });
     assert.equal(all.status, 0, all.stderr);
     assert.deepEqual(all.stdout.trim().split("\n"), tests.map((name) => `run ${name}`));
     for (const name of tests) assert.notEqual(sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
   }
-  const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command("browser", "Every part passed"), { RESULT }).status === 0);
-  assert.deepEqual(passing, ["success"]);
+  // In a one-part matrix, unselected scripts cannot fail the run. The selected one still can.
+  const [admin] = browserSelection("worker/src/admin/arrange-page.ts").parts;
+  assert.ok(admin);
+  const runPart = command("browser-tests", "The tests of this part, one after the other");
+  for (const FAILS of ["test:worker:studio", "test:ui:1", "test:worker:admin"]) {
+    const result = sh(runPart, { TESTS: admin, FAILS });
+    const aggregate = sh(command("browser", "Every part passed"), { CHANGES: "success", RESULT: result.status === 0 ? "success" : "failure" });
+    assert.equal(aggregate.status === 0, FAILS !== "test:worker:admin", FAILS);
+  }
+  const results = ["success", "failure", "cancelled", "skipped", ""];
+  for (const CHANGES of results) {
+    const passing = results.filter((RESULT) =>
+      sh(command("browser", "Every part passed"), { CHANGES, RESULT }).status === 0);
+    assert.deepEqual(passing, CHANGES === "success" ? ["success"] : []);
+  }
 });
 
 /** The parts of the typescript check, as the matrix of checks.yml has them: each one's share of worker/'s tests and its other checks. */
@@ -2545,18 +2909,60 @@ const typescriptParts = (): { shard: string; checks: string[] }[] =>
 /** The command that runs a part's share of worker/'s tests. */
 const workerTestShard = (): string => stepsOf(C, "typescript-parts").find((s) => s.run?.includes("--test-shard"))!.run!;
 
-test("the parts of the typescript check are the typecheck and the tests of the four packages, each once, worker/'s tests in as many shares as there are parts (#1070)", () => {
+test("only a successful backoffice classification narrows the TypeScript parts (#1611)", () => {
+  const parts = jobsOf(C)["typescript-parts"]!;
+  const env = parts.env as Record<string, string>;
+  assert.equal(env.BACKOFFICE, "${{ needs.changes.result == 'success' && contains(fromJSON('[\"studio\",\"admin\",\"both\"]'), needs.changes.outputs.backoffice) && needs.changes.outputs.backoffice || '' }}");
+  const steps = stepsOf(C, "typescript-parts");
+  assert.equal(steps.find((s) => s.run?.includes("for check in"))!.if, "env.BACKOFFICE == ''");
+  assert.equal(steps.find((s) => s.name === "worker/ test, this part's share of the test files")!.if,
+    "env.BACKOFFICE == '' && matrix.shard != 'studio'");
+  const selected = steps.filter((s) => s.if?.startsWith("env.BACKOFFICE != ''"));
+  assert.deepEqual(selected.map((s) => [s.if, s.run]).slice(0, 3), [
+    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard == 'studio'", "pnpm --dir studio run typecheck"],
+    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard == 'studio'", "pnpm --dir worker run typecheck"],
+    ["env.BACKOFFICE != '' && needs.changes.outputs.backoffice-web == 'true' && matrix.shard == 'studio'", "pnpm --dir web run typecheck"],
+  ]);
+  const tests = selected.slice(3);
+  assert.deepEqual(tests.map((s) => s["working-directory"]), ["studio", "studio", "worker", "worker"]);
+  assert.deepEqual(tests.map((s) => s.if), [
+    "env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard != 'studio'",
+    "env.BACKOFFICE != '' && env.BACKOFFICE == 'admin' && matrix.shard != 'studio'",
+    "env.BACKOFFICE != '' && matrix.shard != 'studio'",
+    "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard != 'studio'",
+  ]);
+  // worker/'s pages and the admin's frame, which the studio's review pages are in too, are JSX: the tests of both load
+  // .tsx with design/ui's loader (design/ui/jsx.ts).
+  const shardIn = (_dir: string) => 'node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" ';
+  assert.equal(tests[0]!.run, shardIn("studio") + "test/*.test.ts");
+  const [studio, shared, admin] = tests.slice(1).map((step) => {
+    const shard = shardIn(step["working-directory"]!);
+    assert.ok(step.run!.startsWith(shard));
+    const cwd = join(REPO, step["working-directory"]!);
+    return step.run!.slice(shard.length).split(" ").map((pattern) => {
+      const files = globSync(pattern, { cwd });
+      assert.equal(files.length, 1, pattern);
+      return files[0]!;
+    });
+  });
+  for (const name of ["apart", "copy", "listing", "publish", "review", "studio-hold"]) assert.ok(studio!.includes(`test/${name}.test.ts`));
+  for (const name of ["admin", "privacy-page", "for-studio", "studio-hold", "studio-publish", "font"]) assert.ok(shared!.includes(`test/${name}.test.ts`));
+  for (const name of ["harness-early-response", "face-patrol-admin", "redaction-operation", "bundle", "style-sheet", "face-uses", "docs-index", "layout"]) assert.ok(admin!.includes(`test/${name}.test.ts`));
+  for (const step of tests) assert.deepEqual(step.env, { SHARD: "${{ matrix.shard }}" });
+  for (const step of selected) assert.equal(step["continue-on-error"], undefined);
+});
+
+test("the parts of the typescript check are the typecheck and the tests of the five packages, each once, studio in parallel with all worker/ shards (#1660)", () => {
   const scripts = (dir: string): Record<string, string> => (JSON.parse(readFileSync(join(REPO, dir, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
-  const packages = ["protocol", "worker", "studio", "web"];
+  const packages = ["protocol", "worker", "studio", "web", "design/ui"];
   for (const dir of packages) for (const script of ["typecheck", "test"]) assert.ok(scripts(dir)[script], `${dir} has no ${script}`);
   const others = packages.flatMap((dir) => [`${dir}:typecheck`, `${dir}:test`]).filter((check) => check !== "worker:test");
   assert.deepEqual(typescriptParts().flatMap((part) => part.checks).sort(), others.sort());
   // The share of worker/'s tests: the package's own `test`, on the same files, with the shard and nothing else.
   assert.equal(workerTestShard(), scripts("worker").test!.replace(" --test ", ' --test --test-shard="$SHARD" '));
-  assert.equal(workerTestShard(), 'node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts');
-  // The workflow as written: one part for each share, 1/n to n/n, and the check waits for them.
-  const n = typescriptParts().length;
-  assert.deepEqual(typescriptParts().map((part) => part.shard), Array.from({ length: n }, (_, i) => `${i + 1}/${n}`));
+  assert.equal(workerTestShard(), 'node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" test/*.test.ts');
+  assert.deepEqual(typescriptParts().map((part) => part.shard), ["1/3", "2/3", "3/3", "studio"]);
+  assert.deepEqual(typescriptParts().at(-1)!.checks, ["studio:typecheck", "studio:test"]);
   assert.deepEqual(jobsOf(C).typescript!.needs, [CHANGES_JOB, "typescript-parts"]);
 });
 
@@ -2564,16 +2970,20 @@ test("the parts of the typescript check run every test file of worker/ exactly o
   const dir = mkdtempSync(join(tmpdir(), "iamreal-typescript-shards-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "test"));
+  // The loader the command imports (design/ui/jsx.ts), where worker/ has it.
+  mkdirSync(join(dir, "node_modules"));
+  symlinkSync(join(REPO, "design", "ui"), join(dir, "node_modules", "iamreal-ui"));
   // More files than parts, and not a multiple of them. Each writes its name where $RAN says when it is run.
   const files = ["admin", "api", "compare", "mirror", "publication", "rebuild", "views"].map((name) => `${name}.test.ts`);
   for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
-  const n = typescriptParts().length;
+  const shards = typescriptParts().filter((part) => part.shard !== "studio");
+  const n = shards.length;
   const ran: string[][] = [];
   for (let i = 1; i <= n; i++) {
     const out = join(dir, `ran-${i}`);
     writeFileSync(out, "");
     // The node that runs this test, and none of its test runner's own variables: with NODE_TEST_CONTEXT the command would run as a file of this run.
-    const r = spawnSync("bash", ["-e", "-c", workerTestShard()], { cwd: dir, encoding: "utf8", env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, SHARD: `${i}/${n}`, RAN: out } });
+    const r = spawnSync("bash", ["-e", "-c", workerTestShard()], { cwd: dir, encoding: "utf8", env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, SHARD: shards[i - 1]!.shard, RAN: out } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     ran.push(readFileSync(out, "utf8").split("\n").filter(Boolean).sort());
   }
@@ -2606,7 +3016,7 @@ test("the TypeScript check installs only the application workspaces and runs wit
   assert.doesNotMatch(JSON.stringify([workflow.env, jobsOf(C)[job]]), /\b(?:IAMREAL_BB|bb\.js)\b/);
   assert.equal(commandOf(C, job, "Install pnpm"), INSTALL_PNPM);
   assert.equal(commandOf(C, job, "Install the TypeScript workspace packages"),
-    "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker");
+    "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-ui --filter iamreal-web --filter iamreal-worker");
 });
 
 test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", () => {
@@ -2942,51 +3352,70 @@ test(
   },
 );
 
-test("unrelated site and studio changes skip iOS on PRs, and app dependencies still trigger it (#1034)", () => {
+test("only the app, circuit inputs, protocol and app-facing Worker API trigger iOS on PRs (#1034)", () => {
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   const pr = on.pull_request!.paths;
-  const push = on.push!.paths;
-  const siteOnly = [
-    "design/copy/privacy/01-opening.md",
-    "design/copy/faq.md",
-    "design/copy/studio.md",
-    "worker/src/pages/privacy/01-opening.ts",
-    "worker/src/pages/terms.ts",
-    "worker/src/admin/style.ts",
-    "worker/src/admin/pages.ts",
-    "worker/test/pages.test.ts",
-  ];
-  const appDependencies = [
-    "design/copy/app.json",
-    "design/copy/app.md",
-    "design/copy/card-proof.json",
-    "design/copy/card-proof.md",
-    "design/copy/card-proof/6-hang.md",
-    "worker/src/pages/faq.ts", // The home module resolves FAQ IDs when the Worker starts.
-    "worker/src/pages/home.ts",
-    "worker/src/pages/proof.ts",
-    "worker/src/pages/face-credit.ts",
-    "worker/src/pages/card-image.ts",
-    "worker/src/pages/proof-card.ts",
-    "worker/src/admin/feedback-store.ts",
-    "worker/test/build.ts",
-    "worker/test/crls.ts",
-    "worker/test/face-pictures.ts",
-    "worker/test/harness.ts",
-    "worker/test-build/index.ts",
-    "worker/site/_headers",
-    "worker/wrangler.jsonc",
-    "web/test/app-backend.ts",
-    "studio/package.json",
-  ];
-  for (const path of siteOnly) {
+  assert.ok(pr.every(path => !path.startsWith("!")));
+  for (const path of [
+    "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
+    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.tsx", "worker/src/pages/face-credit.tsx",
+    "worker/src/pages/faq.tsx", "worker/src/pages/home.tsx",
+    "worker/src/admin/index.ts", "worker/src/admin/style.ts", "worker/src/admin/pages.ts", "worker/src/admin/feedback-store.ts",
+    "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",
+    "worker/test/pages.test.ts", "worker/test/build.ts", "worker/test/crls.ts", "worker/test/face-pictures.ts",
+    "worker/test/harness.ts", "worker/test-build/index.ts", "worker/site/_headers", "worker/wrangler.jsonc",
+    "worker/src/future.ts", "studio/package.json", "web/test/e2e/redacted-slot.ts", "web/test/e2e/worker-site.ts",
+    "web/test/fixtures/world.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
+    // The site's pages and the face data behind the app's API (#1709): main verification runs iOS after merging.
+    "worker/src/visitor.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/faces.ts", "worker/src/face-list.ts",
+  ]) {
     assert.equal(matchesPaths(pr, path), false, path);
-    assert.equal(matchesPaths(push, path), true, path);
   }
   assert.equal(matchesPaths(pr, "studio/src/index.ts"), false);
-  for (const path of appDependencies) {
-    assert.equal(matchesPaths(pr, path), true, path);
-    assert.equal(matchesPaths(push, path), true, path);
+  for (const path of [
+    "design/copy/app.json", "design/copy/app.md", "design/copy/card-proof.json", "design/copy/card-proof.md",
+    "design/copy/card-proof/6-hang.md", "design/screens/proof-og-image.png", "docs/api/card-proof/face-preview.md",
+    "web/test/app-backend.ts", "web/test/verify-ios-proofs.ts", "worker/test/ios-proof-recording.ts",
+    "worker/src/api.ts", "worker/src/submission.ts", "worker/src/record-proof.ts", "worker/src/proof-log.ts",
+    "worker/src/card-faces.ts",
+    "worker/src/settings.ts", "worker/src/card-proofs-switch.ts", "worker/src/page-data.ts", "worker/src/slot-json.ts",
+    "worker/src/counts.ts", "worker/src/feedback.ts", "worker/src/face-copies.ts", "design/face-contract.json",
+    "worker/src/min-app.ts", "worker/src/rate-limit.ts", "worker/src/starts.ts",
+  ]) {
+    assert.ok(matchesPaths(pr, path), path);
+  }
+  assert.ok(matchesPaths(pr, "design/screens/proof-og-image-over.png"));
+  for (const { key } of cachesOf(I)) {
+    for (const input of cacheInputs(key)) assert.ok(matchesPaths(pr, input.replace(/\*\*$/, "file")), input);
+  }
+});
+
+test("main verification runs every iOS job, whatever files the PR paths leave out (#1709)", () => {
+  // The PR paths only decide whether a pull request starts checks-ios.yml. Main verification calls it
+  // with a candidate and no condition, and the call has no paths (candidateProblems pins the same call).
+  const call = jobsOf(VERIFIED_MAIN)["checks-ios"]!;
+  assert.equal(call.uses, "./.github/workflows/checks-ios.yml");
+  assert.deepEqual(call.with, { candidate: "${{ needs.verified-plan.outputs.sha }}" });
+  assert.equal(call.if, undefined);
+  const { on } = readYaml(realFiles()[I]!) as { on: Record<string, Record<string, Yaml>> };
+  assert.deepEqual(Object.keys(on.workflow_call!).sort(), ["inputs", "outputs"]);
+  const passed = (on.workflow_call!.outputs as Record<string, Record<string, string>>).passed!.value!;
+  // The only job conditions: skip drafts, and verify the recording whether it passed or failed.
+  // A new condition, such as one on the changed files, has to be added here on purpose.
+  const conditions = new Set([
+    undefined,
+    "github.event.pull_request.draft != true",
+    "always() && github.event.pull_request.draft != true",
+    "always() && (needs.ios-card-proof.result == 'success' || needs.ios-card-proof.result == 'failure')",
+  ]);
+  for (const [id, job] of Object.entries(jobsOf(I))) {
+    assert.ok(passed.includes(`jobs.${id}.result == 'success'`), `passed requires ${id}`);
+    assert.ok(conditions.has(job.if as string | undefined), `${id}: ${String(job.if)}`);
+    // A step may read what the changes job decided only to run unless it said false: on a candidate it says true.
+    for (const step of (job.steps ?? []) as Step[]) {
+      if (step.if?.includes("changes.outputs")) assert.match(step.if, /^needs\.changes\.outputs\.[a-z-]+ != 'false'$/, `${id}: ${step.name}`);
+    }
   }
 });
 
@@ -3015,17 +3444,15 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
   assert.deepEqual([...read].filter((p) => !matchesPaths(IOS_PATHS, p)), []);
 });
 
-test("the iOS PR filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
-  const queue = ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs", "web/test/verify-ios-proofs.ts"];
+/** Follow literal relative imports, including import("..."), without running the modules. */
+function checkRelativeImports(paths: readonly string[], entries: readonly string[], expected: readonly string[]): void {
+  const queue = [...entries];
   const seen = new Set<string>();
   while (queue.length > 0) {
     const path = queue.pop()!;
     if (seen.has(path)) continue;
     seen.add(path);
     const absolute = join(REPO, path);
-    // These modules run in Node before the Worker starts. The Worker itself
-    // also bundles the visitor and admin routes, whose isolated responses
-    // aren't exercised by the iOS tests.
     const source = readFileSync(absolute, "utf8").replace(/^import type\b[^;]+;/gm, "");
     for (const specifier of namesIn(source).specifiers) {
       if (!specifier.startsWith(".")) continue;
@@ -3033,11 +3460,9 @@ test("the iOS PR filter covers the fake backend and proof mask runners' relative
       if (existsSync(imported) && statSync(imported).isFile()) queue.push(relative(REPO, imported));
     }
   }
-  assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PATHS, path)).sort(), []);
-  for (const path of ["worker/test/harness.ts", "worker/scripts/deploy.ts", "web/test/fixtures/native-proof-randomness.mjs"]) {
-    assert.ok(seen.has(path), `the import scan reached ${path}`);
-  }
-});
+  for (const path of expected) assert.ok(seen.has(path), `the import scan reached ${path}`);
+  assert.deepEqual([...seen].filter(path => !matchesPaths(paths, path)).sort(), []);
+}
 
 /**
  * Paths named by the active circuit scripts and tests. Read literal paths
@@ -3103,8 +3528,8 @@ test("the required checks each have a path list with the common paths and suppor
   };
   // Each altered set of lists is turned away, for what is wrong with the lists.
   for (const [what, lists] of Object.entries({
-    "a list without the lockfile": without("android", "pnpm-lock.yaml"),
-    "a list without the workflow": without("go", ".github/workflows/checks.yml"),
+    "a list without the lockfile": without("typescript", "pnpm-lock.yaml"),
+    "a list without the workflow": without("android", ".github/workflows/checks.yml"),
     "a list without these rules": without("device-core", "worker/test/workflows.ts"),
     "a pattern with one star, which the script does not read": withList("typescript", [...CHECK_PATHS.typescript!, "web/*.ts"]),
     "a pattern with ** in the middle": withList("typescript", [...CHECK_PATHS.typescript!, "web/**/x.ts"]),
@@ -3141,11 +3566,18 @@ test("the required checks each have a path list with the common paths and suppor
     assert.ok(problems.some((x) => x.includes(`${check}: a directory without /**: ${path}`)), `${check} ${path}: ${problems.join("; ")}`);
   }
   assert.deepEqual(pathsProblems(CHECK_PATHS, isDirectory), []);
-  // Written out, not read from EVERY_CHECK_PATHS: what the ticket says is in every list, the script, and
-  // the files at the root that, once added, change how every check installs, builds or checks out.
-  for (const p of [".github/workflows/checks.yml", ".github/workflows/changed-paths.sh", "worker/test/workflows.ts", "worker/test/workflows.test.ts", "pnpm-lock.yaml", "pnpm-workspace.yaml", "go.mod", "go.sum", ...ROOT_FILES]) {
-    assert.ok(EVERY_CHECK_PATHS.includes(p), p);
-    for (const check of REQUIRED_CHECKS) assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
+  for (const check of REQUIRED_CHECKS) {
+    for (const p of [".github/workflows/checks.yml", ".github/workflows/changed-paths.sh", ".github/workflows/cache-summary.py", "**/.gitattributes", ".cargo/config.toml"]) {
+      assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
+    }
+  }
+  for (const check of ["go", "typescript", "device-core"]) {
+    for (const p of ["pnpm-lock.yaml", "pnpm-workspace.yaml", "go.mod", "go.sum", ...ROOT_FILES]) {
+      assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
+    }
+  }
+  for (const check of ["typescript", "device-core"]) {
+    for (const p of ["worker/test/workflows.ts", "worker/test/workflows.test.ts"]) assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
   }
 });
 
@@ -3308,7 +3740,7 @@ exec grep "$@"
   assert.ok(!existsSync(join(dir, "args")));
 });
 
-/** Files at the root that are not there now, and that would change every check if a pull request added them. */
+/** Files at the root that are not there now, and that would change builds or checkout if a pull request added them. */
 const ROOT_FILES = [".npmrc", ".pnpmfile.cjs", "package.json", "go.work", "go.work.sum", ".cargo/config.toml", ".gitattributes"];
 
 /** What the changes job of checks.yml, or of checks-ios.yml, is given to decide: `CHECKS` and the `*_PATHS` of its env. */
@@ -3317,10 +3749,14 @@ function listsOfTheChangesJob(file: string = C, checks: readonly string[] = REQU
   const lists = Object.fromEntries(Object.entries(doc.jobs[CHANGES_JOB]!.env).filter(([k]) => k === "CHECKS" || k.endsWith("_PATHS")));
   assert.deepEqual(lists.CHECKS, checks.join(" "));
   assert.deepEqual(Object.keys(lists), ["CHECKS", ...checks.map(pathsEnvName)]);
+  if (file === C) {
+    const { STUDIO_FILES, ADMIN_FILES } = doc.jobs[CHANGES_JOB]!.env;
+    return { ...lists, STUDIO_FILES: STUDIO_FILES!, ADMIN_FILES: ADMIN_FILES! };
+  }
   return lists;
 }
 
-test("changed-paths.sh uses the checks' path lists for both pull requests and merge groups", (t) => {
+test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and runs every candidate check (#1652)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-changed-paths-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const gitEnv = {
@@ -3347,7 +3783,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.tsx", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -3372,31 +3808,46 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     mkdirSync(dirname(join(repo, to)), { recursive: true });
     renameSync(join(repo, from), join(repo, to));
   };
-  // Each case gives the operations, the PR checks, and the merge group checks if they differ.
-  const cases: [string, Op[], string[], string[]?][] = [
-    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], [], ALL],
+  // No diff or path lists are needed for a merge group.
+  const queued = run({ EVENT_NAME: "merge_group" }, { CHECKS: ALL.join(" ") });
+  assert.equal(queued.status, 0, queued.log);
+  assert.deepEqual(queued.outputs, every("false"));
+
+  // Each case gives the operations and the PR checks.
+  const cases: [string, Op[], string[]][] = [
+    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], []],
     ["the GitHub PR template", [".github/pull_request_template.md"], ["typescript"]],
     ...["README.md", "readme", "ReadMe.rst"].map((file): [string, Op[], string[]] => [
       `a GitHub front-page override named ${file}`, [`.github/${file}`], ["typescript"],
     ]),
     ["the workflows' README and the files of docs/ it lists, whose index worker/'s tests read", [".github/docs/README.md", ".github/docs/caches.md"], ["typescript"]],
     ["a new document that the workflow index must list", [".github/docs/new.md"], ["typescript"]],
-    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], [], ALL],
+    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
-    ["go.mod", ["go.mod"], ALL],
+    ["the workflow rules", ["worker/test/workflows.ts"], ["typescript", "device-core"]],
+    ["the workflow tests", ["worker/test/workflows.test.ts"], ["typescript", "device-core"]],
+    ["both contracts and a Container input", ["worker/test/workflows.ts", "worker/test/workflows.test.ts", "worker/test/harness.ts"], ["go", "typescript", "device-core"]],
+    ["a Container input renamed to a contract", [move("worker/test/native-container.ts", "worker/test/workflows.ts")], ["go", "typescript", "device-core"]],
+    ["admin copy mixed with Worker code", ["design/copy/admin.md", "worker/src/x.ts"], ["go", "typescript"]],
+    ["an unrelated API document", ["docs/api/card-proof/other.md"], ["typescript"]],
+    ["an unrelated timeline", ["design/motion/other.json"], ["typescript"]],
+    ["new website copy", ["design/copy/new.md"], ["go", "typescript"]],
+    ["the app copy", ["design/copy/app.json"], ["go", "typescript", "android"]],
+    ["card proof copy mixed with studio", ["design/copy/card-proof.json", "studio/src/pages.ts"], ["go", "typescript", "android"]],
+    ["copy moved out of the JVM inputs", [move("design/copy/card-proof/1-before.md", "design/copy/admin.md")], ["go", "typescript", "android"]],
+    ["go.mod", ["go.mod"], ["go", "typescript", "device-core"]],
     ["a Go file at the root", ["new.go"], ["go", "typescript"]],
     ["a Go file in a previously unlisted directory", ["docs/review/new.go"], ["go", "typescript"]],
-    ["the legacy Cargo config at the root", [".cargo/config"], [], ALL],
-    ["a Go vendor manifest", ["vendor/modules.txt"], [], ALL],
-    ["a Cargo workspace at the root", ["Cargo.toml"], [], ALL],
+    ["the legacy Cargo config at the root", [".cargo/config"], []],
+    ["a Go vendor manifest", ["vendor/modules.txt"], []],
+    ["a Cargo workspace at the root", ["Cargo.toml"], []],
     ["Git checkout attributes in a subdirectory", ["design/.gitattributes"], ALL],
     ["a nested module that changes which packages Go finds", ["docs/review/go.mod"], ["go"]],
-    ["a non-Go file in that directory", ["docs/review/new.go.md"], [], ALL],
+    ["a non-Go file in that directory", ["docs/review/new.go.md"], []],
     ["a go.mod that is not the root's", ["docs/go.mod"], ["go"]],
-    ["the lockfile", ["pnpm-lock.yaml"], ALL],
+    ["the lockfile", ["pnpm-lock.yaml"], ["go", "typescript", "device-core"]],
     ["the workflow", [".github/workflows/checks.yml"], ALL],
     ["the script", [".github/workflows/changed-paths.sh"], ALL],
-    ["the rules", ["worker/test/workflows.ts"], ALL],
     ["another workflow", [".github/workflows/checks-ios.yml"], ["typescript"]],
     ["the workflow that saves the caches the device-core and android jobs restore", [".github/workflows/cache.yml"], ["typescript", "device-core", "android"]],
     ["the Worker", ["worker/src/x.ts"], ["go", "typescript"]],
@@ -3408,14 +3859,23 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["verifying the declaration in a card proof", ["worker/src/record-proof.ts"], ["go", "typescript"]],
     ["the protocol's account checks and proof log format", ["protocol/src/record.ts"], ["go", "typescript"]],
     ["the proof log's publication", ["worker/src/proof-log.ts"], ["go", "typescript"]],
-    ["applying an admin redaction", ["worker/src/admin/redactions.ts"], ["go", "typescript"]],
+    ["an admin change with shared code", ["worker/src/admin/redactions.ts", "worker/src/index.ts"], ["go", "typescript"]],
+    ["a new file in the admin directory", ["worker/src/admin/new.ts"], ["go", "typescript"]],
+    ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"]],
+    ["Studio and shared inventory", ["design/screens/studio.md", "design/screens/README.md"], ["typescript"]],
+    ["Studio and shared reader", ["web/test/studio-widths.ts", "web/test/screen-list.ts"], ["typescript"]],
+    ["another inventory", ["design/screens/studio-extra.md"], ["typescript"]],
+    ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ["go", "typescript", "device-core"]],
+    ["inside to outside", [move("worker/src/admin/frame.tsx", "worker/src/visitor.ts")], ["go", "typescript"]],
+    ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
-      "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts",
+      "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts", "worker/src/headers.ts",
+      "worker/scripts/deploy-environment.ts", "worker/test/native-container.ts",
       "worker/scripts/deploy-build-checks.ts", "worker/scripts/face-css.ts",
       "worker/scripts/issuers-in-spec.ts", "worker/scripts/proof-page.ts",
       "worker/site/_headers", "worker/tsconfig.json",
     ].map((file): [string, Op[], string[]] => [`a Container integration input at ${file}`, [file], ["go", "typescript"]]),
-    ["a font enumerated by the Worker build", ["design/fonts/web/font.woff2"], ["go", "typescript", "android"]],
+    ["a font enumerated by the Worker build", ["design/fonts/web/font.woff2"], ["go", "typescript"]],
     ...[".npmrc", ".pnpmfile.cjs", ".pnpmfile.js", ".pnpmfile.mjs"].map((file): [string, Op[], string[]] => [
       `a package config outside the workspace at ${file}`, [`docs/review/${file}`], ["typescript"],
     ]),
@@ -3444,24 +3904,22 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["the pinned download script", ["circuits/download.sh"], ["go", "typescript", "device-core", "android"]],
     ["the shared Ubuntu host dependencies installer", ["android/install-ci-host-deps.sh"], ["typescript", "device-core", "android"]],
     ["the circom circuit artifacts", ["circuits/card-proof/artifacts.sha256"], ["go", "typescript", "device-core", "android"]],
-    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], [], ALL],
-    ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"], ALL],
+    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], []],
+    ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"]],
     ["each path is known to a different check", ["clippy.toml", "web/src/x.ts"], ["typescript", "device-core"]],
-    ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], ALL]),
-    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], [], ALL],
+    ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], [".cargo/config.toml", ".gitattributes"].includes(f) ? ALL : ["go", "typescript", "device-core"]]),
+    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], []],
     ["nothing", [], []],
   ];
   let head = fork;
-  for (const [what, ops, runs, queueRuns = runs] of cases) {
+  for (const [what, ops, runs] of cases) {
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     git("clean", "--quiet", "-fd");
     for (const op of ops) typeof op === "string" ? write(op, "changed\n") : op();
     head = ops.length === 0 ? fork : commit(what);
-    for (const [event, eventBase, expected] of [["pull_request", base, runs], ["merge_group", fork, queueRuns]] as const) {
-      const r = run({ EVENT_NAME: event, BASE_SHA: eventBase, HEAD_SHA: head });
-      assert.equal(r.status, 0, `${event}, ${what}: ${r.log}`);
-      assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(expected.includes(c))])), `${event}, ${what}: ${r.log}`);
-    }
+    const pr = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head });
+    assert.equal(pr.status, 0, `${what}: ${pr.log}`);
+    assert.deepEqual(pr.outputs, Object.fromEntries(ALL.map((c) => [c, String(runs.includes(c))])), `${what}: ${pr.log}`);
     // The rules' own reading of the lists says the same.
     const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`], { cwd: repo, env: gitEnv, encoding: "utf8" }).split("\0").filter(Boolean);
     assert.deepEqual(
@@ -3469,6 +3927,25 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
       runs,
       what,
     );
+  }
+
+  // Only a nonempty diff entirely inside the exact lists can narrow the TypeScript suite.
+  for (const [what, files, scope] of [
+    ["studio", ["studio/src/index.ts", "studio/test/works.test.ts", "design/copy/studio.md"], "studio"],
+    ["admin", ["worker/src/admin/redactions.ts", "worker/admin-ui/faces.tsx", "design/copy/admin.md"], "admin"],
+    ["both", ["studio/src/index.ts", "worker/admin-ui/accounts.css"], "both"],
+    ["Studio inventory", ["design/screens/studio.md"], "studio"],
+    ["Studio widths", ["web/test/studio-widths.ts"], "studio"],
+    ["studio browser", ["web/test/worker-studio.ts"], "studio"],
+    ["shared frame", ["worker/src/admin/frame.tsx"], "both"],
+  ] as const) {
+    git("checkout", "--quiet", "--force", "-B", "pr", fork);
+    for (const file of files) write(file, "changed\n");
+    const tip = commit(what);
+    const result = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: tip });
+    assert.equal(result.status, 0, result.log);
+    assert.deepEqual(result.outputs, { ...every("false"), typescript: "true", backoffice: scope, "backoffice-web": String(files.some((file) => file.startsWith("web/"))) }, result.log);
+    assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: fork, HEAD_SHA: tip }).outputs, every("true"));
   }
 
   // A file name is the pull request's to choose: one with a new line and `::` in it must not reach
@@ -3479,60 +3956,56 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   write("docs/y\n::add-mask::z.md", "changed\n");
   const oddHead = commit("file names with a new line");
   const oddPR = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: oddHead });
-  const oddGroup = run({ EVENT_NAME: "merge_group", BASE_SHA: fork, HEAD_SHA: oddHead });
   assert.deepEqual(oddPR.outputs, { go: "true", typescript: "true", "device-core": "true", android: "false" });
-  assert.deepEqual(oddGroup.outputs, every("true"));
-  for (const [odd, path] of [[oddPR, "spec/x"], [oddGroup, "docs/y"]] as const) {
-    assert.equal(odd.status, 0, odd.log);
-    assert.deepEqual(
-      odd.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
-      [],
-      odd.log,
-    );
-    assert.ok(!/[^\x20-\x7e\n]/.test(odd.log) && odd.log.includes(path), odd.log);
-  }
+  assert.equal(oddPR.status, 0, oddPR.log);
+  assert.deepEqual(
+    oddPR.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
+    [],
+    oddPR.log,
+  );
+  assert.ok(!/[^\x20-\x7e\n]/.test(oddPR.log) && oddPR.log.includes("spec/x"), oddPR.log);
   git("checkout", "--quiet", "--force", "-B", "pr", fork);
   git("clean", "--quiet", "-fd");
   head = fork;
 
-  const queue = { EVENT_NAME: "merge_group", BASE_SHA: base };
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("docs/explicitly-ignored.md", "1\n");
-  const ignoredHead = commit("a single path explicitly ignored by the merge queue");
-  const ignored = run({ ...queue, HEAD_SHA: ignoredHead, MERGE_GROUP_PATH_EXEMPTIONS: "docs/explicitly-ignored.md" });
-  assert.equal(ignored.status, 0, ignored.log);
-  assert.deepEqual(ignored.outputs, every("false"), ignored.log);
-
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("web/page.ts", "3\n");
-  const webOnly = commit("a PR that changes only the web page");
-  const webGroup = run({ ...queue, HEAD_SHA: webOnly });
-  assert.equal(webGroup.status, 0, webGroup.log);
-  assert.deepEqual(webGroup.outputs, { ...every("false"), typescript: "true" }, webGroup.log);
-
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("android/queued.kt", "1\n");
-  commit("an earlier PR in the merge group changes Android");
-  git("cherry-pick", webOnly);
-  const mixedGroup = run({ ...queue, HEAD_SHA: git("rev-parse", "HEAD") });
-  assert.equal(mixedGroup.status, 0, mixedGroup.log);
-  assert.deepEqual(mixedGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, mixedGroup.log);
-
-  // Exercise a pair with an earlier merge base, so using the PR's three-dot diff would miss the deletion.
-  git("checkout", "--quiet", "--force", "-B", "other", fork);
-  write("web/page.ts", "3\n");
-  const divergentGroup = run({ ...queue, HEAD_SHA: commit("web without the base's Android file") });
-  assert.equal(divergentGroup.status, 0, divergentGroup.log);
-  assert.deepEqual(divergentGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, divergentGroup.log);
+  // Even with endpoints and both known and unknown paths, the queue skips
+  // all four jobs. Full verification of the same change runs them all.
+  const group = run({ EVENT_NAME: "merge_group", BASE_SHA: base, HEAD_SHA: oddHead });
+  assert.equal(group.status, 0, group.log);
+  assert.deepEqual(group.outputs, every("false"), group.log);
+  const candidate = { EVENT_NAME: "candidate", BASE_SHA: base, HEAD_SHA: oddHead };
+  assert.deepEqual(run(candidate).outputs, every("true"));
+  assert.deepEqual(run(candidate, listsOfTheChangesJob(I, [IOS_REVERSE_TESTS])).outputs, { [IOS_REVERSE_TESTS]: "true" });
 
   // Other events run every check even with no commits to compare.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }).outputs, every("false"));
   assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: base, HEAD_SHA: head }).outputs, every("true"));
-  for (const event of ["push", "workflow_dispatch"]) {
+  for (const event of ["push", "workflow_dispatch", "candidate"]) {
     const other = run({ EVENT_NAME: event });
     assert.equal(other.status, 0, other.log);
     assert.deepEqual(other.outputs, every("true"), other.log);
   }
+
+  // Run the browser workflow's actual pipeline, including its pipefail on a bad diff.
+  const browser = (event: string, tip: string, candidate = "") => {
+    const output = join(dir, `browser-${n++}`);
+    const result = spawnSync("bash", ["-eo", "pipefail", "-c", commandOf(B, "changes", "Select browser tests and their screens")], {
+      cwd: repo, encoding: "utf8", env: { ...gitEnv, CANDIDATE: candidate, GITHUB_EVENT_NAME: event, BASE_SHA: beforeRename, HEAD_SHA: tip, GITHUB_OUTPUT: output },
+    });
+    return { status: result.status, output: readFileSync(output, "utf8") };
+  };
+  git("checkout", "--quiet", "--force", "-B", "pr", fork);
+  write(BROWSER_SELECTOR, readFileSync(join(REPO, BROWSER_SELECTOR), "utf8"));
+  write("worker/src/admin/arrange-page.ts", "first");
+  const beforeRename = commit("include browser selector and admin page");
+  move("worker/src/admin/arrange-page.ts", "studio/src/style.ts")();
+  const afterRename = commit("a rename between back offices");
+  assert.deepEqual(browser("pull_request", afterRename, afterRename), browser("workflow_dispatch", afterRename));
+  assert.deepEqual(browser("pull_request", afterRename), { status: 0, output: 'tests=["test:worker:admin test:worker:studio"]\nscreens=studio maintainer\npages=false\n' });
+  for (const event of ["push", "workflow_dispatch"]) {
+    assert.deepEqual(browser(event, afterRename, event === "push" ? afterRename : ""), { status: 0, output: `tests=${JSON.stringify(browserSelection().parts)}\nscreens=pages card-proof studio maintainer\npages=true\n` });
+  }
+  assert.notEqual(browser("pull_request", "missing").status, 0);
 
   // The changes job of checks-ios.yml (#1084): the same script, with its one list. The reverse test steps
   // run when the pull request changes a file of that list, and on every other event.
@@ -3574,7 +4047,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   git("clean", "--quiet", "-fd");
   // On main after a merge and when started by hand they always run; `head` here changes nothing of the list.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "false" });
-  for (const event of ["push", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
+  for (const event of ["candidate", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
 
   // A bad comparison fails the changes job. The job conditions then run every check.
   const pr = { EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head };
@@ -3584,11 +4057,6 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["a base commit that is not there", { ...pr, BASE_SHA: unavailable }],
     ["no base commit", { ...pr, BASE_SHA: "" }],
     ["no head commit", { ...pr, HEAD_SHA: "" }],
-    ["a merge group with neither endpoint", { EVENT_NAME: "merge_group" }],
-    ["a merge group with no base SHA", { ...queue, BASE_SHA: "", HEAD_SHA: webOnly }],
-    ["a merge group with no head SHA", { ...queue, HEAD_SHA: "" }],
-    ["a merge group with an unavailable base commit", { ...queue, BASE_SHA: unavailable, HEAD_SHA: webOnly }],
-    ["a merge group with an unavailable head commit", { ...queue, HEAD_SHA: unavailable }],
     ["no event name", { ...pr, EVENT_NAME: "" }],
     ["a pattern with one star", { ...pr, ANDROID_PATHS: "android/** web/*.ts" }],
     ["a pattern with ** in the middle", { ...pr, GO_PATHS: "cmd/**/x.go" }],
@@ -3749,6 +4217,22 @@ test("the go check runs when anything it uses changes: every directory with a Go
   );
 });
 
+test("the Go path list covers the Container build and tests' relative imports (#1398)", () => {
+  const scripts = stepsOf(C, "go-container").flatMap(step => step.run?.match(/\bworker\/[\w./-]+\.ts\b/g) ?? []);
+  const shell = readFileSync(join(WORKER_DIR, "test/check-container.sh"), "utf8");
+  const tests = shell.match(/^for test in ([\w -]+); do$/m);
+  assert.ok(tests, "read the test loop in check-container.sh");
+  checkRelativeImports(CHECK_PATHS.go!, [
+    ...scripts,
+    ...tests[1]!.split(/\s+/).map(name => `worker/test/${name}.test.ts`),
+    // Wrangler bundles these entry points in test/build.ts.
+    "worker/test-build/index.ts", "worker/test-build/target.ts",
+  ], [
+    "worker/scripts/build-container.ts", "worker/test/container-capacity-fixture.ts",
+    "worker/test/harness.ts", "worker/src/headers.ts", "worker/test/native-container.ts",
+  ]);
+});
+
 test("every check that runs pnpm install at the root runs when a package of the workspace changes its package.json: pnpm compares the lockfile with each", () => {
   const packages = [...workspacePackages().values()].map((dir) => `${relative(REPO, dir).split(sep).join("/")}/package.json`);
   assert.ok(packages.includes("circuits/package.json"), `the check read the workspace: ${packages.join(", ")}`);
@@ -3887,7 +4371,7 @@ test("CI checks release entries on the products already built for browser and de
     assert.equal(steps[checked]!.if, condition);
     assert.equal(steps[checked]!["continue-on-error"], undefined);
   }
-  assert.ok(browserParts().includes("test:ui:1"));
+  assert.ok(browserSelection().parts.includes("test:ui:1"));
 });
 
 test("the device-core check compares Spartan2 with at most three upstream fetch attempts", () => {
@@ -3910,11 +4394,7 @@ test("the device-core cache builds with the same native witness as the check", (
   assert.deepEqual(saved, [REGISTRY, TARGET]);
 });
 
-test("the android check runs when anything it uses changes: every file and directory its Gradle scripts and build-native.sh name is in its list, with all of android/ and device-core/", () => {
-  // Found by reading android/'s Gradle scripts (`rootProject.file("<path>")`, from android/, and
-  // `core.resolve("<path>")`, from device-core/) and shell scripts (`$here/<path>`, from the
-  // script's directory, and `$core/<path>`, from device-core/). A path put together any other way,
-  // and what the Android Gradle plugin reads by convention (all of it under android/), is not seen.
+test("the android check covers the files named by Gradle, the native build and JVM tests", () => {
   const list = CHECK_PATHS.android!;
   const named = new Set<string>();
   const add = (path: string): void => {
@@ -3924,15 +4404,26 @@ test("the android check runs when anything it uses changes: every file and direc
   const android = join(REPO, "android");
   const core = join(REPO, "device-core");
   for (const f of trackedFiles("android")) {
-    if (!/\.(kts|sh)$/.test(f)) continue;
+    if (!/\.(kts|sh)$/.test(f) && !/^android\/app\/src\/test\/.*\.kt$/.test(f)) continue;
     const file = join(REPO, f);
     const text = readFileSync(file, "utf8");
-    for (const m of text.matchAll(/rootProject\.file\(\s*"([^"]+)"/g)) add(resolve(android, m[1]!));
+    if (f.endsWith(".kt")) {
+      // JVM tests name files relative to the repo, iamreal.copy, its parent or the screens directory.
+      for (const m of text.matchAll(/"([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)"/g)) {
+        for (const base of [".", "design/copy", "design", "design/screens"]) add(resolve(REPO, base, m[1]!));
+      }
+      continue;
+    }
+    for (const m of text.matchAll(/rootProject\.file\(\s*"([^"]+)"/g)) {
+      if (m[1] !== "../design/copy") add(resolve(android, m[1]!)); // Base for the JVM reads above.
+    }
     for (const m of text.matchAll(/\bcore\.resolve\(\s*"([^"]+)"/g)) add(resolve(core, m[1]!));
     for (const m of text.matchAll(/\$here\/([A-Za-z0-9_./-]+)/g)) add(resolve(dirname(file), m[1]!));
     for (const m of text.matchAll(/\$core\/([A-Za-z0-9_./-]+)/g)) add(resolve(core, m[1]!));
   }
-  for (const p of ["device-core", "device-core/Cargo.lock", "device-core/prover/native", "circuits/card-proof/artifacts.sha256", "circuits/sha256.sh", "spec/vectors", "design/copy/app.md", "android/jni"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
+  const { timelines } = JSON.parse(readFileSync(join(REPO, "spec/vectors/teaching-animation.json"), "utf8")) as { timelines: Record<string, string> };
+  for (const path of Object.values(timelines)) named.add(path);
+  for (const p of ["device-core", "device-core/Cargo.lock", "device-core/prover/native", "circuits/card-proof/artifacts.sha256", "circuits/sha256.sh", "spec/vectors", "design/copy/app.md", "design/copy/card-proof/1-before.md", "design/face-contract.json", "design/screens/proof-og-image-over.png", "android/jni"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
   assert.deepEqual(
     [...named].filter((p) => !holds(list, p)),
     [],
@@ -4077,4 +4568,144 @@ test("pr-description.yml's command passes a description that names a ticket and 
   const run = (body: string): number | null => spawnSync("bash", ["-c", commandOf(PD, "ticket", "The description names a ticket")], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", PR_BODY: body, MESSAGE: "m" } }).status;
   for (const body of ["Closes #826", "x\n\nrefs #12\n", "FIXES: #3", "Resolves #9", "Fixes  #4"]) assert.equal(run(body), 0, body);
   for (const body of ["", "no ticket", "Closes 826", "Disrefs #1", "see #826", "Closes #"]) assert.equal(run(body), 1, body);
+});
+
+test("a candidate call pins each checkout to the requested commit before running its code (#1601)", () => {
+  const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim();
+  const caller = "iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main";
+  for (const file of [C, B, I, CIRCUITS_WORKFLOW]) {
+    const doc = readYaml(realFiles()[file]!) as Record<string, Job>;
+    assert.deepEqual((doc.on!.workflow_call as Job)?.inputs, { candidate: { type: "string", required: "true" } }, file);
+    assert.equal(doc.env!.CANDIDATE, "${{ inputs.candidate }}");
+    for (const job of Object.keys(jobsOf(file))) {
+      const steps = stepsOf(file, job);
+      const at = steps.findIndex(s => s.uses?.startsWith("actions/checkout@"));
+      if (at === -1) {
+        assert.ok(["go", "typescript", "android", "ios"].includes(job), job);
+        continue;
+      }
+      const checkout = steps[at]!.with as unknown as Job;
+      assert.equal(checkout.ref, "${{ inputs.candidate }}");
+      assert.equal(checkout["persist-credentials"], "false");
+      const guard = steps[at + 1]!;
+      assert.equal(guard.if, "github.workflow_ref != job.workflow_ref || inputs.candidate != ''");
+      assert.equal(guard["continue-on-error"], undefined);
+      const verify = (candidate: string, ref = caller) => spawnSync("bash", ["-e", "-c", guard.run!], {
+        cwd: REPO, env: { PATH: process.env.PATH, CANDIDATE: candidate, GITHUB_WORKFLOW_REF: ref },
+      }).status;
+      assert.equal(verify(sha), 0, job);
+      for (const other of [caller.replace("main", "other"), caller.replace("iamreal-tw", "elsewhere"), caller.replace("verified", "other")]) {
+        assert.notEqual(verify(sha, other), 0, job);
+      }
+      for (const wrong of ["", "main", sha.slice(0, 8), SHA, sha.toUpperCase()]) assert.notEqual(verify(wrong), 0, job);
+    }
+  }
+});
+
+test("the four reviewed checks can be called with one input and the complete job set (#1601)", () => {
+  for (const file of [C, B, I, CIRCUITS_WORKFLOW]) {
+    for (const [from, to] of [
+      ["        required: true", "        required: false"],
+      ["    inputs:", "    inputs:\n      ref:\n        type: string"],
+      ["  workflow_call:", "  push:\n    branches:\n      - main\n  workflow_call:"],
+      ["  workflow_call:", "  schedule:\n    - cron: '0 1 * * *'\n  workflow_call:"],
+      ["jobs:\n", "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n"],
+      ["          ref: ${{ inputs.candidate }}", "          ref: main"],
+      ["  contents: read", "  contents: write"],
+    ] as const) {
+      const files = realFiles();
+      replace(file, from, to)(files);
+      assert.ok(workflowProblems(files).length, file + " " + to);
+    }
+  }
+  for (const file of ["pr-description.yml", "watch-test.yml"]) {
+    const files = realFiles();
+    replace(file, "\non:\n", "\non:\n  workflow_call:\n")(files);
+    assert.ok(workflowProblems(files).length, file);
+  }
+});
+
+test("the Android call requires a candidate string and the complete result", () => {
+  for (const [from, to] of [
+    ["  workflow_call:", "  workflow_dispatch:"], ["      candidate:", "      ref:"],
+    ["        required: true", "        required: false"], ["        type: string", "        type: boolean"],
+    ["    inputs:", "    inputs:\n      ref:\n        type: string"],
+    ["  workflow_call:", "  workflow_dispatch:\n  workflow_call:"],
+  ] as const) {
+    const files = realFiles();
+    replace(F, from, to)(files);
+    assert.ok(workflowProblems(files).some(p => p.startsWith(F + ":")), to);
+  }
+});
+
+test("candidate matrix receipts require each distinct successful part in its slot (#1601)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-candidate-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [file, job, parts] of [
+    [C, "typescript", ["1/3", "2/3", "3/3", "studio"]],
+    [B, "browser", ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages test:worker:admin test:worker:studio"]],
+  ] as const) {
+    const matrix = file === C ? "typescript-parts" : "browser-tests";
+    const record = stepsOf(file, matrix).at(-1)!;
+    assert.equal(record.id, "complete");
+    assert.equal(record.if, "inputs.candidate != ''");
+    assert.deepEqual(record.env, {
+      INDEX: "${{ strategy.job-index }}", COUNT: "${{ strategy.job-total }}",
+      PART: file === C ? "${{ matrix.shard }}" : "${{ matrix.tests }}",
+    });
+    const stepName = file === C ? "Require all four candidate parts" : "Require all three candidate parts";
+    const requireAll = stepsOf(file, job).find(s => s.name === stepName)!;
+    assert.equal(requireAll.if, "inputs.candidate != ''");
+    for (const [index, part] of parts.entries()) {
+      const output = join(dir, file + index);
+      const emit = (count: string) => spawnSync("bash", ["-e", "-c", record.run!], {
+        env: { INDEX: String(index), COUNT: count, PART: part, GITHUB_OUTPUT: output },
+      }).status;
+      assert.notEqual(emit(String(parts.length - 1)), 0);
+      assert.equal(emit(String(parts.length)), 0);
+      assert.equal(readFileSync(output, "utf8"), `part${index}=${part}\n`);
+      assert.equal((jobsOf(file)[matrix]!.outputs as Job)[`part${index}`], `\${{ steps.complete.outputs.part${index} }}`);
+      assert.equal((requireAll.env as unknown as Job)[`PART${index}`], `\${{ needs.${matrix}.outputs.part${index} }}`);
+    }
+    const run = commandOf(file, job, stepName);
+    const result = (values: readonly string[]) => spawnSync("bash", ["-e", "-c", run], {
+      env: Object.fromEntries(values.map((v, i) => ["PART" + i, v])),
+    }).status;
+    assert.equal(result(parts), 0);
+    for (const i of parts.keys()) {
+      for (const bad of ["", "failure", parts[(i + 1) % parts.length]!]) assert.notEqual(result(parts.map((v, j) => i === j ? bad : v)), 0);
+    }
+  }
+});
+
+// #1602 will register the parent separately. Test its four call sites without
+// allowing a new workflow, a new trigger or arbitrary job-level uses here.
+test("the candidate caller uses only local checks, a single fixed input and no cache for circuits (#1601)", () => {
+  const parent = "checks-verified-main.yml";
+  const calls = [C, B, I, CIRCUITS_WORKFLOW, F].map(file => [
+    `  ${file.slice(0, -4)}:`,
+    `    name: ${file}`,
+    "    needs: verified-plan",
+    ...(file === CIRCUITS_WORKFLOW ? ["    cache-mode: none"] : []),
+    `    uses: ./.github/workflows/${file}`,
+    "    with:",
+    "      candidate: ${{ needs.verified-plan.outputs.sha }}",
+  ].join("\n")).join("\n");
+  const fixture = "jobs:\n" + calls + "\n";
+  assert.deepEqual(candidateCallProblems(parent, jobsIn(fixture)), []);
+  assert.ok(candidateCallProblems("checks-verified.yml", jobsIn(fixture)).length);
+  assert.ok(candidateCallProblems(C, jobsIn(fixture)).length);
+  for (const [from, to] of [
+    ["./.github", "elsewhere/repo/.github"], ["workflows/checks.yml", "workflows/checks.yml@main"],
+    ["    name: checks.yml\n", ""], ["name: checks.yml", "name: checks-ios.yml"],
+    ["workflows/checks.yml", "workflows/deploy-test.yml"], ["workflows/checks.yml", "workflows/checks-ios.yml"],
+    ["needs.verified-plan.outputs.sha", "github.sha"], ["    with:", "    with:\n      ref: main"],
+    ["    with:", "    secrets: inherit\n    with:"], ["    with:", "    permissions: write-all\n    with:"],
+    ["    cache-mode: none\n", ""], ["cache-mode: none", "cache-mode: read"],
+    ["  android-flow:", "  android-flow:\n    if: false"], ["  android-flow:", "  other:"],
+    ["  checks-circuits:", "  checks-circuits:\n    if: false"],
+  ] as const) {
+    assert.ok(candidateCallProblems(parent, jobsIn(fixture.replace(from, to))).length, to);
+  }
+  assert.ok(candidateCallProblems(parent, jobsIn(fixture.slice(0, fixture.indexOf("  checks-circuits:")))).length);
 });

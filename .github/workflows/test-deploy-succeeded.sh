@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# ADR-0029: a production tag must point to a commit deployed by Actions to test.
+# ADR-0029: a production tag must point to a commit S that both test sites ran
+# together: a successful run of deploy-verified-test.yml on main whose job
+# "Pair <S> <web version> <studio version>" succeeded (worker/docs/deploy-test.md).
+# The run's own head_sha may be a later commit, so the job name is read.
 set -euo pipefail
 
 if ! [[ $GITHUB_REF =~ ^refs/tags/v[0-9]{4}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])(\.[1-9][0-9]*)?$ ]]; then
@@ -7,21 +10,31 @@ if ! [[ $GITHUB_REF =~ ^refs/tags/v[0-9]{4}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|
   exit 1
 fi
 
+api() {
+  printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -q --silent --show-error --fail --header @- --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1"
+}
+
 # Use the checked-out commit, including when the tag is annotated.
 sha=$(git rev-parse HEAD)
-url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/deploy-test.yml/runs?head_sha=$sha&branch=main&event=push&status=success&per_page=100"
-if ! runs=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -q --silent --show-error --fail --header @- --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' "$url"); then
-  echo "::error::could not read deploy-test.yml runs from GitHub"
+if ! runs=$(api "actions/workflows/deploy-verified-test.yml/runs?branch=main&status=success&per_page=100"); then
+  echo "::error::could not read deploy-verified-test.yml runs from GitHub"
   exit 1
 fi
-
-if ! jq -e --arg sha "$sha" '
-  .workflow_runs | if type == "array" then
-    any(.[]; .head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success")
-  else false end
-' <<< "$runs" > /dev/null; then
-  echo "::error::no successful test deployment for $sha on main"
-  exit 1
+if ! ids=$(jq -er '.workflow_runs | if type == "array" then .[] | select(.head_branch == "main" and .conclusion == "success") | .id else error end' <<< "$runs"); then
+  ids=""
 fi
 
-echo "deploy-test.yml succeeded for $sha on main"
+for id in $ids; do
+  [[ $id =~ ^[0-9]+$ ]] || { echo "::error::unexpected run id"; exit 1; }
+  if ! jobs=$(api "actions/runs/$id/jobs?per_page=100"); then
+    echo "::error::could not read the jobs of run $id"
+    exit 1
+  fi
+  if jq -e --arg prefix "Pair $sha " '.jobs | type == "array" and any(.[]; (.name | type == "string" and startswith($prefix)) and .conclusion == "success")' <<< "$jobs" > /dev/null; then
+    echo "both test sites ran $sha together (deploy-verified-test.yml run $id)"
+    exit 0
+  fi
+done
+
+echo "::error::no successful Pair job for $sha in the latest 100 successful deploy-verified-test.yml runs on main"
+exit 1

@@ -182,6 +182,7 @@ time.sleep(5)
     const response = await fetch(warm, { method: "POST" });
     assert.equal(response.status, 204);
     assert.equal(response.headers.has("X-Iamreal-Verifier-Timing"), false);
+    assert.equal(response.headers.get("X-Iamreal-Verifier-Cold"), i === 0 ? "1" : null);
   }
   for (const [scenario, firstByte] of [["process exits", 0], ["verdict times out", 1]] as const) {
     await t.test(scenario, async () => {
@@ -196,6 +197,7 @@ time.sleep(5)
       assert.equal(await response.text(), "");
       // The first verification reuses the warmed key. After the child exits the next loads on demand.
       assert.match(response.headers.get("X-Iamreal-Verifier-Timing") ?? "", firstByte === 0 ? /^0,0$/ : /^1,[0-9]{1,6}$/);
+      assert.equal(response.headers.get("X-Iamreal-Verifier-Cold"), firstByte === 0 ? null : "1");
     });
   }
 });

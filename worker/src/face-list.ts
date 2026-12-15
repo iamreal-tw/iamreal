@@ -119,7 +119,7 @@ export const isFaceCode = (code: unknown): code is string => typeof code === "st
 /**
  * A series' code (#919): `s-` and 8 lowercase letters or digits, which the
  * server makes when the series is made. A series is one designer's faces in
- * one manner; a face is in one series or in none, and that never changes.
+ * one manner; a face is in at most one series at a time.
  * A series has a name, which may be written again.
  */
 const SERIES = /^s-[a-z0-9]{8}$/;
@@ -155,6 +155,20 @@ export const NAME_MOST = contract.nameLimits.workCodePoints;
 export const CREDIT_MOST = 60;
 export const CREDIT_URL_MOST = 200;
 export const CATEGORY_NAME_MOST = 20;
+/** The most characters of a topic's description: one line of what it takes, for designers choosing it. */
+export const CATEGORY_DESCRIPTION_MOST = 40;
+/** A topic's description: none, or one line of words. */
+export const isDescription = (v: unknown): v is string => v === "" || isWords(v, CATEGORY_DESCRIPTION_MOST);
+/** The descriptions the seven launch topics start with (design/copy/studio-topics.md「題材的說明」); the maintainer changes them in the admin afterwards. */
+export const STARTING_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  taiwan: "台灣島形、地圖、具有代表性的台灣意象",
+  plants: "花卉、樹木及其他植物",
+  animals: "野生動物、寵物、海洋生物",
+  food: "料理、小吃、飲料、甜點",
+  nature: "山林、海洋、天空、自然景觀",
+  culture: "建築、街景、交通、節慶、生活文化",
+  other: "抽象、幾何、幻想及其他創作",
+};
 
 /** A line of words: `most` characters at the most, at least one that is not white space, none a control character, no white space at either end. */
 export const isWords = (v: unknown, most: number): v is string => typeof v === "string" && v.trim() === v && v !== "" && [...v].length <= most && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v);
@@ -174,7 +188,7 @@ export type Ink = "dark" | "light";
 /** The fields of a face as they come from outside, before `wrongField` has looked at them. */
 export type TypedFields = { readonly [K in keyof FaceFields]?: unknown };
 
-/** What a maintainer says of a face when listing it. None of it changes afterwards. */
+/** The fields given when listing a face. */
 export interface FaceFields {
   /** Its code, a face ID (`isFaceCode`): the maintainer's, or the one the server made when none was given (`generatedCode`). No other face ever has it. */
   readonly code: string;
@@ -206,10 +220,15 @@ export interface Face extends Omit<FaceFields, "designer"> {
   readonly unlistedAt: string | null;
 }
 
+/** Which cards can choose a face now (`Faces.choosable`): any, only the one that has it, or none. */
+export type FaceAvailability = "offered" | "kept" | "none";
+
 /** A category: its faces in the order they are shown. */
 export interface Category {
   readonly code: string;
   readonly name: string;
+  /** What it takes, in a line, for designers choosing it as a topic; empty for none. Not in the public answer. */
+  readonly description: string;
   /** Its place among the categories: they are shown by this number, the least first, then by code. */
   readonly position: number;
   readonly faces: readonly string[];
@@ -234,6 +253,10 @@ export interface FacesNow {
   readonly defaultFace: string | null;
   /** Every series, by code. */
   readonly series: readonly Series[];
+  /** The codes of the faces whose offering is stopped (ADR-0043, 停止提供): still drawn on the cards that chose them, and chosen by no other. */
+  readonly stopped: readonly string[];
+  /** The codes of every designer's faces, each designer's in the order they set (#1698, ADR-0043): what their page lists and their faces' pages recommend. Not the project's. */
+  readonly designerOrder: readonly string[];
 }
 
 /**
@@ -243,7 +266,8 @@ export interface FacesNow {
  * `licence`, `designer`, `series` (not a series, or one of
  * another designer), `categories` (none, or one that is not there),
  * `official_only` (a designer's face, in the category of the faces this
- * project provides). Of
+ * project provides), `picture_taken` (another face, in any state, or
+ * another work's first publication already has this PNG, #1688). Of
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
@@ -255,14 +279,20 @@ export type Listing = { readonly listed: true; readonly face: Face } | { readonl
 /** What making a series, or naming one again, came to: the series as it is now, or why not (`unknown`: no series of that code). */
 export type SeriesMade = { readonly made: true; readonly series: Series } | { readonly made: false; readonly why: "designer" | "name" | "unknown" | "not_written" };
 
+export interface ContrastRefusal {
+  readonly why: "contrast";
+  /** Absent if the measurement itself failed. */
+  readonly contrasts?: readonly BlockContrast[];
+}
+
 /**
  * What unlisting or listing again came to: done, `unknown` code, `unchanged`
  * (it was that way already), `not_written` (the line was not, and nothing
  * changed), or `picture_not_moved` (a storage operation needs retrying). Of
- * unlisting only: `bad_reason`. Of listing again only: `no_category` (it would be in none),
+ * unlisting only: `bad_reason`. Of listing again only: `ContrastRefusal`, `no_category` (it would be in none),
  * `unknown_category` and `official_only` of a category it was to go into.
  */
-export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "bad_reason" | "picture_not_moved" | "no_category" | "unknown_category" | "official_only";
+export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "bad_reason" | ContrastRefusal | "picture_not_moved" | "no_category" | "unknown_category" | "official_only";
 
 /** What changing a setting came to: done, or what is wrong with it. */
 export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unlisted_face" | "unknown_category" | "face_without_category" | "official_only";
@@ -307,11 +337,11 @@ export function isCreditUrl(v: unknown): v is string {
 }
 
 /**
- * A line of the public file: a listing with the face's public fields, an
- * unlisting, or a series' name. A listing written before designers were
+ * The lines the server writes. A listing written before designers were
  * (#919) has neither `designer` nor `series`.
  */
 export type FaceLine =
+  | UpdateLine
   | { time: string; action: "list"; code: string; name: string; credit?: string; credit_url?: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null }
   | { time: string; action: "designer"; designer: string; threads: string }
   | { time: string; action: "unlist"; code: string }
@@ -339,6 +369,9 @@ export function sameFace(a: Face, b: Face): boolean {
 
 type ListingLine = Extract<FaceLine, { action: "list" }>;
 type ReadListingLine = Omit<ListingLine, "shade"> & { shade: Shade | boolean };
+type UpdateLine = { time: string; action: "update"; code: string; name: string; series: string | null };
+type SeriesLine = Extract<FaceLine, { action: "series" }>;
+type DesignerLine = Extract<FaceLine, { action: "designer" }>;
 type AnyLine = Exclude<FaceLine, ListingLine> | ReadListingLine | { action?: unknown };
 
 const linesOf = (text: string): [number, AnyLine][] =>
@@ -348,21 +381,50 @@ const linesOf = (text: string): [number, AnyLine][] =>
     .filter(([, raw]) => raw !== "")
     .map(([n, raw]) => [n, JSON.parse(raw) as AnyLine]);
 
+function recordDesigner(designers: Map<string, string>, line: DesignerLine, n: number): void {
+  const { designer, threads } = line;
+  if (!isDesigner(designer) || designer === OFFICIAL || !isThreadsUsername(threads)) throw new Error(`faces: line ${n} has an invalid designer record`);
+  designers.set(designer, threads);
+}
+
+function recordSeries(series: Map<string, Series>, line: SeriesLine, n: number): void {
+  const { code, designer, name } = line;
+  if (!isSeriesCode(code) || !isDesigner(designer) || !isWords(name, SERIES_NAME_MOST)) throw new Error(`faces: line ${n} has an invalid series`);
+  const before = series.get(code);
+  if (before !== undefined && before.designer !== designer) throw new Error(`faces: line ${n} gives a series to another designer`);
+  series.set(code, { code, designer, name });
+}
+
+function checkMembership(series: Map<string, Series>, code: string | null, designer: string | null, n: number): void {
+  if (code !== null && series.get(code)?.designer !== designer) throw new Error(`faces: line ${n} names an unknown series or another designer's series`);
+}
+
 /**
- * The list the public file comes to (docs/api/card-proof.md, "Public
- * files"), its lines read from the first: `list` lists the face of that
- * code with the fields the line gives, at the line's time; `unlist` unlists
- * it, at the line's time (the later, of two in a row). A `list` of a code that was listed before gives
- * the same fields again: a face is never changed, so one whose fields
- * differ is an error, as is an `unlist` of a code never listed. A `list`
- * with no `designer` is of a face listed before designers were written down:
- * it has none, and no series. A line of another action is not about the
- * faces and is passed over. The legacy `political` field is ignored. By code.
+ * Replay in file order, even within a second (docs/api/card-proof/public-files.md).
+ * Compare relistings with the first normalized listing, before updates or
+ * designer attribution. Only the listing times change on relisting.
  */
 export function facesOfLines(text: string, attribution = true): Face[] {
+  const originals = new Map<string, Face>();
   const faces = new Map<string, Face>();
+  const series = new Map<string, Series>();
+  const designers = new Map<string, string>();
   for (const [n, line] of linesOf(text)) {
-    if (line.action === "unlist") {
+    if (line.action === "designer") {
+      if (attribution) recordDesigner(designers, line as DesignerLine, n);
+    } else if (line.action === "series") {
+      recordSeries(series, line as SeriesLine, n);
+    } else if (line.action === "update") {
+      const update = line as UpdateLine;
+      const before = faces.get(update.code);
+      if (before === undefined) throw new Error(`faces: line ${n} updates a face never listed`);
+      const extra = Object.keys(update).some((key) => !["time", "action", "code", "name", "series"].includes(key));
+      if (extra || typeof update.time !== "string" || !isWords(update.name, NAME_MOST)) {
+        throw new Error(`faces: line ${n} has an invalid update`);
+      }
+      checkMembership(series, update.series, before.designer, n);
+      faces.set(update.code, { ...before, name: update.name, series: update.series });
+    } else if (line.action === "unlist") {
       const l = line as Extract<FaceLine, { action: "unlist" }>;
       const before = faces.get(l.code);
       if (before === undefined) throw new Error(`faces: line ${n} unlists a face never listed`);
@@ -370,15 +432,21 @@ export function facesOfLines(text: string, attribution = true): Face[] {
       faces.set(l.code, { ...before, unlistedAt: l.time });
     } else if (line.action === "list") {
       const l = line as ReadListingLine;
-      const before = faces.get(l.code);
+      const original = originals.get(l.code);
+      if (!isWords(l.name, NAME_MOST)) throw new Error(`faces: line ${n} has an invalid name`);
       const shade = readShade(l.shade);
       if (shade === undefined) throw new Error(`faces: line ${n} has an invalid shade`);
       const face: Face = { code: l.code, name: l.name, credit: l.credit ?? "", creditUrl: l.credit_url ?? "", ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
-      if (before !== undefined && !sameFace(before, face)) throw new Error(`faces: line ${n} lists a face with other fields than before`);
-      faces.set(l.code, face);
+      if (original === undefined) {
+        checkMembership(series, face.series, face.designer, n);
+        originals.set(l.code, face);
+        faces.set(l.code, face);
+      } else {
+        if (!sameFace(original, face)) throw new Error(`faces: line ${n} lists a face with other fields than before`);
+        faces.set(l.code, { ...faces.get(l.code)!, listedAt: l.time, unlistedAt: null });
+      }
     }
   }
-  const designers = attribution ? designersOfLines(text) : new Map<string, string>();
   return [...faces.values()].map((face) => withDesignerCredit(face, designers.get(face.designer ?? ""))).sort((a, b) => (a.code < b.code ? -1 : 1));
 }
 
@@ -386,10 +454,7 @@ export function facesOfLines(text: string, attribution = true): Face[] {
 export function designersOfLines(text: string): Map<string, string> {
   const designers = new Map<string, string>();
   for (const [n, line] of linesOf(text)) {
-    if (line.action !== "designer") continue;
-    const { designer, threads } = line as Extract<FaceLine, { action: "designer" }>;
-    if (!isDesigner(designer) || designer === OFFICIAL || !isThreadsUsername(threads)) throw new Error(`faces: line ${n} has an invalid designer record`);
-    designers.set(designer, threads);
+    if (line.action === "designer") recordDesigner(designers, line as DesignerLine, n);
   }
   return designers;
 }
@@ -406,11 +471,7 @@ export const withDesignerCredit = (face: Face, threads: string | undefined): Fac
 export function seriesOfLines(text: string): Series[] {
   const series = new Map<string, Series>();
   for (const [n, line] of linesOf(text)) {
-    if (line.action !== "series") continue;
-    const l = line as Extract<FaceLine, { action: "series" }>;
-    const before = series.get(l.code);
-    if (before !== undefined && before.designer !== l.designer) throw new Error(`faces: line ${n} gives a series to another designer`);
-    series.set(l.code, { code: l.code, designer: l.designer, name: l.name });
+    if (line.action === "series") recordSeries(series, line as SeriesLine, n);
   }
   return [...series.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
 }

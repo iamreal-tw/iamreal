@@ -1434,6 +1434,10 @@ final class CardProofModel: ObservableObject {
     /// The tap of 感應卡片, or what comes before and after it, stopped: where that is said, and the way on
     /// (card-proof.md, app：每個畫面).
     private func readStopped(_ stop: CardProofFlow.Stop) {
+        // A redacted Threads read with a platform the app does not know: the receipt is hidden, and the stop said as it is.
+        if case .unknownRedactedPlatform(let card?, let left?) = stop {
+            guard hideKept(shortID: String(card.prefix(10)), left: left) else { return }
+        }
         screens.newCardInSettings = saysNewCard
         let why = screens.message(stop, tap: 1)
         switch stop {

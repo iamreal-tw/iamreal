@@ -1,6 +1,7 @@
 // The server's table with Threads only.
 
 import { fill } from "../../../src/ui/copy.ts";
+import { workspace } from "../../../../worker/test/account-workspace.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../../../worker/test/access.ts";
 import { sleep } from "../cdp.ts";
 import { THREADS, check, THREADS_NAME } from "../tools/run.ts";
@@ -63,10 +64,9 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   const longest = "w".repeat(30);
   await typeRows({ [THREADS]: longest });
   checkConfirm("one platform, 30 letters", await waitConfirm(), [[THREADS, THREADS_NAME, at(longest), [K.first]]], C.app_sign.button_publish_proof, THREADS_NAME);
-  try {
+  await page.withViewportOverrides(async resize => {
     for (const width of [1280, 390, 320]) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 1000 });
-      await sleep(300);
+      await resize(width, 844);
       const fits = await page.eval<{ words: number; frame: number; lines: number; page: number }>(`(() => {
         const e = document.querySelector("[data-framed-account]");
         const range = document.createRange();
@@ -78,9 +78,7 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
       check(fits.words <= fits.frame - 18 && fits.lines === 1 && fits.page <= 0, `step 5, an account of 30 letters, ${width} wide: on one line inside the frame ${JSON.stringify(fits)}`);
       await screenshot(`single-5-confirm-longest-${width}`);
     }
-  } finally {
-    await page.send("Emulation.clearDeviceMetricsOverride");
-  }
+  });
   await page.clickButton(C.common.back);
   await waitAccounts();
   await typeRows({ [THREADS]: "yui" });
@@ -260,8 +258,8 @@ await tryStep("Threads only: the confirmation for 停用 @yui.tw 的島民證明
   await screenshotConfirm("single-5-confirm-withdraw");
   await tryStep("Threads only: withdrawal is recorded and still shown the next day", async () => {
     const submissions: Record<string, unknown>[] = [];
-    await finish({ label: "one platform, 收回", button, card: [], record: [[THREADS_NAME, at("yui.tw"), [K.withdraw]]], single: THREADS_NAME, submissions, screenshots: "single-withdraw" });
-    check(JSON.stringify(submissions.map((s) => s.accounts)) === JSON.stringify([[]]), `收回: the list sent is empty ${JSON.stringify(submissions.map((s) => s.accounts))}`);
+    await finish({ label: "one platform, 停用島民證明", button, card: [], record: [[THREADS_NAME, at("yui.tw"), [K.withdraw]]], single: THREADS_NAME, submissions, screenshots: "single-withdraw" });
+    check(JSON.stringify(submissions.map((s) => s.accounts)) === JSON.stringify([[]]), `停用島民證明: the list sent is empty ${JSON.stringify(submissions.map((s) => s.accounts))}`);
     // 3 records today: the next day, step 4 as for a first declaration, with what was withdrawn and the switches left.
     await setDay(day + 1);
     const none = await toAccountsThreadsOnly();
@@ -281,20 +279,10 @@ await tryStep("a new card can publish before the owner moves the display setting
   await worker.setAccessCerts(certsOf(key));
   const origin = `https://${ADMIN.host}`;
   const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(new Date(Date.now() + AHEAD + day * 86_400_000 - 60_000))) };
-  const admin = (action: string, fields: Record<string, string>) => worker.fetch(`${origin}/admin/display-stops/${action}`, {
-    method: "POST", redirect: "manual", headers, body: new URLSearchParams(fields),
-  });
-  const settingId = async () => {
-    const res = await worker.fetch(`${origin}/admin/display-stops`, { headers });
-    return /name="setting_id" value="([^"]+)"/.exec(await res.text())?.[1] ?? "";
-  };
+  const { change } = workspace(worker, origin, headers);
   const choose = async (shortId: string) => {
-    const form = { username: "alice", choice: "only", only: `https://iamreal.tw/p/${shortId}` };
-    const expected = await settingId();
-    if ((await admin("set", { ...form, phase: "review" })).status !== 200 ||
-        (await admin("set", { ...form, phase: "apply", expected, verified_reply: "yes" })).status !== 303) {
-      throw new Error("could not confirm the account display setting");
-    }
+    const result = await change({ username: "alice", choice: "only", only: `https://iamreal.tw/p/${shortId}` });
+    if (result.status !== 200) throw new Error(`could not confirm the account display setting (${result.status})`);
   };
   const idOf = (confirmation: Awaited<ReturnType<typeof waitConfirm>>) => {
     const id = confirmation.facts.find(([label]) => label === C.confirm.short_id_label)?.[1]?.split(" ")[0];
@@ -377,9 +365,7 @@ await tryStep("a new card can publish before the owner moves the display setting
     await choose(cardB);
     check((await publicCard(cardB)).includes("@alice") && !(await publicCard(cardA)).includes("@alice"), "changing the setting shows the account on the new proof alone, without another signature");
   } finally {
-    const id = await settingId();
-    if (id === "" || (await admin("clear", { setting_id: id, phase: "apply", verified_reply: "yes" })).status !== 303) {
-      throw new Error("could not clear the test setting");
-    }
+    const result = await change({ username: "alice", choice: "clear" });
+    if (result.status !== 200) throw new Error(`could not clear the test setting (${result.status})`);
   }
 });

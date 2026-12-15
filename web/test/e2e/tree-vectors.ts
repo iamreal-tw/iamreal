@@ -38,7 +38,7 @@ function fixtureBytes(url: string): Uint8Array<ArrayBuffer> {
 
 export async function verifyTreeWorkers(fetch: Fetch) {
   const module = await reactorModule(fetch);
-  const builders = ([0, 1, 2] as const).map((split) => createTreeBuilder(module, () => split));
+  const builders = ([0, 1, 2, 3] as const).map((split) => createTreeBuilder(module, () => split));
   const build = (keys: Uint32Array, target: bigint) =>
     Promise.all(builders.map((builder) => builder.build(keys.slice(), keys.length / KEY_WORDS, target)));
   const compare = async (keys: Uint32Array, target: bigint, expected: TreeResult, label: string) => {
@@ -103,7 +103,7 @@ export async function verifyTreeWorkers(fetch: Fetch) {
     for (const result of parallel) check(result, absent, "duplicate CRL absence");
 
     // A fixed seed makes mismatches reproducible. Include a tree whose keys
-    // all use the same low two bits, as well as well-distributed inputs.
+    // all use the same low three bits, as well as well-distributed inputs.
     let seed = 0xf82f6161;
     const next = () => {
       seed ^= seed << 13;
@@ -111,7 +111,7 @@ export async function verifyTreeWorkers(fetch: Fetch) {
       seed ^= seed << 5;
       return BigInt(seed >>> 0);
     };
-    for (const shift of [0n, 2n]) {
+    for (const shift of [0n, 3n]) {
       const serials = Array.from({ length: 400 }, () => ((next() << 32n) | next()) << shift);
       for (const target of [serials[20]!, (next() << 32n) | next()]) {
         const [single, ...parallel] = await build(pack(serials), target);

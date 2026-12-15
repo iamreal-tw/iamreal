@@ -3,13 +3,14 @@
 // through the Worker's HTTP (test/harness.ts).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, type ProofLogRecord, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { makeCrl } from "./crls.ts";
-import type { TestWorker } from "./harness.ts";
+import { CRL_ROOT_COMMAND, type TestWorker } from "./harness.ts";
 
 export const TEST_SCOPE = "iamreal-test:public:0__________";
 
@@ -156,7 +157,22 @@ export async function publishCrl(worker: TestWorker, c: { issuer: IssuerName; nu
     const l = JSON.parse(line) as { issuer: string; crl_number: string; root: string };
     if (l.issuer === c.issuer && l.crl_number === String(c.number)) return l.root;
   }
-  throw new Error(`the index has no line for ${c.issuer} ${c.number}`);
+  throw noIndexLine(c);
+}
+
+/**
+ * The error when the index has no line for a published CRL. Locally the usual
+ * cause is a checkout where iamreal-crl-root was never built: `/crl-tree`
+ * answers 503 and the mirror writes no line (#1744).
+ */
+export function noIndexLine(c: { issuer: string; number: number }, builder: string = CRL_ROOT_COMMAND): Error {
+  const missing = `the index has no line for ${c.issuer} ${c.number}`;
+  if (existsSync(builder)) return new Error(missing);
+  return new Error(
+    `${missing}: the tree builder ${builder} does not exist. Build iamreal-crl-root from the repository root ` +
+      "(cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root, " +
+      "web/docs/run-and-test.md), or set IAMREAL_CRL_ROOT to where it is",
+  );
 }
 
 /** The G3 CRL most tests start with: number 1, dated 2026-11-20, serials 11 and 12. Returns its root. */

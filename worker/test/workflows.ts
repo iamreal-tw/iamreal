@@ -9,7 +9,7 @@
 //
 // Level one, the workflows that deploy, upload, re-verify every day and
 // re-run the iOS check: deploy credentials are scoped to their upload
-// steps, and the deploy jobs do not run package install scripts. The
+// steps and isolated traffic observations, and the deploy jobs do not run package install scripts. The
 // keys of the apps' uploads are only in the
 // upload jobs, which build nothing (upload-android.yml,
 // upload-android-test.yml: in the env of the two steps that use them;
@@ -26,9 +26,7 @@
 // Level two, the workflows that only run checks, on pull requests and on
 // main: what their jobs run is not written here. They are read by the same
 // reader and held to this: no line with the word "secrets"; a token that can
-// only read (the two jobs that comment on a pull request with the link to
-// its screens can write to pull requests, run none of its code, and are
-// written here exactly: `screensComment`); every action one of a short list
+// only read; every action one of a short list
 // at a fixed commit; no pull_request_target; only cache.yml can save a
 // cache, and only on a push to an allowed branch; the checks main requires are there
 // under their ids; the paths they run by are the lists written here.
@@ -87,9 +85,12 @@
 //   and folded the command after the `#` into a `run`. Only the ASCII space
 //   (0x20) counts as a space here now, in both levels, and in a workflow of
 //   level one every byte outside printable ASCII is a problem.
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { hidingRemoteValues, uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
 import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 import { PARTS } from "../../android/test/parts.ts";
+import circuitPaths from "../../.github/circuits-paths.json" with { type: "json" };
 
 /** A value of the part of YAML read here: a plain or quoted string, nothing (`key:` with nothing under it), a list or a map. */
 export type Yaml = string | null | Yaml[] | { [key: string]: Yaml };
@@ -252,7 +253,7 @@ export const ACTIONS: Readonly<Record<string, { readonly sha: string; readonly v
  * (.gitattributes). A pattern for a file that is not there matches the pull
  * request that adds it.
  */
-export const ROOT_FILES_PATHS: readonly string[] = [".npmrc", ".pnpmfile.cjs", "package.json", "go.work", "go.work.sum", ".cargo/config.toml", ".gitattributes"];
+export const ROOT_FILES_PATHS: readonly string[] = circuitPaths.rootFiles;
 /**
  * The paths whose change runs the browser tests (checks-browser.yml,
  * `on.pull_request.paths`), exactly. Each is a pattern of GitHub's (`**`
@@ -289,20 +290,24 @@ export const BROWSER_PATHS: readonly string[] = [
   "device-core/**",
   ...ROOT_FILES_PATHS,
   ".github/workflows/browser-fonts.sh",
+  ".github/workflows/cache-summary.py",
+  ".github/workflows/checks-browser.mjs",
   ".github/workflows/checks-browser.yml",
 ];
 
-/**
- * The paths whose change runs the iOS check on main (checks-ios.yml): the
- * app, the core it links, what the app carries (the circuits, the
- * verification keys) and what its tests read (the vectors and the copy),
- * the local Worker, the fake card and the Go
- * proof log verifier, cache.yml and the workflow itself. Package manifests
- * are included because pnpm checks them against the lockfile.
- * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
- * ios/check-app.sh name is under one of them.
- */
-export const IOS_PUSH_PATHS: readonly string[] = [
+export const BROWSER_SELECTOR = ".github/workflows/checks-browser.mjs";
+
+/** The selector receives git diff -z on PRs and no paths on main or manual runs. */
+export function browserSelection(...paths: string[]) {
+  const output = execFileSync(process.execPath, [join(import.meta.dirname, "../..", BROWSER_SELECTOR)], {
+    input: paths.map(path => path + "\0").join(""), encoding: "utf8",
+  });
+  const values = Object.fromEntries(output.trim().split("\n").map(line => line.split("=")));
+  return { parts: JSON.parse(values.tests) as string[], screens: values.screens, pages: values.pages };
+}
+
+/** Explicit PR allowlist. Main verification always runs the full iOS check (#1709, .github/docs/README.md). */
+export const IOS_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
   "circuits/card-proof/**",
@@ -310,83 +315,46 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "circuits/download.sh",
   "spec/proof-verification.md",
   "spec/vectors/**",
-  "design/copy/**",
-  "design/fonts/**",
-  "design/motion/**",
+  "design/copy/app.json",
+  "design/copy/app.md",
+  "design/copy/card-proof.json",
+  "design/copy/card-proof.md",
+  "design/copy/card-proof/**",
+  "design/fonts/GenRyuMin2TW-B.otf",
+  "design/motion/hang.json",
+  "design/motion/sense.json",
   "design/tokens.json",
   "design/face-contract.json",
   "design/screens/proof-og-image.png",
-  "docs/api/card-proof/**",
+  "design/screens/proof-og-image-over.png",
+  "docs/api/card-proof/face-preview.md",
   "web/circuits/**",
   "web/scripts/build-wasm.sh",
   "web/test/app-backend.ts",
   "web/test/verify-ios-proofs.ts",
-  "web/test/e2e/redacted-slot.ts",
-  "web/test/e2e/worker-site.ts",
-  "web/test/fixtures/**",
-  "web/package.json",
-  "worker/**",
+  "worker/test/ios-proof-recording.ts",
+  "worker/src/api.ts",
+  "worker/src/submission.ts",
+  "worker/src/record-proof.ts",
+  "worker/src/proof-log.ts",
+  "worker/src/slot-json.ts",
+  "worker/src/settings.ts",
+  "worker/src/min-app.ts",
+  "worker/src/rate-limit.ts",
+  "worker/src/starts.ts",
+  "worker/src/card-proofs-switch.ts",
+  "worker/src/page-data.ts",
+  "worker/src/card-faces.ts",
+  "worker/src/face-copies.ts",
+  "worker/src/counts.ts",
+  "worker/src/feedback.ts",
   "protocol/**",
-  "studio/package.json",
-  "circuits/package.json",
-  "verifier/**",
-  "prooflog/**",
-  "crl/**",
-  "cmd/**",
-  "go.mod",
-  "go.sum",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  ...ROOT_FILES_PATHS,
+  ".cargo/config.toml",
+  ".gitattributes",
   ".github/workflows/cache.yml",
+  ".github/workflows/cache-summary.py",
   ".github/workflows/checks-ios.yml",
 ];
-/** On pull requests, limit copy to what the app carries or its tests read.
- * Keep new Worker paths included by default. The exceptions cover known
- * presentation modules and tests outside the fake backend's harness.
- */
-export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
-  if (path === "design/copy/**") return [
-    "design/copy/app.json",
-    "design/copy/app.md",
-    "design/copy/card-proof.json",
-    "design/copy/card-proof.md",
-    "design/copy/card-proof/**",
-  ];
-  if (path === "worker/**") return [
-    path,
-    "!worker/README.md",
-    "!worker/docs/**",
-    "!worker/src/pages/account.ts",
-    "!worker/src/pages/check.ts",
-    "!worker/src/pages/developers.ts",
-    "!worker/src/pages/feedback.ts",
-    "!worker/src/pages/hang.ts",
-    "!worker/src/pages/how.ts",
-    "!worker/src/pages/prepare.ts",
-    "!worker/src/pages/privacy.ts",
-    "!worker/src/pages/privacy/**",
-    "!worker/src/pages/proof-log-page.ts",
-    "!worker/src/pages/terms.ts",
-    "!worker/src/pages/verify.ts",
-    "!worker/src/pages/why.ts",
-    "!worker/src/admin/arrange-page.ts",
-    "!worker/src/admin/faces-page.ts",
-    "!worker/src/admin/frame.ts",
-    "!worker/src/admin/pages.ts",
-    "!worker/src/admin/style.ts",
-    "!worker/src/admin/views.ts",
-    "!worker/test/**",
-    "worker/test/access.ts",
-    "worker/test/build.ts",
-    "worker/test/crls.ts",
-    "worker/test/face-pictures.ts",
-    "worker/test/harness.ts",
-    "worker/test/native-container.ts",
-    "worker/test/ios-proof-recording.ts",
-  ];
-  return [path];
-});
 
 /**
  * The pull request paths for checks-circuits.yml (#247). The check rebuilds
@@ -394,29 +362,7 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
  * triggers for the archived materials and workspace files. The path test
  * verifies referenced files and detects gaps in this list.
  */
-export const CIRCUITS_PATHS: readonly string[] = [
-  "circuits/**",
-  "web/circuits/**",
-  "verifier/vk/**",
-  "spec/vectors/poseidon2.json",
-  "spec/vectors/declaration-code.json",
-  "spec/proof-verification.md",
-  "spec/vectors/circuit-inputs.json",
-  "spec/vectors/circuit-inputs-circom.json",
-  "spec/vectors/scoped-id.json",
-  "spec/vectors/revocation-tree-poseidon7.json",
-  "spec/vectors/poseidon7.json",
-  "spec/vectors/poseidon7-t3.txt",
-  "spec/vectors/poseidon7-t4.txt",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  "protocol/package.json",
-  "studio/package.json",
-  "web/package.json",
-  "worker/package.json",
-  ...ROOT_FILES_PATHS,
-  ".github/workflows/checks-circuits.yml",
-];
+export const CIRCUITS_PATHS: readonly string[] = [...circuitPaths.inputs, ...ROOT_FILES_PATHS, circuitPaths.workflow];
 /**
  * The runner of the iOS check, and the one Xcode it builds with, by its path
  * on that runner's image (.github/docs/README.md gives the sources).
@@ -458,13 +404,14 @@ export const GRADLE_VERSION = "9.9.1";
 export const GRADLE_DISTRIBUTION_SHA256 = "d8a18a7a841dd5df825d35a685fad6f2d7f12ac0c280e57b67c27b4a520ba228";
 export const GRADLE_WRAPPER_JAR_SHA256 = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
 
+const deployArtifact = (name: string): string => name + "-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}";
 /** What each action may be given, exactly. */
 const WITH: Readonly<Record<string, YamlMap>> = {
   "actions/checkout": { "persist-credentials": "false" },
   "actions/setup-node": { "node-version": NODE_VERSION, "package-manager-cache": "false" },
   "actions/setup-go": { "go-version-file": "go.mod", cache: "false" },
-  "actions/upload-artifact": { name: "worker-build", path: "${{ runner.temp }}/worker-build", "if-no-files-found": "error" },
-  "actions/download-artifact": { name: "worker-build", path: "${{ runner.temp }}/worker-build" },
+  "actions/upload-artifact": { name: deployArtifact("worker-build"), path: "${{ runner.temp }}/worker-build", "if-no-files-found": "error" },
+  "actions/download-artifact": { name: deployArtifact("worker-build"), path: "${{ runner.temp }}/worker-build" },
 };
 
 /**
@@ -474,65 +421,12 @@ const WITH: Readonly<Record<string, YamlMap>> = {
  * its own, where wrangler finds it among the files of Static Assets
  * (wrangler.jsonc, `assets.directory`).
  */
-const PROOF_PAGE_ARTIFACT: YamlMap = { name: "proof-page", path: "worker/site/proof" };
+const PROOF_PAGE_ARTIFACT: YamlMap = { name: deployArtifact("proof-page"), path: "worker/site/proof" };
 
-/**
- * The screens (#859): the browser tests and the iOS check keep the screens
- * they take as an artifact, on a pull request and, after a merge, on main
- * (design/screens/README.md). For each: the job that takes them, what the
- * comment on the pull request calls them, and the directory kept. The iOS
- * one is the job that passes when the job that takes them and the other have.
- */
-const SCREENS = {
-  web: { job: "browser", what: "Screens of the website", path: "${{ runner.temp }}/screens-web" },
-  ios: { job: "ios", what: "Screens of the iPhone app", path: "web/test-output/app/screens-ios" },
-} as const;
-type Screens = keyof typeof SCREENS;
-/**
- * The job that says on a pull request where its screens are, exactly. The
- * two of them are the only jobs of a pull request's checks with a token that
- * can write, so each has what a job with such a token must have: no checkout, no action, no code
- * of the pull request; no outputs from another job, only GitHub's job results;
- * and permission for pull requests alone ("If you specify the access for any
- * of these permissions, all of those that are not specified are set to
- * none", https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
- * The values it is given are GitHub's own (a number, a commit, a run's ID),
- * in its env, never in the command. On a pull request from a fork the token
- * could not write whatever the file says, and the job does not run.
- *
- * The mark is after the text: a line that starts with an HTML comment is
- * HTML to the end in GitHub's Markdown, and its link is not a link.
- */
-export const SCREENS_COMMENT_RUN =
-  'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
 export const IOS_PROOF_RESULTS = {
   CARD_PROOF: "${{ needs.ios-card-proof.result }}",
   PROOF_VERIFICATION: "${{ needs.ios-card-proof-verify.result }}",
 };
-export const IOS_SCREENS_COMMENT_RUN = String.raw`if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%s\n\nios-card-proof %s / ios-card-proof-verify %s' "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; ${SCREENS_COMMENT_RUN}`;
-const sameRepositoryPullRequest = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
-const screensComment = (kind: Screens): YamlMap => ({
-  needs: kind === "ios" ? ["ios", "ios-tests", "ios-card-proof", "ios-card-proof-verify"] : SCREENS[kind].job,
-  if: kind === "ios"
-    ? `always() && !cancelled() && ${sameRepositoryPullRequest} && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')`
-    : sameRepositoryPullRequest,
-  "runs-on": "ubuntu-24.04",
-  "timeout-minutes": "5",
-  permissions: { "pull-requests": "write" },
-  steps: [
-    {
-      name: "Comment on the pull request",
-      env: {
-        GH_TOKEN: "${{ github.token }}",
-        NUMBER: "${{ github.event.pull_request.number }}",
-        MARK: `<!-- screens-${kind} -->`,
-        BODY: `${SCREENS[kind].what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
-        ...(kind === "ios" ? { SCREENSHOTS: "${{ needs.ios-tests.result }}", ...IOS_PROOF_RESULTS } : {}),
-      },
-      run: kind === "ios" ? IOS_SCREENS_COMMENT_RUN : SCREENS_COMMENT_RUN,
-    },
-  ],
-});
 
 const uses = (action: string): string => `${action}@${ACTIONS[action]!.sha}`;
 const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[action]! });
@@ -553,7 +447,8 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * cache service with the job's own token, without any action
  * (https://adnanthekhan.com/2024/12/21/cacheract-the-monster-in-your-build-cache/).
  * "Job-level settings override workflow-level settings" (the changelog), so
- * `cache-mode` anywhere below the top level is a problem. A mode left out is
+ * reject all overrides except the verified circuit call narrowing read to
+ * none. The job and call are checked together. A mode left out is
  * a problem too: "If you omit `cache-mode`, a `read` or `write` default is
  * used based on the trigger type" (the syntax page).
  *
@@ -579,7 +474,8 @@ export const CACHE_WORKFLOW = "cache.yml";
 export const IOS_NIGHTLY_WORKFLOW = "ios-card-proof-nightly.yml";
 const IOS_NIGHTLY_ON: Yaml = { schedule: [{ cron: "23 18 * * *" }], workflow_dispatch: null };
 
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
+export const VERIFIED_MAIN = "checks-verified-main.yml";
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { [VERIFIED_MAIN]: "read", "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
 const CACHE_RESTORE = "actions/cache/restore";
 
@@ -640,112 +536,182 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
  * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
  * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
  */
-const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$GITHUB_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$GITHUB_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
+const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$DEPLOY_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$DEPLOY_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
 const deployUpload = (kind: "test" | "production"): string => CONTAINER_UPLOAD + hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
     .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc", kind).join(" ")}`,
 ).replace(/^set -o pipefail; /, "");
-
 export const UPLOAD = deployUpload("test");
 export const PRODUCTION_DEPLOY_WORKFLOW = "deploy-production.yml";
 export const TEST_DEPLOY_SUCCEEDED_SCRIPT = "test-deploy-succeeded.sh";
 
-/** Each deploy workflow's jobs, exactly. */
-function deployJobs(kind: "test" | "production"): YamlMap {
-  const production = kind === "production";
-  const headers = { name: "production-headers", path: "worker/site" };
-  const tested: YamlMap = {
+const pairedWorkflow = "deploy-verified-test.yml";
+const deployEnv = { DEPLOY_SHA: "${{ inputs.verified_sha }}" };
+const deployGate = "github.workflow_ref == 'iamreal-tw/iamreal/.github/workflows/deploy-verified-test.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.run_attempt == 1";
+const deployCheckout: YamlMap[] = [
+  { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" } },
+  { name: "Check the deployment commit", id: "source", run: "test \"${#DEPLOY_SHA}\" = 40 && [[ \"$DEPLOY_SHA\" =~ ^[0-9a-f]+$ ]] && test \"$(git rev-parse HEAD)\" = \"$DEPLOY_SHA\"" },
+];
+
+const receiptSteps = (site: string): YamlMap[] => [
+  {
+    name: "Record the test deployment",
+    id: "receipt",
+    if: "always() && steps.source.outcome == 'success'",
+    env: { UPLOAD_RESULT: "${{ steps.upload.outcome }}", NOT_CONFIGURED: "${{ steps.upload.outputs.not_configured }}" },
+    run: 'bash .github/workflows/test-deploy-evidence.sh record ' + site + ' > "$RUNNER_TEMP/receipt.json"',
+  },
+  {
+    uses: uses("actions/upload-artifact"),
+    name: "Keep the test deployment receipt",
+    if: "always() && steps.receipt.outcome == 'success'",
+    with: { name: deployArtifact("receipt-" + site), path: "${{ runner.temp }}/receipt.json", "if-no-files-found": "error" },
+  },
+  { name: "Require an upload receipt", id: "version", run: "jq -er 'select(.upload == \"uploaded\" and .version_id != null) | \"id=\" + .version_id' \"$RUNNER_TEMP/receipt.json\" >> \"$GITHUB_OUTPUT\"" },
+];
+
+/** The deploy workflow's jobs, exactly. */
+export const DEPLOY_JOBS: YamlMap = {
+  build: {
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "45",
+    steps: [
+      ...deployCheckout,
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      { run: "pnpm install --frozen-lockfile" },
+      { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
+      { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+      { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$DEPLOY_SHA\" && docker save \"iamreal-proof-verifier:$DEPLOY_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+      { name: "Pack the rebuilt web proving keys", run: 'gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"' },
+      { uses: uses("actions/upload-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
+      { uses: uses("actions/upload-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
+      step("actions/upload-artifact"),
+      { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
+    ],
+  },
+  deploy: {
+    needs: "build",
+    if: deployGate,
+    outputs: { version: "${{ steps.version.outputs.id }}" },
+    environment: "test",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "15",
+    steps: [
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      ...deployCheckout,
+      {
+        name: "Install wrangler",
+        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker",
+      },
+      step("actions/download-artifact"),
+      { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
+      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}" } },
+      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar" && docker image inspect "iamreal-proof-verifier:$DEPLOY_SHA" > /dev/null' },
+      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys" } },
+      {
+        name: "Publish the web proving keys",
+        env: {
+          CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+          R2_PROVING_KEYS_ACCESS_KEY_ID: "${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}",
+          R2_PROVING_KEYS_SECRET_ACCESS_KEY: "${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
+        },
+        run: 'node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"',
+      },
+      { name: "Check the public web proving keys before deploying", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
+      {
+        name: "Upload to iamreal-test",
+        id: "upload",
+        "working-directory": "worker",
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}", WRANGLER_OUTPUT_FILE_PATH: "${{ runner.temp }}/deploy.jsonl" },
+        run: UPLOAD,
+      },
+      { name: "Check the published web proving keys", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
+      ...receiptSteps("iamreal-test"),
+    ],
+  },
+};
+
+const PRODUCTION_HEADERS = { name: deployArtifact("production-headers"), path: "worker/site" };
+/** The production deploy workflow's jobs, exactly: the test deploy's build and upload for the production environment, after `tested`. */
+const PRODUCTION_DEPLOY_JOBS: YamlMap = {
+  tested: {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "5",
     permissions: { actions: "read", contents: "read" },
     steps: [
-      step("actions/checkout"),
-      {
-        name: "Require a successful test deployment",
-        env: { GH_TOKEN: "${{ github.token }}" },
-        run: `bash .github/workflows/${TEST_DEPLOY_SUCCEEDED_SCRIPT}`,
-      },
+      ...deployCheckout,
+      { name: "Require both test sites to have run the tagged commit", env: { GH_TOKEN: "${{ github.token }}" }, run: `bash .github/workflows/${TEST_DEPLOY_SUCCEEDED_SCRIPT}` },
     ],
-  };
-  return {
-    ...(production ? { tested } : {}),
-    build: {
-      ...(production ? { needs: "tested" } : {}),
-      "runs-on": "ubuntu-24.04",
-      "timeout-minutes": "45",
-      steps: [
-        step("actions/checkout"),
-        step("actions/setup-node"),
-        { name: "Install pnpm", run: INSTALL_PNPM },
-        { run: "pnpm install --frozen-lockfile" },
-        { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: `node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"${production ? " production" : ""}` },
-        { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
-        { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
-        { name: "Pack the rebuilt web proving keys", run: 'gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"' },
-        { uses: uses("actions/upload-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
-        { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
-        step("actions/upload-artifact"),
-        { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
-        ...(production ? [{ uses: uses("actions/upload-artifact"), with: { ...headers, path: "worker/site/_headers", "if-no-files-found": "error" } }] : []),
-      ],
-    },
-    deploy: {
-      needs: "build",
-      environment: kind,
-      "runs-on": "ubuntu-24.04",
-      "timeout-minutes": "15",
-      steps: [
-        step("actions/setup-node"),
-        { name: "Install pnpm", run: INSTALL_PNPM },
-        step("actions/checkout"),
-        {
-          name: "Install wrangler",
-          run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker",
+  },
+  build: {
+    needs: "tested",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "45",
+    steps: [
+      ...deployCheckout,
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      { run: "pnpm install --frozen-lockfile" },
+      { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production' },
+      ...(((DEPLOY_JOBS.build as YamlMap).steps as YamlMap[]).slice(deployCheckout.length + 4)),
+      { uses: uses("actions/upload-artifact"), with: { ...PRODUCTION_HEADERS, path: "worker/site/_headers", "if-no-files-found": "error" } },
+    ],
+  },
+  deploy: {
+    needs: "build",
+    environment: "production",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "15",
+    steps: [
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      ...deployCheckout,
+      {
+        name: "Install wrangler",
+        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker",
+      },
+      step("actions/download-artifact"),
+      { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
+      { uses: uses("actions/download-artifact"), with: PRODUCTION_HEADERS },
+      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}" } },
+      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar" && docker image inspect "iamreal-proof-verifier:$DEPLOY_SHA" > /dev/null' },
+      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys" } },
+      {
+        name: "Publish the web proving keys",
+        env: {
+          CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+          R2_PROVING_KEYS_ACCESS_KEY_ID: "${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID }}",
+          R2_PROVING_KEYS_SECRET_ACCESS_KEY: "${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY }}",
         },
-        step("actions/download-artifact"),
-        { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
-        ...(production ? [{ uses: uses("actions/download-artifact"), with: headers }] : []),
-        { uses: uses("actions/download-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}" } },
-        { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar"' },
-        { uses: uses("actions/download-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys" } },
-        {
-          name: "Publish the web proving keys",
-          env: {
-            CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
-            R2_PROVING_KEYS_ACCESS_KEY_ID: `\${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID${production ? "" : "_TEST"} }}`,
-            R2_PROVING_KEYS_SECRET_ACCESS_KEY: `\${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY${production ? "" : "_TEST"} }}`,
-          },
-          run: `node --experimental-strip-types worker/scripts/proving-keys.ts upload ${kind} "$RUNNER_TEMP/proving-keys"`,
-        },
-        { name: "Check the public web proving keys before deploying", run: `node --experimental-strip-types worker/scripts/proving-keys.ts check ${kind} "$RUNNER_TEMP/proving-keys"` },
-        {
-          name: production ? "Upload to iamreal" : "Upload to iamreal-test",
-          "working-directory": "worker",
-          env: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CLOUDFLARE_API_TOKEN${production ? "" : "_TEST"} }}`, CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
-          run: deployUpload(kind),
-        },
-        { name: "Check the published web proving keys", run: `node --experimental-strip-types worker/scripts/proving-keys.ts check ${kind} "$RUNNER_TEMP/proving-keys"` },
-      ],
-    },
-  };
-}
-
-export const DEPLOY_JOBS = deployJobs("test");
-const PRODUCTION_DEPLOY_JOBS = deployJobs("production");
+        run: 'node --experimental-strip-types worker/scripts/proving-keys.ts upload production "$RUNNER_TEMP/proving-keys"',
+      },
+      { name: "Check the public web proving keys before deploying", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check production "$RUNNER_TEMP/proving-keys"' },
+      {
+        name: "Upload to iamreal",
+        "working-directory": "worker",
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
+        run: deployUpload("production"),
+      },
+      { name: "Check the published web proving keys", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check production "$RUNNER_TEMP/proving-keys"' },
+    ],
+  },
+};
 
 /**
  * The studio's deploy workflow (studio/README.md, "部署"; #767): the designers'
  * studio is a Worker of its own (studio/), deployed by a workflow of its
  * own, with a token of its own (ADR-0029: a token to a Worker), so that
- * neither Worker's deploy holds the other's token or waits on the other's
- * build. The same two jobs as DEPLOY_JOBS, with no page to build: "build"
+ * neither Worker's deploy holds the other's token. The parent waits for the
+ * back end before publishing the studio. The same two jobs as DEPLOY_JOBS, with no page to build: "build"
  * has no token and runs the repository's code (studio/scripts/build-deploy.ts),
- * "deploy" runs none before its last step, which alone has the token.
+ * "deploy" runs none until after the upload, which alone has the token.
  */
 export const STUDIO_DEPLOY_WORKFLOW = "deploy-studio-test.yml";
 export const STUDIO_DEPLOY_GROUP = "deploy-studio-test";
-const STUDIO_BUILD_ARTIFACT: YamlMap = { name: "studio-build", path: "${{ runner.temp }}/studio-build" };
+const STUDIO_BUILD_ARTIFACT: YamlMap = { name: deployArtifact("studio-build"), path: "${{ runner.temp }}/studio-build" };
 
 /** What the studio's upload step says when the repository has no token for it yet: one notice on the run's page. */
 export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed (studio/README.md)";
@@ -760,7 +726,7 @@ export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TES
  * and a failed upload fails the run as before. An empty token is the only
  * thing it looks at: a token that is set and wrong is wrangler's to refuse.
  */
-export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "${STUDIO_NOT_DEPLOYED}"; else ${hidingRemoteValues(
+export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "not_configured=true" >> "$GITHUB_OUTPUT"; echo "${STUDIO_NOT_DEPLOYED}"; else ${hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
     .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}`,
@@ -772,7 +738,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
-      step("actions/checkout"),
+      ...deployCheckout,
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
@@ -782,12 +748,14 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
   },
   deploy: {
     needs: "build",
+    if: deployGate,
+    outputs: { version: "${{ steps.version.outputs.id }}" },
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
-      step("actions/checkout"),
+      ...deployCheckout,
       {
         name: "Install wrangler",
         run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
@@ -795,11 +763,78 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
       { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
       {
         name: "Upload to iamreal-studio-test",
+        id: "upload",
         "working-directory": "studio",
-        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}", WRANGLER_OUTPUT_FILE_PATH: "${{ runner.temp }}/deploy.jsonl" },
         run: STUDIO_UPLOAD,
       },
+      ...receiptSteps("iamreal-studio-test"),
     ],
+  },
+};
+
+const siteSecrets = {
+  web: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN_TEST", "R2_PROVING_KEYS_ACCESS_KEY_ID_TEST", "R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST"],
+  studio: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN_STUDIO_TEST"],
+};
+type TestSite = keyof typeof siteSecrets;
+const deployOn = (site: TestSite) => ({
+  workflow_call: {
+    inputs: { verified_sha: { required: "true", type: "string" } },
+    secrets: Object.fromEntries(siteSecrets[site].map(name => [name, { required: "true" }])),
+    outputs: { version: { description: "Worker version from the upload receipt", value: "${{ jobs.deploy.outputs.version }}" } },
+  },
+});
+function deployCall(site: TestSite): YamlMap {
+  return {
+    needs: site === "web" ? "plan" : ["plan", "web"],
+    uses: "./.github/workflows/" + (site === "web" ? "deploy-test.yml" : STUDIO_DEPLOY_WORKFLOW),
+    with: { verified_sha: "${{ needs.plan.outputs.sha }}" },
+    secrets: Object.fromEntries(siteSecrets[site].map(name => [name, "${{ secrets." + name + " }}"])),
+  };
+}
+
+function observe(site: TestSite, needs: string[]): YamlMap {
+  const worker = site === "web" ? "iamreal-test" : "iamreal-studio-test";
+  return {
+    needs,
+    ...(site === "web" ? { environment: "test", outputs: { deployment: "${{ steps.traffic.outputs.deployment }}" } } : {}),
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "3",
+    steps: [{
+      name: "Verify effective " + worker + " version", id: "traffic",
+      env: {
+        SITE: worker, EXPECTED: "${{ needs." + site + ".outputs.version }}",
+        CLOUDFLARE_API_TOKEN: site === "web" ? "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}" : "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+        CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+      },
+      run: "set -euo pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ && -n \"$CLOUDFLARE_API_TOKEN\" && \"$EXPECTED\" =~ ^[0-9a-f-]{36}$ ]]; id=$(printf 'Authorization:%s%s\\n' ' Bearer ' \"$CLOUDFLARE_API_TOKEN\" | curl -qfsS --max-time 60 --header @- \"https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments\" | jq -esr --arg expected \"$EXPECTED\" 'select(length == 1) | .[0] | select(.success == true) | .result.deployments[0] | select(.versions | type == \"array\" and length == 1 and .[0].percentage == 100 and .[0].version_id == $expected) | .id' 2>/dev/null); [[ \"$id\" =~ ^[a-f0-9-]{36}$ ]]; echo \"deployment=$id\" >> \"$GITHUB_OUTPUT\"; echo \"$SITE $EXPECTED deployment $id $(date -u +%FT%TZ)\" >> \"$GITHUB_STEP_SUMMARY\"",
+    }],
+  };
+}
+
+const deployEligible = "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt == 1))";
+const deployGroup = "${{ " + deployEligible + " && 'deploy-verified-test' || format('skip-deploy-{0}', github.run_id) }}";
+const pairedJobs: YamlMap = {
+  plan: {
+    if: deployEligible,
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
+    outputs: { sha: "${{ steps.plan.outputs.sha }}" },
+    steps: [
+      { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0", ref: "refs/heads/main" } },
+      { name: "Select the latest verified commit", id: "plan", env: { GH_TOKEN: "${{ github.token }}" },
+        run: "python3 -I -B .github/workflows/test_deployment.py" },
+    ],
+  },
+  web: deployCall("web"), studio: deployCall("studio"),
+  "after-web": observe("web", ["web", "studio"]),
+  "after-studio": observe("studio", ["studio", "after-web"]),
+  "recheck-web": observe("web", ["web", "after-studio"]),
+  pair: {
+    name: "Pair ${{ needs.plan.outputs.sha }} ${{ needs.web.outputs.version }} ${{ needs.studio.outputs.version }}",
+    if: "always() && needs.plan.outputs.sha != ''",
+    needs: ["plan", "web", "studio", "after-web", "after-studio", "recheck-web"],
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "3",
+    steps: [{ name: "Confirm both sites", env: { RESULTS: "${{ toJSON(needs) }}" }, run: "jq -e 'all(.[]; .result == \"success\") and (.\"after-web\".outputs.deployment | length > 0) and .\"after-web\".outputs.deployment == .\"recheck-web\".outputs.deployment' <<< \"$RESULTS\"" }],
   },
 };
 
@@ -1264,13 +1299,29 @@ export const SECRET_LINES: readonly string[] = [
   "deploy-production.yml:          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY }}",
   "deploy-production.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}",
   "deploy-production.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-studio-test.yml:    secrets:",
   "deploy-studio-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
   "deploy-studio-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-test.yml:    secrets:",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-test.yml:          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}",
   "deploy-test.yml:          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:    secrets:",
+  "deploy-verified-test.yml:      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:      CLOUDFLARE_API_TOKEN_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
+  "deploy-verified-test.yml:      R2_PROVING_KEYS_ACCESS_KEY_ID_TEST: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}",
+  "deploy-verified-test.yml:      R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
+  "deploy-verified-test.yml:    secrets:",
+  "deploy-verified-test.yml:      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:      CLOUDFLARE_API_TOKEN_STUDIO_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}",
   "upload-android-test.yml:          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}",
@@ -1337,10 +1388,9 @@ export const GATED_JOBS: Readonly<Record<string, string>> = {
 const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
 
 /**
- * Skipping by path (#206, #1379). On a pull request or a merge group, each
- * check runs when a changed file matches its list. All checks run when
- * changes fails or a merge group contains an unclassified path. When "A
- * job is skipped by a conditional", "The job reports "Success""
+ * PRs select checks by path (#206, #1379). Merge groups skip all four
+ * (#1652). Full verification and a failed changes job run all checks.
+ * When "A job is skipped by a conditional", "The job reports "Success""
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks).
  *
  * The lists accept a literal path, `<directory>/**`, a basename anywhere
@@ -1351,18 +1401,26 @@ const gatedIf = (output: string): string => `always() && (needs.changes.result !
  * check uses, as far as reading the sources finds it (.github/docs/README.md
  * says what that does not find).
  */
-/** In every list: the workflow and the script that decides, these rules and their tests, what is installed and how, the Go module, and ROOT_FILES_PATHS. */
-export const EVERY_CHECK_PATHS: readonly string[] = [
+/** Every check runs these workflows and scripts. */
+const CHECK_SCRIPTS = [
   ".github/workflows/checks.yml",
   ".github/workflows/changed-paths.sh",
-  "worker/test/workflows.ts",
-  "worker/test/workflows.test.ts",
+  ".github/workflows/cache-summary.py",
+];
+const INSTALL_PATHS = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "go.mod",
   "go.sum",
   "**/.gitattributes",
   ...ROOT_FILES_PATHS,
+];
+const GO_SHARED_PATHS = [...CHECK_SCRIPTS, ...INSTALL_PATHS];
+const TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS = [
+  ...CHECK_SCRIPTS,
+  "worker/test/workflows.ts",
+  "worker/test/workflows.test.ts",
+  ...INSTALL_PATHS,
 ];
 /**
  * The go job: all Go files, every directory with a Go package, what their tests read
@@ -1372,7 +1430,7 @@ export const EVERY_CHECK_PATHS: readonly string[] = [
  * publication and redaction through the shared protocol code.
  */
 export const GO_PATHS: readonly string[] = [
-  ...EVERY_CHECK_PATHS,
+  ...GO_SHARED_PATHS,
   "**/*.go",
   "**/go.mod",
   ".pnpmfile.js",
@@ -1425,6 +1483,7 @@ export const GO_PATHS: readonly string[] = [
   "worker/src/views.ts",
   "worker/scripts/deploy.ts",
   "worker/scripts/deploy-build-checks.ts",
+  "worker/scripts/deploy-environment.ts",
   "worker/scripts/face-css.ts",
   "worker/scripts/issuers-in-spec.ts",
   "worker/scripts/proof-page.ts",
@@ -1433,6 +1492,7 @@ export const GO_PATHS: readonly string[] = [
   "worker/test/access.ts",
   "worker/test/build.ts",
   "worker/test/harness.ts",
+  "worker/test/native-container.ts",
   "worker/test/records-real.test.ts",
   "worker/test/records.ts",
   "worker/test/proofs.ts",
@@ -1453,9 +1513,11 @@ export const GO_PATHS: readonly string[] = [
   "studio/package.json",
   "web/package.json",
   "worker/package.json",
+  // The Container tests bundle the Worker, whose pages import the shared components.
+  "design/ui/**",
 ];
 /**
- * The typescript job: the four packages, what their tests read, the Go
+ * The typescript job: the five packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
  * circuits/ and .github/, which the workflow and documentation tests read.
  * The tests also forbid package configuration files across the repository.
@@ -1464,7 +1526,7 @@ export const GO_PATHS: readonly string[] = [
  * and the example in docs/developers.md (test/display-stops.test.ts).
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
-  ...EVERY_CHECK_PATHS,
+  ...TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS,
   "**/*.go",
   "**/.npmrc",
   "**/.pnpmfile.cjs",
@@ -1495,14 +1557,78 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
  * The device-core job: the Rust, circom witness build inputs, and files
  * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "android/install-ci-host-deps.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
-const ANDROID_UNIT_TEST_PATHS: readonly string[] = ["design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png"];
-/** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, ...ANDROID_UNIT_TEST_PATHS, "web/scripts/build-wasm.sh"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "android/install-ci-host-deps.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
+export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
+/** Inputs shared by the app build and the emulator flow. */
+const ANDROID_SOURCES = [
+  "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh",
+  "spec/proof-verification.md", "spec/vectors/**",
+];
+const ANDROID_BUILD_SCRIPTS = [
+  ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, "web/scripts/build-wasm.sh",
+];
+export const ANDROID_PATHS: readonly string[] = [
+  ...CHECK_SCRIPTS, "**/.gitattributes", ".cargo/config.toml", ...ANDROID_SOURCES,
+  "design/fonts/GenRyuMin2TW-B.otf", ...ANDROID_FLOW_COPY, "design/motion/hang.json", "design/motion/sense.json",
+  "design/screens/proof-og-image.png", ...ANDROID_BUILD_SCRIPTS,
+  // Additional files read by the JVM tests.
+  "design/copy/app.md", "design/copy/card-proof/1-before.md", "docs/api/card-proof/face-preview.md",
+  "design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png",
+];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
 export const CHECK_PATHS: CheckLists = { go: GO_PATHS, typescript: TYPESCRIPT_PATHS, "device-core": DEVICE_CORE_PATHS, android: ANDROID_PATHS };
+
+// Exact, reviewed files only (#1611). A file on both lists needs both suites.
+// The review pages use the admin frame, style and clock, and report counts to the Worker.
+export const STUDIO_FILES = [
+  "design/copy/studio-contrast.md", "design/copy/studio-hold.md", "design/copy/studio-publish.md",
+  "design/copy/studio-topics.md", "design/copy/studio-trial.md", "design/copy/studio.md", "design/screens/studio.md", "studio/README.md",
+  "studio/docs/README.md", "studio/docs/accounts-and-workers.md", "studio/docs/guidelines.md",
+  "studio/docs/listing.md", "studio/docs/review-counts.md", "studio/src/account-pages.ts", "studio/src/account.ts",
+  "studio/src/accounts.ts", "studio/src/batch-upload-copy.ts", "studio/src/batch-upload-script.ts",
+  "studio/src/card-css.ts", "studio/src/editor-script.ts", "studio/src/forms.ts", "studio/src/guidelines-assets.ts",
+  "studio/src/guidelines-picture.ts", "studio/src/guidelines.ts", "studio/src/headers.ts",
+  "studio/src/hold-notice.ts", "studio/src/index.ts", "studio/src/limits.ts", "studio/src/listed-work-page.ts",
+  "studio/src/listing.ts", "studio/src/mail.ts", "studio/src/mails.ts", "studio/src/notice.ts",
+  "studio/src/pages.ts", "studio/src/picture.ts", "studio/src/review-counts.ts", "studio/src/review/access.ts",
+  "studio/src/review/decisions.ts", "studio/src/review/index.ts", "studio/src/review/pages.ts",
+  "studio/src/review/routes.ts", "studio/src/review/work-pages.ts", "studio/src/routes.ts",
+  "studio/src/setting.ts", "studio/src/source-image-script.ts", "studio/src/style.ts",
+  "studio/src/subject-boxes.ts", "studio/src/target.ts", "studio/src/terms.ts", "studio/src/threads.ts",
+  "studio/src/trial-script.ts", "studio/src/trial-style.ts", "studio/src/trial.ts", "studio/src/uploads.ts",
+  "studio/src/work-pages.ts", "studio/src/work.ts", "studio/test-build/index.ts",
+  "studio/test-build/publication-text.ts", "studio/test-build/target.ts", "studio/test-build/topics.ts",
+  "studio/test/apart.test.ts", "studio/test/build.ts", "studio/test/config.test.ts",
+  "studio/test/contact-notice.test.ts", "studio/test/contrast.test.ts", "studio/test/copy.test.ts",
+  "studio/test/face-contract.test.ts", "studio/test/first-appearance.test.ts", "studio/test/harness.ts",
+  "studio/test/imports.test.ts", "studio/test/legacy.test.ts", "studio/test/limits.test.ts",
+  "studio/test/listed-work-page.test.ts", "studio/test/listing.test.ts", "studio/test/publish-deploy.test.ts",
+  "studio/test/publish.test.ts", "studio/test/registration.ts", "studio/test/review.test.ts",
+  "studio/test/studio-hold.test.ts", "studio/test/studio.test.ts", "studio/test/style.test.ts",
+  "studio/test/topics.test.ts", "studio/test/trial.test.ts", "studio/test/work-forms.ts",
+  "studio/test/work-wall.test.ts", "studio/test/works.test.ts", "web/test/studio-widths.ts", "web/test/worker-studio-account.ts",
+  "web/test/worker-studio-browser.ts", "web/test/worker-studio-contrast.ts", "web/test/worker-studio-decisions.ts",
+  "web/test/worker-studio-preview.ts", "web/test/worker-studio-publish.ts", "web/test/worker-studio-replace.ts",
+  "web/test/worker-studio-signup.ts", "web/test/worker-studio-trial.ts",
+  "web/test/worker-studio-upload.ts", "web/test/worker-studio.ts",
+  "worker/src/admin/frame.tsx", "worker/src/admin/review-counts.ts", "worker/src/admin/style.ts",
+  "worker/src/admin/time.ts",
+];
+export const ADMIN_FILES = [
+  "design/copy/admin.md", "design/copy/studio-hold.md", "web/test/worker-admin.ts", "worker/admin-ui/README.md",
+  "worker/admin-ui/accounts.css", "worker/admin-ui/accounts.tsx", "worker/admin-ui/faces.css",
+  "worker/admin-ui/faces.tsx", "worker/admin-ui/owner-request.tsx", "worker/docs/admin.md",
+  "worker/src/admin/access.ts", "worker/src/admin/account-assets.ts", "worker/src/admin/account-lookup.ts",
+  "worker/src/admin/arrange-page.ts", "worker/src/admin/display-stops.ts", "worker/src/admin/face-assets.ts",
+  "worker/src/admin/face-patrol.ts", "worker/src/admin/faces-page.ts", "worker/src/admin/frame.tsx",
+  "worker/src/admin/index.ts", "worker/src/admin/owner-settings.ts", "worker/src/admin/pages.ts",
+  "worker/src/admin/patrol-page.ts", "worker/src/admin/patrol-service.ts", "worker/src/admin/redactions.ts",
+  "worker/src/admin/review-counts.ts", "worker/src/admin/routes.ts", "worker/src/admin/style.ts",
+  "worker/src/admin/time.ts", "worker/src/admin/views.ts", "worker/test/admin.test.ts",
+  "worker/test/face-patrol-admin.test.ts",
+];
 
 /** Whether repository-relative `path` is included by the ordered path filter. */
 export function matchesPaths(patterns: readonly string[], path: string): boolean {
@@ -1538,23 +1664,67 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
       if (!valid || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: invalid path pattern: ${p}`);
     }
     for (const p of list) if (!p.endsWith("/**") && isDirectory(p)) problems.push(`${check}: a directory without /**: ${p}`);
-    for (const p of EVERY_CHECK_PATHS) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
+    const required = check === "android" ? CHECK_SCRIPTS : check === "go" ? GO_SHARED_PATHS : TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS;
+    for (const p of required) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
   }
   return problems;
 }
 
+// Level one: verify the complete evidence before a future deployment (#1599).
+export const VERIFIED_COMMIT_SCRIPTS = ["verified-commit.sh", "verified_commit.py"] as const;
 /** The script the changes job (CHANGES_JOB) runs. */
 export const CHANGED_PATHS_SCRIPT = ".github/workflows/changed-paths.sh";
 /** The name of the env variable that hands a check's list to the script: GO_PATHS, DEVICE_CORE_PATHS. */
 export const pathsEnvName = (check: string): string => `${check.toUpperCase().replaceAll("-", "_")}_PATHS`;
 const isMap = (v: Yaml | undefined): v is YamlMap => typeof v === "object" && v !== null && !Array.isArray(v);
+const verifiedCheckout = {
+  uses: uses("actions/checkout"),
+  with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ github.sha }}" },
+};
+const verifiedScript = "python3 -I -B .github/workflows/verified_round.py";
+const verifiedRead = { GH_TOKEN: "${{ github.token }}" };
+const verifiedChecks = ["checks", "checks-browser", "checks-ios", "checks-circuits", "android-flow"];
+const verifiedCalls = Object.fromEntries(verifiedChecks.map(id => [id, {
+  name: id + ".yml", needs: "verified-plan",
+  ...(id === "checks-circuits" ? { "cache-mode": "none" } : {}),
+  uses: `./.github/workflows/${id}.yml`, with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
+}]));
+const verifiedJobs = {
+  "verified-plan": {
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
+    outputs: { sha: "${{ steps.plan.outputs.sha }}" },
+    steps: [verifiedCheckout, { name: "Plan full verification", id: "plan", env: verifiedRead, run: verifiedScript + " plan" }],
+  },
+  ...verifiedCalls,
+  verified: {
+    if: "always()", needs: ["verified-plan", ...verifiedChecks],
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "10",
+    steps: [
+      verifiedCheckout,
+      { uses: uses("actions/download-artifact"), if: "needs.checks-browser.result == 'success'",
+        with: { name: "screens-web", path: "${{ runner.temp }}/screens" } },
+      { name: "Check full verification", id: "evidence",
+        env: { ...verifiedRead, NEEDS_JSON: "${{ toJSON(needs) }}" }, run: verifiedScript + " finish" },
+      { name: "Complete verified round", if: "success() && steps.evidence.outcome == 'success'", run: 'echo "Verified $GITHUB_SHA"' },
+    ],
+  },
+};
+const verifiedTriggers = {
+  push: { branches: ["main"] },
+  workflow_dispatch: { inputs: {
+    failed_run: { description: "Failed main push run ID", required: "true", type: "string" },
+    reason: { description: "Reason for a full retry", required: "true", type: "choice", options: ["infrastructure", "flaky-test"] },
+  } },
+};
+const verifiedTitle = "${{ github.event_name == 'push' && 'Verify main' || format('Retry {0} {1}', inputs.failed_run, inputs.reason) }}";
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const extra = (v: YamlMap, allowed: readonly string[]): string[] => Object.keys(v).filter((k) => !allowed.includes(k));
 
 /**
  * The problems with caches (CACHE_MODE) that are read line by line as
  * written, so that they hold whatever job or step the line is in: a
- * `cache-mode` below the top level, which would override the workflow's, and
+ * `cache-mode` below the top level (except the exact cold circuit call), and
  * a cache action the workflow's mode does not go with. Cache keys must
  * match exactly, so no workflow may set `restore-keys`. A line with
  * `actions/cache` in it that is not a comment is a use of a cache action. The
@@ -1568,6 +1738,8 @@ function cacheProblems(file: string, text: string): string[] {
   const mode = cacheMode(file);
   for (const [i, l] of text.split("\n").entries()) {
     if (/^ *#/.test(l)) continue;
+    // Only the exact circuit call in verifiedJobs can opt out of all caches.
+    if (file === VERIFIED_MAIN && l === "    cache-mode: none") continue;
     if (/cache-mode/.test(l) && !/^cache-mode: /.test(l)) problems.push(`${file}: line ${i + 1}: cache-mode below the top level, or not written as the key of a line`);
     if (/^ *["']?restore-keys["']? *:/.test(l)) problems.push(`${file}: line ${i + 1}: restore-keys allows a partial cache match`);
     if (!/actions\/cache/.test(l)) continue;
@@ -1581,10 +1753,9 @@ function cacheProblems(file: string, text: string): string[] {
 
 /**
  * The workflow that runs the iOS check again, once, when GitHub gave its job
- * no machine (rerun-ios.yml, #869). The one workflow started by workflow_run
+ * no machine (rerun-ios.yml, #869). This workflow started by workflow_run
  * and the one job whose GITHUB_TOKEN can write to Actions (`actions: write`,
- * which the API of a re-run needs; the two others that can write are
- * `screensComment`'s, to pull requests). That token can also approve, cancel and delete
+ * which the API of a re-run needs). That token can also approve, cancel and delete
  * runs, delete caches and artifacts, and start the workflows started by
  * hand, so what runs with it is written here:
  * two steps, GitHub's checkout at its commit and the script, of main (with
@@ -1636,21 +1807,16 @@ const OFFSITE_COPY_JOBS: YamlMap = {
 };
 
 /**
- * The Android app's whole card proof flow, in an emulator (android-flow.yml,
- * #911): on a pull request that changes one of these paths, and on every push
- * to main. The maintainer's computer takes the result of main's run for the
- * commit status full-flow (.github/full-flow/full-flow.ts, which looks for
- * exactly this file, a push and main). Its jobs are not written here (level
- * two): that main's run passes only when the whole flow did is for whoever
- * changes the file and whoever reviews the change to see.
+ * Android's whole card proof flow (#911) runs on matching PRs and on
+ * every formal verification of main, regardless of paths.
  *
  * The paths are the android job's own (what the app is built from), and what
  * starts the flow: the test backend and its native Container harness, and the
  * scripts of the workflow. Of design/copy/, the two files the app carries
  * and the flow reads, not the directory: the rest is the website's pages,
  * and what only the app's unit tests read (the android job's). Not the back end (worker/ and what it
- * imports): most of its changes are not the app's, and main's run, which has
- * no paths, has them all.
+ * imports): most of its changes are not the app's, and formal verification
+ * covers all paths.
  */
 export const ANDROID_FLOW_WORKFLOW = "android-flow.yml";
 export const ANDROID_FLOW_PARTS = PARTS.map((_, index) => String(index + 1));
@@ -1660,9 +1826,9 @@ export const ANDROID_FLOW_INPUTS = {
   "build-tools": "android-test-tools",
 } as const;
 export const ANDROID_FLOW_SCRIPTS: readonly string[] = [ANDROID_FLOW_INPUT_SCRIPT, "android-emulator.sh", "android-flow.sh"];
-export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
-  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p) && !ANDROID_UNIT_TEST_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
+  ...ANDROID_SOURCES, "design/fonts/**", ...ANDROID_FLOW_COPY, "design/motion/**",
+  "design/screens/proof-og-image.png", "docs/api/card-proof/**", ...ANDROID_BUILD_SCRIPTS,
   "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
   "worker/container-verify.py",
@@ -1671,6 +1837,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
   "worker/test/access.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",
+  ".github/workflows/cache-summary.py",
   ...[...ANDROID_FLOW_SCRIPTS, ANDROID_FLOW_WORKFLOW].map((f) => `.github/workflows/${f}`),
 ];
 /**
@@ -1682,34 +1849,19 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * iOS check. Their jobs are written out above and must be exactly those, and
  * the files hold printable ASCII only.
  *
- * Level two: what only runs checks on pull requests and on main. No job of
- * theirs is written here but the two that comment (COMMENT_JOBS); they are
- * held to what every workflow is held to (no line with "secrets", the actions
+ * Level two: workflows that only run checks. They are held to the common rules (no line with "secrets", the actions
  * of the list at their commits, `permissions` of the workflow exactly
  * `contents: read`, the `cache-mode` of CACHE_MODE) and to levelTwoProblems.
  * A file with a secret or a token that can write is turned away here, so it
  * can only be of level one.
  */
-export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", PRODUCTION_DEPLOY_WORKFLOW, OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
+export const LEVEL_ONE: readonly string[] = [pairedWorkflow, STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", PRODUCTION_DEPLOY_WORKFLOW, OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
-export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
+export const LEVEL_TWO: readonly string[] = [VERIFIED_MAIN, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
-
-/**
- * The one job of a workflow of level two whose token can write: it comments
- * on the pull request with the link to the screens (`screensComment`), and
- * runs none of the pull request's code. By file, which screens.
- */
-const COMMENT_JOBS: Readonly<Record<string, Screens>> = { "checks-browser.yml": "web", "checks-ios.yml": "ios" };
 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
 const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS };
-
-/** Push filters for the workflows that keep screenshots. Android flow runs on every push to main. */
-const PUSH_BY_PATHS: Readonly<Record<string, readonly string[]>> = {
-  "checks-browser.yml": BROWSER_PATHS,
-  "checks-ios.yml": IOS_PUSH_PATHS,
-};
 
 /** The lists a workflow's changes job hands to changed-paths.sh, other than checks.yml's (CHECK_PATHS), by file. */
 const CHANGES_LISTS: Readonly<Record<string, CheckLists>> = { "checks-ios.yml": { [IOS_REVERSE_TESTS]: IOS_REVERSE_TESTS_PATHS } };
@@ -1736,6 +1888,8 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
   for (const f of names) {
     for (const l of files[f]!.split("\n")) {
       if (!/\buses\b/.test(l) || /^ *#/.test(l)) continue;
+      if (f === VERIFIED_MAIN && verifiedChecks.some(id => l === `    uses: ./.github/workflows/${id}.yml`)) continue;
+      if (f === pairedWorkflow && (l === "    uses: ./.github/workflows/deploy-test.yml" || l === "    uses: ./.github/workflows/deploy-studio-test.yml")) continue;
       const m = /^ {6}- uses: ([\w.-]+\/[\w.-]+(?:\/[\w.-]+)?)@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/.exec(l);
       const known = m && ACTIONS[m[1]!];
       if (!m || !known || known.sha !== m[2] || known.version !== m[3]) problems.push(`${f}: not an action of the list at its commit: ${l.replace(/^ +| +$/g, "")}`);
@@ -1757,7 +1911,10 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       p("not a map");
       continue;
     }
-    const wrong = extra(doc, ["name", "on", "permissions", "cache-mode", "concurrency", "env", "jobs"]);
+    if (isMap(doc.jobs) && (f === VERIFIED_MAIN || Object.values(doc.jobs).some(job => isMap(job) && job.uses !== undefined))) {
+      for (const problem of candidateCallProblems(f, doc.jobs)) p(problem);
+    }
+    const wrong = extra(doc, ["name", ...(f === VERIFIED_MAIN ? ["run-name"] : []), "on", "permissions", "cache-mode", "concurrency", "env", "jobs"]);
     if (wrong.length) p(`keys not allowed at the top: ${wrong.join(", ")}`);
     if (!same(doc.permissions, { contents: "read" })) p("permissions is not exactly contents: read");
     // What the cache service lets the workflow's jobs do (CACHE_MODE): said in every file, never left to the trigger's default.
@@ -1766,23 +1923,30 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (c !== undefined && !(isMap(c) && extra(c, ["group", "cancel-in-progress"]).length === 0 && Object.values(c).every((v) => typeof v === "string"))) p("concurrency is not group and cancel-in-progress");
     if (doc.name !== undefined && typeof doc.name !== "string") p("name is not a string");
 
+    if (f === pairedWorkflow) {
+      if (!same(doc.on, { workflow_run: { workflows: ["Verify main"], branches: ["main"], types: ["completed"] },
+        workflow_dispatch: null })) p("unexpected paired deployment triggers");
+      if (!same(c, { group: deployGroup, "cancel-in-progress": "false" })) p("wrong deployment lock");
+      if (doc.env !== undefined || !same(doc.jobs, pairedJobs)) p("unexpected paired deployment jobs or environment");
+      continue;
+    }
     if (f === "deploy-test.yml") {
-      if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
-      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.on, deployOn("web")) || !same(c, { group: "deploy-test", "cancel-in-progress": "false" })) p("unexpected deployment interface");
+      if (!same(doc.env, deployEnv)) p("unexpected deployment commit source");
       if (!same(doc.jobs, DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === PRODUCTION_DEPLOY_WORKFLOW) {
       if (!same(doc.on, { push: { tags: ["v*"] } })) p("not triggered by a push of a version tag only");
-      if (!same(doc.concurrency, { group: "deploy-production", "cancel-in-progress": "false" })) p("concurrency is not group deploy-production, one run at a time and none cancelled");
-      if (doc.env !== undefined) p("an env at the top");
+      if (!same(c, { group: "deploy-production", "cancel-in-progress": "false" })) p("concurrency is not group deploy-production, one run at a time and none cancelled");
+      if (!same(doc.env, { DEPLOY_SHA: "${{ github.sha }}" })) p("unexpected deployment commit source");
       if (!same(doc.jobs, PRODUCTION_DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === STUDIO_DEPLOY_WORKFLOW) {
-      if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
+      if (!same(doc.on, deployOn("studio"))) p("unexpected studio deployment interface");
       if (!same(doc.concurrency, { group: STUDIO_DEPLOY_GROUP, "cancel-in-progress": "false" })) p(`concurrency is not group ${STUDIO_DEPLOY_GROUP}, one run at a time and none cancelled`);
-      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.env, deployEnv)) p("unexpected deployment commit source");
       if (!same(doc.jobs, STUDIO_DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
@@ -1856,6 +2020,73 @@ const events = (on: Yaml | undefined): string[] => (typeof on === "string" ? [on
 /** The files `hashFiles(...)` names anywhere in `value`: what the keys of the caches a job uses are made from. */
 const hashedIn = (value: Yaml | undefined): string[] => [...JSON.stringify(value ?? null).matchAll(/hashFiles\(([^)]*)\)/g)].flatMap((m) => [...m[1]!.matchAll(/'([^']*)'/g)].map((q) => q[1]!));
 
+const DRAFT_AWARE_PR_TYPES = ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"];
+
+/** The jobs that must all succeed for a candidate. PR comments are never evidence. */
+const candidateJobs: Record<string, string[]> = {
+  "checks.yml": ["changes", ...Object.keys(GATED_JOBS)],
+  "checks-browser.yml": ["changes", "browser-tests", "browser"],
+  "checks-ios.yml": ["changes", "ios-circuits", "ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof", "ios-card-proof-verify", "ios"],
+  "checks-circuits.yml": ["circuits"],
+};
+
+/** Check the call sites independently of admitting the parent workflow (#1602). */
+export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
+  if (file === pairedWorkflow) return same(jobs, pairedJobs) ? [] : ["unexpected deployment call"];
+  if (file !== VERIFIED_MAIN) return ["unexpected caller"];
+  const calls = Object.entries(jobs).filter(([, job]) => isMap(job) && job.uses !== undefined);
+  if (calls.length !== verifiedChecks.length) return ["unexpected number of candidate calls"];
+  return verifiedChecks.filter(id => !same(jobs[id], verifiedCalls[id])).map(id => "unexpected call to " + id);
+}
+
+function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] {
+  if (file === ANDROID_FLOW_WORKFLOW) {
+    const call = {
+      inputs: { candidate: { required: "true", type: "string" } },
+      outputs: { passed: { description: "All required jobs completed successfully",
+        value: "${{ jobs.build-app.result == 'success' && jobs.build-tools.result == 'success' && jobs.part.result == 'success' && jobs.android-flow.result == 'success' }}" } },
+    };
+    // levelTwoProblems checks the PR paths and event types.
+    return isMap(doc.on) && same(events(doc.on).sort(), ["pull_request", "workflow_call"]) &&
+      same(doc.on.workflow_call, call) ? [] : ["unexpected Android triggers or candidate interface"];
+  }
+  const required = candidateJobs[file];
+  if (!required) return events(doc.on).includes("workflow_call") ? ["unexpected workflow_call"] : [];
+  const problems: string[] = [];
+  const call = {
+    inputs: { candidate: { type: "string", required: "true" } },
+    outputs: { passed: {
+      description: "All required jobs completed successfully",
+      value: `\${{ ${required.map(id => `jobs.${id}.result == 'success'`).join(" && ")} }}`,
+    } },
+  };
+  const native = file === CHECKS_WORKFLOW
+    ? { pull_request: null, merge_group: { types: ["checks_requested"] } }
+    : file === "checks-circuits.yml"
+      ? { pull_request: { paths: CIRCUITS_PATHS } }
+      : {
+        pull_request: { types: DRAFT_AWARE_PR_TYPES, paths: ON_PATHS[file] },
+        workflow_dispatch: null,
+      };
+  if (!same(doc.on, { ...native, workflow_call: call })) problems.push("unexpected triggers or candidate interface");
+  if (!same(Object.keys(jobs).sort(), required.toSorted())) problems.push("unexpected candidate job set");
+  if (!isMap(doc.env) || doc.env.CANDIDATE !== "${{ inputs.candidate }}") problems.push("candidate input is not bound");
+  if (file === CHECKS_WORKFLOW && (!isMap(jobs["typescript-parts"]) || !isMap(jobs["typescript-parts"].strategy))) {
+    problems.push("missing TypeScript matrix");
+  }
+  for (const id of required) {
+    const job = jobs[id];
+    if (!isMap(job) || !Array.isArray(job.steps)) continue;
+    for (const step of job.steps) {
+      if (!isMap(step) || step.uses !== uses("actions/checkout")) continue;
+      if (!isMap(step.with) || step.with.ref !== "${{ inputs.candidate }}" || step.with["persist-credentials"] !== "false") {
+        problems.push(`job ${id}: checkout is not pinned to the candidate`);
+      }
+    }
+  }
+  return problems;
+}
+
 /**
  * The problems of a workflow of level two, beyond those every file is read
  * for (no line with "secrets", the actions, the caches, `permissions` and
@@ -1869,20 +2100,20 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   const on = events(doc.on);
   if (on.length === 0 || on.includes("")) p("on is not an event, a list of events or a map of them");
   if (on.includes("pull_request_target")) p("triggered by pull_request_target");
+  if (f === VERIFIED_MAIN) {
+    if (!same(doc.on, verifiedTriggers) || doc.env !== undefined || doc.name !== "Verify main" || doc["run-name"] !== verifiedTitle) p("unexpected verification trigger or title");
+    if (!same(doc.concurrency, { group: "verified-main", "cancel-in-progress": "false" })) p("wrong verification group");
+    if (!same(doc.jobs, verifiedJobs)) p("unexpected verification plan, child calls or aggregate");
+  }
   // Limit cache writers to pushes to main.
   if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache outside the allowed push triggers: ${JSON.stringify(doc.on)}`);
   if (!isMap(doc.jobs) || Object.keys(doc.jobs).length === 0) return [...problems, "no jobs"];
   const jobs = doc.jobs;
+  problems.push(...candidateProblems(f, doc, jobs));
 
-  // A job's token can only read. The one that can write: the job of COMMENT_JOBS, exactly as written above.
-  const screens = COMMENT_JOBS[f];
   for (const [name, job] of Object.entries(jobs)) {
     if (!isMap(job)) {
       p(`job ${name}: not a map`);
-      continue;
-    }
-    if (screens !== undefined && name === `comment-${screens}`) {
-      if (!same(job, screensComment(screens))) p(`job ${name}: not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
       continue;
     }
     const permissions = job.permissions;
@@ -1926,13 +2157,11 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   // The paths: the lists written above are the ones the workflow runs by.
   const paths = ON_PATHS[f];
   if (paths !== undefined) {
-    const { pull_request: pr, push } = isMap(doc.on) ? doc.on : ({} as YamlMap);
+    const pr = isMap(doc.on) ? doc.on.pull_request : undefined;
     if (!isMap(pr) || !same(pr.paths, paths)) p("the paths of pull_request are not the list in test/workflows.ts");
-    const pushPaths = PUSH_BY_PATHS[f];
-    if (pushPaths !== undefined && !same(push, { branches: ["main"], paths: pushPaths })) {
-      p("the push trigger is not main with the paths in test/workflows.ts");
+    if (f !== "checks-circuits.yml" && (!isMap(pr) || !same(pr.types, DRAFT_AWARE_PR_TYPES))) {
+      p("pull_request must include the draft transitions and the ordinary events");
     }
-    if (pushPaths === undefined && isMap(push) && push.paths !== undefined) p("paths on push, so that a commit of main has no run");
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];
   if (lists !== undefined) {
@@ -1940,6 +2169,11 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
     const env = isMap(changes) && isMap(changes.env) ? changes.env : {};
     if (env.CHECKS !== Object.keys(lists).join(" ")) p(`job ${CHANGES_JOB}: CHECKS is not ${Object.keys(lists).join(" ")}`);
     for (const [check, list] of Object.entries(lists)) if (env[pathsEnvName(check)] !== list.join(" ")) p(`job ${CHANGES_JOB}: ${pathsEnvName(check)} is not the list in test/workflows.ts`);
+    if (f === CHECKS_WORKFLOW) {
+      for (const [name, files] of Object.entries({ STUDIO_FILES, ADMIN_FILES })) {
+        if (env[name] !== files.join(" ")) p(`job ${CHANGES_JOB}: ${name} is not the list in test/workflows.ts`);
+      }
+    }
   }
   if (f === CHECKS_WORKFLOW) {
     for (const x of pathsProblems(checkPaths)) p(x);

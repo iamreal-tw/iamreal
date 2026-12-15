@@ -30,29 +30,35 @@ async function bodyUpTo(request: Request, most: number): Promise<Uint8Array<Arra
 const isOf = (request: Request, type: string): boolean => (request.headers.get("Content-Type") ?? "").toLowerCase().startsWith(type);
 
 /** The form a page sent, or null if it is larger than `most` bytes or not a form. */
+/** Works have no series (#1697): a form of an earlier studio that still carries one is malformed. */
+export const hasSeriesField = (form: FormData | URLSearchParams): boolean => form.has("series") || form.has("series_name");
+
 export async function formOf(request: Request, most = MAX_FORM_BYTES): Promise<URLSearchParams | null> {
   if (!isOf(request, "application/x-www-form-urlencoded")) return null;
   const body = await bodyUpTo(request, most);
   return body === null ? null : new URLSearchParams(new TextDecoder().decode(body));
 }
 
-/**
- * The file `name` of the form a page sent, `most` bytes at the most;
- * `no_file` when none was chosen, `too_large` for a larger one, and null for
- * what is not such a form.
- */
-export async function fileOf(request: Request, name: string, most: number): Promise<Uint8Array | "no_file" | "too_large" | null> {
+export interface PictureUpload {
+  readonly picture: Uint8Array;
+}
+
+/** A bounded multipart upload. A form with the series fields of an earlier studio is malformed (#1697). */
+export async function pictureUploadOf(request: Request, most: number): Promise<PictureUpload | "no_file" | "too_large" | null> {
   if (!isOf(request, "multipart/form-data")) return null;
   const body = await bodyUpTo(request, most + FILE_FORM_BYTES);
   if (body === null) return "too_large";
-  let file: unknown;
+  let form: FormData;
   try {
-    file = (await new Response(body, { headers: { "Content-Type": request.headers.get("Content-Type")! } }).formData()).get(name);
+    form = await new Response(body, { headers: { "Content-Type": request.headers.get("Content-Type")! } }).formData();
   } catch {
     return null;
   }
-  if (file === null || typeof file === "string" || (file as Blob).size === 0) return "no_file";
-  return (file as Blob).size > most ? "too_large" : new Uint8Array(await (file as Blob).arrayBuffer());
+  if (hasSeriesField(form)) return null;
+  const file = form.get("picture");
+  if (file === null || typeof file === "string" || file.size === 0) return "no_file";
+  if (file.size > most) return "too_large";
+  return { picture: new Uint8Array(await file.arrayBuffer()) };
 }
 
 /** An email as the studio takes one: a name, an @ and a domain of two labels or more, 254 characters at most, nothing a header or a line of a mail could be broken with. */

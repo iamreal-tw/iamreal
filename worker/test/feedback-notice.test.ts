@@ -127,14 +127,14 @@ describe("the mail of new feedback", () => {
 });
 
 describe("the setting of a deploy", () => {
-  test("wrangler.jsonc's test environment sends the mail through a binding that holds the setting's two addresses alone, from a subdomain", () => {
+  test("wrangler.jsonc's environments send the mail through a binding that holds the setting's two addresses alone, from a subdomain", () => {
     checkFeedbackNotices(configuredFeedbackNotices());
   });
-  test("a binding that sends elsewhere or from elsewhere, a sender on iamreal.tw itself, or a test log's environment without the mail, does not pass", () => {
+  test("a binding that sends elsewhere or from elsewhere, a sender on iamreal.tw itself, or an environment without the mail, does not pass", () => {
     const admin = vars.ADMIN;
     const binding = { name: "FEEDBACK_MAIL", destination_address: NOTICE.to, allowed_sender_addresses: [NOTICE.from] };
     const good: ConfiguredFeedbackNotice = { kind: "test", admin, notice: NOTICE, sendEmail: [binding] };
-    checkFeedbackNotices({ test: good, production: { kind: "production", admin: undefined, notice: undefined, sendEmail: undefined } });
+    checkFeedbackNotices({ test: good, production: { ...good, kind: "production", admin: { ...(admin as object), host: "admin.iamreal.tw" } } });
     const bads: Record<string, ConfiguredFeedbackNotice>[] = [
       { test: { ...good, notice: undefined, sendEmail: undefined } },
       { test: { ...good, sendEmail: [] } },
@@ -149,24 +149,8 @@ describe("the setting of a deploy", () => {
       { test: { ...good, notice: { ...NOTICE, from: "feedback@notify.example.com" }, sendEmail: [{ ...binding, allowed_sender_addresses: ["feedback@notify.example.com"] }] } },
       { test: { ...good, notice: { ...NOTICE, bcc: "bob@example.com" } } },
       { production: { ...good, kind: "production", sendEmail: [] } },
+      { production: { kind: "production", admin: undefined, notice: undefined, sendEmail: undefined } },
     ];
     for (const bad of bads) assert.throws(() => checkFeedbackNotices(bad), JSON.stringify(bad));
-  });
-
-  test("production can prepare the one restricted binding before enabling feedback notices and the admin", () => {
-    const binding = { name: "FEEDBACK_MAIL", destination_address: NOTICE.to, allowed_sender_addresses: [NOTICE.from] };
-    const testConfig = { kind: "test", admin: vars.ADMIN, notice: NOTICE, sendEmail: [binding] };
-    const production = { kind: "production", admin: undefined, notice: undefined, sendEmail: [binding] };
-    checkFeedbackNotices({ test: testConfig, production });
-    for (const sendEmail of [
-      [{ name: "FEEDBACK_MAIL", allowed_sender_addresses: [NOTICE.from] }],
-      [{ ...binding, destination_address: "alice@example.com" }],
-      [{ ...binding, allowed_sender_addresses: [NOTICE.from, "other@notify.iamreal.tw"] }],
-      [binding, { name: "EMAIL" }],
-    ]) {
-      assert.throws(() => checkFeedbackNotices({ test: testConfig, production: { ...production, sendEmail } }), /one send_email binding/);
-    }
-    assert.throws(() => checkFeedbackNotices({ test: testConfig, production: { ...production, admin: vars.ADMIN } }), /FEEDBACK_NOTICE/);
-    assert.throws(() => checkFeedbackNotices({ test: testConfig, production: { ...production, notice: NOTICE } }), /has the admin it links to/);
   });
 });

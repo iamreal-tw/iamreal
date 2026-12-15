@@ -12,7 +12,6 @@ export type Mail =
   | { readonly kind: "email_change_code"; readonly code: string }
   | { readonly kind: "email_changed" }
   | { readonly kind: "threads_confirmed" }
-  | { readonly kind: "takedown"; readonly code: string }
   /** Someone asked to log in with an email that has no account. */
   | { readonly kind: "not_registered" }
   /** Someone asked to log in or to sign up with an email whose account was disabled. */
@@ -20,6 +19,7 @@ export type Mail =
   /** A maintainer returned a work. Which one and why are on its page, and not in the mail. */
   | { readonly kind: "returned" }
   /** A work of the designer's is listed: its public page and picture. */
+  | { readonly kind: "published"; readonly unlisted: boolean; readonly code: string; readonly picture: string }
   | { readonly kind: "listed"; readonly code: string; readonly picture: string }
   /** To the maintainers: `count` works are in review that no mail told them of. It holds nothing of a designer or a work. */
   | { readonly kind: "new_works"; readonly count: number };
@@ -48,11 +48,6 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
         subject: "島民證明設計師帳號已確認",
         text: `我們已確認你的 Threads 帳號。\n\n登入設計師後台：${studio}/login\n`,
       };
-    case "takedown":
-      return {
-        subject: "有設計師要求下架卡面",
-        text: `有設計師要求下架代號為 ${mail.code} 的卡面。\n\n請到管理後台的「卡面」頁面處理。\n`,
-      };
     case "not_registered":
       return {
         subject: "這個 Email 還沒有在島民證明設計師後台註冊",
@@ -67,6 +62,14 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
       return {
         subject: "你送審的一件作品被退回",
         text: `你在島民證明設計師後台送審的一件作品被退回。\n\n退回的理由寫在這件作品的頁面上。修改之後，可以再次送審。\n\n登入設計師後台：${studio}/login\n`,
+      };
+    case "published":
+      return mail.unlisted ? {
+        subject: "你發布的一件作品目前已下架",
+        text: `你在島民證明設計師後台發布的一件作品曾經上架，目前已下架。持卡人目前無法選用這張卡面。\n\n這張卡面的頁面：${addressesOf(setting, mail).facePage}\n`,
+      } : {
+        subject: "你發布的一件作品已上架",
+        text: `你在島民證明設計師後台發布的一件作品已上架。持卡人可以選用這張卡面。\n\n這張卡面的頁面：${addressesOf(setting, mail).facePage}\n`,
       };
     case "listed": {
       const addresses = addressesOf(setting, mail);

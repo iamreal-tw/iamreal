@@ -7,7 +7,7 @@ import { main } from "../tools/cards.ts";
 import { page } from "../tools/browser.ts";
 import { componentCount, cardStateCount } from "../tools/counts.ts";
 import { messageText } from "../tools/screen.ts";
-import { confirmPin } from "../tools/steps.ts";
+import { confirmPin, pinFieldEmpty, pinGone } from "../tools/steps.ts";
 import { waitAccounts } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { intercept } from "../tools/intercept.ts";
@@ -43,6 +43,8 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
       working: document.querySelector('[data-working]')?.innerText ?? "",
     })`);
     check(during.pin === true && during.button === true && during.back === true && during.working === C.pin.signing, `while the card is confirmed, the PIN field, the button and 上一步 cannot be used: ${JSON.stringify(during)}`);
+    check(await pinFieldEmpty(), "while the card is confirmed, the PIN field is empty, and so is React's note of what it holds");
+    check(await pinGone(), "while the card is confirmed, the PIN is nowhere on the page (the engine holds it)");
     await screenshot("signing-3-pin");
     // Typed and pressed again anyway, with the keyboard and the mouse.
     await confirmPin(PIN);

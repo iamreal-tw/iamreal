@@ -1701,7 +1701,7 @@ describe("proving key preparation alongside the CRL checks", () => {
     }
   });
 
-  for (const split of [0, 1, 2] as const) {
+  for (const split of [0, 1, 2, 3] as const) {
     for (const { label, reply, failPart = false } of [
       { label: "an incomplete absence proof", reply: { result: { inTree: false } } },
       { label: "only progress", reply: { progress: 1 } },
