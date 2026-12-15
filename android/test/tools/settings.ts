@@ -5,7 +5,7 @@ import { atHome } from "./steps.ts";
 
 /** The rows of the settings with an island proof kept for [account] (design/copy/app.md, "設定"). */
 export function keptRows(account: string): string[] {
-  return [app("settings.proof"), app("settings.switch_account"), app("settings.switch_account_now", { account }), app("settings.new_card"), app("settings.new_card_means"), app("settings.withdraw", { account }), app("settings.withdraw_means"), app("settings.forget")];
+  return [app("settings.proof"), app("settings.switch_account"), app("settings.new_card"), app("settings.withdraw", { account }), app("settings.forget")];
 }
 
 /** From the home screen into the settings, which show the island proof of `account`, and `row` pressed there. */
