@@ -247,10 +247,10 @@ private fun ShotCell(a: Copy, cell: Cells.Cell<FeedbackModel.Attached>, number: 
     }
 }
 
-/** A box framed in ink, as the card proof's fields are. */
+/** A box framed in the grey of the card proof's fields (design/DESIGN.md, 按鈕). */
 @Composable
 private fun Framed(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    Box(modifier.fillMaxWidth().border(1.5.dp, Colours.ink, RoundedCornerShape(Type.radius)).padding(horizontal = 14.dp, vertical = 12.dp)) { content() }
+    Box(modifier.fillMaxWidth().border(1.dp, Colours.mute, RoundedCornerShape(Type.radius)).padding(horizontal = 14.dp, vertical = 12.dp)) { content() }
 
 private val fieldStyle = TextStyle(color = Colours.ink, fontSize = Type.sizeBody, lineHeight = Type.leadingBody)
 

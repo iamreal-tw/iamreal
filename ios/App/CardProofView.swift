@@ -704,7 +704,7 @@ struct ScreenView: View {
                     .font(Theme.body(Theme.sizeBody))
                     .padding(.horizontal, 16)
                     .frame(height: Theme.buttonHeight.value)
-                    .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
                     .accessibilityLabel(label)
                     .disabled(!open)
                     .opacity(open ? 1 : 0.5)
@@ -849,7 +849,7 @@ struct ScreenView: View {
             .frame(minHeight: Theme.buttonHeight.value)
             .background((configuration.isPressed ? Theme.soft : Theme.bg).color)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.soft.color.opacity(0.8))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
@@ -957,7 +957,7 @@ struct ScreenView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: Theme.buttonHeight.value)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
                 if let preview = row.preview {
                     SwiftUI.Button { perform(preview.action) } label: {
                         Text(preview.label)
@@ -965,7 +965,7 @@ struct ScreenView: View {
                             .foregroundColor(Theme.ink.color)
                             .padding(.horizontal, 14)
                             .frame(height: Theme.buttonHeight.value)
-                            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1.5))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
                     }
                 }
             }

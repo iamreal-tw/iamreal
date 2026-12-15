@@ -15,7 +15,7 @@ enum Theme {
     static let text = RGB("--text", 0x1A1A1A)
     static let mute = RGB("--mute", 0x6B6B6B)
     static let line = RGB("--line", 0xE2E2E2)
-    /// The frame around what is signed or made public: told from a field's, which is in ink.
+    /// The frame around what is signed or made public: lighter than a field's, which is --mute.
     static let frame = RGB("--frame", 0xB9BFC4)
     static let soft = RGB("--soft", 0xF6F7F7)
     /// The buttons and links, and the cardholder's card where a picture draws it.

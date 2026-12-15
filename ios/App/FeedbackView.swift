@@ -67,7 +67,7 @@ struct FeedbackView: View {
             .frame(minHeight: 200)
             .keyboardStaysWhileScrollingIt()
             .padding(8)
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
             .accessibilityLabel(appCopy("feedback.message"))
         Text(appCopy("feedback.count", ["count": String(form.count)]))
             .font(Theme.body(Theme.sizeSmall)).foregroundColor(form.tooLong ? Theme.you.color : Theme.mute.color)
@@ -88,7 +88,7 @@ struct FeedbackView: View {
             .submitLabel(.done)
             .padding(.horizontal, 14)
             .frame(height: Theme.buttonHeight.value)
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
             .accessibilityLabel(appCopy("feedback.email"))
         small(appCopy("feedback.email_note"))
 

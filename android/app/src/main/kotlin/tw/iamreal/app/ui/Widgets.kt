@@ -385,7 +385,7 @@ private fun DemoStart(label: String, tag: String, modifier: Modifier, onClick: (
         Row(
             Modifier
                 .background(if (pressed) Colours.soft else Colours.bg, shape)
-                .border(1.5.dp, Colours.ink, shape)
+                .border(1.dp, Colours.mute, shape)
                 .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
                 .testTag(tag)
                 .heightIn(min = Type.buttonHeight)
@@ -551,7 +551,7 @@ internal fun TaskList(
 private fun Field(enabled: Boolean, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
     modifier
         .alpha(if (enabled) 1f else 0.5f)
-        .border(1.5.dp, Colours.ink, RoundedCornerShape(Type.radius))
+        .border(1.dp, Colours.mute, RoundedCornerShape(Type.radius))
         .heightIn(min = 52.dp)
         .padding(horizontal = 14.dp),
     verticalAlignment = Alignment.CenterVertically,

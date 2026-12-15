@@ -98,7 +98,7 @@ enum Parts {
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight.value)
                 .background(main ? Theme.you.color : Theme.bg.color)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(main ? Theme.you.color : Theme.ink.color, lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(main ? Theme.you.color : Theme.mute.color, lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
         }
     }
