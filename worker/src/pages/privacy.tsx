@@ -3,7 +3,8 @@
 // are in a file of the same name in ./privacy/, so that changes to two
 // sections have only the day of the last change in common.
 // Section 1's first line is the page's title. Section 2, the main text, is
-// six questions, each a heading of the page and its paragraph. Under the
+// six questions, each a heading of the page and its paragraph, and a line
+// that links to sections 16 and 12. Under the
 // heading 詳細說明, each of sections 3 to 16 is a <details>, its heading the
 // <summary> and its code block the text (a blank line a new paragraph, a line
 // that starts with · an item of a list, the lines of one paragraph on lines of
@@ -18,7 +19,7 @@
 import { Fragment, type ReactNode } from "react";
 import type { Document } from "./layout.ts";
 import { TITLE, opening } from "./privacy/01-opening.ts";
-import { MAIN } from "./privacy/02-main.ts";
+import { MAIN, READ_FIRST } from "./privacy/02-main.ts";
 import { ON_YOUR_DEVICE } from "./privacy/03-on-your-device.ts";
 import { SENT_AND_PUBLIC } from "./privacy/04-sent-and-public.ts";
 import { CONNECTION_LOG } from "./privacy/05-connection-log.ts";
@@ -134,7 +135,10 @@ export async function privacyPage(testLog: boolean): Promise<Document> {
           <h2>{q.question}</h2>
           <p>{q.answer}</p>
         </section>)}
-      <section className="part details">
+      <section className="part read-first">
+        <p>{linked(READ_FIRST.text, READ_FIRST.links)}</p>
+      </section>
+      <section className="part folds">
         <h2>{DETAILS}</h2>
         {SECTIONS.map((s) =>
           <details key={s.heading} className="detail" id={s.id}>

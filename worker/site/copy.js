@@ -1,5 +1,6 @@
 // The copy buttons' script of the visitors' pages, loaded by /faq, /verify,
-// /hang/<short ID> and /threads/@<account>/settings. A button
+// /hang/<short ID>, /threads/@<account>/settings, /privacy and /terms. A
+// button
 //
 //   <button data-copy="ID" data-copied="已複製" hidden>…</button>
 //   <button data-copy-text="TEXT" data-copied="已複製" hidden>…</button>
@@ -97,9 +98,10 @@ if (settings !== null) {
   choices.hidden = false;
 }
 
-// On the FAQ every question is a <details>, folded, with the question's id;
-// its <summary> opens and closes it without this script. Opened here: the
-// question the address names (/faq#<id>), when the page opens and when the
+// On the FAQ every question is a <details>, folded, with the question's id,
+// and so is each folded section of /privacy and /terms; its <summary> opens
+// and closes it without this script. Opened here: the one the address names
+// (/faq#<id>, /privacy#feedback, /terms#display), when the page opens and when the
 // part after # changes. A browser scrolls to that <details> but does not
 // open it, as it is the target itself and not inside one. Anything else
 // the address names (a category, #cat-...) is left as it is. The part

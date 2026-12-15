@@ -1,5 +1,6 @@
 // design/copy/privacy/02-main.md, section 2: the six questions the page
-// answers first (#1797), each a heading of the page and its paragraph.
+// answers first (#1797), each a heading of the page and its paragraph; then
+// the line to the two sections a designer and a sender of feedback read first.
 import { CONTACT } from "./contact.ts";
 
 /** A question of the main text, and its answer. */
@@ -34,3 +35,9 @@ export const MAIN: readonly Question[] = [
     answer: `你可以寫信到 ${CONTACT}，要求查詢、閱覽自己的個人資料或取得複本。你也可以要求補充或更正資料、停止蒐集、處理或利用，或要求刪除資料。`,
   },
 ];
+
+/** The main text's last line, its two sections' headings links to them (sections 16 and 12). */
+export const READ_FIRST = {
+  text: "註冊設計師帳號或送回饋之前，請先看「設計師的帳號」和「送回饋時，誰會看到我提供的資料？」。",
+  links: { 設計師的帳號: "#designers", "送回饋時，誰會看到我提供的資料？": "#feedback" },
+} as const;

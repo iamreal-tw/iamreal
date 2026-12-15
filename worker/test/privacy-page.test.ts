@@ -57,12 +57,17 @@ const details = (): string => {
 
 /** The main text's paragraphs (section 2): each its question, a heading of the page, and its answer. */
 function questions(): { question: string; answer: string }[] {
-  return lines(2).join("\n").split("\n\n").map((p) => {
+  const paragraphs = lines(2).join("\n").split("\n\n");
+  assert.deepEqual(paragraphs.at(-1), readFirst(), "the main text ends with its line to sections 16 and 12");
+  return paragraphs.slice(0, -1).map((p) => {
     const [question, ...answer] = p.split("\n");
     assert.equal(answer.length, 1, `${question}: one line of answer`);
     return { question: question!, answer: answer[0]! };
   });
 }
+
+/** The main text's last line, without a heading: the line to sections 16 and 12. */
+const readFirst = (): string => lines(2).at(-1)!;
 
 /** The page's text of the statement, from the title to the end, as the copy writes it: sections 1 and 2, then 詳細說明 and each of sections 3 to 16 under its heading. */
 const statementLines = (linesOf: (n: number) => string[]): string[] =>
@@ -181,7 +186,12 @@ describe("the privacy statement", () => {
       assert.match(question, /？$/, "each a question");
       assert.ok(main.includes(`<section class="part"><h2>${question}</h2><p>${answer}</p></section>`), `${question}, its heading and its paragraph`);
     }
-    assert.ok(main.includes(`<section class="part details"><h2>${details()}</h2><details`), "詳細說明 over the folded sections");
+    assert.ok(main.includes(`<section class="part folds"><h2>${details()}</h2><details`), "詳細說明 over the folded sections");
+    assert.match(section(2), /「設計師的帳號」連到 `#designers`（第 16 段），「送回饋時，誰會看到我提供的資料？」連到 `#feedback`（第 12 段）/);
+    const linkedLine = readFirst()
+      .replace("「設計師的帳號」", '「<a href="#designers">設計師的帳號</a>」')
+      .replace("「送回饋時，誰會看到我提供的資料？」", '「<a href="#feedback">送回饋時，誰會看到我提供的資料？</a>」');
+    assert.ok(main.includes(`<section class="part read-first"><p>${linkedLine}</p></section>`), "the main text's last line, its two names links");
     const folds = main.split(/<details class="detail"(?: id="[a-z-]+")?>/).slice(1);
     assert.equal(folds.length, 14, "sections 3 to 16, each a <details>");
     assert.ok(!main.includes("<details open"), "every one folded");
@@ -244,7 +254,7 @@ describe("the privacy statement", () => {
       assert.ok(page.includes(`<a href="${href}">${words}</a>`), `the page links ${words} to ${href}`);
     }
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    assert.equal(main.match(/<a\b/g)?.length, 10, "no other link in the statement");
+    assert.equal(main.match(/<a\b/g)?.length, 12, "no other link in the statement but the main text's two");
   });
 
   test("section 12, about feedback, has the id feedback.md links to, section 16, 設計師的帳號, the one studio.md links to, and no other has one", async () => {
