@@ -192,16 +192,21 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   record("choose another file");
 
   const errors = block("studio.md", "瀏覽器轉檔");
-  await drop(1200, 757);
-  await page.waitFor('document.querySelector("#error").textContent', "wrong dimensions");
-  assert.equal(await page.text("#error"), errors[9]);
-  await baseline("trial-size", { error: "#error" });
-  record("wrong dimensions");
+  await drop(1024, 1024);
+  await page.waitFor('document.querySelector("dialog[open]") || document.querySelector("#error").textContent', "square image");
+  assert.equal(await page.text("#error"), "");
+  assert.equal(await page.text("dialog .card-account"), "@alice");
+  await baseline("trial-crop", { focus: "dialog [data-crop-reset]" });
+  await page.click("dialog [data-crop-cancel]");
+  await page.waitFor('!document.querySelector("dialog")', "cancel crop");
+  assert.equal(await page.eval(source), replacement);
+  record("cancel square crop");
 
   await drop(1010, 638);
   await page.waitFor('document.querySelector("#error").textContent', "source width below the minimum");
-  assert.equal(await page.text("#error"), errors[9]!.replace("1200×757", "1010×638"));
+  assert.equal(await page.text("#error"), errors[9]);
   assert.equal(await page.eval(source), replacement);
+  await baseline("trial-size", { error: "#error" });
   record("width below the minimum");
 
   // Break the compressed pixels while leaving the PNG dimensions intact.
@@ -217,6 +222,14 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   assert.equal(await page.eval(source), replacement);
   await baseline("trial-cancel", { error: "#status" });
   record("cancel");
+  await drop(1024, 1024);
+  await page.waitFor('document.querySelector("dialog[open]")', "confirm square crop");
+  for (const line of errors.slice(18)) {
+    assert.ok((await page.text("dialog")).includes(line.replace(/^\[ (.+) \]$/, "$1")), line);
+  }
+  await page.click("[data-crop-confirm]");
+  await page.waitFor(source + " !== " + JSON.stringify(replacement) + ' && document.querySelector("#stage .face").naturalWidth === 2022 && document.querySelector("#stage .face").naturalHeight === 1276', "cropped trial preview");
+  record("confirm square crop");
   assert.deepEqual(await page.eval("[localStorage.length, sessionStorage.length]"), [0, 0]);
 
   async function leave(path: string, ...extra: string[]) {

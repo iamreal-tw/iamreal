@@ -155,8 +155,12 @@ async function select(files) {
   report(imageWords.processing);
   try {
     if (!canConvertPicture()) throw new SourceImageError(imageWords.unsupported);
-    const prepared = await preparePicture(file, true);
+    const prepared = await preparePicture(file, true, { current: () => started === generation });
     if (started !== generation) return;
+    if (!prepared) {
+      choose.focus();
+      return report("");
+    }
     const next = URL.createObjectURL(prepared.file);
     if (url) URL.revokeObjectURL(url);
     url = next;
@@ -195,6 +199,7 @@ addEventListener("dragleave", event => {
 addEventListener("drop", event => {
   event.preventDefault();
   document.body.removeAttribute("data-drag");
+  if (document.querySelector(".picture-crop[open]")) return;
   if (event.dataTransfer.files.length) void select(event.dataTransfer.files);
 });
 

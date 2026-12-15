@@ -324,8 +324,10 @@ async function upload(ctx: Workspace) {
   }
   const row = ".upload-queue > li";
   await choose("#picture", files.small);
-  await page.waitFor(`document.querySelector("${row} [data-result]").textContent === ${JSON.stringify(dimensionsProblem)}`, "a ratio error reports actual and allowed sizes");
-  await shot("studio-source-ratio-refused.png");
+  await page.waitFor('document.querySelector("dialog[open]")', "a one-pixel ratio difference opens the crop");
+  await shot("studio-source-crop.png");
+  await page.click("[data-crop-confirm]");
+  await page.waitFor('document.querySelector("[data-phase=ready] input:checked")', "one confirmation selects the cropped picture");
   await page.click(`${row} [data-remove-upload]`);
 
   const double = join(out, "face-double.png");
@@ -364,6 +366,9 @@ async function previews(ctx: Workspace) {
     await visible(".work-settings #work-appearance"), "the canvas only has appearance, contrast and replacement controls");
   check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
     && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
+  const measurement = block("studio.md", "一件作品").find(line => line.startsWith("送審的對比檢查"))!;
+  check((await page.text(".work-check")).includes(measurement) && !(await page.text(".work-preview")).includes(measurement),
+    "the fixed accounts are explained with the readability result");
   await page.click("#work-contrast summary");
   check((await page.text("#work-contrast .problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "expanding the contrast shows which words cannot be read", await page.text("main"));
   await previewLoaded("short");
@@ -419,38 +424,32 @@ async function previews(ctx: Workspace) {
       document.adoptedStyleSheets.pop();
       return hasGutter && stage.offsetWidth === ${fitted};
     })()`), "fit immediately restores the full card after zoom adds scrollbars");
-    for (const context of ["standard", "desktop", "phone", "link", "small"]) {
-      await page.click(contextChoice(context));
+    for (const context of ["standard", "small", "comment"]) {
+      if (context === "standard") await page.click(contextChoice(context));
+      else await ctx.keyPress("ArrowRight", 39);
       check(await visible(`[data-preview-part="${context}"]`), `the ${context} preview is visible`);
       check(await page.eval<number>('[...document.querySelectorAll("[data-preview-part]")].filter((part) => part.getClientRects().length).length') === 1,
         "only the selected context occupies the large preview");
       check(await visible("#work-appearance") && await visible(customInput) && measured === await comparisonMeasurements(),
         `the ${context} preview preserves the comparison and account controls`);
-      if (context !== "small") check(await showsAccount(account), `the ${context} card uses the custom account`);
-      if (context === "desktop" || context === "phone") {
-        const cardWidth = await page.eval<number>('document.querySelector(".preview-short .proof-card").getBoundingClientRect().width');
-        check(cardWidth === (context === "desktop" ? 600 : 335) && await visible(".preview-face-credit"),
-          `the ${context} card uses the proof-page width and credit line`);
-      }
-      if (context === "link") {
-        check((await page.text('[data-preview-part="link"]')).includes(block("studio.md", "情境預覽", 1)[0]!),
-          "the link preview is labeled as an illustration");
-        const [frameWidth, frameHeight, inset] = await page.eval<[number, number, number]>(`(() => {
-          const frame = document.querySelector(".preview-card-window").getBoundingClientRect();
-          const card = document.querySelector(".preview-short .proof-card").getBoundingClientRect();
-          return [frame.width, frame.height, card.y - frame.y];
-        })()`);
-        const scale = frameWidth / contract.linkPreview.widthPx;
-        check(Math.abs(frameHeight - scale * contract.linkPreview.heightPx) < 1
-          && Math.abs(inset - scale * contract.linkPreview.verticalInsetPx) < 1,
-          "the link preview preserves the actual image ratio and vertical inset");
+      check(await visible("#preview-zoom") === (context === "standard"), "only the full card offers zoom");
+      if (context === "standard") check(await showsAccount(account), "the full card uses the custom account");
+      if (context === "comment") {
+        await page.waitFor('document.querySelector(".preview-comment-face img").naturalWidth > 0', "comment image");
+        check(await page.eval<boolean>(`(() => {
+          const frame = document.querySelector(".preview-comment-face").getBoundingClientRect();
+          const img = document.querySelector(".preview-comment-face img").getBoundingClientRect();
+          return frame.width === 60 && img.left < frame.left && img.top < frame.top
+            && Math.abs(img.right - frame.right) < 1 && img.bottom > frame.bottom;
+        })()`), "the comment card crops the right edge of the artwork");
       }
       if (context === "small") {
         await page.waitFor<boolean>(`Array.from(document.querySelectorAll('[data-preview-part="small"] img')).every((img) => img.naturalWidth > 0)`, "all small cards load");
         check(await page.eval<boolean>(`(() => {
           const images = [...document.querySelectorAll(".preview-thumbnails img")];
           return images.length === 5 && images.slice(0, 3).every((img) => img.naturalWidth === ${contract.thumbnailWidthPx})
-            && images.at(-1).matches(".current-face");
+            && images.at(-1).matches(".current-face") && images.at(-1).naturalWidth === ${contract.thumbnailWidthPx}
+            && images.at(-1).getBoundingClientRect().width === 108;
         })()`), "the three bundled posters, lily and the work appear side by side");
         check(!(await visible(".preview-short .proof-card")), "the artwork thumbnails replace the large card");
         check(await page.eval<boolean>(`document.querySelector(".preview-card-window").clientWidth === 0
@@ -460,12 +459,7 @@ async function previews(ctx: Workspace) {
       await shot(`studio-context-${context}.png`);
     }
     await width(TWO_COLUMNS);
-    await page.click(contextChoice("desktop"));
-    check(await sideways() === 0 && await page.eval<boolean>(`(() => {
-      const frame = document.querySelector(".preview-card-window");
-      return frame.scrollWidth > frame.clientWidth
-        && document.querySelector(".preview-short .proof-card").getBoundingClientRect().width === 600;
-    })()`), "a narrow workbench scrolls the desktop frame without shrinking its card");
+    check(await sideways() === 0, "the comment card fits the narrow workbench");
     await page.click(contextChoice("standard"));
     check(await page.eval<boolean>(`document.querySelector("#zoom-level").value ===
       Math.round(document.querySelector(".preview-card-stage").offsetWidth / ${contract.pageCopyWidthPx} * 100) + "%"`),
@@ -622,7 +616,6 @@ async function autosave(ctx: Workspace) {
   check(await here() === workUrl && await page.eval<boolean>(`(() => {
     const previews = [...document.querySelectorAll(".preview-thumbnails .current-face, .preview-comment-face img")];
     return previews.length === 2 && previews.every((img) => img.alt === "百合")
-      && document.querySelector("#preview-face-name").textContent === "百合"
       && !document.querySelector(".preview-short .contrast-frames rect");
   })()`), "the saved name and contrast survive returning to the canvas");
   check(await page.text("h1") === "百合", "the first tab's saved name survives the conflict");
@@ -703,11 +696,13 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   await page.click("#picture-compare");
   const replacement = await pictureUrl();
   const measurements = await comparisonMeasurements();
-  await drag(dropZone, files.small);
-  await waitForCopy("#picture-error", dimensionsProblem);
+  await choose("#replacement-picture", files.small);
+  await page.waitFor('document.querySelector("dialog[open]")', "replacement crop");
+  await page.click("[data-crop-cancel]");
+  await page.waitFor('!document.querySelector("dialog") && !document.querySelector("#picture-status").textContent', "cancel replacement");
   check(await pictureUrl() === replacement && await replacementSettings() === savedFields
-    && await comparisonMeasurements() === measurements, "a refused drop keeps the picture, settings, and checks");
-  await shot("studio-replace-drop-failure.png");
+    && await comparisonMeasurements() === measurements, "a cancelled crop keeps the picture, settings, and checks");
+  await shot("studio-replace-crop-cancel.png");
 
   await page.click("#picture-restore");
   await waitForCopy("#picture-status", restored);
@@ -790,6 +785,45 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
     check(await storedPicture() === converted.hash, `${label} reaches Studio as an opaque submission PNG matching the preview`);
   }
 
+  // At maximum zoom only the rightmost 1011 × 638 pixels are green.
+  const landscape = join(out, "landscape.png");
+  const vertical = await canvasFixture("image/png", 1200, 2400,
+    'ctx.fillStyle = "#f00"; ctx.fillRect(0, 0, 1200, 2400);'
+    + 'ctx.fillStyle = "#187834"; ctx.fillRect(281, 0, 638, 1011);');
+  // The PNG eXIf chunk takes just the TIFF data from the JPEG APP1 above.
+  writeFileSync(landscape, Buffer.concat([vertical.subarray(0, 33), pngChunk("eXIf", exif.subarray(10)), vertical.subarray(33)]));
+  await drag(dropZone, landscape);
+  await page.waitFor('document.querySelector("dialog[open]")', "landscape crop");
+  const maximize = async () => {
+    await page.eval('document.querySelector("dialog input").focus()');
+    await ctx.keyPress("End", 35);
+  };
+  await maximize();
+  await page.click("[data-crop-reset]");
+  check(await page.eval('document.querySelector("dialog input").value === "0"'), "reset returns to the full height");
+  await maximize();
+  const point = await page.eval<{ x: number; y: number }>(`(() => {
+    const box = document.querySelector("dialog canvas").getBoundingClientRect();
+    return { x: Math.floor(box.right - 10), y: Math.floor(box.y + box.height / 2) };
+  })()`);
+  await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", buttons: 1, clickCount: 1 });
+  for (const x of [point.x - 20, 100]) {
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: point.y, button: "left", buttons: 1 });
+  }
+  await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 100, y: point.y, button: "left" });
+  await shot("studio-replace-cropped.png");
+  check(await page.eval(`(() => {
+    const canvas = document.querySelector("dialog canvas");
+    const view = canvas.getContext("2d");
+    return [0.2, 0.8].every(x => [0.2, 0.8].every(y =>
+      view.getImageData(canvas.width * x, canvas.height * y, 1, 1).data[1] === 120));
+  })()`), "drag reaches the right edge and the framed area is green");
+  await page.click("[data-crop-confirm]");
+  await waitForCopy("#picture-status", replaced);
+  const expected = new Canvas(FACE_WIDTH, FACE_HEIGHT, [24, 120, 52]);
+  check(await storedPicture() === createHash("sha256").update(expected.rgb).digest("hex"),
+    "the PNG contains only the framed pixels, without margins, overlay or blank edges");
+
   const nearLimit = join(out, "source-near-24mib.png");
   // Controlled noise yields a source near 24 MiB at the largest permitted
   // integer multiple of the template. Produce it from scratch in each run.
@@ -805,9 +839,10 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   must(nearBytes.length <= contract.sourceImage.maxBytes && nearBytes.length > 23 * 1048576,
     "the large PNG fixture is near the source byte limit", String(nearBytes.length));
   writeFileSync(nearLimit, nearBytes);
+  const beforeCancel = noReplacement();
   await measurePreview("near-24-MiB PNG", nearBytes.length, "#replacement-picture-preview", () => drag(dropZone, nearLimit));
   await page.click("#replacement-picture-preview [data-picture-cancel]");
-  check(noReplacement() === beforeConversions + cases.length, "canceling the converted preview sends no picture");
+  check(noReplacement() === beforeCancel, "canceling the converted preview sends no picture");
 
   const transparent = join(out, "transparent.png");
   writeFileSync(transparent, await canvasFixture("image/png", FACE_WIDTH * 2, FACE_HEIGHT * 2,
@@ -875,7 +910,7 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   const beforeRefusals = noReplacement();
   const stillStored = await pictureUrl();
   for (const [file, problem] of [
-    [short, dimensionsProblem.replace("1200×757", "1011×637")],
+    [short, dimensionsProblem.replace("1010×638", "1011×637")],
     [overBytes, conversionCopy[8]],
     [big, conversionCopy[10]?.replace("9000×5680", "6066×3828")],
     [tooWide, conversionCopy[10]],
@@ -1019,7 +1054,7 @@ async function readyForReview({ page, out, choose }: Workspace) {
   await loads(page, () => page.click('form[action="/works"] button[type=submit]'));
   await page.click('.appearance-option:has(input[value="ink"]) label');
   await loads(page, () => page.click('button[form="work-editor"]'));
-  await loads(page, () => page.clickButton("下一步"));
+  await loads(page, () => page.click("#work-submit button"));
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
   await loads(page, () => page.click("#work-editor button"));
@@ -1029,7 +1064,7 @@ async function readyForReview({ page, out, choose }: Workspace) {
 
 async function submit(ctx: Workspace, work: string, first = false) {
   const { browser, page, both, baseline } = ctx;
-  await loads(page, () => page.clickButton("下一步"));
+  await loads(page, () => page.click("#work-submit button"));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   check(await page.eval<boolean>("document.querySelector('#name').value === '百合' && document.querySelector('input[name=subject][value=plants]').checked"), "the saved name and topic are filled in");
   if (first) {

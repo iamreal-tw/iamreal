@@ -123,6 +123,6 @@
 
 ### {#output} 輸出格式
 
-18. {#png-file} 圖檔格式、尺寸和容量。〔自動檢查〕開啟 JavaScript 時，支援轉檔的瀏覽器可讀取 {{sourceFormats}}，原檔最大 {{sourceMaxMiB}} MiB。瀏覽器依圖檔的方向標記將圖轉正，再檢查長寬比是否與 {{submissionWidthPx}}×{{submissionHeightPx}} 像素的樣板完全相同。例如，{{doubleWidthPx}}×{{doubleHeightPx}} 像素的圖符合這個比例。建議用 {{submissionWidthPx}}×{{submissionHeightPx}} 像素創作。圖轉正後，寬度至少 {{sourceMinWidthPx}} 像素，高度至少 {{sourceMinHeightPx}} 像素。任一邊最多 {{sourceMaxSidePx}} 像素，總像素最多 {{sourceMaxPixels}}。整張圖須完全不透明，且只能有一個畫面。含透明度通道的 16 位元 PNG 須先匯出為 8 位元 PNG。需要轉檔時，瀏覽器會等比縮放並轉成 sRGB PNG，讓你預覽後再上傳。伺服器只收寬 {{submissionWidthPx}}、高 {{submissionHeightPx}} 像素的 PNG，檔案最大 {{submissionMaxMiB}} MiB。使用 {{pngBitDepth}} 位元的 RGB 或 RGBA，關閉交錯掃描，整張圖須完全不透明。未開啟 JavaScript 或瀏覽器不支援轉檔時，請直接上傳符合伺服器規格的 PNG。
+18. {#png-file} 圖檔格式、尺寸和容量。〔自動檢查〕開啟 JavaScript 時，支援轉檔的瀏覽器可讀取 {{sourceFormats}}，原檔最大 {{sourceMaxMiB}} MiB。瀏覽器依圖檔的方向標記將圖轉正。長寬比與 {{submissionWidthPx}}×{{submissionHeightPx}} 像素的樣板不同時，可以拖曳和縮放圖片，調整取景。裁切後、放大前的圖片至少要有 {{sourceMinWidthPx}}×{{sourceMinHeightPx}} 像素。建議用 {{submissionWidthPx}}×{{submissionHeightPx}} 像素創作。圖轉正後，寬度至少 {{sourceMinWidthPx}} 像素，高度至少 {{sourceMinHeightPx}} 像素。任一邊最多 {{sourceMaxSidePx}} 像素，總像素最多 {{sourceMaxPixels}}。整張圖須完全不透明，且只能有一個畫面。含透明度通道的 16 位元 PNG 須先匯出為 8 位元 PNG。需要轉檔時，瀏覽器會等比縮放並轉成 sRGB PNG，讓你預覽後再上傳。伺服器只收寬 {{submissionWidthPx}}、高 {{submissionHeightPx}} 像素的 PNG，檔案最大 {{submissionMaxMiB}} MiB。使用 {{pngBitDepth}} 位元的 RGB 或 RGBA，關閉交錯掃描，整張圖須完全不透明。未開啟 JavaScript 或瀏覽器不支援轉檔時，請直接上傳符合伺服器規格的 PNG。
 19. {#color-space} 色彩空間。〔建議〕匯出時請用 sRGB。
 20. {#artwork-only} 圖檔只包含卡面。〔人工審查〕匯出時，請只保留鋪滿完整直角畫布的底圖。圓角、字、記號和所選的漸層由本網站在顯示時加上。
