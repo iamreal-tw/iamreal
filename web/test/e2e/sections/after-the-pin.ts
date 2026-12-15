@@ -1,4 +1,4 @@
-// From here the steps are in the second half, but for confirm-pressed-again.ts. After the PIN: a locked card, a PIN not sent, a card's state or a challenge the page stops at.
+// From here the steps are in the second half, but for confirm-pressed-again.ts, stopped-taking-card-proofs.ts and too-many-people.ts. After the PIN: a locked card, a PIN not sent, a card's state or a challenge the page stops at.
 
 import { fill } from "../../../src/ui/copy.ts";
 import { sleep } from "../cdp.ts";

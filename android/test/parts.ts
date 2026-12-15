@@ -80,16 +80,20 @@ export const SECTIONS = {
 } as const satisfies Record<string, Section>;
 export type SectionName = keyof typeof SECTIONS;
 
-/** The parts: each about 7 minutes of the flow on GitHub's runner (2026-12-05), and what the runner does before it. */
+/**
+ * The parts, and what the runner does before each. Balanced by the time of each section on GitHub's runner (#1757; the median of six runs,
+ * 2026-12-14): about 6 to 14 minutes a part with the runner's own steps, an island proof of a part's own about a minute and a half more.
+ * The longest is part 5, a chain of states no part can cut.
+ */
 export const PARTS: readonly (readonly SectionName[])[] = [
-  ["interruptions"],
-  ["anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp"],
-  ["oldVersionAndNoNfc", "feedbackForms"],
-  ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof", "recoverRedacted"],
-  ["leftAnUpdate", "updateTurnedAway", "facesOfferingAndBan", "facesFromHome", "atDailyLimit", "pullDown"],
-  ["forgetFromSettings", "firstWithTheCardsAccount", "anotherAccountTyped", "switchAccount"],
-  ["stoppedTakingCardProofs", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate", "pinTypedAgainForTheThirdTap"],
-  ["updateWithAnotherCard", "newCard", "withdrawal", "reminderComes"],
+  ["interruptions", "anotherCardThenCancel"],
+  ["noSecureChannel", "noClockOfThePin", "leavingTheApp", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate"],
+  ["oldVersionAndNoNfc", "feedbackForms", "stoppedTakingCardProofs"],
+  ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof", "switchAccount"],
+  ["updateTurnedAway", "facesOfferingAndBan", "facesFromHome", "atDailyLimit", "pullDown"],
+  ["leftAnUpdate", "forgetFromSettings", "firstWithTheCardsAccount", "anotherAccountTyped"],
+  ["recoverRedacted"],
+  ["pinTypedAgainForTheThirdTap", "updateWithAnotherCard", "newCard", "withdrawal", "reminderComes"],
 ];
 
 /** Sections that can start and finish without any record being accepted. */

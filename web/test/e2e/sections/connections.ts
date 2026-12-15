@@ -54,13 +54,14 @@ import { unusedWindows } from "./after-the-pin.ts";
   check(browser.requests.some((r) => r.url.includes("tree-worker")), "the tree worker was loaded");
   const csp = browser.logs.filter((l) => /Content Security Policy/i.test(l.text));
   check(csp.length === 0, `no Content-Security-Policy violation ${JSON.stringify(csp.slice(0, 3))}`);
-  // In the second half, six windows had no request: the silent component's, and the five opened for the second
-  // signature that the challenge of another day, midnight while the challenge was on its way
-  // (#1031), card proofs stopped on step 5, and the challenge turned away as too many people
-  // (rate limited, then the proof log overloaded; #32) stopped (each closed unused). The blocked clicks opened none. A PIN the bridge does not send: its
+  // Three windows in each half had no request (each closed unused). In the first, the three opened for the second
+  // signature that card proofs stopped on step 5 and the challenge turned away as too many people (rate limited,
+  // then the proof log overloaded; #32) stopped. In the second, the silent component's, and the two opened for the
+  // second signature that the challenge of another day and midnight while the challenge was on its way (#1031)
+  // stopped. The blocked clicks opened none. A PIN the bridge does not send: its
   // window is closed unused (and may not have loaded).
   check(
-    popups.size === component.requests.length + (HALF === "2" ? 6 : 0) + unusedWindows && unusedWindows <= 3,
+    popups.size === component.requests.length + 3 + unusedWindows && unusedWindows <= 3,
     `one component window per request (${popups.size} windows, ${component.requests.length} requests, ${unusedWindows} closed unused for a PIN not sent)`,
   );
   check(component.requests.every((r) => r.func !== "MakeSignature" || (r.pin ?? "") !== ""), "no signing request without a PIN");
