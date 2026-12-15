@@ -50,6 +50,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
+import { NEW_CREDIT, OLD_CREDIT, renamedCredits } from "./credit-rename.ts";
 import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL } from "./generated-id.ts";
@@ -244,6 +245,37 @@ export class Faces extends DurableObject<Env> {
     super(ctx, env);
     for (const table of TABLES) ctx.storage.sql.exec(table);
     this.addColumns();
+    // After the constructor, so that a subclass's own fields are there when it reads `bucket` (test-build/index.ts).
+    void ctx.blockConcurrencyWhile(() => Promise.resolve().then(() => this.#renameOldCredit()));
+  }
+
+  /**
+   * Once (credit-rename.ts, #1778): the public file's lines first, written only
+   * over the file that was read, and the rows only once the file has the new
+   * credit. Nothing changes when the file cannot be read, written or
+   * checked; the next start tries again.
+   */
+  async #renameOldCredit(): Promise<void> {
+    const rows = this.#sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM faces WHERE credit = ?", OLD_CREDIT).one().n;
+    if (rows === 0) return;
+    try {
+      const file = await inTime(this.bucket.get(FACES_KEY));
+      if (file === null) return;
+      const renamed = renamedCredits(await inTime(file.text()));
+      if (renamed !== null) {
+        const credit = (f: Face): Face => (f.credit === OLD_CREDIT ? { ...f, credit: NEW_CREDIT } : f);
+        for (const face of facesOfLines(renamed.text, false)) {
+          const row = this.#face(face.code);
+          if (row !== null && !sameFace(credit(row), face)) throw new Error(`credit-rename: ${face.code} differs from its row`);
+        }
+        const written = await inTime(this.bucket.put(FACES_KEY, renamed.text, { httpMetadata: { cacheControl: FACES_CACHE, contentType: FACES_TYPE }, onlyIf: { etagMatches: file.etag } }));
+        if (written === null) throw new Error("credit-rename: the file changed in between");
+      }
+      this.#sql.exec("UPDATE faces SET credit = ? WHERE credit = ?", NEW_CREDIT, OLD_CREDIT);
+      console.log(JSON.stringify({ event: "faces_credit_rewritten", lines: renamed?.lines ?? 0, rows }));
+    } catch (e) {
+      console.error(JSON.stringify({ event: "faces_credit_not_rewritten", error: e instanceof Error ? e.message : "unknown" }));
+    }
   }
 
   /**
