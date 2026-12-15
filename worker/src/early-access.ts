@@ -14,16 +14,16 @@
 // It is read here, compared, and dropped.
 
 /** The name of the secret that holds the codes. */
-export const EARLY_ACCESS_SETTING = "EARLY_ACCESS_CODES";
+const EARLY_ACCESS_SETTING = "EARLY_ACCESS_CODES";
 
 /** The header a request carries its code in. */
-export const EARLY_ACCESS_HEADER = "Early-Access-Code";
+const EARLY_ACCESS_HEADER = "Early-Access-Code";
 
 /** The requests that need a code while the switch is on: the challenge and the submission of a card proof. */
 export const NEEDS_EARLY_ACCESS: ReadonlySet<string> = new Set(["/api/v1/challenges", "/api/v1/records"]);
 
 /** The codes of the environment, in the order the secret has them; empty when the switch is off. */
-export function earlyAccessCodesOf(env: object): readonly string[] {
+function earlyAccessCodesOf(env: object): readonly string[] {
   const value: unknown = (env as Record<string, unknown>)[EARLY_ACCESS_SETTING];
   if (typeof value !== "string") return [];
   return value.split(",").map((c) => c.trim()).filter((c) => c !== "");

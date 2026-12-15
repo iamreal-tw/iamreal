@@ -453,7 +453,7 @@ export function startApp(o: AppOptions): void {
    * has common.back to the choice of a way where the site has one, and none
    * where it starts here (card-proof.md, step 1).
    */
-  function before(why: Message | null = null, refused = false): void {
+  function before(why: Message | null = null, code: "ask" | "refused" | null = null): void {
     drop();
     const c = COPY.before;
     const e = COPY.early_access;
@@ -476,18 +476,36 @@ export function startApp(o: AppOptions): void {
      */
     let paused: PauseReason | null = null;
     /**
-     * `config` says a card proof needs an early-access code and none is held, or the server refused the one held
-     * (`refused`): the code's field above common.next, which stays disabled while the field is empty (card-proof.md, the early-access code).
+     * `config` says a card proof needs an early-access code and none is held, or the server asked for one (`code`): the
+     * code's field above common.next, which stays disabled while the field is empty (card-proof.md, the early-access code).
+     * `refused`: the server refused a code that was sent, said above the field.
      */
-    let askCode = refused;
+    let askCode = code !== null;
+    let refused = code === "refused";
     const codeField = createRef<HTMLInputElement>();
     let codeFilled = false;
+    /**
+     * What `config` says of early access, applied: off drops the code held, and the field with its sentence (turned off
+     * since a refusal); on with no code held shows the field. Whether the field is to be filled in first.
+     */
+    const needsCode = (earlyAccess: boolean): boolean => {
+      if (!earlyAccess) earlyAccessCode = null;
+      askCode = earlyAccess && earlyAccessCode === null;
+      if (!askCode) refused = false;
+      return askCode;
+    };
     // The start of a card proof: `config` asked with its mark, the one request counted against the site-wide
     // limit (ADR-0026), before a card is read or the component's window opens. No answer: on to step 2, which asks again.
     const start = (): void => {
       if (askCode) {
-        const typed = codeField.current?.value.trim() ?? "";
+        // Full-width letters and digits as their ASCII ones (an IME's ７Ｋ２ is 7K2). A code is visible ASCII
+        // (worker/docs/early-access.md), and only such text can go in a header: anything else is refused here.
+        const typed = (codeField.current?.value ?? "").normalize("NFKC").trim();
         if (typed === "") return;
+        if (!/^[\x21-\x7e]+$/.test(typed)) {
+          refused = true;
+          return void draw();
+        }
         earlyAccessCode = typed;
         askCode = false;
         refused = false;
@@ -508,11 +526,7 @@ export function startApp(o: AppOptions): void {
           paused = answer.pauseReason;
           return void draw();
         }
-        if (answer !== null && !answer.earlyAccess) earlyAccessCode = null;
-        if (answer?.earlyAccess && earlyAccessCode === null) {
-          askCode = true;
-          return void draw();
-        }
+        if (answer !== null && needsCode(answer.earlyAccess)) return void draw();
         startConfig = answer;
         read();
       });
@@ -520,8 +534,7 @@ export function startApp(o: AppOptions): void {
     const link = o.appLink;
     beforeConfig().then((config) => {
       if (config === null || !s.current || starting) return;
-      if (!config.earlyAccess) earlyAccessCode = null;
-      if (config.earlyAccess && earlyAccessCode === null) askCode = true;
+      needsCode(config.earlyAccess);
       if (config.pauseReason !== null) paused = config.pauseReason;
       draw();
     });
@@ -735,12 +748,15 @@ export function startApp(o: AppOptions): void {
 
   /**
    * The server refused the early-access code (`early_access`, #1759): the card proof ended with nothing recorded, the code
-   * is dropped, and step 1 asks for it again with early_access.refused (card-proof.md, the early-access code). False for any other stop.
+   * is dropped, and step 1 asks for it again, with early_access.refused when one was sent (card-proof.md, the early-access code).
+   * False for any other stop.
    */
   function afterRefusedCode(stop: Stop): boolean {
     if (stop.code !== "server" || stop.server !== "early_access") return false;
+    // No code sent (the switch was turned on since step 1): asked for, with no sentence of a refusal.
+    const sent = earlyAccessCode !== null;
     earlyAccessCode = null;
-    before(null, true);
+    before(null, sent ? "refused" : "ask");
     return true;
   }
 

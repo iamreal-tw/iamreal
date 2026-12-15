@@ -37,10 +37,12 @@ export type Fetch = (path: string, init?: FetchInit) => Promise<Response>;
 /** The page's fetch: same origin, no credentials, no cache, no redirects. */
 export function sameOriginFetch(path: string, init?: FetchInit): Promise<Response> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("not a same-origin path");
+  const headers: Record<string, string> = { ...init?.headers };
+  if (init?.body !== undefined) headers["Content-Type"] = "application/json";
   return fetch(path, {
     method: init?.method ?? "GET",
     body: init?.body,
-    headers: init?.body !== undefined || init?.headers !== undefined ? { ...(init?.body !== undefined && { "Content-Type": "application/json" }), ...init?.headers } : undefined,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
     credentials: "omit",
     cache: "no-store",
     redirect: "error",
