@@ -8,7 +8,7 @@
 // unchanged: it says how the tables this build reads were made, and none of
 // those is touched. What is dropped is the object's storage as it is now;
 // a Durable Object's storage can be put back to a moment of the last 30
-// days (README.md, "Durable Object 裡存的").
+// days (docs/challenge-card-state-settings.md, "Durable Object 裡存的").
 
 /** The tables that are dropped: `challenge_uses`, which said what a challenge was first submitted as while a challenge could be something else than a record's, and those of what was submitted so. */
 const RETIRED_TABLES = ["likes", "like_counts", "like_publication", "likes_waiting", "ballots", "ballot_counts", "ballots_counted", "challenge_uses"];
