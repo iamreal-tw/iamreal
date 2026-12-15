@@ -324,8 +324,10 @@ async function upload(ctx: Workspace) {
   }
   const row = ".upload-queue > li";
   await choose("#picture", files.small);
-  await page.waitFor(`document.querySelector("${row} [data-result]").textContent === ${JSON.stringify(dimensionsProblem)}`, "a ratio error reports actual and allowed sizes");
-  await shot("studio-source-ratio-refused.png");
+  await page.waitFor('document.querySelector("dialog[open]")', "a one-pixel ratio difference opens the crop");
+  await shot("studio-source-crop.png");
+  await page.click("[data-crop-confirm]");
+  await page.waitFor('document.querySelector("[data-phase=ready] input:checked")', "one confirmation selects the cropped picture");
   await page.click(`${row} [data-remove-upload]`);
 
   const double = join(out, "face-double.png");
@@ -703,11 +705,13 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   await page.click("#picture-compare");
   const replacement = await pictureUrl();
   const measurements = await comparisonMeasurements();
-  await drag(dropZone, files.small);
-  await waitForCopy("#picture-error", dimensionsProblem);
+  await choose("#replacement-picture", files.small);
+  await page.waitFor('document.querySelector("dialog[open]")', "replacement crop");
+  await page.click("[data-crop-cancel]");
+  await page.waitFor('!document.querySelector("dialog") && !document.querySelector("#picture-status").textContent', "cancel replacement");
   check(await pictureUrl() === replacement && await replacementSettings() === savedFields
-    && await comparisonMeasurements() === measurements, "a refused drop keeps the picture, settings, and checks");
-  await shot("studio-replace-drop-failure.png");
+    && await comparisonMeasurements() === measurements, "a cancelled crop keeps the picture, settings, and checks");
+  await shot("studio-replace-crop-cancel.png");
 
   await page.click("#picture-restore");
   await waitForCopy("#picture-status", restored);
@@ -790,6 +794,45 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
     check(await storedPicture() === converted.hash, `${label} reaches Studio as an opaque submission PNG matching the preview`);
   }
 
+  // At maximum zoom only the rightmost 1011 × 638 pixels are green.
+  const landscape = join(out, "landscape.png");
+  const vertical = await canvasFixture("image/png", 1200, 2400,
+    'ctx.fillStyle = "#f00"; ctx.fillRect(0, 0, 1200, 2400);'
+    + 'ctx.fillStyle = "#187834"; ctx.fillRect(281, 0, 638, 1011);');
+  // The PNG eXIf chunk takes just the TIFF data from the JPEG APP1 above.
+  writeFileSync(landscape, Buffer.concat([vertical.subarray(0, 33), pngChunk("eXIf", exif.subarray(10)), vertical.subarray(33)]));
+  await drag(dropZone, landscape);
+  await page.waitFor('document.querySelector("dialog[open]")', "landscape crop");
+  const maximize = async () => {
+    await page.eval('document.querySelector("dialog input").focus()');
+    await ctx.keyPress("End", 35);
+  };
+  await maximize();
+  await page.click("[data-crop-reset]");
+  check(await page.eval('document.querySelector("dialog input").value === "0"'), "reset returns to the full height");
+  await maximize();
+  const point = await page.eval<{ x: number; y: number }>(`(() => {
+    const box = document.querySelector("dialog canvas").getBoundingClientRect();
+    return { x: Math.floor(box.right - 10), y: Math.floor(box.y + box.height / 2) };
+  })()`);
+  await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", buttons: 1, clickCount: 1 });
+  for (const x of [point.x - 20, 100]) {
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: point.y, button: "left", buttons: 1 });
+  }
+  await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 100, y: point.y, button: "left" });
+  await shot("studio-replace-cropped.png");
+  check(await page.eval(`(() => {
+    const canvas = document.querySelector("dialog canvas");
+    const view = canvas.getContext("2d");
+    return [0.2, 0.8].every(x => [0.2, 0.8].every(y =>
+      view.getImageData(canvas.width * x, canvas.height * y, 1, 1).data[1] === 120));
+  })()`), "drag reaches the right edge and the framed area is green");
+  await page.click("[data-crop-confirm]");
+  await waitForCopy("#picture-status", replaced);
+  const expected = new Canvas(FACE_WIDTH, FACE_HEIGHT, [24, 120, 52]);
+  check(await storedPicture() === createHash("sha256").update(expected.rgb).digest("hex"),
+    "the PNG contains only the framed pixels, without margins, overlay or blank edges");
+
   const nearLimit = join(out, "source-near-24mib.png");
   // Controlled noise yields a source near 24 MiB at the largest permitted
   // integer multiple of the template. Produce it from scratch in each run.
@@ -805,9 +848,10 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   must(nearBytes.length <= contract.sourceImage.maxBytes && nearBytes.length > 23 * 1048576,
     "the large PNG fixture is near the source byte limit", String(nearBytes.length));
   writeFileSync(nearLimit, nearBytes);
+  const beforeCancel = noReplacement();
   await measurePreview("near-24-MiB PNG", nearBytes.length, "#replacement-picture-preview", () => drag(dropZone, nearLimit));
   await page.click("#replacement-picture-preview [data-picture-cancel]");
-  check(noReplacement() === beforeConversions + cases.length, "canceling the converted preview sends no picture");
+  check(noReplacement() === beforeCancel, "canceling the converted preview sends no picture");
 
   const transparent = join(out, "transparent.png");
   writeFileSync(transparent, await canvasFixture("image/png", FACE_WIDTH * 2, FACE_HEIGHT * 2,
@@ -875,7 +919,7 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   const beforeRefusals = noReplacement();
   const stillStored = await pictureUrl();
   for (const [file, problem] of [
-    [short, dimensionsProblem.replace("1200×757", "1011×637")],
+    [short, dimensionsProblem.replace("1010×638", "1011×637")],
     [overBytes, conversionCopy[8]],
     [big, conversionCopy[10]?.replace("9000×5680", "6066×3828")],
     [tooWide, conversionCopy[10]],

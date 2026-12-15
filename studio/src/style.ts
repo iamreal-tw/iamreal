@@ -1,4 +1,5 @@
 import { LISTED_CSS } from "./listed-work-page.ts";
+import { CROP_INSET } from "./source-image-script.ts";
 import { CARD_CSS } from "./card-css.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import tokens from "../../design/tokens.json" with { type: "json" };
@@ -504,6 +505,34 @@ main.desk {
 .converted-picture figure { margin: 0; }
 .converted-picture img { display: block; max-width: 100%; max-height: 55vh; width: auto; height: auto; }
 .converted-picture figcaption { margin-block: 8px; }
+.picture-crop {
+  width: min(92vw, 90vh, 840px);
+  margin: auto;
+  padding: 20px;
+  border: none;
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.picture-crop::backdrop { background: color-mix(in srgb, var(--ink) 55%, transparent); }
+.picture-crop h2 { margin: 0; }
+.picture-crop p { margin: 8px 0 16px; }
+.crop-stage { position: relative; overflow: hidden; background: var(--ink); }
+.crop-stage canvas { display: block; width: 100%; touch-action: none; cursor: grab; }
+.crop-stage canvas:active { cursor: grabbing; }
+.crop-stage canvas:focus-visible { outline-offset: -3px; }
+.crop-frame {
+  position: absolute;
+  inset: ${100 * CROP_INSET}%;
+  outline: 1px solid var(--bg);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ink) 60%, transparent);
+  pointer-events: none;
+}
+.crop-frame .proof-card { background: var(--card-shade); border-radius: 0; box-shadow: none; }
+.picture-crop .tool-row, .picture-crop label { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.picture-crop .tool-row { margin-top: 16px; justify-content: end; }
+.picture-crop label { flex: 1 1 190px; }
+.picture-crop input { flex: 1; min-width: 0; accent-color: var(--you); }
 .converted-picture .tool-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #picture-feedback {
   position: sticky;

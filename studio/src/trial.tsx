@@ -12,7 +12,7 @@ import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
 import { SOURCE_IMAGE_COPY, SOURCE_IMAGE_TYPES } from "./source-image-script.ts";
 import { TRIAL_APPEARANCE } from "./trial-script.ts";
-import { LiveProblem, PreviewAccountField, Tool, appearanceName, markedPreview } from "./work-editor.tsx";
+import { CropTemplate, LiveProblem, PreviewAccountField, Tool, appearanceName, markedPreview } from "./work-editor.tsx";
 import { APPEARANCES, wordsForAppearance } from "./work.ts";
 
 const [short, long] = CHECK_ACCOUNTS;
@@ -111,6 +111,7 @@ function Trial() {
         <p id="status" role="status" className="note"></p>
         <LiveProblem id="error" />
       </div>
+      <CropTemplate />
       <Cards />
       <div id="preview"></div>
     </div>
