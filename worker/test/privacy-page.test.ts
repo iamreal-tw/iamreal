@@ -41,6 +41,22 @@ function section(n: number): string {
 /** The lines of section `n`'s code block; 〈最後修改〉 is the line the index holds. */
 const lines = (n: number): string[] => codeBlocks(section(n))[0]!.flatMap((l) => (l === "〈最後修改〉" ? block(INDEX, "最後修改") : [l]));
 
+/** The last sentence of section 1's first paragraph, as 01-opening.md writes it for the production site. */
+const ALSO_APPLIES = /本說明也適用於[^。]*。/;
+
+/**
+ * The lines of section `n` on a test log's site: section 1's last sentence of its first paragraph is
+ * design/copy/test-site.md's (隱私權說明的第一段); everything else as the copy writes it.
+ */
+function testSiteLines(n: number): string[] {
+  if (n !== 1) return lines(n);
+  const test = block("test-site.md", "隱私權說明的第一段");
+  assert.equal(test.length, 1);
+  assert.match(test[0]!, ALSO_APPLIES);
+  assert.equal(lines(1).filter((l) => ALSO_APPLIES.test(l)).length, 1, "01-opening.md has the sentence once");
+  return lines(1).map((l) => l.replace(ALSO_APPLIES, test[0]!));
+}
+
 /** A section's paragraphs that are points (· ), each without its · . */
 const points = (n: number): string[] => lines(n).filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
 
@@ -75,13 +91,31 @@ describe("the privacy statement", () => {
     assert.equal(status, 200);
     const s = sections();
     // Section 1's block begins with the title; each other section's heading comes before its block.
-    const want = s.flatMap((x) => [...(x.n === 1 ? [] : [x.heading]), ...copyLines(lines(x.n))]);
+    const want = s.flatMap((x) => [...(x.n === 1 ? [] : [x.heading]), ...copyLines(testSiteLines(x.n))]);
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last line and the foot");
     // The statement is a commitment: its text is the copy's and nothing else, not only in order.
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
     assert.equal(squash(visibleText(main)), squash(want.join("")), "the statement's text is exactly the copy's");
+  });
+
+  test("section 1 names the site's own data and studio: test-site.md's sentence on a test log's site, 01-opening.md's on the production site, no test site's address there", async () => {
+    const opening = async (): Promise<string> => {
+      // Not getPage: its headers are a test log's site's.
+      const res = await worker.fetch("/privacy");
+      assert.equal(res.status, 200);
+      const page = await res.text();
+      return squash(visibleText(page.slice(page.indexOf("<main>"), page.indexOf('<section class="part">'))));
+    };
+    await pagesWorld(worker, "2026-11-18", []);
+    assert.equal(await opening(), squash(copyLines(testSiteLines(1)).join("")));
+    await pagesWorld(worker, "2026-11-18", [], { kind: "production" });
+    const production = await opening();
+    assert.equal(production, squash(copyLines(lines(1)).join("")));
+    assert.doesNotMatch(production, /test[.-]/, "the production site's statement names no test site");
+    // The other tests' world: a test log's site (getPage).
+    await pagesWorld(worker, "2026-11-18", []);
   });
 
   test("section 7 prints the verifier usage notice verbatim as its own paragraph", async () => {

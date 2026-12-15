@@ -13,7 +13,7 @@
 // apps' settings (design/copy/app.md).
 import { Fragment, type ReactNode } from "react";
 import type { Document } from "./layout.ts";
-import { OPENING, TITLE } from "./privacy/01-opening.ts";
+import { TITLE, opening } from "./privacy/01-opening.ts";
 import { SUMMARY } from "./privacy/02-summary.ts";
 import { ON_YOUR_DEVICE } from "./privacy/03-on-your-device.ts";
 import { SENT_AND_PUBLIC } from "./privacy/04-sent-and-public.ts";
@@ -111,13 +111,14 @@ function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Sec
   return out;
 }
 
-export async function privacyPage(): Promise<Document> {
+/** The statement, on a test log's site (`testLog`) or the production site: section 1 names the site's own data and studio. */
+export async function privacyPage(testLog: boolean): Promise<Document> {
   const content = await fromReact(
     <>
       <section className="intro">
         <h1 className="title">{TITLE}</h1>
         <p className="small">{UPDATED}</p>
-        <Body paragraphs={OPENING} />
+        <Body paragraphs={opening(testLog)} />
       </section>
       {SECTIONS.map((s) =>
         <section key={s.heading} className="part">

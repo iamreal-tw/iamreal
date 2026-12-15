@@ -40,6 +40,17 @@ test.iamreal.tw/p/7K2Q9FM4XD
 https://test-studio.iamreal.tw/signup
 ```
 
+## 隱私權說明的第一段
+
+隱私權說明第一段的最後一句（`privacy/01-opening.md`），測試網站上寫測試站的網址：
+
+```
+本說明也適用於 test-data.iamreal.tw 和設計師後台的測試站 test-studio.iamreal.tw。
+```
+
+- 測試網站的這一頁本身就在 `test.iamreal.tw`，所以不另外寫
+- 其餘的字和 `privacy/01-opening.md` 相同
+
 ## 一天最多過卡幾次
 
 常見問題「帳號填錯、想改帳號、想停用島民證明怎麼辦？」（`faq.md`）寫一張自然人憑證一天最多幾次的那一句，測試網站上寫測試網站的上限：
