@@ -76,7 +76,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 - 限流分三層；被打時過卡先讓路；全站的總量上限擋在 `GET /api/v1/config`。[ADR-0026](0026-rate-limiting-in-three-layers.md)
 - 測試網站是同一個 Worker 專案的另一個環境，只收真卡片，不定期清空。[ADR-0028](0028-test-site-is-a-second-environment.md)
 - 正式網站只從 GitHub Actions 部署，推版本標籤、核准後才部署；部署權杖一個 Worker 一把；快取只有推到 `main` 的執行能存，部署碰不到快取。[ADR-0029](0029-production-deploys-only-from-github-actions.md)
-- Android、iOS 的正式 app 和測試 app 只從 GitHub Actions 建置和上傳到商店，由維護者送審、發布；開發用 build 不上傳。正式 app 上線前連測試網站、上線起連正式網站；測試 app 和開發用 build 永遠連測試網站。Android 的簽章金鑰由 Google 產生，Android 能逐檔比對，iOS 比不了。[ADR-0036](0036-apps-built-and-uploaded-only-from-github-actions.md)
+- Android、iOS 的正式 app 和測試 app 只從 GitHub Actions 建置和上傳到商店，由維護者送審、發布；開發用 build 不上傳。正式 app 上線前連測試網站、上線起連正式網站；測試 app 和開發用 build 永遠連測試網站。Android 的簽章金鑰由 Google 產生。和商店的 app 逐檔比對上線後視情況提供，iOS 比不了。[ADR-0036](0036-apps-built-and-uploaded-only-from-github-actions.md)
 - 紀錄目錄和清冊存檔每天抄一份副本到 Cloudflare 以外，其他的從證明紀錄重算；重建卡片狀態走「從證明紀錄重建」一個步驟；出事時照 `docs/playbooks/` 做。[ADR-0033](0033-off-site-copy-of-proof-log-and-crl-archive.md)
 
 ## 回饋和管理後台
@@ -104,4 +104,3 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 - 頁面的資料撐不住時搬到 KV 還是 D1（ADR-0026）：[#1108](https://github.com/iamreal-tw/iamreal/issues/1108)
 - 正式的證明紀錄開張當天，測試的證明紀錄怎麼處理（ADR-0028）：[#1109](https://github.com/iamreal-tw/iamreal/issues/1109)
 - 其他服務的場合怎麼設計、要不要和公開的證明紀錄連起來（ADR-0007、ADR-0013）：[#1110](https://github.com/iamreal-tw/iamreal/issues/1110)
-- 可重現的建置和檔案雜湊，上線前做還是上線後做（ADR-0029）：[#1111](https://github.com/iamreal-tw/iamreal/issues/1111)
