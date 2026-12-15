@@ -73,8 +73,9 @@ const RECORD = process.env.IAMREAL_RECORD;
  * small words, 停止播放 while it plays and 再看一次 otherwise. It does not start by itself: 播放教學, in the middle of its first frame, plays it,
  * and the small words are there from then on; 停止播放 goes straight to its last frame.
  * Leaves it stopped, at its last frame. `record`: with IAMREAL_RECORD set, it is played once more from its start and recorded.
+ * `name`: the screenshot of its first frame, whose two buttons are drawn as the step's own (#1803).
  */
-async function demonstration(record: boolean): Promise<void> {
+async function demonstration(name: string, record: boolean): Promise<void> {
   const picture = await find((n) => n.id === "hang-demo", "the demonstration of step 6");
   await check(picture.description === say("app_demo.hang"), `step 6's demonstration reads as its one sentence of the copy ("${picture.description.slice(0, 20)}…")`);
   const [start, stop, replay] = [say("app_demo.start"), say("app_demo.stop"), say("app_demo.replay")];
@@ -82,6 +83,7 @@ async function demonstration(record: boolean): Promise<void> {
   await sleep(1_000);
   const first = textsOf(await visible());
   await check(first.includes(start) && !first.includes(stop) && !first.includes(replay), "step 6: on the screen, the demonstration waits at its first frame for 播放教學");
+  await shot(`step-6-${name}-demo-first-frame`);
   await press(start);
   const playing = await waitScreen(stop, "the demonstration playing", 10_000);
   const words = textsOf(playing);
@@ -107,7 +109,7 @@ async function demonstration(record: boolean): Promise<void> {
  */
 export async function hangStep(o: { name: string; at: string; shortId: string; account: string; replaces?: boolean; buttons?: boolean; design?: string; record?: boolean }): Promise<void> {
   const link = `${SITE}/p/${o.shortId}`;
-  await demonstration(o.record === true);
+  await demonstration(o.name, o.record === true);
   await toTop();
   await shot(`step-6-${o.name}`);
   if (o.design !== undefined) await designShot(o.design);
