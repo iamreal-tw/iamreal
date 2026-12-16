@@ -497,8 +497,6 @@ main.desk {
 .upload-info p { margin: 2px 0 0 22px; }
 .upload-info p:empty { display: none; }
 .upload-row-actions { display: flex; justify-content: end; align-items: center; flex-wrap: wrap; gap: 8px; }
-.wall .works a:is(:target, [data-wall-current]) { outline: 2px solid var(--you); outline-offset: 4px; scroll-margin: 56px; }
-.wall .works:has(a[data-wall-current]) a:target:not([data-wall-current]) { outline-color: transparent; }
 .wall .works {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
@@ -508,6 +506,12 @@ main.desk {
 }
 .wall .works > li { position: relative; min-width: 0; padding: 0; border: 0; }
 .wall .works > li > a { display: block; color: var(--ink); text-decoration: none; }
+.wall .works > li > a:is(:target, [data-wall-current]) { scroll-margin: 56px; }
+.wall .works > li > a[data-wall-current] .proof-card,
+.wall .works:where(:not(:has(a[data-wall-current]))) > li > a:target .proof-card {
+  outline: 2px solid var(--you);
+  outline-offset: 4px;
+}
 .wall .works > li > a:hover { text-decoration: underline; }
 .wall .works > li > a:focus-visible { outline-offset: -3px; outline-color: transparent; text-decoration: underline; }
 .wall .works > li > a:focus-visible .proof-card { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
