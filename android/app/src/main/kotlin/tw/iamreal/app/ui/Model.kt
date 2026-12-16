@@ -36,6 +36,7 @@ import tw.iamreal.app.faces.FaceChoice
 import tw.iamreal.app.faces.FaceLink
 import tw.iamreal.app.faces.FaceList
 import tw.iamreal.app.faces.FaceLists
+import tw.iamreal.app.faces.LimitedFace
 import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.faces.Failed
 import tw.iamreal.app.faces.Permit
@@ -1927,6 +1928,9 @@ internal class Model(
     /** The list of faces and the previews, one after the other, never in the way of a card proof's requests. */
     private val facesWorker = Executors.newSingleThreadExecutor { Thread(it, "faces") }
 
+    /** A slow optional catalog does not hold up ordinary faces or previews. */
+    private val limitedFacesWorker = Executors.newSingleThreadExecutor { Thread(it, "limited-faces") }
+
     /** The face picked sent to the server, one at a time; a preview that is slow does not hold it. */
     private val choosingWorker = Executors.newSingleThreadExecutor { Thread(it, "choosing") }
 
@@ -1951,6 +1955,7 @@ internal class Model(
     var facesLink by mutableStateOf<FaceLink?>(null)
         private set
     private var faceLinkRequest = 0
+    private var nextFaceLinkRequest = 0
     private var firstFaceLink: FaceLink? = null
 
     /** The face named before the card proof is being chosen, or [facesGoingOn]: the buttons wait. */
@@ -1969,8 +1974,11 @@ internal class Model(
      * What 選一張卡面 shows that is the same for every card, the list and the thumbnails of its first page, asked for with nothing
      * of the card while the confirmation is read and the proof is computed, so that it is here by then (#880).
      */
-    private fun prepareFaces() = facesWorker.execute {
-        for (f in faceLists.get()?.categories?.firstOrNull()?.faces.orEmpty().take(FIRST_FACES)) thumbnail(f.thumbnail)
+    private fun prepareFaces() {
+        facesWorker.execute {
+            for (f in faceLists.get()?.categories?.firstOrNull()?.faces.orEmpty().take(FIRST_FACES)) thumbnail(f.thumbnail)
+        }
+        limitedFacesWorker.execute { faceLists.limited() }
     }
 
     /** The card the faces are of: the one of the card proof done, or the one kept on the home screen. */
@@ -2021,15 +2029,17 @@ internal class Model(
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
         if (want != null) return withFaces(c, busy = true, on = choosingWorker, run = { c.chooseNow(want).card?.let { told(c, it) } }, then = then)
-        withFaces(c, run = { c.list() }) {
-            // A link lookup waiting on the same worker can have finished while the proof was being recorded.
-            val link = firstFaceLink.takeUnless { messages.hadAccount(d) }
-            if (link != null) firstFaceLink = null
-            if ((step == Step.FACES || step == Step.RECORDED) && link != null && link.request == faceLinkRequest &&
-                c.state.list?.face(link.code) != null) {
+        val revealFirstLink = {
+            // A link lookup can finish while the proof is being recorded, or before its catalog arrives.
+            val link = firstFaceLink
+            if (!messages.hadAccount(d) && !facesBusy && (step == Step.FACES || step == Step.RECORDED) &&
+                link != null && link.request == faceLinkRequest && c.state.list?.face(link.code) != null) {
+                firstFaceLink = null
                 revealFace(link)
             }
         }
+        withFaces(c, on = limitedFacesWorker, run = { c.limited() }, then = revealFirstLink)
+        withFaces(c, run = { c.list() }, then = revealFirstLink)
         then()
     }
 
@@ -2070,6 +2080,9 @@ internal class Model(
     fun pickFace(code: String) {
         val c = faceChoice ?: return
         if (facesBusy) return
+        // A link lookup still on the network cannot replace a newer pick.
+        faceLinkRequest = ++nextFaceLinkRequest
+        if (step == Step.FACES) firstFaceLink = null
         c.pick(code, keeps = facesPage)
         faces = c.state
         askLimitOnce(c)
@@ -2114,7 +2127,7 @@ internal class Model(
      */
     fun openFacesFromHome() = openFacesFromHome(null)
 
-    private fun openFacesFromHome(list: FaceList?) {
+    private fun openFacesFromHome(list: FaceList?, limited: List<LimitedFace>? = null) {
         val k = kept ?: return
         if (k.hiddenBy != null) return
         val now = System.currentTimeMillis()
@@ -2122,13 +2135,13 @@ internal class Model(
         val permit = keptProofs.permit(now)?.let { Permit(it.text, null, it.expires * 1000, it) }
         val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, permit, faceLists) { facePage(k.shortId, k.ordinal) }
         if (list != null) c.list(list)
+        if (limited != null) c.limited(limited)
         show(c)
         facesPage = true
-        // One after the other, so that the faces do not wait for the limit to be answered.
-        if (list == null) {
-            withFaces(c, run = { c.list() })
-            askLimitOnce(c)
-        }
+        if (limited == null) withFaces(c, on = limitedFacesWorker, run = { c.limited() })
+        if (list == null) withFaces(c, run = { c.list() })
+        // An outside link only previews the public thumbnail until the holder uses the picker.
+        if (list == null && limited == null) askLimitOnce(c)
     }
 
     /** Opens a listed face for preview. With no proof yet, the first picker uses the link after the normal card proof. */
@@ -2138,19 +2151,34 @@ internal class Model(
         if (gate != null || starting || hangFromHome || facesBusy) return
         val first = currentStep == Step.HOME && kept == null
         val previous = faceChoice
-        facesWorker.execute {
-            val list = faceLists.get() ?: return@execute
-            if (list.face(code) == null) return@execute
+        val link = FaceLink(++nextFaceLinkRequest, code)
+        fun open(list: FaceList?, limited: List<LimitedFace>? = null) {
             main.post {
-                if (gate != null) return@post
+                if (gate != null || link.request < faceLinkRequest) return@post
                 if (first && kept == null) {
-                    firstFaceLink = FaceLink(++faceLinkRequest, code)
+                    faceLinkRequest = link.request
+                    firstFaceLink = link
                     return@post
                 }
                 if (step != currentStep || starting || hangFromHome || facesBusy) return@post
                 if (faceChoice !== previous && facesLink == null) return@post
-                if (step == Step.HOME && !facesPage) openFacesFromHome(list) else faceChoice?.list(list)
-                revealFace(FaceLink(++faceLinkRequest, code))
+                val ordinal = if (step == Step.FACES) faceChoice?.ordinal else kept?.ordinal
+                if (limited != null && limited.none { it.face.code == code && it.appliesTo(ordinal) }) return@post
+                if (step == Step.HOME && !facesPage) openFacesFromHome(list, limited)
+                else faceChoice?.let { c ->
+                    c.list(list)
+                    if (limited != null) c.limited(limited)
+                }
+                faceLinkRequest = link.request
+                revealFace(link)
+            }
+        }
+        facesWorker.execute {
+            val list = faceLists.get()
+            if (list?.face(code) != null) open(list)
+            else limitedFacesWorker.execute {
+                val limited = faceLists.limited()
+                if (limited?.any { it.face.code == code } == true) open(list, limited)
             }
         }
     }
@@ -2417,18 +2445,19 @@ internal class Model(
         val did = messages.finished(d)
         val others = messages.othersOnHome(d)
         val c = faceChoice
+        val faceNotChanged = purpose is Purpose.Face && c?.state?.failed == Failed.NotChanged
         cancel()
         withdrawn = said
         finished = did?.let { JustFinished(it, taiwanToday(), others) }
         // The server has not said which face the card has since a choosing failed: the one kept may be the one before.
         cardLands = did != null && keptPicture != null && c?.settled != false
         // The face the card proof was for.
-        if (c?.state?.failed == Failed.NotChanged) notice = copy.say("app_faces.not_changed")
+        if (faceNotChanged) notice = copy.say("app_faces.not_changed")
         if (c?.settled == false) refreshKept()
         // A card that had an account skipped the first picker; the home picker can now preview the linked face.
         val link = firstFaceLink
         firstFaceLink = null
-        if (link != null && d.accounts.isNotEmpty()) openLinkedFace(link.code)
+        if (link != null && messages.hadAccount(d) && d.accounts.isNotEmpty()) openLinkedFace(link.code)
     }
 
     /** 完成 of 放到 Threads was pressed, and waits for the card the home screen puts down. */

@@ -2,6 +2,7 @@ package tw.iamreal.app.ui
 
 import tw.iamreal.app.faces.Category
 import tw.iamreal.app.faces.Face
+import tw.iamreal.app.faces.FaceList
 import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.faces.Failed
 import tw.iamreal.app.flow.CardProof.PauseReason
@@ -90,6 +91,7 @@ private fun creditLine(s: FacesState, listed: Face?): CreditLine? {
 
 private fun failure(c: Copy, s: FacesState): String? = when (val f = s.failed) {
     Failed.Expired -> c.say("faces.expired")
+    Failed.NotChanged -> c.say("app_faces.not_changed")
     is Failed.Code -> f.code
     else -> null
 }
@@ -140,7 +142,13 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
     val shown = s.picked ?: s.face?.code
     val listed = shown?.let { s.list?.face(it) }
     val credit = creditLine(s, listed)
-    val categories = s.list?.categories.orEmpty()
+    val categories = s.list?.categories.orEmpty().map { category ->
+        when (category.code) {
+            FaceList.RECOMMENDED -> category.copy(name = c.say("faces.title"))
+            FaceList.LIMITED -> category.copy(name = c.say("faces.limited"))
+            else -> category
+        }
+    }
     return FacesPageView(
         title = title,
         credit = credit?.text,
@@ -151,8 +159,9 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
         marked = shown,
         inUse = s.face?.code,
         inUseLabel = c.say("faces.in_use"),
-        unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
-        currentStopped = if (s.list != null && s.face != null && s.list.face(s.face.code) == null) c.say("faces.current_stopped") else null,
+        unavailable = if (s.listFailed && s.list == null) c.say("faces.unavailable") else null,
+        currentStopped = if (!s.listFailed && s.list != null && s.face != null && s.list.face(s.face.code) == null &&
+            s.offeredLimitedCodes?.contains(s.face.code) == false) c.say("faces.current_stopped") else null,
         // What the update changes besides the face is said on its screens: here, only what stops it.
         stops = stops,
         stopsRequest = failureRequest(c, s),

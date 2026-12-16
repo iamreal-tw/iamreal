@@ -18,6 +18,25 @@ export const FACES = {
 export const faceLine = (name: string): string => `${name}\u3000${name === FACES.dark.name ? "測試設計師" : "島民證明"}`;
 /** The categories' tabs on the screen (each reads as its name), left to right. */
 export const categoryTabs = async (): Promise<Node[]> => (await visible()).filter((n) => n.id.startsWith("faces-category-")).sort((a, b) => a.left - b.left);
+/** Verify the recommendation starts with the limited face, then open its own category. */
+export async function limitedCategory(face: string, screen: string): Promise<void> {
+  const recommendation = await waitNode((n) => n.id === "faces-category-:recommended", "the recommendation tab", 20_000);
+  await emulator.tap(recommendation);
+  const limited = await waitNode((n) => n.id === `face-${face}`, "the recommended limited face", 20_000);
+  const ordinary = await waitNode((n) => n.id === `face-${FACES.dark.code}`, "the next recommended face", 20_000);
+  await check(limited.top < ordinary.top || (limited.top === ordinary.top && limited.left < ordinary.left), "the limited face is recommended first");
+  await shot(`${screen}-limited-recommendations`);
+  const tab = await waitNode((n) => n.id === "faces-category-:limited", "the limited category", 20_000);
+  await check(tab.description === say("faces.limited"), "the limited category uses the shared copy");
+  await emulator.tap(tab);
+  await check(await waitUntil(async () => {
+    const nodes = await visible();
+    return nodes.some((n) => n.id === `face-${face}`) &&
+      !nodes.some((n) => n.id === `face-${FACES.dark.code}` || n.id === `face-${FACES.light.code}`);
+  }), "the limited category contains only the limited face");
+  await shot(`${screen}-limited-category`);
+}
+
 /** The button of the page of faces. At the bottom of the screen, where `find` takes nothing for being there whole. */
 export const useButton = (): Promise<Node> => waitNode((n) => n.id === "faces-use", "the button of the page of faces");
 export const faceRequests = (): { previews: number; chosen: number } => ({ previews: asked.get("POST /api/v1/face-preview") ?? 0, chosen: asked.get("POST /api/v1/card-face") ?? 0 });
@@ -51,11 +70,17 @@ async function soonAfterTheSubmission(): Promise<void> {
  * the page of faces, and 選這張卡面. A face pressed is only previewed; the button sends it, once, and goes on to 放到 Threads 個人檔案.
  * Nothing pressed, the button goes on at once and nothing is sent. `pick`: the face of the next category, by sliding to it.
  */
-export async function firstFace(o: { name: string; pick?: typeof FACES.dark; linked?: typeof FACES.light; design?: string }): Promise<void> {
+export async function firstFace(o: { name: string; pick?: typeof FACES.dark; linked?: typeof FACES.light; limited?: string; design?: string }): Promise<void> {
   console.log(`\n選一張卡面 (${o.name})`);
   await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
   if (server.slow) await soonAfterTheSubmission();
   if (o.linked !== undefined) await waitText(faceLine(o.linked.name), "the first picker previews the linked face", 20_000);
+  if (o.limited !== undefined && o.linked !== undefined) {
+    await limitedCategory(o.limited, "first-picker");
+    const linked = o.linked;
+    await emulator.tap(await waitNode((n) => n.id === "faces-category-popular", "the linked face's first category"));
+    await waitNode((n) => n.id === `face-${linked.code}`, "the linked face's tile");
+  }
   const before = faceRequests();
   await shot(`first-face-${o.name}`);
   {

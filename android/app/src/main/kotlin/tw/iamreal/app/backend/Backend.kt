@@ -108,6 +108,8 @@ class Backend(private val site: String, private val data: String) : FaceServer {
     /** `GET /api/v1/faces`: the list of faces, the body of the answer. */
     override fun faces(): ByteArray = request("GET", "$site/api/v1/faces", null, API_TIMEOUT_MS, MAX_ANSWER)
 
+    override fun limitedFaces(): ByteArray = request("GET", "$site/api/v1/limited-faces", null, API_TIMEOUT_MS, MAX_ANSWER)
+
     /** `POST /api/v1/face-preview`: the card of [shortId] drawn with [face], a PNG; the two in the body, never in the address (ADR-0039). */
     override fun facePreview(shortId: String, face: String): ByteArray =
         request("POST", "$site/api/v1/face-preview", JSONObject().put("short_id", shortId).put("face", face).toString().toByteArray(), API_TIMEOUT_MS, MAX_IMAGE)
