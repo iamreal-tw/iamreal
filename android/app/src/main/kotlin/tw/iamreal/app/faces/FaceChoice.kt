@@ -12,6 +12,9 @@ interface FaceServer : CardPages {
     /** `GET /api/v1/faces`: the body of the answer. */
     fun faces(): ByteArray
 
+    /** `GET /api/v1/limited-faces`: the same public list for every card. */
+    fun limitedFaces(): ByteArray
+
     /** `POST /api/v1/face-preview`: the card of [shortId] drawn with [face], a PNG. */
     fun facePreview(shortId: String, face: String): ByteArray
 
@@ -75,6 +78,8 @@ sealed class Failed {
 data class FacesState(
     val list: FaceList? = null,
     val listFailed: Boolean = false,
+    /** Null until the optional catalog is known, so an absent current face need not be described as stopped. */
+    val offeredLimitedCodes: Set<String>? = null,
     val face: KeptFace?,
     val image: ByteArray?,
     val picked: String? = null,
@@ -154,6 +159,9 @@ class FaceChoice(
     var failures = 0
         private set
 
+    private var regularList: FaceList? = null
+    private var limitedList: List<LimitedFace>? = null
+
     @Volatile
     var state = FacesState(face = face, image = image, permitUntil = permit?.until)
         private set
@@ -164,7 +172,27 @@ class FaceChoice(
 
     /** The list of faces, or that it could not be had. */
     fun list(list: FaceList? = lists.get()) {
-        synchronized(this) { state = state.copy(list = list, listFailed = list == null) }
+        synchronized(this) {
+            regularList = list
+            updateList(listFailed = list == null)
+        }
+    }
+
+    fun limited() {
+        val list = lists.limited()
+        synchronized(this) {
+            limitedList = list
+            updateList()
+        }
+    }
+
+    private fun updateList(listFailed: Boolean = state.listFailed) {
+        val eligible = limitedList.orEmpty().filter { ordinal != null && ordinal in 1..it.maxOrdinal }.map { it.face }
+        state = state.copy(
+            list = regularList?.withLimited(eligible),
+            listFailed = listFailed,
+            offeredLimitedCodes = limitedList?.map { it.face.code }?.toSet(),
+        )
     }
 
     /**
@@ -215,7 +243,13 @@ class FaceChoice(
     /** The face picked sent, if there is one to send. Not chosen, the card as the server has it, and why. */
     fun send(): Chosen {
         val code = synchronized(this) { state.picked?.takeIf { !state.previewOnly } } ?: return Chosen.NothingPicked
-        return attempt(code) { e -> if (e == null || e.code in PERMIT_GONE) Failed.Expired else Failed.Code(e.code, e.requestId) }
+        return attempt(code) { e ->
+            when {
+                e == null || e.code in PERMIT_GONE -> Failed.Expired
+                e.code == "not_eligible" -> Failed.NotChanged
+                else -> Failed.Code(e.code, e.requestId)
+            }
+        }
     }
 
     /**
@@ -301,8 +335,8 @@ class FaceChoice(
             CardNow(KeptFace(code, "", ""), null, null)
         } catch (e: ServerException) {
             refused = e
-            // It may have been carried out all the same, unless the permit is the reason.
-            if (gone(p, e)) null else cardNow()
+            // Eligibility and permit refusals guarantee the request did not change the face.
+            if (e.code == "not_eligible" || gone(p, e)) null else cardNow()
         }
         synchronized(this) {
             sending = false
@@ -315,7 +349,7 @@ class FaceChoice(
                 notChosen(failed(refused.takeIf { it.code in PERMIT_GONE }))
                 return Chosen.NotChanged(null)
             }
-            unsure = if (onServer == null && !gone) failed(refused) else null
+            unsure = if (onServer == null && !gone && refused?.code != "not_eligible") failed(refused) else null
             val told = onServer?.let(::learned)
             if (onServer != null && onServer.face?.code == code) {
                 if (state.picked == code) state = state.copy(picked = null, pickedImage = null, failed = null)

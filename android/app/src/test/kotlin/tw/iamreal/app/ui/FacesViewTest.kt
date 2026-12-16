@@ -31,11 +31,19 @@ class FacesViewTest {
 
     private fun state(picked: String? = null, permit: Boolean = true, limit: Int? = null, failed: Failed? = null, listed: Boolean = true, face: KeptFace? = glass) =
         FacesState(
-            list = if (listed) list else null, listFailed = !listed, face = face, image = null,
+            list = if (listed) list else null, listFailed = !listed, offeredLimitedCodes = emptySet(), face = face, image = null,
             picked = picked, pickedImage = picked?.let { byteArrayOf(1) }, permitUntil = if (permit) now + 1 else null, limit = limit, failed = failed,
         )
 
     private fun page(s: FacesState, at: Long = now, pauseReason: CardProof.PauseReason? = null) = facesPageView(card, s, at, pauseReason)
+
+    @Test
+    fun `an eligibility refusal uses the same general failure on both pickers`() {
+        val s = state(failed = Failed.NotChanged)
+        val message = card.say("app_faces.not_changed")
+        assertEquals(message, firstFaceView(card, s).stops)
+        assertEquals(message, page(s).stops)
+    }
 
     @Test
     fun `the face shown controls the designer notice on both screens`() {

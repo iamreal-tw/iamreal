@@ -1,5 +1,6 @@
 package tw.iamreal.app.faces
 
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -19,15 +20,28 @@ data class Face(
 /** A category of the page of faces: its name, and its faces in the order they are shown. */
 data class Category(val code: String, val name: String, val faces: List<Face>)
 
-/**
- * The list of faces as the server gives it, for the two screens of choosing one (design/copy/card-proof.md, "你的島民證明和卡面"):
- * its categories, in the server's order. Which faces and categories there
- * are is the server's to say (#736, 定了的, 20): the app decides nothing with it.
- */
-class FaceList(val faces: List<Face>, val categories: List<Category>) {
+internal data class LimitedFace(val face: Face, val maxOrdinal: Long)
+
+/** The faces, categories and recommendations in the server's order. */
+class FaceList(val faces: List<Face>, val categories: List<Category>, val row: List<Face> = emptyList()) {
     fun face(code: String): Face? = faces.firstOrNull { it.code == code }
 
+    /** The recommendation page and the limited category are local to the picker. */
+    internal fun withLimited(eligible: List<Face>): FaceList {
+        if (eligible.isEmpty()) return this
+        val recommended = eligible + row
+        return FaceList(
+            faces + eligible,
+            listOf(Category(RECOMMENDED, "", recommended), Category(LIMITED, "", eligible)) + categories,
+            recommended,
+        )
+    }
+
     companion object {
+        // The leading colon keeps the local keys distinct from server category codes.
+        internal const val RECOMMENDED = ":recommended"
+        internal const val LIMITED = ":limited"
+
         /** A face ID (spec/scope.md, "Face ID"). */
         internal val CODE = Regex("[a-z0-9](?:[a-z0-9-]{0,9}[a-z0-9])?")
         private val DESIGNER = Regex("official|ds-[a-z0-9]{8}")
@@ -39,27 +53,43 @@ class FaceList(val faces: List<Face>, val categories: List<Category>) {
          */
         fun read(body: ByteArray): FaceList? = try {
             val answer = JSONObject(String(body, Charsets.UTF_8))
-            val list = answer.getJSONArray("faces")
-            val faces = (0 until list.length()).mapNotNull { i ->
-                val f = list.getJSONObject(i)
-                val code = f.getString("code")
-                val thumbnail = f.getString("thumbnail")
-                if (!CODE.matches(code) || !thumbnail.startsWith("/face-img/") || ".." in thumbnail) null
-                else Face(
-                    code, f.getString("name"), f.getString("credit"), thumbnail,
-                    designerSeesUse = f.opt("designer_sees_use") == true,
-                    designer = if (f.isNull("designer")) "official" else (f.opt("designer") as? String)?.takeIf(DESIGNER::matches),
-                )
-            }
+            val faces = answer.getJSONArray("faces").objects().mapNotNull(::readFace)
             val byCode = faces.associateBy { it.code }
-            val codes = { a: org.json.JSONArray -> (0 until a.length()).mapNotNull { byCode[a.getString(it)] } }
+            val codes = { a: JSONArray -> (0 until a.length()).mapNotNull { byCode[a.getString(it)] } }
             val groups = answer.getJSONArray("categories")
             val categories = (0 until groups.length()).map { groups.getJSONObject(it) }
                 .map { Category(it.getString("code"), it.getString("name"), codes(it.getJSONArray("faces"))) }
                 .filter { it.faces.isNotEmpty() }
-            FaceList(faces, categories)
+            FaceList(faces, categories, answer.optJSONArray("row")?.let(codes).orEmpty())
         } catch (e: JSONException) {
             null
+        }
+
+        internal fun readLimited(body: ByteArray): List<LimitedFace>? = try {
+            JSONObject(String(body, Charsets.UTF_8)).getJSONArray("faces").objects().mapNotNull { entry ->
+                val max = when (val value = entry.opt("max_ordinal")) {
+                    is Int -> value.toLong()
+                    is Long -> value
+                    else -> null
+                }
+                val face = readFace(entry)
+                if (max != null && max > 0 && face != null) LimitedFace(face, max) else null
+            }
+        } catch (e: JSONException) {
+            null
+        }
+
+        private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+
+        private fun readFace(entry: JSONObject): Face? {
+            val code = entry.getString("code")
+            val thumbnail = entry.getString("thumbnail")
+            if (!CODE.matches(code) || !thumbnail.startsWith("/face-img/") || ".." in thumbnail) return null
+            return Face(
+                code, entry.getString("name"), entry.getString("credit"), thumbnail,
+                designerSeesUse = entry.opt("designer_sees_use") == true,
+                designer = if (entry.isNull("designer")) "official" else (entry.opt("designer") as? String)?.takeIf(DESIGNER::matches),
+            )
         }
     }
 }

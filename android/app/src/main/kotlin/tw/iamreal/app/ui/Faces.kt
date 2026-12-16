@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import tw.iamreal.app.faces.Face
+import tw.iamreal.app.faces.FaceList
 import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.flow.Platforms
 
@@ -172,6 +173,12 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 categories.indexOfFirst { category -> category.faces.any { it.code == target.code } }
             } ?: -1
             var shownLink by rememberSaveable { mutableIntStateOf(0) }
+            LaunchedEffect(categories.first().code) {
+                if (categories.first().code == FaceList.RECOMMENDED && categoryOfLink < 0) {
+                    pages.scrollToPage(0)
+                    tabs.scrollToItem(0)
+                }
+            }
             LaunchedEffect(link, categoryOfLink) {
                 if (link != null && link.request != shownLink && categoryOfLink >= 0) {
                     pages.scrollToPage(categoryOfLink)

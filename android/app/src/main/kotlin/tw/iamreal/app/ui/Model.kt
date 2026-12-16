@@ -1927,6 +1927,9 @@ internal class Model(
     /** The list of faces and the previews, one after the other, never in the way of a card proof's requests. */
     private val facesWorker = Executors.newSingleThreadExecutor { Thread(it, "faces") }
 
+    /** A slow optional catalog does not hold up ordinary faces or previews. */
+    private val limitedFacesWorker = Executors.newSingleThreadExecutor { Thread(it, "limited-faces") }
+
     /** The face picked sent to the server, one at a time; a preview that is slow does not hold it. */
     private val choosingWorker = Executors.newSingleThreadExecutor { Thread(it, "choosing") }
 
@@ -1969,8 +1972,11 @@ internal class Model(
      * What 選一張卡面 shows that is the same for every card, the list and the thumbnails of its first page, asked for with nothing
      * of the card while the confirmation is read and the proof is computed, so that it is here by then (#880).
      */
-    private fun prepareFaces() = facesWorker.execute {
-        for (f in faceLists.get()?.categories?.firstOrNull()?.faces.orEmpty().take(FIRST_FACES)) thumbnail(f.thumbnail)
+    private fun prepareFaces() {
+        facesWorker.execute {
+            for (f in faceLists.get()?.categories?.firstOrNull()?.faces.orEmpty().take(FIRST_FACES)) thumbnail(f.thumbnail)
+        }
+        limitedFacesWorker.execute { faceLists.limited() }
     }
 
     /** The card the faces are of: the one of the card proof done, or the one kept on the home screen. */
@@ -2021,6 +2027,7 @@ internal class Model(
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
         if (want != null) return withFaces(c, busy = true, on = choosingWorker, run = { c.chooseNow(want).card?.let { told(c, it) } }, then = then)
+        withFaces(c, on = limitedFacesWorker, run = { c.limited() })
         withFaces(c, run = { c.list() }) {
             // A link lookup waiting on the same worker can have finished while the proof was being recorded.
             val link = firstFaceLink.takeUnless { messages.hadAccount(d) }
@@ -2124,6 +2131,7 @@ internal class Model(
         if (list != null) c.list(list)
         show(c)
         facesPage = true
+        withFaces(c, on = limitedFacesWorker, run = { c.limited() })
         // One after the other, so that the faces do not wait for the limit to be answered.
         if (list == null) {
             withFaces(c, run = { c.list() })

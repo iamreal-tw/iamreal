@@ -48,6 +48,7 @@ export const server = {
   slow: false,
   /** The face picker fixture for #1058, while that screen is under test. */
   faceLinks: false,
+  limitedFace: null as { code: string; name: string; credit: string; thumbnail: string; max_ordinal: number } | null,
   ownerDisplayBlocked: false,
   cardDisplayBlocked: false,
   cardDisplayRedacted: false,
@@ -194,6 +195,7 @@ export const userAgents = new Set<string>();
 export const countsSent: Record<string, unknown>[] = [];
 /** The keys of the body of each choice of a face (`POST /api/v1/card-face`), sorted, in the order they came. */
 export const faceChoices: string[][] = [];
+export const refusedLimitedChoices: unknown[] = [];
 /** How many card proofs sent their step `done`. */
 export const countsOfDone = (): number => countsSent.filter((c) => c.event === "step" && c.step === "done").length;
 /** The `device_id` of each submission (`POST /api/v1/records`), or null for one without it. */
@@ -283,6 +285,12 @@ export const front = createServer(async (req, res) => {
     }
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
+    if (path === "/api/v1/limited-faces" && server.limitedFace !== null) {
+      if (line !== "GET /api/v1/limited-faces" || chunks.some((chunk) => chunk.length > 0) || req.headers.cookie || req.headers.authorization) {
+        throw new Error("the limited catalog request did not match the public GET");
+      }
+      return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ faces: [server.limitedFace] }));
+    }
     if (line === "POST /api/v1/account-display") {
       ownerDisplayBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown);
       const selection = server.ownerDisplayBlocked ? "none" : null;
@@ -290,7 +298,12 @@ export const front = createServer(async (req, res) => {
     }
     if (req.method === "POST" && path === "/api/v1/card-face") {
       try {
-        faceChoices.push(Object.keys(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>).sort());
+        const choice = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+        faceChoices.push(Object.keys(choice).sort());
+        if (server.limitedFace !== null && choice.face === server.limitedFace.code) {
+          refusedLimitedChoices.push(choice.face);
+          return void res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "not_eligible" }));
+        }
       } catch {
         faceChoices.push([]);
       }

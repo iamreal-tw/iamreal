@@ -23,8 +23,8 @@ class FaceChoiceTest {
     private val own = byteArrayOf(1)
     private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明")
 
-    private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L)) =
-        FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit, FaceLists(server) { clock })
+    private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L), ordinal: Long? = 128) =
+        FaceChoice(server, { clock }, "7K2Q9FM4XD", ordinal, glass, own, permit, FaceLists(server) { clock })
 
     /** Previewed, and its button pressed: 選這張卡面, or 換成這一張 of the page of faces ([onPage]). */
     private fun FaceChoice.choose(code: String, onPage: Boolean = false) {
@@ -45,6 +45,56 @@ class FaceChoiceTest {
     }
 
     private fun chosen() = server.asked.filter { it.startsWith("card-face") }.map { JSONObject(it.substringAfter(' ')).getString("face") }
+
+    @Test
+    fun `only eligible limited faces are offered and lead the recommendations`() {
+        server.limitedAnswer = """{"faces":[
+            {"code":"chishima","name":"千島醬","credit":"島民證明","thumbnail":"/face-img/chishima.png","max_ordinal":1000},
+            {"code":"early","name":"early","credit":"","thumbnail":"/face-img/early.png","max_ordinal":999},
+            {"code":"invalid","name":"invalid","credit":"","thumbnail":"/face-img/invalid.png","max_ordinal":1000.5}
+        ]}"""
+        for (ordinal in listOf(1000L, 1001L, null)) {
+            val c = choice(ordinal = ordinal)
+            c.list()
+            c.limited()
+            val list = c.state.list!!
+            if (ordinal == 1000L) {
+                assertEquals(listOf("chishima", "black-bear"), list.categories.first().faces.map { it.code })
+                assertEquals(listOf("chishima"), list.categories.single { it.code == FaceList.LIMITED }.faces.map { it.code })
+                assertEquals(listOf("black-bear"), list.categories.single { it.code == "popular" }.faces.map { it.code })
+                c.choose("chishima")
+                assertTrue(c.send() is Chosen.Face)
+            } else {
+                assertEquals(listOf("black-bear"), list.faces.map { it.code })
+                assertTrue(list.categories.none { it.code == FaceList.LIMITED })
+            }
+        }
+        assertEquals(listOf("chishima"), chosen())
+    }
+
+    @Test
+    fun `an unavailable limited list leaves the ordinary list usable`() {
+        val c = choice()
+        c.list()
+        c.limited()
+        assertFalse(c.state.listFailed)
+        assertEquals(listOf("black-bear"), c.state.list?.faces?.map { it.code })
+    }
+
+    @Test
+    fun `a refused limited face leaves the card and permit as they were`() {
+        val c = choice()
+        server.chooseFails = ServerException("not_eligible", 400, null)
+        c.choose("chishima", onPage = true)
+        assertTrue(c.send() is Chosen.NotChanged)
+        assertEquals(listOf("chishima"), chosen())
+        assertEquals(Failed.NotChanged, c.state.failed)
+        assertEquals(glass, c.state.face)
+        assertNull(c.state.picked)
+        assertTrue(c.state.permitted(clock))
+        assertTrue(c.settled)
+        assertFalse(server.asked.any { it.startsWith("card-page") })
+    }
 
     @Test
     fun `a face picked is shown at once, before anything is asked, then the card drawn with it`() {
@@ -625,6 +675,7 @@ class FakeFaces : FaceServer {
     var row = listOf("black-bear")
     var previewFails = false
     var listFails = false
+    var limitedAnswer: String? = null
     var chooseFails: ServerException? = null
     var cardPage: String? = card("glass-white", "cccccccccccc")
 
@@ -641,7 +692,13 @@ class FakeFaces : FaceServer {
         asked += "faces"
         if (listFails) throw ServerException("network", 0, null)
         val faces = row.joinToString(",") { """{"code":"$it","name":"${if (it == "black-bear") "台灣黑熊" else it}","credit":"島民證明","credit_url":null,"thumbnail":"/face-img/$it.360.png"}""" }
-        return """{"faces":[$faces],"categories":[],"row":[${row.joinToString(",") { "\"$it\"" }}]}""".toByteArray()
+        val codes = row.joinToString(",") { "\"$it\"" }
+        return """{"faces":[$faces],"categories":[{"code":"popular","name":"熱門","faces":[$codes]}],"row":[$codes]}""".toByteArray()
+    }
+
+    override fun limitedFaces(): ByteArray {
+        asked += "limited-faces"
+        return (limitedAnswer ?: throw ServerException("network", 0, null)).toByteArray()
     }
 
     override fun facePreview(shortId: String, face: String): ByteArray {
