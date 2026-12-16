@@ -428,14 +428,12 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
         <h1>{nameOf(work)}</h1>
         <p className="note" id="current-work-state">{state}</p>
       </div>
-      {editable ? <>
-        <SaveStatus problem={null} failed={words.failed} />
-        {raw(GUIDELINES_LINK)}
-        <form className="desktop-only" id="work-submit" method="get" action={`/works/${work.id}/submit`}>
-          <input type="hidden" name="revision" value={work.revision} />
-          <Tool type="submit">填寫投稿資料</Tool>
-        </form>
-      </> : null}
+      {editable ? <SaveStatus problem={null} failed={words.failed} /> : null}
+      {raw(GUIDELINES_LINK)}
+      {editable ? <form className="desktop-only" id="work-submit" method="get" action={`/works/${work.id}/submit`}>
+        <input type="hidden" name="revision" value={work.revision} />
+        <Tool type="submit">填寫投稿資料</Tool>
+      </form> : null}
     </header>
     <div className={`workspace${editable ? " canvas" : " readonly-work"}`}>
       {editable ? returned ? null : PHONE_NOTE : <aside className="work-list">{list ? raw(list) : null}</aside>}

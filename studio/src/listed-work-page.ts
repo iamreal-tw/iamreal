@@ -3,7 +3,7 @@ import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
 import { CONFIRM_BUTTON, CONFIRM_FORM, CONFIRM_POPOVER, QUIET_BUTTON } from "./controls.tsx";
 import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
-import { HOME_MARK, page } from "./pages.ts";
+import { GUIDELINES_LINK, HOME_MARK, WORK_GUIDELINES_DRAWER, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { addressesOf, type StudioSetting } from "./setting.ts";
 import type { Work } from "./work.ts";
@@ -99,6 +99,7 @@ ${HOME_MARK}
 <a href="${details.returnAddress}#work-${work.id}">回到設計師後台</a>
 <h1>${work.name}</h1>
 </div>
+${GUIDELINES_LINK}
 ${active ? html`<div class="listed-share">
 <p id="face-page"><a href="${addressesOf(setting, work.listed).facePage}">查看公開卡面</a></p>
 <button id="copy-face" type="button" hidden data-copied="已複製。" data-failed="無法自動複製，請手動複製。">複製卡面頁連結</button>
@@ -123,7 +124,8 @@ ${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics$
 ${active ? publicDetails(setting, work, details) : html`<p class="note">${details.state}</p>`}
 </div>
 </div>
-</div>`, { workspace: true, editor: true });
+</div>
+${WORK_GUIDELINES_DRAWER}`, { workspace: true, editor: true });
 }
 
 // Part of /editor.js. The listed view has neither an editor form nor autosave.

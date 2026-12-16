@@ -716,9 +716,15 @@ describe("how many", () => {
   test(`an account has ${WORKS_MOST} works at the most: no form for another, and one that is sent is refused; deleting one makes room`, async () => {
     const alice = await designer();
     const paths: string[] = [];
-    for (let i = 0; i < WORKS_MOST; i++) paths.push(await add(alice, dark));
+    const submitted = await workInReview(studio, dark, { ...SAME, ...cookie(alice) });
+    for (let i = 1; i < WORKS_MOST; i++) paths.push(await add(alice, dark));
     const desk = await (await get("/", alice)).text();
     assert.ok(desk.includes(WORK_PROBLEMS.works) && !desk.includes('type="file"'));
+    const readOnly = await get(`/works/${submitted}`, alice);
+    assert.equal(readOnly.status, 200);
+    const csp = readOnly.headers.get("Content-Security-Policy") ?? "";
+    assert.match(csp, /; script-src 'self'/);
+    assert.doesNotMatch(csp, /blob:|connect-src/);
     const more = await upload("/works", dark, alice);
     assert.equal(more.status, 409);
     assert.ok((await more.text()).includes(WORK_PROBLEMS.works));

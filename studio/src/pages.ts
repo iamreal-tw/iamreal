@@ -34,6 +34,16 @@ type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
 
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
+export const WORK_GUIDELINES_DRAWER = html`<template id="work-guidelines-template">
+<dialog id="work-guidelines-drawer" aria-labelledby="work-guidelines-title">
+  <header>
+    <h2 id="work-guidelines-title">${GUIDELINES_TITLE}</h2>
+    <form method="dialog"><button class="quiet" autofocus>關閉</button></form>
+  </header>
+  <div class="work-guidelines-reading">${GUIDELINES_CONTENT}</div>
+</dialog>
+</template>`;
+
 /** The words of the bar's link to the studio's first page (design/copy/studio.md, "每一頁"). */
 const HOME_WORDS = "島民證明　設計師後台";
 
