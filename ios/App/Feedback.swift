@@ -128,8 +128,7 @@ final class FeedbackForm: ObservableObject {
     }
 
     /// The last paragraph under 往來信件和 AI 業者的保存期限, around its link
-    /// 隱私權說明 (app.md, "意見回饋"): what is sent of the device is not
-    /// listed on the form; the privacy page says it.
+    /// 隱私權說明, which opens the privacy page at its feedback (app.md, "意見回饋").
     var keptYours: (before: String, after: String) { Copy.around(appCopy("feedback.kept_yours"), "privacy") }
 
     /// What a screen reader reads of the cell at `index`: its place in the row, from 1, a cell being made counted.
