@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, mock, test } from "node:test";
 import { type CardFace, type CardPage, type FaceList, ServerError } from "../src/api.ts";
-import { categoryOfFace, FaceChoosing, hasStoppedFace, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
+import { categoryOfFace, type FaceChoices, FaceChoosing, hasStoppedFace, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
 
 const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明", creditUrl: null });
 const flush = async (): Promise<void> => {
@@ -280,6 +280,18 @@ describe("choosing a face by pressing it", () => {
     assert.deepEqual([c.shown, c.version], ["b", "v-b"]);
   });
 
+  test("a limited face is sent by code and an eligibility rejection restores the card's face", async () => {
+    const { c, asked, told } = setUp({ has: "a" });
+    await c.load();
+    c.preview("thousand-island");
+    assert.equal(c.use(), true);
+    const settled = c.settle();
+    assert.equal(asked[0]!.code, "thousand-island");
+    await asked[0]!.fail(new ServerError("not_eligible", 400));
+    assert.equal(await settled, false);
+    assert.deepEqual([c.shown, c.version, told], ["a", "v-a", [{ code: "not_eligible", requestId: null }]]);
+  });
+
   test("not answered, but carried out: the card has the face, with its version, and nothing is told", async () => {
     const { c, asked, server, told } = setUp({ has: "a" });
     await c.load();
@@ -409,11 +421,13 @@ describe("choosing a face by pressing it", () => {
 
 test("the card's face is called stopped only when the list it came with leaves it out (#1690)", () => {
   const item = (code: string) => ({ ...face(code), thumbnail: `/faces/${code}.png`, designerSeesUse: true });
-  const list: FaceList = { faces: [item("bear"), item("glass")], categories: [{ code: "popular", name: "熱門", faces: ["bear", "glass"] }], row: ["bear"] };
+  const list: FaceChoices = { faces: [item("bear"), item("glass")], categories: [{ code: "popular", name: "熱門", faces: ["bear", "glass"] }], row: ["bear"], offeredLimited: ["thousand-island"] };
   assert.equal(hasStoppedFace(list, face("fox")), true, "the card has a face the list leaves out");
   assert.equal(hasStoppedFace(list, face("bear")), false, "a face still offered");
   assert.equal(hasStoppedFace(list, null), false, "the face the server draws itself");
   assert.equal(hasStoppedFace(list, undefined), false, "before the card's page tells its face");
   assert.equal(hasStoppedFace(null, face("fox")), false, "before the list");
   assert.equal(hasStoppedFace("unavailable", face("fox")), false, "no list to tell by");
+  assert.equal(hasStoppedFace(list, face("thousand-island")), false, "a limited face still offered");
+  assert.equal(hasStoppedFace({ ...list, offeredLimited: null }, face("thousand-island")), false, "the limited list did not answer");
 });

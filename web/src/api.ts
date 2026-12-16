@@ -582,6 +582,12 @@ function readCardFace(x: unknown): CardFace | null {
   return { code: x.code, name: x.name, credit: x.credit, creditUrl };
 }
 
+function readFaceItem(x: unknown): FaceItem | null {
+  const face = readCardFace(x);
+  if (face === null || !isObject(x) || typeof x.thumbnail !== "string" || !SITE_PATH.test(x.thumbnail)) return null;
+  return { ...face, thumbnail: x.thumbnail, designerSeesUse: x.designer_sees_use === true };
+}
+
 /**
  * `GET /api/v1/faces`. A face that cannot be read is left out, and so is a
  * code in `categories` or `row` that is not one of the faces; a field the
@@ -593,9 +599,9 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
   if (!Array.isArray(b.faces) || !Array.isArray(b.categories) || !Array.isArray(b.row)) throw unreadable(b, 200);
   const faces: FaceItem[] = [];
   for (const x of b.faces) {
-    const f = readCardFace(x);
-    if (f === null || !isObject(x) || typeof x.thumbnail !== "string" || !SITE_PATH.test(x.thumbnail) || faces.some((g) => g.code === f.code)) continue;
-    faces.push({ ...f, thumbnail: x.thumbnail, designerSeesUse: x.designer_sees_use === true });
+    if (isObject(x) && "max_ordinal" in x) continue;
+    const f = readFaceItem(x);
+    if (f !== null && !faces.some((g) => g.code === f.code)) faces.push(f);
   }
   const known = new Set(faces.map((f) => f.code));
   const codes = (x: unknown): string[] => (Array.isArray(x) ? [...new Set(x.filter((c): c is string => typeof c === "string" && known.has(c)))] : []);
@@ -605,6 +611,21 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
     return list.length > 0 ? [{ code: c.code, name: c.name, faces: list }] : [];
   });
   return { faces, categories, row: codes(b.row) };
+}
+
+type LimitedFace = FaceItem & { maxOrdinal: number };
+
+/** The public limited list. Give this optional request less time than the regular list. */
+export async function requestLimitedFaces(fetchFn: Fetch): Promise<LimitedFace[]> {
+  const b = await request(fetchFn, "/api/v1/limited-faces", { method: "GET" }, 200, 3_000);
+  if (!Array.isArray(b.faces)) throw unreadable(b, 200);
+  const faces: LimitedFace[] = [];
+  for (const x of b.faces) {
+    if (!isObject(x) || typeof x.max_ordinal !== "number" || !Number.isSafeInteger(x.max_ordinal) || x.max_ordinal < 1) continue;
+    const f = readFaceItem(x);
+    if (f !== null && !faces.some((g) => g.code === f.code)) faces.push({ ...f, maxOrdinal: x.max_ordinal });
+  }
+  return faces;
 }
 
 /** What `card-page` tells the screens of faces: the face the card is drawn with now (null for the one the server draws itself), and its link preview's version. */

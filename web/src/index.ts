@@ -5,7 +5,7 @@
 // domain), the clock, the one storage key.
 // The screen (src/ui/) calls startEngine() once when the page opens, then
 // createCardProof() with that engine for each card proof (ADR-0013).
-import { type CardPage, type Config, type FaceList, type PauseReason, ServerError, chooseFace, dataOriginFetch, requestAccountDisplay, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
+import { type CardPage, type Config, type FaceList, type PauseReason, ServerError, chooseFace, dataOriginFetch, requestAccountDisplay, requestCardPage, requestConfig, requestFacePreview, requestFaces, requestLimitedFaces, sameOriginFetch } from "./api.ts";
 import type { Card } from "./card/card.ts";
 import { startTreeBuilder } from "./crl/wasm-tree.ts";
 import type { Reason } from "iamreal-protocol/counts.ts";
@@ -133,6 +133,7 @@ export async function cardProofPauseReason(): Promise<PauseReason | null> {
  */
 export const cardFaces = {
   list: (): Promise<FaceList> => requestFaces(sameOriginFetch),
+  limited: () => requestLimitedFaces(sameOriginFetch),
   cardPage: (shortId: string, ordinal: number | null): Promise<CardPage> => requestCardPage(sameOriginFetch, shortId, ordinal),
   preview: (shortId: string, face: string): Promise<Blob> => requestFacePreview(sameOriginFetch, shortId, face),
   choose: (d: Done, permit: string, face: string): Promise<string> => chooseFace(sameOriginFetch, { scopeString: d.record.scope_string, scopedId: d.scopedId, permit, face }),

@@ -50,7 +50,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { Button, buttonVariants } from "iamreal-ui/button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.tsx";
 import { Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefObject, createRef } from "react";
@@ -60,7 +60,7 @@ import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
-import { categoryOfFace, FaceChoosing, hasStoppedFace } from "./face-choosing.ts";
+import { categoryOfFace, type FaceChoices, FaceChoosing, hasStoppedFace, loadFaceChoices } from "./face-choosing.ts";
 import { OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { Logo } from "./logo.tsx";
@@ -1623,7 +1623,7 @@ export function startApp(o: AppOptions): void {
     choosing: FaceChoosing;
     cardPage: Promise<void>;
     lookupState: "unavailable" | null | undefined;
-    list: FaceList | "unavailable" | null;
+    list: FaceChoices | "unavailable" | null;
     listed: Promise<void>;
     images: Map<string, Promise<ImageBitmap>>;
     /** The images of `images` that came. */
@@ -1666,7 +1666,8 @@ export function startApp(o: AppOptions): void {
       list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map(),
     };
     void loadCardDisplay(st);
-    st.listed = cardFaces.list().then(
+    const limitedName = "limited" in COPY.faces && typeof COPY.faces.limited === "string" ? COPY.faces.limited : null;
+    st.listed = loadFaceChoices(cardFaces, d.facePermit === null ? null : d.ordinal, limitedName).then(
       (list) => void (st.list = list.faces.length > 0 ? list : "unavailable"),
       () => void (st.list = "unavailable"),
     );
