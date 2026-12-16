@@ -59,6 +59,7 @@ await withStudio("worker-studio-wall", async ctx => {
   assert.equal(await page.text(`${link(first)} .preview-mark`), block("studio.md", "預覽標記")[0]);
 
   async function menuFits(path: string) {
+    await page.waitFor(`!!document.querySelector(${JSON.stringify(actions(path))})`, "the work actions open");
     assert.ok(await page.eval(`(() => {
       const button = document.querySelector(${JSON.stringify(moreButton(path))}).getBoundingClientRect();
       const menu = document.querySelector(${JSON.stringify(actions(path))}).getBoundingClientRect();
@@ -184,13 +185,13 @@ await withStudio("worker-studio-wall", async ctx => {
   await width(390, 720);
   await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   async function tap(selector: string) {
+    const find = `document.querySelector(${JSON.stringify(selector)})`;
+    await page.waitFor(`${find}?.getClientRects().length`, `visible touch target ${selector}`);
+    await page.eval(`${find}.scrollIntoView({ block: "nearest" })`);
+    await page.waitForPaint(`touch target ${selector}`);
     const { x, y, hit } = await page.eval<{ x: number; y: number; hit: boolean }>(`(() => {
-      const element = document.querySelector(${JSON.stringify(selector)});
-      let box = element.getBoundingClientRect();
-      if (box.top < 0 || box.bottom > innerHeight) {
-        element.scrollIntoView({ block: "center" });
-        box = element.getBoundingClientRect();
-      }
+      const element = ${find};
+      const box = element.getBoundingClientRect();
       const x = box.left + box.width / 2;
       const y = box.top + box.height / 2;
       return { x, y, hit: element.contains(document.elementFromPoint(x, y)) };
@@ -210,7 +211,7 @@ await withStudio("worker-studio-wall", async ctx => {
   const alert = '.work-settings > [role="alert"]';
   assert.ok(await visible(alert), "the stale revision alert is visible on the phone");
   assert.equal(await page.text(alert), block("studio.md", "作品的錯誤訊息").find(line => line.startsWith("未刪除這件作品")));
-  await page.click("[data-back]");
+  await loads(page, () => page.click("[data-back]"));
   await page.waitFor(`location.search === '?state=draft' && !!document.querySelector('${open}')`, "the stale form leaves the work available");
   await tap(open);
   await tap(deleteButton(second));
@@ -224,7 +225,7 @@ await withStudio("worker-studio-wall", async ctx => {
   await menuFits(first);
   await shot("studio-wall-phone-actions.png", 390);
   await tap(moreButton(first));
-  assert.ok(!await visible(actions(first)));
+  await page.waitFor(`!document.querySelector(${JSON.stringify(actions(first))})`, "touch closes the work actions");
 
   const reviewing = 'nav[aria-label="作品狀態"] a[href*="state=in_review"]';
   await loads(page, () => tap(reviewing));
