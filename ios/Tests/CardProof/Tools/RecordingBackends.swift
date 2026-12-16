@@ -47,6 +47,10 @@ struct RecordingFaces: FaceBackend {
         }
     }
 
+    func limitedFaces() async throws -> Data {
+        try await backend.limitedFaces()
+    }
+
     func thumbnail(_ path: String) async throws -> Data {
         let image = try await recorder.answer("thumbnail") {
             try await Answers.wait(230)

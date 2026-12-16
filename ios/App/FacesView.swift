@@ -205,17 +205,29 @@ enum FacesView {
                     get: { faces.category ?? 0 },
                     set: { if $0 != faces.category, faces.categories.indices.contains($0) { perform(faces.categories[$0].action) } }
                 )) {
-                    ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in page(tiles).tag(index) }
+                    ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in page(tiles, showsRecommendations: index == 0).tag(index) }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
 
-        private func page(_ tiles: [FaceTile]) -> some View {
+        private func page(_ tiles: [FaceTile], showsRecommendations: Bool = false) -> some View {
             ScrollView {
-                Grid(faces: faces, tiles: tiles, perform: perform)
-                    .padding(.horizontal, Theme.gutter.value)
-                    .padding(.vertical, 8)
+                VStack(alignment: .leading, spacing: 12) {
+                    if showsRecommendations, !faces.recommendations.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(faces.recommendations, id: \.code) { tile in
+                                    Tile(tile: tile, perform: perform).frame(width: 112)
+                                }
+                            }
+                            .padding(3)
+                        }
+                    }
+                    Grid(faces: faces, tiles: tiles, perform: perform)
+                }
+                .padding(.horizontal, Theme.gutter.value)
+                .padding(.vertical, 8)
             }
         }
     }

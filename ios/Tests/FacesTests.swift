@@ -41,6 +41,13 @@ final class FacesTests: XCTestCase {
     "row":["glass-night","nowhere","black-bear"]}
     """#.utf8)
 
+    static let limitedListBody = Data(#"""
+    {"faces":[
+      {"code":"chishima","name":"千島醬","credit":"島民證明","thumbnail":"\#(thumb("e"))","max_ordinal":128},
+      {"code":"earlier","name":"測試卡面","credit":"島民證明","thumbnail":"\#(thumb("f"))","max_ordinal":127}
+    ]}
+    """#.utf8)
+
     private static let bear = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditURL: nil)
     /// A designer's face the list no longer has: its offering stopped, or it is banned. Which of the two the list does not say.
     private static let frog = KeptProof.Face(code: "rain-frog", name: "雨蛙", credit: "@alice", creditURL: nil)
@@ -529,21 +536,30 @@ final class FacesTests: XCTestCase {
     final class Faces: FaceBackend {
         var asked: [String] = []
         var list = FacesTests.listBody
+        var limitedList: Data?
+        var askedForLimited = false
         /// A preview asked for waits until `held` is resumed.
         var holdsPreviews = false
         /// The card as the server draws it with a face; by default no picture at all, the face's code.
         var preview: (String) -> Data = { Data($0.utf8) }
         var held: CheckedContinuation<Void, Never>?
         var previewsAnswered = 0
+        var thumbnailImage = Data([0x89, 0x50])
 
         func faces() async throws -> Data {
             asked.append("faces")
             return list
         }
 
+        func limitedFaces() async throws -> Data {
+            askedForLimited = true
+            guard let limitedList else { throw BackendFailure(code: "http_404", requestID: nil) }
+            return limitedList
+        }
+
         func thumbnail(_ path: String) async throws -> Data {
             asked.append("thumbnail")
-            return Data([0x89, 0x50])
+            return thumbnailImage
         }
 
         func facePreview(shortID: String, face: String) async throws -> Data {
@@ -645,6 +661,72 @@ final class FacesTests: XCTestCase {
     private func until(_ what: String, _ condition: () -> Bool) async throws {
         for _ in 0..<300 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(condition(), what)
+    }
+
+    func testTheHomePickerShowsOnlyLimitedFacesTheKeptOrdinalCanChoose() async throws {
+        for (ordinal, expected) in [(128, ["chishima"]), (129, []), (nil, [])] as [(Int?, [String])] {
+            let faces = Faces()
+            faces.limitedList = Self.limitedListBody
+            let pages = Pages(proofsToday: 1)
+            pages.offline = true
+            let store = MemoryKeptProofStore(KeptProof(
+                shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: ordinal,
+                lastCardProof: "2026-11-06", face: Self.bear, facePermit: Self.permit))
+            let model = model(faces, pages, store: store, clock: Clock())
+            model.perform(.allFaces)
+            try await until("both lists") { model.screen.faces?.tiles.count == 3 && faces.askedForLimited }
+            if !expected.isEmpty {
+                try await until("the limited category") { model.screen.faces?.categories.count == 3 }
+            }
+            let picker = try XCTUnwrap(model.screen.faces)
+            let limited = picker.categories.firstIndex { $0.label == "限定" }
+            XCTAssertEqual(limited.map { picker.pages[$0].map(\.code) } ?? [], expected)
+            XCTAssertEqual(picker.pages.flatMap { $0.map(\.code) }.filter { $0 == "chishima" }, expected)
+        }
+    }
+
+    func testTheHomePickerCanChooseALimitedFaceAndKeepsTheCurrentFaceOnRejection() async throws {
+        let faces = Faces()
+        faces.limitedList = Self.limitedListBody
+        let pages = Pages(proofsToday: 1)
+        pages.offline = true
+        let store = MemoryKeptProofStore(KeptProof(
+            shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128,
+            lastCardProof: "2026-11-06", face: Self.bear, facePermit: Self.permit))
+        let model = model(faces, pages, store: store, clock: Clock())
+        model.perform(.allFaces)
+        try await until("the limited category") { model.screen.faces?.categories.count == 3 }
+        model.perform(try XCTUnwrap(model.screen.faces?.categories.last?.action))
+        let tile = try XCTUnwrap(model.screen.faces?.tiles.first)
+        XCTAssertEqual(tile.code, "chishima")
+        model.perform(tile.action)
+        try await until("the limited preview") { model.screen.faces?.image == Data("chishima".utf8) }
+        faces.chooseFails = BackendFailure(code: "not_eligible", requestID: nil, status: 400)
+        model.perform(.chooseFace)
+        try await until("the usual failure message") { model.screen.faces?.failed == [self.copy("app_faces.not_changed")] }
+        XCTAssertEqual(store.proof?.face, Self.bear)
+        XCTAssertEqual(model.screen.faces?.caption, "台灣黑熊\u{3000}島民證明")
+
+        faces.chooseFails = nil
+        model.perform(tile.action)
+        model.perform(.chooseFace)
+        try await until("returning home with the selected face") { model.screen.home != nil }
+        XCTAssertEqual(store.proof?.face?.code, "chishima")
+        XCTAssertEqual(faces.asked.filter { $0.hasPrefix("card-face") },
+                       Array(repeating: "card-face permit=\(Self.permit.text) face=chishima", count: 2))
+    }
+
+    func testAnUnavailableLimitedListLeavesTheRegularPickerUsable() async throws {
+        let faces = Faces()
+        let model = model(faces, Pages(proofsToday: 1))
+        model.perform(.allFaces)
+        try await until("the regular list despite the missing limited list") {
+            faces.askedForLimited && model.screen.faces?.tiles.count == 3
+        }
+        XCTAssertEqual(model.screen.faces?.categories.map(\.label), ["海棠花玻璃", "台灣的動物"])
+        XCTAssertNil(model.screen.faces?.unavailable)
+        model.perform(.pickFace("glass-white"))
+        try await until("the regular preview") { model.screen.faces?.image == Data("glass-white".utf8) }
     }
 
     func testFromTheHomeScreenThePageAsksTodayAndPreviewsWithoutChoosing() async throws {
@@ -1342,5 +1424,11 @@ final class FacesTests: XCTestCase {
     private static func drawn(_ faces: FacePicker?) -> String? {
         if let image = faces?.image { return String(data: image, encoding: .utf8) }
         return faces?.interim.flatMap { String(data: $0.thumbnail, encoding: .utf8) }
+    }
+}
+
+extension FaceBackend {
+    func limitedFaces() async throws -> Data {
+        throw BackendFailure(code: "http_404", requestID: nil)
     }
 }

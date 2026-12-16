@@ -1,10 +1,8 @@
+import CoreFoundation
 import Foundation
 
-/// The faces a card can be drawn with, as `GET /api/v1/faces` gives them
-/// (docs/api/card-proof.md; #736, 定了的, 19 and 20): every face, the
-/// categories in their order and the row under "你的島民證明". Which
-/// categories there are and which faces the row has are the server's to
-/// say; the app shows them as given and decides nothing with them.
+/// The faces, categories and recommended row from the public lists.
+/// Limited faces enter the picker's list only for an eligible ordinal (#1904).
 struct FaceList: Equatable {
     struct Face: Equatable {
         /// A face ID (spec/scope.md, "Face ID"): what `face-preview` and `card-face` take.
@@ -18,6 +16,7 @@ struct FaceList: Equatable {
         var designerSeesUse = false
         /// The public designer number, or "official" for project-provided faces.
         var designer: String?
+        var maxOrdinal: Int?
     }
 
     struct Category: Equatable {
@@ -30,6 +29,25 @@ struct FaceList: Equatable {
     /// In ascending order of code.
     var faces: [Face]
     var categories: [Category]
+    var row: [String] = []
+    static let limitedCategory = ":limited"
+
+    func includingLimited(_ limited: [Face], ordinal: Int?) -> FaceList {
+        guard let ordinal, ordinal > 0 else { return self }
+        let eligible = limited.filter { face in
+            face.maxOrdinal.map { ordinal <= $0 } ?? false
+        }
+        guard !eligible.isEmpty else { return self }
+        let codes = eligible.map(\.code)
+        return FaceList(
+            faces: (faces + eligible).sorted { $0.code < $1.code },
+            categories: categories + [Category(code: Self.limitedCategory, name: "", faces: codes)],
+            row: codes + row)
+    }
+
+    var limitedRecommendations: [String] {
+        categories.last?.code == Self.limitedCategory && categories.count > 1 ? row : []
+    }
 
     func face(_ code: String) -> Face? {
         faces.first { $0.code == code }
@@ -71,7 +89,7 @@ struct FaceList: Equatable {
     /// categories, as a code that is in no face; a category
     /// left with no face is left out too. A field it does not use is
     /// ignored (docs/api/card-proof.md, `faces`).
-    init?(_ body: Data) {
+    init?(_ body: Data, limited: Bool = false) {
         guard let answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let faces = answer["faces"] as? [[String: Any]]
         else { return nil }
@@ -81,9 +99,18 @@ struct FaceList: Equatable {
                   let credit = face["credit"] as? String,
                   let thumbnail = face["thumbnail"] as? String, Self.isThumbnail(thumbnail)
             else { return nil }
+            let maximum = face["max_ordinal"]
+            let maxOrdinal = (maximum as? NSNumber).flatMap { number in
+                CFGetTypeID(number) != CFBooleanGetTypeID() ? number as? Int : nil
+            }
+            if limited {
+                guard let maxOrdinal, maxOrdinal > 0 else { return nil }
+            } else if maximum != nil {
+                return nil
+            }
             let flag = face["designer_sees_use"] as? NSNumber
             let designerSeesUse = flag.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
-            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail, designerSeesUse: designerSeesUse, designer: Self.designer(face["designer"]))
+            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail, designerSeesUse: designerSeesUse, designer: Self.designer(face["designer"]), maxOrdinal: maxOrdinal)
         }
         let known = Set(self.faces.map(\.code))
         categories = (answer["categories"] as? [[String: Any]] ?? []).compactMap { category in
@@ -91,11 +118,13 @@ struct FaceList: Equatable {
             let faces = (category["faces"] as? [Any] ?? []).compactMap { $0 as? String }.filter(known.contains)
             return faces.isEmpty ? nil : Category(code: code, name: name, faces: faces)
         }
+        row = (answer["row"] as? [String] ?? []).filter(known.contains)
     }
 
-    init(faces: [Face], categories: [Category]) {
+    init(faces: [Face], categories: [Category], row: [String] = []) {
         self.faces = faces
         self.categories = categories
+        self.row = row
     }
 }
 
@@ -106,6 +135,8 @@ struct FaceList: Equatable {
 protocol FaceBackend {
     /// `GET /api/v1/faces`: the body.
     func faces() async throws -> Data
+    /// The same public list for everyone.
+    func limitedFaces() async throws -> Data
     /// A thumbnail, at a path of the list (`FaceList.isThumbnail`): a PNG.
     func thumbnail(_ path: String) async throws -> Data
     /// `POST /api/v1/face-preview`: the PNG.
@@ -117,6 +148,10 @@ protocol FaceBackend {
 extension HTTPBackend: FaceBackend {
     func faces() async throws -> Data {
         try await get(site.appendingPathComponent("api/v1/faces"))
+    }
+
+    func limitedFaces() async throws -> Data {
+        try await get(site.appendingPathComponent("api/v1/limited-faces"))
     }
 
     func thumbnail(_ path: String) async throws -> Data {
