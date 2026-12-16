@@ -18,10 +18,39 @@
 //     not answered may have been carried out; not when the permit is over,
 //     as nothing was. While the server does not say either (`unsure`), the
 //     card is the last one known, nothing is shared, and `settle` asks again.
-import type { CardFace, CardPage, FaceList } from "../api.ts";
+import { type CardFace, type CardPage, type FaceList, type requestFaces, type requestLimitedFaces, ServerError } from "../api.ts";
+import { COPY } from "./copy.ts";
 
 /** How long the presses must have stopped before the face is sent: one request in this long at most, of the 30 a minute `card-face` takes. */
 export const QUIET_MS = 2_000;
+
+export interface FaceChoices extends FaceList {
+  /** The codes still offered in the public limited list, even if this card cannot choose them. */
+  offeredLimited: string[] | null;
+}
+
+/** Both lists are public. The ordinal is only used to decide which choices to show. */
+export async function loadFaceChoices(
+  catalog: { list: () => ReturnType<typeof requestFaces>; limited: () => ReturnType<typeof requestLimitedFaces> },
+  ordinal: number | null,
+): Promise<FaceChoices> {
+  const [regular, limited] = await Promise.all([
+    catalog.list(),
+    // The route is absent on older servers.
+    catalog.limited().catch((e: unknown) => e instanceof ServerError && e.status === 404 ? [] : null),
+  ]);
+  const offeredLimited = limited?.map((f) => f.code) ?? null;
+  if (limited === null || ordinal === null) return { ...regular, offeredLimited };
+  const eligible = limited.filter((f) => ordinal <= f.maxOrdinal);
+  if (eligible.length === 0) return { ...regular, offeredLimited };
+  const codes = eligible.map((f) => f.code);
+  return {
+    faces: [...eligible, ...regular.faces],
+    row: [...codes, ...regular.row],
+    categories: [...regular.categories, { code: "local:limited", name: COPY.faces.limited, faces: codes }],
+    offeredLimited,
+  };
+}
 
 /** The first category of a linked face, if it is still in the list. */
 export function categoryOfFace(list: FaceList, code: string): number | null {
@@ -30,12 +59,13 @@ export function categoryOfFace(list: FaceList, code: string): number | null {
 }
 
 /**
- * Whether the card has a face the list leaves out: one no longer offered
- * (#1690), which the card cannot choose back once it changes away. Not the
- * face the server draws itself (`current` null), and not before the list.
+ * What to warn before changing away from the card's current face (#1690).
+ * If the limited list failed, an absent face might still be offered there.
  */
-export function hasStoppedFace(list: FaceList | null | "unavailable", current: CardFace | null | undefined): boolean {
-  return list !== null && list !== "unavailable" && !!current && !list.faces.some((f) => f.code === current.code);
+export function currentFaceWarning(list: FaceChoices | null | "unavailable", current: CardFace | null | undefined): "stopped" | "unknown" | null {
+  if (list === null || list === "unavailable" || !current || list.faces.some((f) => f.code === current.code)) return null;
+  if (list.offeredLimited === null) return "unknown";
+  return list.offeredLimited.includes(current.code) ? null : "stopped";
 }
 
 /** Why the face pressed is not the card's: the permit is over, or there was none; or the server's code and its request ID. */

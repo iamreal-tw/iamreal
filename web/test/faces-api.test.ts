@@ -3,7 +3,9 @@
 // and that the short ID is in a request's body, never in its address.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
+import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces, requestLimitedFaces } from "../src/api.ts";
+import { COPY } from "../src/ui/copy.ts";
+import { loadFaceChoices } from "../src/ui/face-choosing.ts";
 
 const SHORT = "7K2Q9FM4XD";
 
@@ -21,6 +23,37 @@ const json = (status: number, body: unknown): Response => new Response(JSON.stri
 const png = (): Response => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200, headers: { "Content-Type": "image/png" } });
 
 const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明", credit_url: null, thumbnail: `/face-img/${"a".repeat(64)}.360.png`, ...o });
+
+describe("limited faces in the chooser", () => {
+  const regular = { faces: [face("bear")], categories: [{ code: "popular", name: "熱門", faces: ["bear"] }], row: ["bear"] };
+  const limited = { faces: [face("thousand-island", { max_ordinal: 1_000 }), face("first-two", { max_ordinal: 2 }), face("no-limit"), face("invalid-limit", { max_ordinal: 0 })] };
+  const load = (fetch: Fetch, ordinal: number | null) => loadFaceChoices({ list: () => requestFaces(fetch), limited: () => requestLimitedFaces(fetch) }, ordinal);
+
+  for (const [ordinal, label] of [[1_000, "at the upper limit"], [1_001, "above the limit"], [null, "unknown"]] as const) {
+    test(`ordinal ${label}: the list is public and only eligible faces appear`, async () => {
+      const catalog = server(() => json(200, limited));
+      const fetch: Fetch = (path, init) => path === "/api/v1/faces" ? Promise.resolve(json(200, regular)) : catalog.fetch(path, init);
+      const choices = await load(fetch, ordinal);
+      assert.deepEqual(catalog.asked, [{ path: "/api/v1/limited-faces", method: "GET", body: undefined }]);
+      const codes = ordinal === 1_000 ? ["thousand-island", "bear"] : ["bear"];
+      assert.deepEqual(choices.faces.map((f) => f.code), codes);
+      assert.deepEqual(choices.row, codes);
+      assert.deepEqual(choices.categories, ordinal === 1_000
+        ? [...regular.categories, { code: "local:limited", name: COPY.faces.limited, faces: ["thousand-island"] }]
+        : regular.categories);
+    });
+  }
+
+  test("a missing, failed or unreadable limited list leaves the regular chooser usable", async () => {
+    for (const reply of [json(404, { error: "not_found" }), json(503, { error: "busy" }), json(200, { faces: null })]) {
+      const fetch: Fetch = async (path) => path === "/api/v1/faces" ? json(200, regular) : reply;
+      const choices = await load(fetch, 1);
+      assert.deepEqual(choices.faces.map((f) => f.code), ["bear"]);
+      assert.deepEqual(choices.row, regular.row);
+      assert.deepEqual(choices.categories, regular.categories);
+    }
+  });
+});
 
 describe("the list of faces (GET /api/v1/faces)", () => {
   test("only the server's explicit flag calls for the designer notice", async () => {
@@ -58,9 +91,9 @@ describe("the list of faces (GET /api/v1/faces)", () => {
   test("a face that cannot be read is left out, and so is a code that is not one of the faces; a field not known is ignored", async () => {
     const s = server(() =>
       json(200, {
-        faces: [face("ok", { votes: 3 }), face("Bad Code"), face("no-thumb", { thumbnail: "https://elsewhere.example/x.png" }), face("slashes", { thumbnail: "//elsewhere.example/x.png" }), { code: "no-name", credit: "x", thumbnail: "/face-img/x.png" }],
-        categories: [{ code: "a", name: "A", faces: ["ok", "gone"] }, { code: "empty", name: "E", faces: ["gone"] }],
-        row: ["gone", "ok", "ok"],
+        faces: [face("ok", { votes: 3 }), face("limited", { max_ordinal: 2 }), face("Bad Code"), face("no-thumb", { thumbnail: "https://elsewhere.example/x.png" }), face("slashes", { thumbnail: "//elsewhere.example/x.png" }), { code: "no-name", credit: "x", thumbnail: "/face-img/x.png" }],
+        categories: [{ code: "a", name: "A", faces: ["ok", "gone", "limited"] }, { code: "empty", name: "E", faces: ["gone"] }],
+        row: ["gone", "ok", "ok", "limited"],
         hot: ["ok"],
       }),
     );
