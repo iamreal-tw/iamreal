@@ -62,24 +62,32 @@ test("the deploy build reaches MOICA, the private verifier and the pages' declar
   // links to, each over HTTPS. The admin links to exactly three public logs per environment: card proof pauses, display stops and redactions.
   // The link preview's image is in the site's own domain: the image of every page at the path
   // src/pages/og-image-path.ts holds, which the next test checks, or the image of a card at its path.
-  const publicLogs = ["https://data.iamreal.tw/card-proof-pauses.jsonl", "https://test-data.iamreal.tw/card-proof-pauses.jsonl", "https://data.iamreal.tw/display-stops.jsonl", "https://test-data.iamreal.tw/display-stops.jsonl",
-    "https://data.iamreal.tw/proof-log/redactions.jsonl", "https://test-data.iamreal.tw/proof-log/redactions.jsonl"];
+  const publicFiles = [
+    "https://data.iamreal.tw/summary/latest.jsonl",
+    "https://test-data.iamreal.tw/summary/latest.jsonl",
+    "https://data.iamreal.tw/card-proof-pauses.jsonl",
+    "https://test-data.iamreal.tw/card-proof-pauses.jsonl",
+    "https://data.iamreal.tw/display-stops.jsonl",
+    "https://test-data.iamreal.tw/display-stops.jsonl",
+    "https://data.iamreal.tw/proof-log/redactions.jsonl",
+    "https://test-data.iamreal.tw/proof-log/redactions.jsonl",
+  ];
   for (const address of PAGE_ADDRESSES) {
-    if (publicLogs.includes(address)) continue;
-    assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{image\.path\}$|\$\{(?:site\.host|appHost)\}\$\{facePath\}$|\$\{noticeAdminHost\}\/admin\/$|\$\{reviewStudioHost\}\/admin\/\$\{reviewDestination\}$|\$\{adminHost\}\$\{adminSectionPath\}$|opasschang\.com$|(test-)?studio\.iamreal\.tw\/signup$|grca\.nat\.gov\.tw\/download\/gpki_CP_v2\.0\.3\.pdf$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/(apps\/testing\/tw\.iamreal\.app\.test|store\/apps\/details\?id=tw\.iamreal\.app)$|apps\.apple\.com\/app\/id6837606453$|iamreal\.tw\/developers$|raw\.githubusercontent\.com\/iamreal-tw\/iamreal\/main\/)/);
+    if (publicFiles.includes(address)) continue;
+    assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{image\.path\}$|\$\{(?:site\.host|appHost)\}\$\{facePath\}$|\$\{noticeAdminHost\}\/admin\/$|\$\{reviewStudioHost\}\/admin\/\$\{reviewDestination\}$|\$\{adminHost\}\$\{adminSectionPath\}$|opasschang\.com$|(test-)?studio\.iamreal\.tw\/signup$|grca\.nat\.gov\.tw\/download\/gpki_CP_v2\.0\.3\.pdf$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/(apps\/testing\/tw\.iamreal\.app\.test|store\/apps\/details\?id=tw\.iamreal\.app)$|apps\.apple\.com\/app\/id6837606453$|iamreal\.tw\/(developers|threads\/@alice|llms\.txt)$|raw\.githubusercontent\.com\/iamreal-tw\/iamreal\/main\/)/);
   }
   // Remove a single exact occurrence of each link, retaining the check for
   // policy origins, duplicate occurrences and any other data-domain path.
-  let withoutLogs = deploy.code;
-  for (const url of publicLogs) {
+  let withoutFiles = deploy.code;
+  for (const url of publicFiles) {
     assert.ok(PAGE_ADDRESSES.includes(url));
-    assert.ok(withoutLogs.includes(url));
-    withoutLogs = withoutLogs.replace(url, "");
+    assert.ok(withoutFiles.includes(url));
+    withoutFiles = withoutFiles.replace(url, "");
     assert.throws(() => checkAddresses({ ...deploy, code: deploy.code.replace(url, url + "/other") }));
   }
   // The data domains as origins, the way the card proof page's policy writes them: the privacy statement names them as words
   // (design/copy/privacy/, sections 1 and 5). A policy that wrote one without its scheme would no longer be caught here.
-  assert.ok(!withoutLogs.includes("https://data.iamreal.tw") && !withoutLogs.includes("https://test-data.iamreal.tw") && !deploy.code.includes("Document-Isolation-Policy"), "the deploy build has nothing of the card proof page's headers");
+  assert.ok(!withoutFiles.includes("https://data.iamreal.tw") && !withoutFiles.includes("https://test-data.iamreal.tw") && !deploy.code.includes("Document-Isolation-Policy"), "the deploy build has nothing of the card proof page's headers");
   assert.throws(() => checkAddresses({ ...deploy, code: `${deploy.code}\nfetch("https://example.org/");` }));
   // A package's comment names a page; the Worker never asks for it (deploy-build-checks.ts, `withoutComments`).
   checkAddresses({ ...deploy, code: `${deploy.code}\n/** @see https://example.org/ */\n// https://example.org/other\n` });

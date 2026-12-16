@@ -112,7 +112,7 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `busy-desktop.png`、`busy-phone.png` | 要讀證明紀錄的頁面，證明紀錄撐不住時（`503`，「現在人太多」；這裡是 `/p/7K2Q9FM4XD`） | 實作版 |
 | `privacy-desktop.png`、`privacy-phone.png` | `/privacy`（隱私權說明） | 實作版 |
 | `prepare-desktop.png`、`prepare-phone.png` | `/prepare`（用電腦和讀卡機要準備什麼） | 實作版 |
-| `developers-desktop.png`、`developers-phone.png` | `/developers`（給開發者） | 實作版 |
+| `developers-desktop.png`、`developers-phone.png` | `/developers`（用島民證明開發服務） | 實作版 |
 | `why-desktop.png`、`why-phone.png` | `/why`（為什麼需要島民證明？） | 實作版 |
 | `how-desktop.png`、`how-phone.png` | `/how`（島民證明如何運作） | 實作版 |
 | `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），重畫方式見[全站的連結預覽圖](#全站的連結預覽圖) | 定稿版 |
