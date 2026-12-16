@@ -18,6 +18,7 @@
 // parts. A row of the list is one link, so it has the feedback's issues as
 // text, not as links of their own. The times are in Taiwan (time.ts).
 import type { Client } from "iamreal-protocol/counts.ts";
+import { buttonVariants } from "iamreal-ui/button.tsx";
 import type { Face } from "../face-list.ts";
 import { type Html, html, thousands } from "../pages/html.ts";
 import { ADMIN_HOSTS } from "../headers.ts";
@@ -344,6 +345,8 @@ const SETTING_INVALID = "Cloudflare 設定值無效，過卡介面會回傳 500�
 const UNREADABLE = "無法讀取管理後台的開關狀態。";
 const OTHER_STOP = "Cloudflare 設為停止，即使恢復管理後台的開關也無法收過卡。";
 const CHECK = "重新查詢開關";
+const SWITCH_PRIMARY = buttonVariants({ size: "sm", className: "max-narrow:w-full" });
+const SWITCH_SECONDARY = buttonVariants({ size: "sm", variant: "secondary", className: "max-narrow:w-full" });
 const WARNINGS = {
   stale: "開關狀態或送出的內容已變動，請重新核對。",
   uncertain: "無法確認結果，請先核對開關和公開紀錄。",
@@ -388,7 +391,7 @@ ${turn === "change_reason" ? html`<p>更改原因期間會維持停止收過卡�
 <form method="post" action="/admin/card-proofs/${path}">
 ${turn === "resume" ? html`` : pauseReasonField(admin.pauseReason)}
 ${publicReasonField}
-<button type="submit">核對${name}</button>
+<button data-slot="button" class="${SWITCH_PRIMARY}" type="submit">核對${name}</button>
 </form>
 </section>`;
 }
@@ -401,8 +404,8 @@ export function cardProofsPage(frame: Frame, s: Switches, issue?: keyof typeof W
 ${issue ? html`<p class="said" role="alert">${WARNINGS[issue]}</p>` : html``}
 <p class="due">${readTime(frame)}</p>
 </div>
-<div class="one switches">
-<div>
+<div class="operation-layout switches">
+<div class="operation-stack">
 <section class="panel">
 <h2>兩個開關</h2>
 <table class="device">
@@ -414,7 +417,7 @@ ${admin?.paused ? html`<p class="switch-reason">${whyStopped({ admin, setting: u
 ${setting ? html`<p class="said">${OTHER_STOP}</p>` : html``}
 <p>任一開關停止，就會停止收過卡。</p>
 <p class="due">管理後台只能改自己的開關。Cloudflare 的設定值要在儀表板修改，部署時會套用 <code>wrangler.jsonc</code> 的值。</p>
-<form method="get" action="/admin/card-proofs"><button class="press" type="submit">${CHECK}</button></form>
+<form class="operation-actions" method="get" action="/admin/card-proofs"><button data-slot="button" class="${SWITCH_SECONDARY}" type="submit">${CHECK}</button></form>
 </section>
 <section class="panel">
 <h2>公開紀錄</h2>
@@ -422,9 +425,9 @@ ${setting ? html`<p class="said">${OTHER_STOP}</p>` : html``}
 ${publicRecord(frame.host)}
 </section>
 </div>
-${!admin || issue ? html`` : html`<aside>
+${!admin || issue ? html`` : html`<div class="operation-stack">
 ${admin.paused ? html`${switchForm("change_reason", admin)}${switchForm("resume", admin)}` : switchForm("pause", admin)}
-</aside>`}
+</div>`}
 </div>`);
 }
 
@@ -457,8 +460,8 @@ ${setting ? html`<p class="said">${OTHER_STOP}</p>` : html``}
 <input type="hidden" name="pause_reason" value="${pauseReason}">
 <input type="hidden" name="reason" value="${reason}">
 <input type="hidden" name="confirm" value="${digest}">
-<a class="press" href="/admin/card-proofs#${path}" autofocus>取消</a>
-<button type="submit">確認${name}</button>
+<a class="${SWITCH_SECONDARY}" href="/admin/card-proofs#${path}" autofocus>取消</a>
+<button data-slot="button" class="${SWITCH_PRIMARY}" type="submit">確認${name}</button>
 </form>
 ${publicRecord(frame.host)}
 </section>`);

@@ -150,6 +150,7 @@ try {
   mkdirSync(screens, { recursive: true });
   const PHONE = 375;
   const DESKTOP = 1280;
+  const workAreaSizes = [[DESKTOP, "desktop"], [1920, "wide"], [PHONE, "phone"]] as const;
   const width = (w: number) => page.resize(w);
   const shot = async (file: string): Promise<void> => {
     writeFileSync(join(screens, file), await page.fullPagePng(file));
@@ -160,6 +161,35 @@ try {
     for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", {
       type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
     });
+  };
+  const checkActionContrast = async (selector: string, name: string) => {
+    const button = `document.querySelector(${JSON.stringify(selector)})`;
+    const paint = () => page.eval<{ contrast: number; background: string; ring: boolean }>(`(() => {
+      const button = ${button};
+      const style = getComputedStyle(button);
+      const luminance = color => color.match(/\\d+/g).slice(0, 3).map(channel => {
+        const s = Number(channel) / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      }).reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0);
+      const levels = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+      return { contrast: (levels[0] + 0.05) / (levels[1] + 0.05), background: style.backgroundColor,
+        ring: button.matches(':focus-visible') && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2 };
+    })()`);
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
+    const normal = await paint();
+    const point = await page.eval<{ x: number; y: number }>(`(() => {
+      const rect = ${button}.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    const hover = await paint();
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
+    await keyPress("Tab", 9);
+    await page.eval(`${button}.focus()`);
+    const focus = await paint();
+    check(normal.contrast >= 4.5 && hover.contrast >= 4.5 && focus.contrast >= 4.5 && normal.background !== hover.background && focus.ring,
+      `${name}: readable at rest, on hover and with a keyboard focus ring`, JSON.stringify({ normal, hover, focus }));
+    await page.eval(`${button}.blur()`);
   };
   const facesUrl = ORIGIN + "/admin/faces";
   const labels = block("admin.md", "側欄和總覽的審核件數");
@@ -1028,7 +1058,7 @@ try {
     await loads(page, () => page.clickButton(start));
     must(await page.text("h1") === confirm, "opens the right confirmation", await page.text("main"));
     check((await page.text(".switch-reason")) === reason && (await page.text(".switch-check")).includes(review[8]!), "review shows the public reason and the limit on editing");
-    await page.waitFor('document.activeElement.matches(".switch-check .press")', "cancel has focus first", 5000);
+    await page.waitFor('document.activeElement.matches(".switch-check form a[href]")', "cancel has focus first", 5000);
   };
   const commitTurn = async () => {
     await keyPress("Tab", 9);
@@ -1043,6 +1073,24 @@ try {
   check(!(await paused()).paused, "cancelling leaves the switch unchanged");
   await page.goto(switchPage);
   await captureSwitch("ready");
+  const refreshSwitch = block("admin.md", "過卡開關")[6]!;
+  for (const [w, device] of workAreaSizes) {
+    await width(w);
+    const before = await paused();
+    await loads(page, () => page.clickButton(refreshSwitch));
+    check(await page.eval("location.pathname === '/admin/card-proofs'") && JSON.stringify(await paused()) === JSON.stringify(before), `${device}: rechecking leaves the switch unchanged`);
+    check(await page.eval<boolean>(`(() => {
+      const refresh = document.querySelector('form[method=get][action="/admin/card-proofs"] button');
+      const status = refresh.closest('section').getBoundingClientRect();
+      const log = refresh.closest('section').nextElementSibling.getBoundingClientRect();
+      const action = document.querySelector('#pause').getBoundingClientRect();
+      return log.top - refresh.getBoundingClientRect().bottom >= 16 && (${w === PHONE}
+        ? action.top - log.bottom >= 16
+        : action.top === status.top && action.left > status.right);
+    })()`), `${device}: switch status, public log and action have room for comparison`);
+    await shot(`switch-layout-${device}.png`);
+    if (device === "wide") await checkActionContrast('form[method="get"][action="/admin/card-proofs"] button', refreshSwitch);
+  }
   for (const [action, reason] of [["pause", "獨立驗證沒有通過，先停下來查。"], ["change", "測試更改原因。"], ["resume", "查完了。"]] as const) {
     if (action === "resume") {
       await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
@@ -1549,11 +1597,18 @@ try {
     check((await sideways()) === 0, `${device}: ${name} does not scroll sideways`, String(await sideways()));
     await shot(`official-${name}-${device}.png`);
   };
-  for (const [w, device] of [[1440, "desktop"], [PHONE, "phone"]] as const) {
+  for (const [w, device] of workAreaSizes) {
     await width(w);
     await page.goto(officialPage);
     check((await page.text("h1")) === officialList[0], `${device}: 公文處置 opens`);
+    check(await page.eval<boolean>(`(() => {
+      const form = document.querySelector('#stop').getBoundingClientRect();
+      const list = document.querySelector('#current').getBoundingClientRect();
+      const preview = document.querySelector('#stop button').getBoundingClientRect();
+      return ${w === PHONE} ? list.top - preview.bottom >= 16 : list.top === form.top && list.left > form.right;
+    })()`), `${device}: the preview and the stops in effect have room for comparison`);
     await shotHere("list", device);
+    if (device === "wide") await checkActionContrast("#stop button", officialList[7]!);
     const ordinal = /第 (\d+) 張/.exec(await page.text("#current li"))?.[1] ?? "";
     // Lift it: preview from its row, tick, confirm.
     await loads(page, () => page.clickButton(officialList[11]!));
