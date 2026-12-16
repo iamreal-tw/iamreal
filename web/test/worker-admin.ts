@@ -338,13 +338,24 @@ try {
     }
   }
 
-  // Missing reports, a real zero and a failed read are different states.
   await look(1920, "wide", PAGES[0]!);
-  const overviewWidth = () => page.eval<number>('document.querySelector(".tiles").getBoundingClientRect().width');
-  const wide = await overviewWidth();
+  // Compare equal heights and exclude any space the browser reserves for a scrollbar.
+  const overviewWidth = async (w: number) => {
+    await page.waitFor(`innerWidth === ${w} && innerHeight === 900`, "overview viewport", 3000);
+    await page.waitForPaint("overview");
+    return page.eval<{ available: number; content: number }>(`({
+      available: document.documentElement.clientWidth,
+      content: document.querySelector(".tiles").getBoundingClientRect().width,
+    })`);
+  };
+  const wide = await overviewWidth(1920);
   check(await page.eval('document.querySelector("main").getBoundingClientRect().right === document.documentElement.clientWidth'), "wide: the workspace fills the remaining width");
+  await width(DESKTOP);
+  const desktop = await overviewWidth(DESKTOP);
+  check(wide.content > desktop.content && wide.content - desktop.content === wide.available - desktop.available,
+    "wide: the overview uses the extra width", JSON.stringify({ wide, desktop }));
   await page.resize(DESKTOP, 540);
-  check(wide - await overviewWidth() === 1920 - DESKTOP, "wide: the overview uses the extra width");
+  await page.waitForPaint("short desktop");
   await page.eval(`document.querySelector('.side a[href="/admin/redactions"]').focus()`);
   check(await page.eval(`(() => {
     const account = document.querySelector(".side footer");
@@ -353,6 +364,8 @@ try {
       && last.bottom <= account.getBoundingClientRect().top && last.top >= document.querySelector(".place").getBoundingClientRect().bottom;
   })()`), "short desktop: keyboard reaches the last item above the signed-in account");
   writeFileSync(join(screens, "overview-short.png"), await page.capturePng("overview-short.png"));
+
+  // Missing reports, a real zero and a failed read are different states.
   const tasks = block("admin.md", "總覽與待辦數");
   const sizes = [[1440, "desktop"], [390, "phone"]] as const;
   for (const [w, which] of sizes) {
