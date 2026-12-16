@@ -10,7 +10,7 @@ extension CardProofTests {
     /// it do when it is first drawn.
     /// `keeping`: the model keeps the island proof of a card proof done (KeptProofs, in `keptStore`); the others' home
     /// screen is the introduction whatever was done before.
-    func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false, expectNoProof: Bool = false, recordBody: Data? = nil, pageBackend: CardPageBackend? = nil, interruptedProof: InterruptedProof? = nil, beforeProof: ((DeviceCore.Session) throws -> Void)? = nil) -> CardProofModel {
+    func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false, expectNoProof: Bool = false, recordBody: Data? = nil, pageBackend: CardPageBackend? = nil, faceBackend: FaceBackend? = nil, interruptedProof: InterruptedProof? = nil, beforeProof: ((DeviceCore.Session) throws -> Void)? = nil) -> CardProofModel {
         let backend = self.backend!
         let asked = CountingBackend(backendClient)
         let starts = CardRequestStarts()
@@ -83,7 +83,7 @@ extension CardProofTests {
             minApp: { [unowned self] _, _ in self.minApp ?? minApp },
             storePage: storePage,
             kept: kept,
-            faces: RecordingFaces(
+            faces: faceBackend ?? RecordingFaces(
                 backend: backendClient,
                 recorder: Recorder(asked: { [unowned self] in
                     starts.record($0)

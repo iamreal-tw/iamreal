@@ -1,8 +1,43 @@
+import UIKit
 import XCTest
 @testable import IamrealApp
 
 // The first declaration, shared by the first-record and full-flow tests.
 extension CardProofTests {
+    func testTheFirstPickerRecommendsLimitedFacesUsingTheSubmittedOrdinal() async throws {
+        let faceBackend = FacesTests.Faces()
+        faceBackend.limitedList = FacesTests.limitedListBody
+        faceBackend.thumbnailImage = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 227)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 360, height: 227))
+        }
+        let model = makeModel(recordBody: Data("{}".utf8), faceBackend: faceBackend)
+        try await tapCard(model, typing: "alice")
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":128,"kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}]}"#.utf8)
+        let publish = try XCTUnwrap(model.screen.buttons.first { $0.label == Copy.bundled()("app_sign.button_publish_proof") })
+        pass(1)
+        model.perform(publish.action)
+        while let work = model.work { await work.value }
+        XCTAssertEqual(model.screen.step, .yours)
+        try await until("the recommended faces and their thumbnails") {
+            model.screen.faces?.recommendations.count == 3
+                && model.screen.faces?.recommendations.allSatisfy { $0.thumbnail != nil } == true
+        }
+        let picker = try XCTUnwrap(model.screen.faces)
+        XCTAssertEqual(picker.recommendations.map(\.code), ["chishima", "glass-night", "black-bear"])
+        XCTAssertEqual(picker.pages.first?.map(\.code), ["glass-white", "glass-night", "black-bear"])
+        let takesScreenshots = ProcessInfo.processInfo.environment["IAMREAL_LIMITED_FACE_SCREENSHOTS"] == "1"
+        if takesScreenshots { await Snapshot.save(model, as: "limited-faces-first-picker") }
+        let limited = try XCTUnwrap(picker.categories.last)
+        XCTAssertEqual(limited.label, Copy.bundled()("faces.limited"))
+        model.perform(limited.action)
+        XCTAssertEqual(model.screen.faces?.tiles.map(\.code), ["chishima"])
+        if takesScreenshots {
+            await Snapshot.save(model, as: "limited-faces-category")
+            Snapshot.clear()
+        }
+    }
+
     func testSubmissionDetailFollowsAnAttemptAndItsRetry() async throws {
         try await onTheLastDay()
         let model = makeModel(recordBody: Data("{}".utf8))

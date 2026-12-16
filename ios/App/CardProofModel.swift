@@ -1920,6 +1920,15 @@ final class CardProofModel: ObservableObject {
 
     // Choosing a face ----------------------------------------------------------------
 
+    private var faceOrdinal: Int? {
+        if let finished { return finished.done.answer.ordinal }
+        return deps.kept?.proof?.ordinal
+    }
+
+    private var selectableFaces: FaceList? {
+        pictures.list(for: faceOrdinal)
+    }
+
     /// The permit, while it lasts by the phone's clock.
     private var permitNow: (value: String, card: CardProofFlow.FaceCard?, until: Date, kept: KeptProof.Permit?)? {
         guard let permit, deps.flow.clock() < permit.until else { return nil }
@@ -1948,7 +1957,7 @@ final class CardProofModel: ObservableObject {
         let card = faceCard
         var state = Screens.FaceState(image: card?.image, face: card?.face, account: card?.account ?? "")
         state.told = card?.told
-        state.list = pictures.list
+        state.list = selectableFaces
         state.listFailed = pictures.listFailed
         state.thumbnails = pictures.thumbnails
         if card == nil && deps.kept?.proof?.hiddenBy != nil {
@@ -1965,12 +1974,13 @@ final class CardProofModel: ObservableObject {
         state.failure = faceFailure
         state.permit = permitNow != nil
         // What is kept is newer, where there is one: the server may have said another since.
-        if let chosen, state.face == nil, let face = pictures.list?.face(chosen) {
+        if let chosen, state.face == nil, let face = state.list?.face(chosen) {
             state.face = KeptProof.Face(code: face.code, name: face.name, credit: face.credit, creditURL: face.creditURL?.absoluteString)
             state.image = nil
         }
         // Chosen before its preview came: never the card with the face before under the name of the new one.
         if state.image == nil { state.image = state.face.flatMap { pictures.previews[$0.code] } }
+        state.currentStopped = state.face.map { pictures.stoppedOffering($0.code) } ?? false
         state.today = faceToday
         state.category = faceCategory
         state.goingOn = goingOn
@@ -1979,10 +1989,24 @@ final class CardProofModel: ObservableObject {
 
     /// The faces on the screen, or that will be when the list is here: their thumbnails before any other.
     private func showFaces() {
-        guard let list = pictures.list else { return }
+        guard let list = selectableFaces else { return }
         let at = list.categories.firstIndex { $0.code == faceCategory } ?? 0
         // Those beside it after it: they come into sight as the list is slid.
-        pictures.show([at, at + 1, at - 1].filter(list.categories.indices.contains).flatMap { list.categories[$0].faces })
+        let nearby = [at, at + 1, at - 1].filter(list.categories.indices.contains).flatMap { list.categories[$0].faces }
+        let row = finished != nil && after == .yours ? list.limitedRecommendations : []
+        pictures.show(row + nearby.filter { !row.contains($0) })
+    }
+
+    private func loadPickerLists() {
+        showFaces()
+        Task {
+            await pictures.loadList()
+            showFaces()
+        }
+        Task {
+            await pictures.loadLimitedFaces()
+            showFaces()
+        }
     }
 
     /// Whether the screens of faces are up.
@@ -2045,7 +2069,7 @@ final class CardProofModel: ObservableObject {
                 }
             },
             chosen: { [weak self] code, version in
-                let listed = self?.pictures.list?.face(code)
+                let listed = self?.pictures.list(for: ordinal)?.face(code)
                 let face = KeptProof.Face(code: code, name: listed?.name ?? "", credit: listed?.credit ?? "", creditURL: listed?.creditURL?.absoluteString)
                 let image = self?.pictures.previews[code]
                 self?.chosen = code
@@ -2082,7 +2106,7 @@ final class CardProofModel: ObservableObject {
 
     /// A face pressed is only previewed, and the button is the one that chooses (#1001); the card's own face again, the card as it is.
     private func pickFace(_ code: String) {
-        guard facesShown, !goingOn, let card = faceCard, pictures.list?.face(code) != nil else { return }
+        guard facesShown, !goingOn, let card = faceCard, selectableFaces?.face(code) != nil else { return }
         notChanged = false
         faceFailure = nil
         permitLapsed = false
@@ -2123,13 +2147,10 @@ final class CardProofModel: ObservableObject {
         faceTodayDeferred = linkedFace != nil
         if let linkedFace {
             preselectLinkedFace(linkedFace)
+            loadPickerLists()
             return
         }
-        showFaces()
-        Task {
-            await pictures.loadList()
-            showFaces()
-        }
+        loadPickerLists()
         redraw()
         guard permitNow == nil else { return }
         askToday()
@@ -2209,11 +2230,7 @@ final class CardProofModel: ObservableObject {
             after = .yours
             faceCategory = nil
             if let linkedFace { preselectLinkedFace(linkedFace) }
-            showFaces()
-            Task {
-                await pictures.loadList()
-                showFaces()
-            }
+            loadPickerLists()
             return redraw()
         }
         if route?.outcome == .changed {

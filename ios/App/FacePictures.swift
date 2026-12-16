@@ -24,6 +24,20 @@ final class FacePictures {
         guard let listAt, clock().timeIntervalSince(listAt) < Self.listLifetime else { return nil }
         return list
     }
+    private var limited: [FaceList.Face]?
+    private var limitedAt: Date?
+    private var listingLimited: Task<Void, Never>?
+
+    func list(for ordinal: Int?) -> FaceList? {
+        list?.includingLimited(limited ?? [], ordinal: ordinal)
+    }
+
+    /// An absent face is only known to have stopped once both public lists are known.
+    func stoppedOffering(_ code: String) -> Bool {
+        guard let list, let limited else { return false }
+        return list.face(code) == nil && !limited.contains { $0.code == code }
+    }
+
     private(set) var listFailed = false
     private var listAt: Date?
     private var listing: Task<Void, Never>?
@@ -53,7 +67,8 @@ final class FacePictures {
         if freshList != nil { return }
         listFailed = false
         let asking = Task {
-            if let came = (try? await backend.faces()).flatMap(FaceList.init) {
+            let body = try? await backend.faces()
+            if let came = body.flatMap({ FaceList($0) }) {
                 list = came
                 listAt = clock()
             } else {
@@ -66,6 +81,28 @@ final class FacePictures {
         await asking.value
     }
 
+    /// Loaded independently, so this optional list cannot delay the regular picker.
+    func loadLimitedFaces() async {
+        if let listingLimited { return await listingLimited.value }
+        guard let backend else { return }
+        if let limitedAt, clock().timeIntervalSince(limitedAt) < Self.listLifetime { return }
+        let asking = Task {
+            do {
+                limited = FaceList(try await backend.limitedFaces(), limited: true)?.faces
+            } catch let failure as BackendFailure where failure.status == 404 {
+                // A site from before limited faces only has the regular list.
+                limited = []
+            } catch {
+                limited = nil
+            }
+            limitedAt = clock()
+            listingLimited = nil
+            changed()
+        }
+        listingLimited = asking
+        await asking.value
+    }
+
     /// The list and the first category's thumbnails, before 選一張卡面 is there: there when it is.
     func prepare() async {
         await loadList()
@@ -74,16 +111,20 @@ final class FacePictures {
 
     /// `codes` are on the screen, from the top: their thumbnails before any other.
     func show(_ codes: [String]) {
-        let missing = codes.filter { thumbnails[$0] == nil && !fetching.contains($0) && list?.face($0) != nil }
+        let missing = codes.filter { thumbnails[$0] == nil && !fetching.contains($0) && thumbnailPath($0) != nil }
         waiting = missing + waiting.filter { !missing.contains($0) }
         fetchMore()
+    }
+
+    private func thumbnailPath(_ code: String) -> String? {
+        list?.face(code)?.thumbnail ?? limited?.first { $0.code == code }?.thumbnail
     }
 
     private func fetchMore() {
         guard let backend else { return }
         while fetching.count < Self.atATime, !waiting.isEmpty {
             let code = waiting.removeFirst()
-            guard let path = list?.face(code)?.thumbnail else { continue }
+            guard let path = thumbnailPath(code) else { continue }
             fetching.insert(code)
             Task {
                 let image = try? await backend.thumbnail(path)

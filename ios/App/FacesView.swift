@@ -192,6 +192,22 @@ enum FacesView {
         static let height: CGFloat = 34
     }
 
+    struct Recommendations: View {
+        let tiles: [FaceTile]
+        var perform: (Action) -> Void
+
+        var body: some View {
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(tiles, id: \.code) { tile in
+                        Tile(tile: tile, perform: perform).frame(width: 112)
+                    }
+                }
+                .padding(3)
+            }
+        }
+    }
+
     /// The categories side by side, a page each, as the system slides pages: to the next one, not round from the last to the first.
     struct Pages: View {
         let faces: FacePicker
