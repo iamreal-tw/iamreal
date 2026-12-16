@@ -188,6 +188,7 @@ export async function feedbackForms(): Promise<void> {
     await check(!KEPT_OPENED.some((t) => s.includes(t)), "the feedback form: 往來信件和 AI 業者的保存期限 is closed");
     await press(app("feedback.kept_more"));
     await shows(await wholeScreen(), "the feedback form, 往來信件和 AI 業者的保存期限 opened,", KEPT_OPENED);
+    await shot("feedback-kept-opened");
     // Closed again: what follows wants 送出 near the cells.
     await press(app("feedback.kept_more"));
     const closed = await wholeScreen();
