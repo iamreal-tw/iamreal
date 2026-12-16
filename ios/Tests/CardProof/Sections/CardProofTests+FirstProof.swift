@@ -15,6 +15,7 @@ extension CardProofTests {
         try await tapCard(model, typing: "alice")
         asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":128,"kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}]}"#.utf8)
         let publish = try XCTUnwrap(model.screen.buttons.first { $0.label == Copy.bundled()("app_sign.button_publish_proof") })
+        pass(1)
         model.perform(publish.action)
         while let work = model.work { await work.value }
         XCTAssertEqual(model.screen.step, .yours)
