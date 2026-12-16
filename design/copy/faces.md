@@ -1,6 +1,6 @@
 # 卡面的清單
 
-取卡面清單的介面（`GET /api/v1/faces`，`docs/api/card-proof.md`）回給兩個 app 的字裡，由伺服器決定的分類名稱，以及管理後台的漸層選項。維護者在管理後台填的分類名稱不寫在這裡。原則在 `docs/design/principles.md`。
+這裡記錄伺服器透過 `GET /api/v1/faces` 提供的固定分類名稱、客戶端加入的「限定」分類，以及管理後台的漸層選項。維護者在管理後台填的分類名稱不寫在這裡。原則在 `docs/design/principles.md`。
 
 ## 分類「熱門」
 
