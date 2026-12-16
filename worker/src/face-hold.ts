@@ -3,8 +3,7 @@
 import type { Face, UnlistReason } from "./face-list.ts";
 import { OFFICIAL } from "./generated-id.ts";
 
-/** Pre-designer rows, like official faces, were listed by the admin. */
-export const isSubmission = (face: Face): boolean => face.designer !== null && face.designer !== OFFICIAL;
+export const isSubmission = (face: Face): boolean => face.designer !== OFFICIAL;
 
 /** The longest reason a maintainer writes to the designer of a banned face. */
 export const BAN_REASON_MOST = 240;
@@ -29,7 +28,7 @@ export interface BanNow {
 /** Who took a face off the list before bans (face_unlistings): read for its history only. */
 export type RemovalActor = "designer" | "maintainer" | null;
 
-/** What the admin's history of a face lists: its lines of the public file, each with what it was. */
+/** What the admin's history of a face lists: its private receipt and decisions. */
 export interface FaceHistory {
   listings: { time: string; action: "list" | "unlist"; ban?: "ban" | "unban"; removal?: { reason: UnlistReason | null; actor: RemovalActor } }[];
   /** The holds and releases of the takedowns from before bans: kept as they were written. */

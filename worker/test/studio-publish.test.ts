@@ -113,10 +113,11 @@ test("a definitive refusal prevents a delayed retry of the same operation after 
   assert.equal((await publish({ ...asked, revision: 3, operation: id() })).came, "listed");
 });
 
-test("an interrupted credit change blocks the old signature before any upload", async () => {
+test("a mismatched public credit blocks publication without overwriting the catalog", async () => {
+  assert.equal((await publish(await work())).came, "listed");
   const asked = (await work());
   const before = await history();
-  const interrupted = before.replaceAll("@alice", "@bob");
+  const interrupted = before.replaceAll("@alice", "");
   await worker.putFile(FACES_KEY, interrupted, FACES_CACHE, FACES_TYPE);
   try {
     assert.equal((await publish(asked)).came, "not_written");

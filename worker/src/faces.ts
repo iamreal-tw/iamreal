@@ -46,7 +46,7 @@ import { DurableObject } from "cloudflare:workers";
 import { type BanNow, type FaceHistory, type RemovalActor, banReasonOf, isSubmission } from "./face-hold.ts";
 import { now } from "#target";
 import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
-import { inTime } from "./append-line.ts";
+import { BucketTimeout, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
 import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, faceSnapshot, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, mayBeIn, moved, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
@@ -132,6 +132,7 @@ const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r
 function originalOf({ code, designer, ink, shade, crop, sha256, licence }: Face): string {
   return JSON.stringify([code, designer, ink, shade, crop, sha256, licence]);
 }
+
 /** What a maintainer reads before changing a face's offering or ban (`FaceCatalog.handling`). */
 export interface FaceHandling {
   readonly face: Face;
@@ -175,9 +176,15 @@ const TABLES = [
      original    TEXT NOT NULL,
      first_at    TEXT NOT NULL,
      version     INTEGER NOT NULL DEFAULT 1,
+     renamed_at  TEXT,
      listed_at   TEXT NOT NULL,
      unlisted_at TEXT
    ) WITHOUT ROWID`,
+  // No rename endpoint. A name correction must invalidate even a same-second patrol.
+  `CREATE TRIGGER IF NOT EXISTS face_name_version AFTER UPDATE OF name ON faces
+    WHEN OLD.name != NEW.name BEGIN
+      UPDATE faces SET version = version + 1, renamed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE code = NEW.code;
+    END`,
   `CREATE TABLE IF NOT EXISTS designers (designer TEXT PRIMARY KEY, threads TEXT NOT NULL) WITHOUT ROWID`,
   // The settings beside it.
   `CREATE TABLE IF NOT EXISTS categories (code TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL) WITHOUT ROWID`,
@@ -281,7 +288,7 @@ export class FaceCatalog extends DurableObject<Env> {
   patrolWorks() {
     const pending = this.#pendingChange();
     return this.#sql.exec<{ code: string; name: string; sha256: string; since: string; version: string; licence: string; terms: string | null }>(
-      `SELECT code, name, sha256, listed_at AS since, CAST(version AS TEXT) AS version, licence, terms
+      `SELECT code, name, sha256, COALESCE(renamed_at, listed_at) AS since, CAST(version AS TEXT) AS version, licence, terms
        FROM faces LEFT JOIN face_terms USING (code) WHERE unlisted_at IS NULL AND code != ? ORDER BY code`,
       pending?.code ?? "").toArray();
   }
@@ -421,7 +428,9 @@ export class FaceCatalog extends DurableObject<Env> {
     const file = await this.#readCatalog();
     if (change !== this.#changing || !file) return "unavailable";
     const pending = this.#pendingChange();
-    if (pending?.code === code && "face" in pending && file.text === this.#snapshot(pending)) return "public_only";
+    if (pending?.code === code && "face" in pending) {
+      return file.text === this.#snapshot(pending) ? "public_only" : "unavailable";
+    }
     if (file.text !== this.#snapshot()) return "unavailable";
     return this.#face(code) ? "recorded" : "absent";
   }
@@ -1070,7 +1079,7 @@ export class FaceCatalog extends DurableObject<Env> {
         const confirmed = await this.#readCatalog();
         if (confirmed?.text !== target) {
           // A timed-out PUT may still land. Keep its intent and files until settled.
-          if (confirmed?.text === file.text && !(error instanceof Error && error.message === "no answer in time")) {
+          if (confirmed?.text === file.text && !(error instanceof BucketTimeout)) {
             this.#sql.exec("DELETE FROM pending_face_change WHERE id = 1");
           }
           return false;
@@ -1096,7 +1105,7 @@ export class FaceCatalog extends DurableObject<Env> {
       else this.#sql.exec("INSERT INTO face_unlistings (code, time, reason, actor) VALUES (?, ?, ?, ?)", code, time, change.reason, change.actor ?? null);
       if (!this.hasListedPicture(face.sha256)) this.#queuePictureJob(face.sha256);
     } else {
-      this.#sql.exec("UPDATE faces SET listed_at = ?, unlisted_at = NULL WHERE code = ?", time, code);
+      this.#sql.exec("UPDATE faces SET listed_at = ?, unlisted_at = NULL, renamed_at = NULL WHERE code = ?", time, code);
       this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", face.sha256);
       for (const category of change.categories) this.#append(category, code);
       // The reason of a ban stays when it is lifted, for the maintainers and its designer alone.

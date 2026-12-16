@@ -52,6 +52,7 @@ import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
 import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
+import { BucketTimeout } from "../src/append-line.ts";
 import { FaceCatalog as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { Canvas } from "../src/raster.ts";
@@ -402,7 +403,7 @@ const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
  * switch's above. Kept in memory.
  */
 export class FaceCatalog extends DeployedFaces {
-  #failWrites: false | "before" | "after" | "delete" | "unconfirmed" = false;
+  #failWrites: false | "before" | "after" | "delete" | "unconfirmed" | "timeout" = false;
 
   #loseConfirmation = false;
 
@@ -410,15 +411,16 @@ export class FaceCatalog extends DeployedFaces {
     const real = super.bucket;
     if (this.#failWrites === "before") return failingBucket(real);
     if (this.#failWrites === "after") return writtenThenFailingBucket(real);
-    if (this.#failWrites === "delete" || this.#failWrites === "unconfirmed") return new Proxy(real, {
+    if (this.#failWrites === "delete" || this.#failWrites === "unconfirmed" || this.#failWrites === "timeout") return new Proxy(real, {
       get: (target, name) => {
         if (this.#failWrites === "delete" && name === "delete") return async () => { throw new Error("the test makes this deletion fail"); };
-        if (this.#failWrites === "unconfirmed" && name === "put") {
+        if ((this.#failWrites === "unconfirmed" || this.#failWrites === "timeout") && name === "put") {
           return async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+            if (key === FACES_KEY && this.#failWrites === "timeout") throw new BucketTimeout();
             const result = await target.put(key, value, options);
             if (key !== FACES_KEY) return result;
             this.#loseConfirmation = true;
-            throw new Error("the public line was written but the reply was lost");
+            throw new Error("the public snapshot was written but the reply was lost");
           };
         }
         if (name === "get" && this.#loseConfirmation) {
@@ -432,7 +434,7 @@ export class FaceCatalog extends DeployedFaces {
     return real;
   }
 
-  testFailWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): void {
+  testFailWrites(fails: false | "before" | "after" | "delete" | "unconfirmed" | "timeout"): void {
     this.#failWrites = fails;
   }
 
@@ -1270,7 +1272,7 @@ export default {
     }
     if (route === "PUT /__test/faces/fail-writes") {
       const fails = await request.text();
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" ? fails : false);
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" || fails === "timeout" ? fails : false);
       return done();
     }
     if (route === "PUT /__test/faces/fail-measurement") {

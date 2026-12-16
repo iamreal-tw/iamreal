@@ -192,7 +192,7 @@ export interface GridFace {
   code: string;
   name: string;
   credit: string;
-  designer: string | null;
+  designer: string;
   categories: { code: string; name: string }[];
   status: "offered" | "stopped" | "banned" | "unlisted" | "unknown";
   count: number | null;
@@ -203,7 +203,7 @@ export interface GridFace {
  * maintainer opens it. The server owns the card layout and action forms. */
 function faceItem(face: Face, count: number | null, now: Grid, activeDefault: string | null): Html {
   const handling = now.handling[face.code] ?? { offering: { state: "offered" }, banned: false };
-  const designer = face.designer === null ? "未記錄設計師編號" : designerLabel(face.designer);
+  const designer = designerLabel(face.designer);
   const categories = now.categories.filter(c => c.faces.includes(face.code)).map(c => ({ code: c.code, name: visibleText(c.name) }));
   const pending = now.pending.includes(face.code);
   const listed = face.unlistedAt === null;
@@ -245,7 +245,7 @@ export function facesPage(frame: Frame, now: Grid | null, uses: Record<string, n
   const activeDefault = listed.find(f => f.code === now?.defaultFace && !now.pending.includes(f.code))?.code ?? null;
   return layout("卡面", frame, html`<section id="catalog">
 <div class="catalog-title"><h1>卡面</h1><a class="press" href="/admin/faces/list">上架一張卡面</a></div>
-<p class="due">${now && !now.pending.length ? `上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。` : ""}每次上下架都會記在資料網域的 <code>${FACES_KEY}</code>，任何人都看得到。</p>
+<p class="due">${now && !now.pending.length ? `上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。` : ""}資料網域的 <code>${FACES_KEY}</code> 只列出目前上架的卡面。</p>
 ${now ? html`<div id="face-grid"><p>讀取中…</p></div>
 ${now.faces.map(f => faceItem(f, chosenCount(uses, f.code), now, activeDefault))}` : html`<p role="alert">暫時無法確認卡面狀態。</p><button>重新載入</button>`}
 </section>`, faceWorkspaceAssets());

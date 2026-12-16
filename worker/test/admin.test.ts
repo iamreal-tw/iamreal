@@ -485,8 +485,8 @@ describe("the overview", () => {
     const empty = await overview();
     assert.ok(empty.includes(EMPTY!));
     assert.ok(empty.includes(NONE!));
-    const damaged = { bear: { version: "1-0-0", concern: { created: time.getTime(), parts: ["name"] } } };
-    const badDate = { bear: { version: "1-0-0", concern: { created: null, parts: ["image"], result: null } } };
+    const damaged = { bear: { version: "1", concern: { created: time.getTime(), parts: ["name"] } } };
+    const badDate = { bear: { version: "1", concern: { created: null, parts: ["image"], result: null } } };
     for (const checked of [[], "broken", { bear: { version: "broken" } }, damaged, badDate]) {
       await worker.putInConnectionLogBucket("admin/face-patrol.json", JSON.stringify({ day: "", checked }));
       const body = await overview();
@@ -496,7 +496,7 @@ describe("the overview", () => {
     }
     const patrol = await ask("/admin/patrol");
     assert.equal(patrol.status, 503);
-    assert.ok((await patrol.text()).includes(block("admin.md", "作品巡查")[20]!));
+    assert.ok((await patrol.text()).includes(block("admin.md", "作品巡查")[19]!));
     assert.ok(boxes(await overview())[4]!.includes(UNREADABLE!));
   });
 
@@ -1477,6 +1477,23 @@ describe("the pages of faces", () => {
     const after = await dataFiles();
     assert.equal((await list({ code, confirm, name: "預覽卡面" })).status, 409);
     assert.deepEqual(await dataFiles(), after);
+  });
+
+  test("a timed-out write is undecided even while the public snapshot is unchanged", async () => {
+    const code = "pending";
+    const before = await listFile();
+    await worker.faces.failWrites("timeout");
+    try {
+      assert.equal((await publish({ code })).status, 503);
+      const status = await ask("/admin/faces/list?code=" + code);
+      assert.equal(status.status, 503);
+      assert.deepEqual(await status.json(), { state: "unavailable" });
+      assert.equal(await listFile(), before);
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+    await worker.runSchedule();
+    assert.equal((await worker.faces.now()).faces.filter(f => f.code === code).length, 1);
   });
 
   test("the grid shows a fake proof preview and loads only the requested listing history", async () => {

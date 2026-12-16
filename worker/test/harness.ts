@@ -262,7 +262,7 @@ export interface TestWorker {
     /** From now on every call to the object is turned away as overloaded, or, with false, none is. */
     overload(overloaded: boolean): Promise<void>;
     /** Inject failures before or after a data bucket put, during confirmation, or during deletion. */
-    failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): Promise<void>;
+    failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed" | "timeout"): Promise<void>;
     /** From now on a new code may take a picture another face has, as codes listed before #1688 could, or with false not. */
     sharePictures(share: boolean): Promise<void>;
     /** Makes the table of categories what an object made before topic descriptions has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */

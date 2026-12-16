@@ -326,6 +326,23 @@ test("after interruption later in the round, a failed request still waits until 
   assert.deepEqual(attempts, ["黑熊", "水鹿", "水鹿", "黑熊"]);
 });
 
+test("a storage conflict rechecks the private version before retrying", async () => {
+  const f = fixture();
+  const put = f.store.put.bind(f.store);
+  let conflict = true;
+  f.store.put = async (...args) => {
+    if (conflict) {
+      conflict = false;
+      f.works[0] = update;
+      return null;
+    }
+    return put(...args);
+  };
+  await f.run();
+  assert.equal(f.sent.length, 1);
+  assert.doesNotMatch([...f.files.values()].join(""), /bear/);
+});
+
 test("a delayed hourly sweep retries after a competing write and leaves only progress", async () => {
   const f = fixture();
   await f.run();
