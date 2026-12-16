@@ -867,7 +867,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     const accounts = accountsOf(env);
-    if (work.state === "in_review" && form.get("revision") === String(work.revision) && await accounts.withdrawWork(token, work, now().getTime())) return seeOther(workAddress(work.id));
+    if (work.state === "in_review" && form.get("revision") === String(work.revision) && await accounts.withdrawWork(token, work, now().getTime())) {
+      const state = form.get("state");
+      return seeOther(state === null ? workAddress(work.id) : wallAddress(state) + "#works");
+    }
     const current = await accounts.work(token, work.id, now().getTime());
     return current === null ? text(404, "not found\n") : showWork(asked, token, current, { status: 409 });
   }),
