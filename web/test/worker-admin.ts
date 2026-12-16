@@ -274,6 +274,14 @@ try {
   })()`), "closing a hidden face restores the scrolled list and focuses a visible tile");
   for (const w of [1280, 1920, 390]) {
     await width(w);
+    check(await page.eval(`(() => {
+      const order = document.querySelector('select[name="order"]');
+      const style = getComputedStyle(order);
+      const canvas = document.createElement("canvas").getContext("2d");
+      canvas.font = style.font;
+      const available = order.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return canvas.measureText(order.selectedOptions[0].textContent).width <= available;
+    })()`), `the full order label fits at ${w}px`);
     await page.eval("Promise.all([...document.images].map(i => { i.loading = 'eager'; return i.decode(); })).then(() => true)");
     await shot(`faces-mixed-states-${w}.png`);
   }

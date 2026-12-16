@@ -18,7 +18,7 @@ main:has(> #catalog) { max-width: none; }
   gap: 12px;
   margin: 24px 0 16px;
 }
-#catalog .controls label { flex: 1 1 130px; min-width: 0; }
+#catalog .controls label { flex: 1 1 146px; min-width: 0; }
 #catalog [data-slot=native-select-wrapper] { width: 100%; }
 #catalog input[type=search] { flex: 0 0 100%; }
 :is(#catalog, #details-panel) [role=status] { color: var(--mute); }
@@ -122,7 +122,14 @@ main:has(> #catalog) { max-width: none; }
 }
 @media (width < 760px) {
   #catalog { padding: 0; }
-  #catalog .controls { gap: 10px; margin-top: 16px; }
+  #catalog .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+    gap: 10px;
+    margin-top: 16px;
+  }
+  #catalog input[type=search] { grid-column: 1 / -1; }
+  #catalog .controls button { grid-column: -2; justify-self: end; }
   .tiles-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 20px 12px; }
   #details-panel { padding-inline: 16px; }
   /* The form's buttons are as wide as the window, as the admin's are on a phone (style.ts). */
