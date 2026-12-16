@@ -70,6 +70,13 @@ For a submitted face, `designer` is its designer number, `credit` is the current
 - `licence` is `repository` (repository licence), `face-terms` (designer terms)
   or `iamreal-only` (only for this service). See `design/face-terms.md`.
   An unknown value grants no known permission.
+- `max_ordinal`, when present, is a positive integer set at first listing.
+  It stays fixed, including after relisting. A card meets the limit when
+  its ordinal is at most this value. To check it, compute the card's ordinal
+  from the same site's proof log using [The ordinal](../../../spec/record-rules.md#the-ordinal)
+  and compare the two numbers. A card with no known ordinal does not meet
+  the limit. Absence of `max_ordinal` means the face has no ordinal limit.
+  A face with a limit cannot be the default face.
 
 The optional `crop` string is `x-y-zoom` in unsigned decimal integers
 without leading zeros. On an 856 × 540 canvas, the top left is (x, y)
