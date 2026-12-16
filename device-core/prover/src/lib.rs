@@ -1,15 +1,4 @@
-//! The half of `device-core/` that links Barretenberg (ADR-0034), and the C
-//! functions the Android and iOS apps call. The functions are declared in
-//! `include/iamreal_device_core.h`; the conventions they follow are in
-//! `device-core/README.md`, "C 函式的慣例".
-//!
-//! Nothing here does I/O: bytes in, bytes out. No function takes a PIN.
-//!
-//! Without the feature `testing`, the C functions are all this crate
-//! gives: Poseidon2 is not one of them, and the one that computes a
-//! scoped ID takes a session that passed every check (ADR-0034, "核心擋住
-//! 的順序"). The feature is for this crate's tests, which need Poseidon2
-//! and the tree by themselves and a session that trusts test keys.
+//! C entry points for the device core. The caller owns all file and network I/O.
 
 mod alloc;
 mod json;
@@ -26,28 +15,31 @@ macro_rules! for_tests {
         mod $name;
     )*};
 }
-for_tests!(artifacts, hashes, proof, quiet, session, tree, witness);
+for_tests!(artifacts, hashes, quiet, session);
+mod proof;
+mod witness;
 
 use iamreal_device_checks::challenge::parse_challenge;
 use iamreal_device_checks::counts;
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::declaration_code::{Account, declaration_code};
 use iamreal_device_checks::field::fe_of_u64;
-use iamreal_device_checks::hash::Poseidon2;
 use iamreal_device_checks::list_consequence::{Consequence, ReadState, list_consequence};
 use iamreal_device_checks::record_rules::{self, Reason};
 use iamreal_device_checks::scope::{ProofLog, scope_string};
-use iamreal_device_checks::scoped_id::{parse_scoped_id, short_id};
+use iamreal_device_checks::scoped_id::parse_scoped_id;
+use iamreal_device_checks::scoped_id::short_id;
+use iamreal_device_checks::tree::TreeHash;
 use iamreal_device_checks::username_format::{is_any_username, is_platform_id};
 use serde_json::json;
 
 use crate::json::Json;
 use crate::records_response::{mismatches, read_answer, read_shown_rows};
-use crate::server_state::{read_card_state, read_platforms};
+use crate::server_state::{UnknownRedacted, read_card_state, read_platforms};
 
 /// The version of the C functions: the number the header gives as
 /// `IDC_ABI_VERSION`. It goes up when a function changes or goes away.
-pub const IDC_ABI_VERSION: u32 = 5;
+pub const IDC_ABI_VERSION: u32 = 9;
 
 /// The function did what it is for.
 pub const IDC_OK: i32 = 0;
@@ -56,10 +48,13 @@ pub const IDC_OK: i32 = 0;
 pub const IDC_ERR_ARGUMENT: i32 = 1;
 /// The bytes passed in are not what the function reads.
 pub const IDC_ERR_INPUT: i32 = 2;
-/// The core failed: a panic, or Barretenberg did not answer.
+/// The core failed: a panic, or the prover failed.
 pub const IDC_ERR_INTERNAL: i32 = 3;
 /// The session has not passed the checks this function needs first.
 pub const IDC_ERR_REFUSED: i32 = 4;
+/// Device account randomness was missing, all zero or repeated within a list.
+pub const IDC_ERR_SALT: i32 = 5;
+// 6 was taken out in version 9 and is not used again.
 
 /// The production log.
 pub const IDC_PROOF_LOG_PRODUCTION: u32 = 0;
@@ -167,29 +162,36 @@ pub unsafe extern "C" fn idc_buf_free(buf: *mut IdcBuf) {
     iamreal_device_checks::wipe(&mut bytes);
 }
 
-/// Poseidon2(1, 2). The test below reads it against the second case of
-/// `hash_2` in spec/vectors/poseidon2.json; it is written out here because
-/// the library reads no file.
-const SELF_CHECK_HASH: [u8; 32] = [
-    0x03, 0x86, 0x82, 0xaa, 0x1c, 0xb5, 0xae, 0x4e, 0x0a, 0x3f, 0x13, 0xda, 0x43, 0x2a, 0x95, 0xc7,
-    0x7c, 0x5c, 0x11, 0x1f, 0x6f, 0x03, 0x0f, 0xaf, 0x9c, 0xad, 0x64, 0x1c, 0xe1, 0xed, 0x73, 0x83,
-];
+/// Poseidon7(1, 2) from the shared vectors.
+const SELF_CHECK_HASH: [u8; 32] = iamreal_device_checks::hex::bytes_of_hex(
+    b"b89e04a2e3d9bd1e9642356c0d877effc4797bee9b850f97d65bfc30a11a4796",
+);
 
-/// Checks that the Barretenberg linked into this library answers and
-/// computes the Poseidon2 of spec/scoped-id.md: `IDC_OK`, or
-/// `IDC_ERR_INTERNAL`. For an app's start and for build checks; it takes
-/// no input.
+/// Checks the field arithmetic with a known Poseidon7 answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn idc_self_check() -> i32 {
     code(|| {
-        let hash = hashes::Barretenberg::new()
-            .and_then(|mut bb| bb.poseidon2(&[fe_of_u64(1), fe_of_u64(2)]));
+        let hash = iamreal_device_checks::poseidon7::Poseidon7.hash(&[fe_of_u64(1), fe_of_u64(2)]);
         if hash == Ok(SELF_CHECK_HASH) {
             Ok(())
         } else {
             Err(IDC_ERR_INTERNAL)
         }
     })
+}
+
+/// Local resource estimates supplied by the app. Zero means unknown.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct IdcProofBudget {
+    pub memory_available: u64,
+    pub available_cpus: u32,
+}
+
+/// Proving threads for the app's local resource estimates.
+#[unsafe(no_mangle)]
+pub extern "C" fn idc_proof_threads(budget: IdcProofBudget) -> u32 {
+    proof::threads(budget)
 }
 
 /// The scope string a card signs for `proof_log`: 31 bytes in `*out`.
@@ -254,6 +256,9 @@ struct Answers {
     state: ReadState,
     /// The rows of the platforms offered.
     offered: Vec<record_rules::Platform>,
+    /// The redacted current declarations on platforms the device does not
+    /// know. No list can carry them.
+    unknown_redacted: Vec<UnknownRedacted>,
 }
 
 /// `IDC_ERR_INPUT` when the table or the state cannot be read, the known
@@ -274,43 +279,98 @@ fn read_answers(
         .into_iter()
         .filter(|row| known.iter().any(|id| id == row.id()))
         .collect();
-    let (state, offered) = Json::parse(card_state_json)
-        .and_then(|state| read_card_state(&state, &table, today))
-        .ok_or(IDC_ERR_INPUT)?;
+    let json = Json::parse(card_state_json).ok_or(IDC_ERR_INPUT)?;
+    let (state, offered, unknown_redacted) =
+        read_card_state(&json, &table, today).ok_or(IDC_ERR_INPUT)?;
     Ok(Answers {
         today,
         table,
         state,
         offered,
+        unknown_redacted,
     })
 }
 
-/// The list a card signs: [`accounts_of`], each username 1 or more
-/// printable ASCII characters without `"` and `\` (what every format
-/// allows at most, spec/scope.md).
-fn signed_accounts_of(json: &[u8]) -> Result<Vec<record_rules::Account>, i32> {
-    let list = accounts_of(json)?;
-    if list.iter().all(|a| is_any_username(a.username.as_bytes())) {
-        Ok(list)
-    } else {
-        Err(IDC_ERR_INPUT)
-    }
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct SignedAccount {
+    platform: String,
+    username: String,
+    salt: String,
 }
 
-fn accounts(list: &[record_rules::Account]) -> Vec<Account<'_>> {
+fn device_salt(
+    random: &[u8],
+    seen: &mut std::collections::BTreeSet<[u8; 16]>,
+) -> Result<[u8; 16], i32> {
+    let bytes: [u8; 16] = random.try_into().map_err(|_| IDC_ERR_SALT)?;
+    if bytes == [0; 16] || !seen.insert(bytes) {
+        return Err(IDC_ERR_SALT);
+    }
+    Ok(bytes)
+}
+
+fn signed_accounts_of(json: &[u8]) -> Result<Vec<SignedAccount>, i32> {
+    let accounts: Vec<SignedAccount> = serde_json::from_slice(json).map_err(|_| IDC_ERR_INPUT)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for account in &accounts {
+        if !is_platform_id(account.platform.as_bytes())
+            || !is_any_username(account.username.as_bytes())
+        {
+            return Err(IDC_ERR_INPUT);
+        }
+        let bytes = iamreal_device_checks::base32::decode_strict(account.salt.as_bytes(), 16)
+            .ok_or(IDC_ERR_SALT)?;
+        device_salt(&bytes, &mut seen)?;
+    }
+    Ok(accounts)
+}
+
+fn accounts(list: &[SignedAccount]) -> Vec<Account<'_>> {
     list.iter()
         .map(|a| Account {
             platform: &a.platform,
             username: &a.username,
+            salt: &a.salt,
         })
         .collect()
+}
+
+/// Attaches caller-supplied system randomness to each account before signing.
+///
+/// # Safety
+/// The input points to the specified number of readable bytes and out to a writable buffer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn idc_salt_accounts(json: *const u8, len: usize, out: *mut IdcBuf) -> i32 {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input {
+        platform: String,
+        username: String,
+        random: Vec<u8>,
+    }
+    output(out, || {
+        let entries: Vec<Input> =
+            serde_json::from_slice(unsafe { input(json, len)? }).map_err(|_| IDC_ERR_INPUT)?;
+        let mut accounts = Vec::with_capacity(entries.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for e in entries {
+            let random = device_salt(&e.random, &mut seen)?;
+            accounts.push(SignedAccount {
+                platform: e.platform,
+                username: e.username,
+                salt: iamreal_device_checks::base32::encode(&random),
+            });
+        }
+        serde_json::to_vec(&accounts).map_err(|_| IDC_ERR_INTERNAL)
+    })
 }
 
 /// The declaration code (spec/declaration-code.md) of a list of accounts
 /// and a challenge, in the scope of `proof_log`: 31 bytes in `*out`, the
 /// second message the card signs.
 ///
-/// `accounts_json` is a JSON array of `{"platform":"…","username":"…"}` in
+/// `accounts_json` is a JSON array of `{"platform":"…","username":"…","salt":"…"}` in
 /// ascending order of `platform`, each platform at most once, each
 /// `username` 1 or more printable ASCII characters without `"` and `\`
 /// (what every format allows at most, spec/scope.md); `challenge`
@@ -377,13 +437,14 @@ pub unsafe extern "C" fn idc_declaration_code(
 /// {"valid":false,"reason":"empty"}
 /// ```
 ///
-/// `accounts` is the list the card signs (pass it to
-/// [`idc_declaration_code`]); a row and the reasons are those of
+/// Add system randomness to each entry in `accounts`, call [`idc_salt_accounts`],
+/// then pass its output to [`idc_declaration_code`]. A row and the reasons are those of
 /// spec/list-consequence.md, "What the list does". `valid` false is not
 /// offered for signing.
 ///
 /// `IDC_ERR_INPUT` when the table or the state cannot be read, when the
-/// list names a platform that is not offered or is not in the shape above
+/// state has a redacted current on a platform the device does not know (no
+/// list can carry it), when the list names a platform that is not offered or is not in the shape above
 /// (`not_offered` in spec/vectors/list-consequence.json: a mistake of the
 /// app, but one the core sees only in the bytes), when the known platforms
 /// are not in the shape above, or when `now` is outside the years 2000 to
@@ -420,8 +481,15 @@ pub unsafe extern "C" fn idc_list_consequence(
             today,
             state,
             offered,
+            unknown_redacted,
             ..
-        } = read_answers(platforms_json, card_state_json, known_platforms_json, now)?;
+        } = read_answers(platforms_json, card_state_json, known_platforms_json, now)
+            .map_err(|_| IDC_ERR_INPUT)?;
+        // A list without them would withdraw them; one with them cannot be
+        // signed (spec/list-consequence.md, "Reading the card's state").
+        if !unknown_redacted.is_empty() {
+            return Err(IDC_ERR_INPUT);
+        }
         let list = accounts_of(accounts_json)?;
         let consequence =
             list_consequence(&offered, &state, &list, today).map_err(|_| IDC_ERR_INPUT)?;
@@ -468,7 +536,9 @@ pub unsafe extern "C" fn idc_list_consequence(
 /// as shown"): JSON in `*out`.
 ///
 /// `platforms_json`, `card_state_json`, `known_platforms_json` and `now`
-/// are those of [`idc_list_consequence`], and are read the same way.
+/// are those of [`idc_list_consequence`], and are read the same way, except
+/// that a state with a redacted current on a platform the device does not
+/// know is read here (its row below) and refused there.
 ///
 /// ```text
 /// {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,
@@ -492,7 +562,9 @@ pub unsafe extern "C" fn idc_list_consequence(
 ///   offered (`known` true: the entry's `current`, `last_declared` and
 ///   `switch_count`, and the switches left by the rules), and one
 ///   for every kept account (`known` false: `current`, shown as it is and
-///   not changed).
+///   not changed). A redacted current on a platform the device does not
+///   know is a row with `known` false and `current` `{"commitment":"…"}`:
+///   no list can carry it, so the app stops and asks the holder to update.
 ///
 /// `IDC_ERR_INPUT` when the table or the state cannot be read, when the
 /// known platforms are not a JSON array of platform IDs, none twice, or
@@ -526,18 +598,24 @@ pub unsafe extern "C" fn idc_card_status(
             table,
             state,
             offered,
+            unknown_redacted,
         } = read_answers(platforms_json, card_state_json, known_platforms_json, now)?;
         let card = &state.card;
         let mut rows: Vec<(&str, serde_json::Value)> = offered
             .iter()
             .map(|row| {
                 // Every platform offered has a slot: that is what offers it.
-                let slot = card.slots.get(row.id()).cloned().unwrap_or_default();
+                let slot = &card.slots[row.id()];
+                use record_rules::PublishedValue;
+                let published = |v: &PublishedValue| match v {
+                    PublishedValue::Username(name) => json!(name),
+                    PublishedValue::Commitment(c) => json!({"commitment": c}),
+                };
                 let value = json!({
                     "platform": row.id(),
                     "known": true,
-                    "current": slot.current,
-                    "last_declared": slot.last_declared,
+                    "current": slot.current.as_ref().map(published),
+                    "last_declared": slot.last_declared.as_ref().map(published),
                     "switch_count": slot.switch_count,
                     "switches_left": record_rules::MAX_SWITCHES - slot.switch_count,
                 });
@@ -550,6 +628,14 @@ pub unsafe extern "C" fn idc_card_status(
                     "current": account.username,
                 });
                 (account.platform.as_str(), value)
+            }))
+            .chain(unknown_redacted.iter().map(|r| {
+                let value = json!({
+                    "platform": r.platform,
+                    "known": false,
+                    "current": {"commitment": r.commitment},
+                });
+                (r.platform.as_str(), value)
             }))
             .collect();
         rows.sort_by(|a, b| a.0.cmp(b.0));
@@ -924,7 +1010,7 @@ pub unsafe extern "C" fn idc_session_open(proof_log: u32, out: *mut u64) -> i32 
 /// `issuer` is `G2` or `G3`, each at most once, at least one; `modulus` is
 /// the key's RSA modulus, big-endian. `IDC_ERR_INPUT` for anything else.
 ///
-/// The feature adds this function and nothing else: Poseidon2, the tree
+/// The feature adds this function and nothing else: the prover, the tree
 /// and the session's own functions stay out of reach, as without it. The
 /// library of an app that goes out is built without the feature and has no
 /// such function (README.md, "檢查都通過了").
@@ -1110,26 +1196,20 @@ pub extern "C" fn idc_session_build_tree(session: u64) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn idc_session_check_artifacts(
     session: u64,
-    circuit: *const u8,
-    circuit_len: usize,
-    verification_key: *const u8,
-    verification_key_len: usize,
-    crs_g1: *const u8,
-    crs_g1_len: usize,
-    crs_g2: *const u8,
-    crs_g2_len: usize,
+    witness_data: *const u8,
+    witness_data_len: usize,
+    proving_key: *const u8,
+    proving_key_len: usize,
 ) -> i32 {
     code(|| {
         // SAFETY: the caller's promise.
-        let (circuit, verification_key, crs_g1, crs_g2) = unsafe {
-            (
-                input(circuit, circuit_len)?,
-                input(verification_key, verification_key_len)?,
-                input(crs_g1, crs_g1_len)?,
-                input(crs_g2, crs_g2_len)?,
-            )
+        let files = unsafe {
+            session::Files {
+                witness_data: input(witness_data, witness_data_len)?,
+                proving_key: input(proving_key, proving_key_len)?,
+            }
         };
-        session::check_artifacts(session, circuit, verification_key, crs_g1, crs_g2)
+        session::check_artifacts(session, &files)
     })
 }
 
@@ -1201,8 +1281,8 @@ pub unsafe extern "C" fn idc_session_card_state_request(
     })
 }
 
-/// See [`session::records_request`]. It makes the proof: seconds, on as
-/// many threads as the device has cores. Call it from a background thread.
+/// See [`session::records_request`]. It makes a proof using the supplied
+/// device budget. Call it from a background thread.
 ///
 /// # Safety
 /// Each pointer points to as many bytes as its length says; `out` is null
@@ -1210,14 +1290,11 @@ pub unsafe extern "C" fn idc_session_card_state_request(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn idc_session_records_request(
     session: u64,
-    circuit: *const u8,
-    circuit_len: usize,
-    verification_key: *const u8,
-    verification_key_len: usize,
-    crs_g1: *const u8,
-    crs_g1_len: usize,
-    crs_g2: *const u8,
-    crs_g2_len: usize,
+    witness_data: *const u8,
+    witness_data_len: usize,
+    proving_key: *const u8,
+    proving_key_len: usize,
+    budget: IdcProofBudget,
     accounts_json: *const u8,
     accounts_json_len: usize,
     challenge: *const u8,
@@ -1233,10 +1310,8 @@ pub unsafe extern "C" fn idc_session_records_request(
         let (files, accounts_json, challenge, scope_signature, declaration_code_signature) = unsafe {
             (
                 session::Files {
-                    circuit: input(circuit, circuit_len)?,
-                    verification_key: input(verification_key, verification_key_len)?,
-                    crs_g1: input(crs_g1, crs_g1_len)?,
-                    crs_g2: input(crs_g2, crs_g2_len)?,
+                    witness_data: input(witness_data, witness_data_len)?,
+                    proving_key: input(proving_key, proving_key_len)?,
                 },
                 input(accounts_json, accounts_json_len)?,
                 input(challenge, challenge_len)?,
@@ -1250,6 +1325,7 @@ pub unsafe extern "C" fn idc_session_records_request(
         session::records_request(
             session,
             &files,
+            budget,
             &accounts(&list),
             challenge,
             scope_signature,
@@ -1263,9 +1339,9 @@ mod tests {
     #[test]
     fn the_hash_of_the_self_check_is_the_one_of_the_vectors() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../spec/vectors/poseidon2.json");
+            .join("../../spec/vectors/poseidon7.json");
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        let case = &v["hash_2"][1];
+        let case = &v["hashes"][1];
         let one_two: Vec<&str> = case["inputs"]
             .as_array()
             .unwrap()

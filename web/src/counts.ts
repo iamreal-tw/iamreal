@@ -120,6 +120,8 @@ export function reasonOf(stop: Stop): Reason {
     // eslint-disable-next-line no-fallthrough
     case "revocation":
       return stop.problem.code;
+    case "redacted_current":
+      return "server_other";
     case "blocked":
       return `blocked_${stop.reason}`;
     case "server": {

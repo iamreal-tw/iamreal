@@ -1,3 +1,4 @@
+// The mark drawn here (Logo; not the list's Mark) is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, the licence section).
 package tw.iamreal.app.ui
 
 import androidx.compose.animation.core.LinearEasing
@@ -7,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,12 +35,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -56,27 +61,24 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -87,6 +89,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import tw.iamreal.app.Environment
 import tw.iamreal.app.ui.demo.DemoPlayer
 
 
@@ -142,20 +145,31 @@ internal fun Problem(text: String, modifier: Modifier = Modifier, ground: Color 
 internal fun Rule(modifier: Modifier = Modifier, colour: Color = Colours.line, thickness: Dp = 1.dp) = Box(modifier.fillMaxWidth().height(thickness).background(colour))
 
 /**
- * A button as wide as the screen: the step's one primary button is filled
- * with the red of what you do, the others are framed in ink.
+ * What a button looks like (design/DESIGN.md, 按鈕): the step's one primary button filled with the red of what you do, darker
+ * while pressed; the others white in a 1dp frame of the fields' grey (--mute), the soft grey while pressed. [Button], [ShareSymbol]
+ * and [DemoStart] are drawn with it, and so are the two buttons in
+ * the first frame of step 6's demonstration (demo/HangDemo.kt), which look like the step's own. It does not clip what is drawn
+ * over it: the demonstration draws the frame of its mark around it.
  */
+internal fun Modifier.buttonLook(primary: Boolean, pressed: Boolean = false): Modifier {
+    val shape = RoundedCornerShape(Type.radius)
+    return if (primary) background(if (pressed) Colours.youPressed else Colours.you, shape) else background(if (pressed) Colours.soft else Colours.bg, shape).border(1.dp, Colours.mute, shape)
+}
+
+/** The words of a button, in the middle: white on the primary one, ink on the others. `size`: the demonstration's do not follow the system's font size. */
+internal fun buttonWords(primary: Boolean, size: TextUnit = Type.sizeBody): TextStyle =
+    TextStyle(color = if (primary) Colours.bg else Colours.ink, fontSize = size, fontWeight = Type.weightHeading, textAlign = TextAlign.Center)
+
+/** A button as wide as the screen ([buttonLook]). */
 @Composable
 internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true, height: Dp = Type.buttonHeight, told: String? = null, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val shape = RoundedCornerShape(Type.radius)
     Box(
         modifier
             .alpha(if (enabled) 1f else 0.4f)
-            .clip(shape)
-            .background(if (!primary) Colours.bg else if (pressed) Colours.youPressed else Colours.you)
-            .then(if (primary) Modifier else Modifier.border(1.5.dp, Colours.ink, shape))
+            .clip(RoundedCornerShape(Type.radius))
+            .buttonLook(primary, pressed)
             .clickable(interactionSource = press, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = height)
             // Words of several lines, with a long account, stay off its edges.
@@ -166,7 +180,7 @@ internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boole
         BasicText(
             label,
             if (told != null) Modifier.semantics { contentDescription = told } else Modifier,
-            style = TextStyle(color = if (primary) Colours.bg else Colours.ink, fontSize = Type.sizeBody, fontWeight = Type.weightHeading, textAlign = TextAlign.Center),
+            style = buttonWords(primary),
         )
     }
 }
@@ -177,14 +191,14 @@ internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boole
  */
 @Composable
 internal fun ShareSymbol(description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(Type.radius)
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
     Box(
         modifier
             .size(Type.buttonHeight)
-            .clip(shape)
-            .background(Colours.bg)
-            .border(1.5.dp, Colours.ink, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clip(RoundedCornerShape(Type.radius))
+            .buttonLook(primary = false, pressed = pressed)
+            .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
             // A test finds it by its tag: a node with neither words nor an ID is not read off the screen (test/emulator.ts).
             .semantics { contentDescription = description }
             .testTag("share-other"),
@@ -297,6 +311,9 @@ internal fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 
     style = TextStyle(color = Colours.you, fontSize = size, lineHeight = Type.leadingSmall, fontWeight = Type.weightHeading, textDecoration = TextDecoration.Underline),
 )
 
+/** Between two buttons side by side ([SideBySide]), and between the two in the first frame of step 6's demonstration. */
+internal val SIDE_BY_SIDE_GAP = 12.dp
+
 /**
  * Two buttons side by side, each half the width, where both of their words fit on one line so; one under the other, each as
  * wide as the screen, where one's would not (a long account, the system's font made large), and where there are more than
@@ -305,7 +322,7 @@ internal fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 
  */
 @Composable
 internal fun SideBySide(modifier: Modifier = Modifier, firstOnRight: Boolean = false, narrow: Dp? = null, content: @Composable () -> Unit) = Layout(content, modifier) { measurables, constraints ->
-    val gap = 12.dp.roundToPx()
+    val gap = SIDE_BY_SIDE_GAP.roundToPx()
     val width = constraints.maxWidth
     val second = narrow?.roundToPx() ?: ((width - gap) / 2)
     val first = width - gap - second
@@ -376,15 +393,13 @@ internal fun DemoFrame(player: DemoPlayer, copy: Copy, tag: String, enabled: Boo
 private fun DemoStart(label: String, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val shape = RoundedCornerShape(Type.radius)
     Box(
         modifier.background(Colours.soft.copy(alpha = 0.8f), RoundedCornerShape(Type.radiusPanel)),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             Modifier
-                .background(if (pressed) Colours.soft else Colours.bg, shape)
-                .border(1.5.dp, Colours.ink, shape)
+                .buttonLook(primary = false, pressed = pressed)
                 .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
                 .testTag(tag)
                 .heightIn(min = Type.buttonHeight)
@@ -453,7 +468,7 @@ internal fun Answer(text: String) = BasicText(text, Modifier.padding(bottom = 12
 
 /** The arrow of a question: down while it is closed, up while it is open. Not part of the question's text. */
 @Composable
-private fun Chevron(open: Boolean) = Canvas(Modifier.size(16.dp)) {
+internal fun Chevron(open: Boolean) = Canvas(Modifier.size(16.dp)) {
     val w = size.width
     val (from, to) = if (open) 0.65f to 0.35f else 0.35f to 0.65f
     val arrow = Path().apply {
@@ -497,9 +512,16 @@ internal fun Mark(state: ItemState) {
     }
 }
 
-/** A list of what the app is doing: each item, its state after it, and under the one that stopped, why. */
+/** A list of what the app is doing, with details below the active submission or the item that stopped. */
 @Composable
-internal fun TaskList(copy: Copy, labels: List<String>, states: List<ItemState>, message: String?, tag: String) = Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag(tag)) {
+internal fun TaskList(
+    copy: Copy,
+    labels: List<String>,
+    states: List<ItemState>,
+    message: String?,
+    tag: String,
+    submissionAnnouncement: SubmissionAnnouncement? = null,
+) = Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag(tag)) {
     Rule()
     for ((i, label) in labels.withIndex()) {
         val state = states[i]
@@ -518,6 +540,18 @@ internal fun TaskList(copy: Copy, labels: List<String>, states: List<ItemState>,
                     BasicText(status, style = style(Type.sizeSmall, Type.leadingSmall, if (strong) Colours.ink else Colours.mute, if (strong) Type.weightHeading else Type.weightBody))
                 }
             }
+            val announcement = submissionAnnouncement?.takeIf { i == labels.lastIndex }
+            submissionDetail(copy, state, isSubmission = announcement != null)?.let { detail ->
+                Small(detail, Modifier.padding(start = 38.dp))
+                val view = LocalView.current
+                LaunchedEffect(announcement, detail) {
+                    // An update's submission row can be below the viewport.
+                    withFrameNanos {}
+                    if (announcement?.take() != true) return@LaunchedEffect
+                    @Suppress("DEPRECATION")
+                    view.announceForAccessibility(detail)
+                }
+            }
             if (state == ItemState.HALT && message != null) Row {
                 Spacer(Modifier.width(38.dp))
                 Problem(message)
@@ -531,7 +565,7 @@ internal fun TaskList(copy: Copy, labels: List<String>, states: List<ItemState>,
 private fun Field(enabled: Boolean, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
     modifier
         .alpha(if (enabled) 1f else 0.5f)
-        .border(1.5.dp, Colours.ink, RoundedCornerShape(Type.radius))
+        .border(1.dp, Colours.mute, RoundedCornerShape(Type.radius))
         .heightIn(min = 52.dp)
         .padding(horizontal = 14.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -557,21 +591,29 @@ internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: 
 /**
  * The PIN's field. What it holds is a row of marks, drawn as dots: each character typed
  * goes into [pin], which the app overwrites, and never into the field's
- * text. Typing adds at the end and deleting takes from the end. [open] is
- * asked at each change too: a key can come after the field was shut, and
- * before it is drawn so.
+ * text. [open] is asked at each change too: a key can come after the field
+ * was shut, and before it is drawn so.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 internal fun PinInput(pin: PinField, open: () -> Boolean, tag: String, modifier: Modifier = Modifier) = Field(open(), modifier.heightIn(min = Type.buttonHeight)) {
+    val latestOpen by rememberUpdatedState(open)
+    val input = remember(pin) { pin.input { latestOpen() } }
     BasicTextField(
-        TextFieldValue(PinField.MARK.toString().repeat(pin.length), TextRange(pin.length)),
-        { typed -> if (open()) pin.edit(typed.text) },
-        Modifier.weight(1f).testTag(tag),
+        state = pin.editor,
+        modifier = Modifier.weight(1f).testTag(tag).onPreviewKeyEvent {
+            // Undoing a change to the marks cannot undo the corresponding edit to the PIN.
+            pin.editor.undoState.clearHistory()
+            false
+        },
         enabled = open(),
-        singleLine = true,
+        inputTransformation = input,
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = TextStyle(color = Colours.ink, fontSize = 22.sp, fontFamily = Type.mono, letterSpacing = 0.3.em),
         cursorBrush = SolidColor(Colours.ink),
-        visualTransformation = { TransformedText(AnnotatedString(PinField.DOT.toString().repeat(it.length)), OffsetMapping.Identity) },
+        outputTransformation = {
+            for (index in 0 until length) replace(index, index + 1, PinField.DOT.toString())
+        },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
     )
 }
@@ -587,19 +629,23 @@ internal fun StepBar(copy: Copy, place: Place) = Column(Modifier.fillMaxWidth(),
 
 /**
  * The mark of the test site, framed, above the header of every screen but the splash (design/copy/app.md,
- * "測試網站的標示"); the iPhone's is drawn the same way (ios/App/ReminderViews.swift, AppHeader).
+ * "測試網站的標示"); the iPhone's is drawn the same way (ios/App/ReminderViews.swift, AppHeader). Only an app on
+ * the test site draws it (Environment.kt): the production app has none.
  */
 @Composable
-internal fun TestSiteMark(mark: String) = BasicText(
-    mark,
-    Modifier.padding(start = Type.gutter, top = 12.dp)
-        .border(1.dp, Colours.ink, RoundedCornerShape(Type.radius))
-        .padding(horizontal = 8.dp, vertical = 2.dp)
-        .testTag("test-site-mark"),
-    style = TextStyle(color = Colours.ink, fontSize = Type.sizeSmall, fontWeight = Type.weightHeading),
-)
+internal fun TestSiteMark(mark: String) {
+    if (!Environment.ON_TEST_SITE) return
+    BasicText(
+        mark,
+        Modifier.padding(start = Type.gutter, top = 12.dp)
+            .border(1.dp, Colours.ink, RoundedCornerShape(Type.radius))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .testTag("test-site-mark"),
+        style = TextStyle(color = Colours.ink, fontSize = Type.sizeSmall, fontWeight = Type.weightHeading),
+    )
+}
 
-/** The app's header: the mark of the test site, then the mark and the service's name (design/copy/card-proof.md, "每一步都有的"). */
+/** The app's header: on the test site its mark, then the mark and the service's name (design/copy/card-proof.md, "每一步都有的"). */
 @Composable
 internal fun Header(mark: String, name: String, action: String? = null, onAction: () -> Unit = {}) = Column(Modifier.fillMaxWidth()) {
     TestSiteMark(mark)
@@ -620,7 +666,7 @@ internal fun Header(mark: String, name: String, action: String? = null, onAction
 
 /**
  * The mark: a card set at a slant, the island standing up from behind it
- * (web/src/ui/logo.ts, the same drawing in its 64 × 64 units).
+ * (web/src/ui/logo.tsx, the same drawing in its 64 × 64 units).
  */
 @Composable
 internal fun Logo(modifier: Modifier = Modifier) = Canvas(modifier) {
@@ -641,7 +687,7 @@ internal fun Logo(modifier: Modifier = Modifier) = Canvas(modifier) {
 }
 
 /**
- * The outline of the main island, as web/src/ui/logo.ts writes it: from
+ * The outline of the main island, as web/src/ui/logo.tsx writes it: from
  * Natural Earth's public-domain map data (1:50m). The system's splash draws
  * the same (res/drawable/splash_mark.xml; ThemeTest compares them).
  */

@@ -91,7 +91,7 @@ export interface ConfirmSeen {
   account: string;
   facts: string[][];
   title: string;
-  /** The line above the buttons, to the privacy statement. */
+  /** The line above the buttons, with links to the terms and privacy statement. */
   agree: string;
   /** The parts of the screen in the document's order, by the attribute each has. */
   order: string[];
@@ -102,6 +102,7 @@ export interface ConfirmSeen {
 
 export async function waitConfirm(): Promise<ConfirmSeen> {
   await waitStep("confirm", "step 5");
+  await page.waitFor(`!!document.querySelector('[data-confirm-sign]:enabled') || null`, "step 5 can be confirmed");
   return {
     intro: await page.text("[data-intro]"),
     rows: await page.eval<ConfirmRowSeen[]>(`[...document.querySelectorAll('dt[data-confirm-row]')].map((dt) => {
@@ -135,7 +136,7 @@ export async function waitConfirm(): Promise<ConfirmSeen> {
 /** 修改帳號清單 (the card declares accounts, more than one platform): the rows, each changed on its own. */
 export async function openEdit(): Promise<AccountsSeen> {
   await page.clickButton(C.accounts.edit_list);
-  await page.waitFor(`document.querySelector('[data-step="accounts"][data-mode="edit"]')`, "修改帳號清單", 10_000);
+  await page.waitFor(`document.querySelector('[data-step="accounts"][data-mode="edit"]') !== null`, "修改帳號清單", 10_000);
   return waitAccounts();
 }
 
@@ -153,7 +154,7 @@ export async function typeRows(entries: Record<string, string>): Promise<void> {
 }
 
 /** The page is past the submission. */
-export const AFTER_SUBMISSION = `(document.querySelector('[data-step="your-card"], [data-step="withdrawn"]') || (location.pathname.startsWith("/p/") && document.readyState !== "loading"))`;
+export const AFTER_SUBMISSION = `(document.querySelector('[data-step="your-card"], [data-step="faces"], [data-step="withdrawn"]') || (location.pathname.startsWith("/p/") && document.readyState !== "loading"))`;
 /** Where the submission led (your island proof; the card's page, or the screen of a difference, when everything was withdrawn), or where step 5 stopped: the reason under its item, or the message of step 5. */
 export async function waitDoneOrMessage(): Promise<{ done: boolean; main: string; message: string; item: string }> {
   const r = await page.waitFor<string>(

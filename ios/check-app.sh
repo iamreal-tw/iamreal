@@ -14,18 +14,18 @@
 #   the production app's below 1,000,000, the test app's from 1,000,000 to
 #   below 2,000,000, the development build's 2,000,000; the test app and the
 #   development build always talk to the test site, and the production app
-#   does until launch: the addresses of the test site in its executable and
-#   not the ones of the production site;
-# - its entitlements are that app's (#532): TAG to read a card, and the
-#   test site's app domain, test-app.iamreal.tw, for the production app and
-#   the test app and none for the development build: the file the
-#   configuration signs with, and what the app carries when it carries any;
-# - the app reads nothing of the address it was opened with and registers
-#   no URL scheme of its own (#92);
+#   to the production site: the addresses of its site in its executable and
+#   none of the other site's;
+# - its entitlements are that app's (#532): TAG to read a card, and the app
+#   domain of its site, app.iamreal.tw for the production app,
+#   test-app.iamreal.tw for the test app and none for the development
+#   build: the file the configuration signs with, and what the app carries
+#   when it carries any;
+# - only FaceLink.swift can receive an opening URL (#1050), and the app
+#   registers no URL scheme of its own (#92);
 # - iPhone only;
-# - the two circuits, the two verification keys, the two files of sentences
-#   and the typeface in the app are the files of this repository, and the
-#   CRS has the SHA-256 of device-core/crs.sha256;
+# - both witness files and decompressed proving keys match the circuit
+#   digests, and the copy, fonts and motion match the repository;
 # - the app carries its privacy manifest, PrivacyInfo.xcprivacy, as
 #   App/PrivacyInfo.xcprivacy writes it; it says the app does not track;
 #   and the required reason APIs it declares are the ones the app uses, no
@@ -33,11 +33,11 @@
 # - nothing in the app links AdSupport or AppTrackingTransparency, the app
 #   embeds no framework and the project names no Swift package;
 # - the sources (App/) do not read identifierForVendor and write nothing to
-#   a log or to standard output, and neither do the sources of device-core/
+#   a log or to standard output, and neither do the libraries of device-core/
 #   (so a release build logs nothing of its own);
 # - the sources reach C only through App/Bridge.h: it is the app's
-#   bridging header, it is one #include of the header of device-core/, and
-#   App/ holds no other C, Objective-C or module map. The tests have one of
+#   bridging header includes only the core, the public-key mapping helper
+#   and the system's process-memory API. The tests have one of
 #   their own, Tests/Bridge.h, which is one #include of the header of the
 #   library of the tests;
 # - only a Debug build for the simulator is linked with the library of the
@@ -45,8 +45,7 @@
 #   that opens a session trusting issuer keys other than MOICA's
 #   (build-core.sh).
 #
-# What it does not see: what Barretenberg's own code prints, what Rust
-# prints when the core panics (README.md, on logs), a required reason API
+# What it does not see: what Rust prints when the core panics (README.md, on logs), a required reason API
 # reached in a way the names it looks for do not show, whether the reason
 # the privacy manifest gives for an API is the true one, and anything a
 # later change hides from these patterns. It guards against slips; it does not
@@ -56,8 +55,8 @@
 # IAMREAL_CONFIG_DIR replace the sources, the tests' sources, the project
 # file and the directory of .xcconfig files it reads: check-app-test.sh
 # uses them. Xcode hands it CONFIGURATION and IAMREAL_ENVIRONMENT; run by
-# hand without them, it takes the app for a Debug build of the test
-# environment.
+# hand without them, it takes the app for a Debug build and the environment
+# for the one of its configuration.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -68,8 +67,6 @@ sources=${IAMREAL_APP_SOURCES:-$here/App}
 tests=${IAMREAL_TEST_SOURCES:-$here/Tests}
 project=${IAMREAL_PROJECT_FILE:-$here/IamrealApp.xcodeproj/project.pbxproj}
 config=${IAMREAL_CONFIG_DIR:-$here/Config}
-# The test site's app domain (ADR-0036, #527).
-app_domain=test-app.iamreal.tw
 problems=0
 tmp_entitlements=$(mktemp)
 trap 'rm -f "$tmp_entitlements"' EXIT
@@ -101,10 +98,10 @@ executable_has() {
 # configuration to this script; run by hand, it goes by Debug, which is what
 # the tests run in.
 case ${CONFIGURATION-Debug} in
-  Debug) want=tw.iamreal.app.dev build="開發用 build" lowest=2000000 highest=2000000 entitlements=IamrealAppDev.entitlements domains= ;;
-  Release) want=tw.iamreal.app build="正式 app" lowest=1 highest=999999 entitlements=IamrealApp.entitlements domains=applinks:$app_domain ;;
-  TestApp) want=tw.iamreal.app.test build="測試 app" lowest=1000000 highest=1999999 entitlements=IamrealApp.entitlements domains=applinks:$app_domain ;;
-  *) want= build= lowest= highest= entitlements= domains= ; problem "the configuration is $CONFIGURATION, not Debug (the development build), Release (the production app) or TestApp (the test app)" ;;
+  Debug) want=tw.iamreal.app.dev build="開發用 build" lowest=2000000 highest=2000000 entitlements=IamrealAppDev.entitlements domains= environment=IAMREAL_ENV_TEST ;;
+  Release) want=tw.iamreal.app build="正式 app" lowest=1 highest=999999 entitlements=IamrealAppProduction.entitlements domains=applinks:app.iamreal.tw environment=IAMREAL_ENV_PRODUCTION ;;
+  TestApp) want=tw.iamreal.app.test build="測試 app" lowest=1000000 highest=1999999 entitlements=IamrealApp.entitlements domains=applinks:test-app.iamreal.tw environment=IAMREAL_ENV_TEST ;;
+  *) want= build= lowest= highest= entitlements= domains= environment= ; problem "the configuration is $CONFIGURATION, not Debug (the development build), Release (the production app) or TestApp (the test app)" ;;
 esac
 identifier=$(plist CFBundleIdentifier)
 if [ -n "$want" ] && [ "$identifier" != "$want" ]; then
@@ -138,27 +135,36 @@ if [ -n "$build" ]; then
   fi
 fi
 # The test app and the development build always talk to the test site, and
-# the production app does until launch (ADR-0036). On launch day the
-# production app is given the production site's addresses here, and the
-# other two keep these.
+# the production app to the production site (ADR-0036): the executable has
+# the addresses of its site and none of the other's, the test site's app
+# domain among them.
 # Xcode hands the build settings to this script: the environment of Config/.
-if [ "${IAMREAL_ENVIRONMENT-IAMREAL_ENV_TEST}" != IAMREAL_ENV_TEST ]; then
-  problem "the environment is $IAMREAL_ENVIRONMENT, not IAMREAL_ENV_TEST"
-fi
-for address in https://test.iamreal.tw https://test-data.iamreal.tw; do
-  executable_has "$address" || problem "the executable does not have the address $address"
-done
-for address in https://iamreal.tw https://data.iamreal.tw; do
-  if executable_has "$address"; then
-    problem "the executable has the address of the production site, $address"
+if [ -n "$environment" ]; then
+  if [ "${IAMREAL_ENVIRONMENT-$environment}" != "$environment" ]; then
+    problem "the environment is $IAMREAL_ENVIRONMENT, not $environment, the one of the $build"
   fi
-done
+  production_site="https://iamreal.tw https://data.iamreal.tw"
+  test_site="https://test.iamreal.tw https://test-data.iamreal.tw test-app.iamreal.tw"
+  if [ "$environment" = IAMREAL_ENV_PRODUCTION ]; then
+    own="$production_site" other="$test_site" other_name="test site"
+  else
+    own="https://test.iamreal.tw https://test-data.iamreal.tw" other="$production_site" other_name="production site"
+  fi
+  for address in $own; do
+    executable_has "$address" || problem "the executable does not have the address $address"
+  done
+  for address in $other; do
+    if executable_has "$address"; then
+      problem "the executable has the address of the $other_name, $address"
+    fi
+  done
+fi
 
 # The entitlements (#532): reading a card's TAG, and the app domain of the
 # site the app talks to (ADR-0036, "app 網域跟著連的網站"), so that a link
 # to any address of it opens the production app or the test app; the
-# development build declares no domain. On launch day the production app
-# is given app.iamreal.tw here and an entitlements file of its own.
+# development build declares no domain. The production app and the test
+# app each have an entitlements file of their own.
 # The file is the configuration's: the one the project file names for it
 # (CODE_SIGN_ENTITLEMENTS) and Xcode signs with, and, for the production
 # app and the test app, the one the upload workflows sign the unsigned
@@ -200,13 +206,14 @@ if [ -n "$entitlements" ]; then
     check_entitlements "$tmp_entitlements" "the entitlements of the app's signature"
   fi
 fi
-# The project file names the development build's file once (Debug) and the
-# other once for each of the other two (Release, TestApp), in the app's
-# target; the tests' target and Config/ name none.
+# The project file names each app's file once, for its configuration (Debug,
+# Release, TestApp), in the app's target; the tests' target and Config/ name
+# none.
 signed_with=$(grep -h -E 'CODE_SIGN_ENTITLEMENTS' "$project" "$config"/*.xcconfig | tr -d '\t' | sort | uniq -c | tr -s ' ' | sed 's/^ //')
-want_signed='2 CODE_SIGN_ENTITLEMENTS = Config/IamrealApp.entitlements;
-1 CODE_SIGN_ENTITLEMENTS = Config/IamrealAppDev.entitlements;'
-[ "$signed_with" = "$want_signed" ] || problem "the project does not sign Debug with Config/IamrealAppDev.entitlements and Release and TestApp with Config/IamrealApp.entitlements: $signed_with"
+want_signed='1 CODE_SIGN_ENTITLEMENTS = Config/IamrealApp.entitlements;
+1 CODE_SIGN_ENTITLEMENTS = Config/IamrealAppDev.entitlements;
+1 CODE_SIGN_ENTITLEMENTS = Config/IamrealAppProduction.entitlements;'
+[ "$signed_with" = "$want_signed" ] || problem "the project does not sign Debug with Config/IamrealAppDev.entitlements, Release with Config/IamrealAppProduction.entitlements and TestApp with Config/IamrealApp.entitlements: $signed_with"
 
 # The library of the tests, in a Debug build for the simulator only: its
 # function, and the bytes device-core/ marks that library with. Xcode hands
@@ -237,10 +244,6 @@ while read -r name source; do
     problem "$name in the app is not $source"
   fi
 done <<LIST
-card_proof_rs2048.json web/circuits/card_proof_rs2048.json
-card_proof_rs4096.json web/circuits/card_proof_rs4096.json
-card_proof_rs2048.vk verifier/vk/card_proof_rs2048.vk
-card_proof_rs4096.vk verifier/vk/card_proof_rs4096.vk
 card-proof.json design/copy/card-proof.json
 app.json design/copy/app.json
 GenRyuMin2TW-B.otf design/fonts/GenRyuMin2TW-B.otf
@@ -248,9 +251,16 @@ hang.json design/motion/hang.json
 sense.json design/motion/sense.json
 LIST
 while read -r want name; do
-  got=$( (shasum -a 256 "$app/$name" 2>/dev/null || true) | cut -d ' ' -f 1)
-  [ "$got" = "$want" ] || problem "$name in the app does not have the SHA-256 of device-core/crs.sha256"
-done < "$repo/device-core/crs.sha256"
+  case "$name" in
+    *.dat) got=$(shasum -a 256 "$app/$name" 2>/dev/null | cut -d ' ' -f 1) ;;
+    *.proving.key)
+      name="$name.gz"
+      got=$(python3 "$here/check-proving-key.py" "$app/$name") || got=
+      ;;
+    *) continue ;;
+  esac
+  [ "$got" = "$want" ] || problem "$name in the app does not match circuits/card-proof/artifacts.sha256"
+done < "$repo/circuits/card-proof/artifacts.sha256"
 
 # The privacy manifest (issue #445). Apple's list of required reason APIs
 # has five categories ("Describing use of required reason API",
@@ -259,7 +269,7 @@ done < "$repo/device-core/crs.sha256"
 #   UserDefaults     the sources (App/) name UserDefaults
 #   FileTimestamp    an executable of the app refers to stat, fstat, fstatat,
 #                    lstat or one of the getattrlist functions (device-core/
-#                    links them in: Barretenberg and Rust's standard library),
+#                    links them in: Rust's standard library and the key mapper),
 #                    or the sources name a file's creation or modification date
 #   SystemBootTime   an executable refers to mach_absolute_time, or the
 #                    sources name systemUptime
@@ -328,28 +338,34 @@ forbidden "a log or standard output (a release build writes none)" "$sources" \
   "$B(print|debugPrint|dump|NSLog|os_log|os_signpost|Logger|printf|puts|fputs|fwrite|fatalError|preconditionFailure|assertionFailure)\\(" \
   "$B(OSLog|stdout|stderr)([^A-Za-z0-9_]|\$)" \
   'FileHandle\.standard'
-# Opened by a link, the app is the app opened from the home screen: it
-# reads nothing of the address (#92, #527), so nobody's link can put an
-# account or anything else into it. These are the ways an app is handed
-# the address it was opened with, or a scheme of its own to be opened by.
+# FaceLink.swift alone may receive a Universal Link to preselect a listed face
+# (#1050). No other receiver or custom scheme is permitted (#92, #527).
+urlReceiver="$B(onOpenURL)([^A-Za-z0-9_]|\$)"
+found=$(find "$sources" -type f ! -path "$sources/FaceLink.swift" -exec grep -nH -E -- "$urlReceiver" {} + || true)
+[ -z "$found" ] || problem "the opening URL received outside FaceLink.swift (#1050): $(printf '%s\n' "$found" | head -n 1)"
 forbidden "the address the app was opened with read (#92)" "$sources" \
-  "$B(onOpenURL|onContinueUserActivity|handlesExternalEvents|NSUserActivity|NSUserActivityTypeBrowsingWeb|webpageURL|userActivity|URLContexts|openURLContexts|launchOptions|connectionOptions|UIApplicationDelegateAdaptor|UIApplicationDelegate|UIWindowSceneDelegate|UISceneDelegate|CFBundleURLTypes)([^A-Za-z0-9_]|\$)"
+  "$B(onContinueUserActivity|handlesExternalEvents|NSUserActivity|NSUserActivityTypeBrowsingWeb|webpageURL|userActivity|URLContexts|openURLContexts|launchOptions|connectionOptions|UIApplicationDelegateAdaptor|UIApplicationDelegate|UIWindowSceneDelegate|UISceneDelegate|CFBundleURLTypes)([^A-Za-z0-9_]|\$)"
 forbidden "C reached another way than App/Bridge.h" "$sources" \
   "@_silgen_name|@_cdecl|@_extern|$B(dlsym|dlopen|bbapi)"
+# The standalone CRL builder writes its binary result to stdout. Cargo links
+# the checks library into the app and builds this entry point only as a binary.
+host_crl_builder="$repo/device-core/checks/src/bin/iamreal-crl-root.rs"
+core_logging="$B(println|eprintln|print|eprint|dbg)!|$B(stdout|stderr)\\(\\)"
 for crate in checks prover; do
-  forbidden "the core writes to standard output" "$repo/device-core/$crate/src" \
-    "$B(println|eprintln|print|eprint|dbg)!" \
-    "$B(stdout|stderr)\\(\\)"
+  found=$(find "$repo/device-core/$crate/src" -type f ! -path "$host_crl_builder" -exec grep -nH -E -- "$core_logging" {} + || true)
+  [ -z "$found" ] || problem "the core writes to standard output: $(printf '%s\n' "$found" | head -n 1)"
 done
 
-# C only through App/Bridge.h, which is the one #include.
+# C only through the expected headers in App/Bridge.h.
 other=$(find "$sources" -type f \( -name '*.h' -o -name '*.c' -o -name '*.m' -o -name '*.mm' -o -name '*.cpp' -o -name '*.modulemap' \) ! -path "$sources/Bridge.h")
 [ -z "$other" ] || problem "C, Objective-C or a module map in the sources other than Bridge.h: $(printf '%s\n' "$other" | head -n 1)"
 if [ ! -f "$sources/Bridge.h" ]; then
   problem "no Bridge.h in the sources"
 else
   code=$(grep -v -E '^[[:space:]]*(//.*)?$' "$sources/Bridge.h" || true)
-  [ "$code" = '#include "iamreal_device_core.h"' ] || problem "App/Bridge.h is more than the #include of iamreal_device_core.h"
+  [ "$code" = '#include "iamreal_device_core.h"
+#include "key_mapping.h"
+#include <os/proc.h>' ] || problem "App/Bridge.h is more than the expected includes"
 fi
 if [ ! -f "$tests/Bridge.h" ]; then
   problem "no Bridge.h in the tests' sources"

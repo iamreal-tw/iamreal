@@ -1,0 +1,16 @@
+{
+  "seq": 1,
+  "scope_string": "iamreal-test:public:0__________",
+  "scoped_id": "0F87BSQKF81W13XZKTTFWGWCSJCV8ZD6SPD3NZB036SDZ09VYW00",
+  "accounts": [
+    {
+      "platform": "threads",
+      "username": "alice",
+      "salt": "000G40R40M30E209185GR38E1W"
+    }
+  ],
+  "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
+  "issuer": "G2",
+  "smt_root": "ab64724abe8da6d59744e795c9726d483f31612ad09f2e4b091123e12c21f176",
+  "circuit": "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1"
+}

@@ -191,7 +191,7 @@ func (a *patchArchive) run(t *testing.T, source string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
-	code := run([]string{"-bb", "bb", "-crs", "crs", "-json", "-data", source}, &out, &errOut, deps{mk, openArchive(func() ([]crl.NamedKey, error) { return a.keys, nil })})
+	code := run([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-json", "-data", source}, &out, &errOut, deps{mk, openArchive(func() ([]crl.NamedKey, error) { return a.keys, nil })})
 	return code, out.String(), errOut.String()
 }
 

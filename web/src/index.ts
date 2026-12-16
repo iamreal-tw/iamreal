@@ -5,10 +5,9 @@
 // domain), the clock, the one storage key.
 // The screen (src/ui/) calls startEngine() once when the page opens, then
 // createCardProof() with that engine for each card proof (ADR-0013).
-import { type CardPage, type Config, type FaceList, type PauseReason, ServerError, chooseFace, dataOriginFetch, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
-import { BASE } from "./base.ts";
+import { type CardPage, type Config, type FaceList, type PauseReason, ServerError, chooseFace, dataOriginFetch, requestAccountDisplay, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
 import type { Card } from "./card/card.ts";
-import { startTreeBuilder, treeWorkerCount } from "./crl/parallel.ts";
+import { startTreeBuilder } from "./crl/wasm-tree.ts";
 import type { Reason } from "iamreal-protocol/counts.ts";
 import { type FlowCounts, cardProofCounts, endVisit, reasonOf } from "./counts.ts";
 import { CardProofFlow, type Done, type FlowDeps, tooMany as tooManyOf } from "./flow.ts";
@@ -16,18 +15,13 @@ import { proofEngine } from "./prover/engine.ts";
 import type { Prover } from "./prover/prover.ts";
 import { KNOWN_PLATFORMS } from "./platforms.ts";
 import { localStorageStore } from "./storage.ts";
-import { DATA_ORIGIN, IDLE_LIMIT_MS, ISSUERS, PROOF_LOG } from "./target.ts";
+import { DATA_ORIGIN, IDLE_LIMIT_MS, ISSUERS, PROOF_LOG, PROVING_KEY_ORIGIN } from "./target.ts";
 
 export { PROOF_LOG };
 
-/** Where the build puts bb.js's WebAssembly (vite.config.ts), under the build's base. */
-export const BB_WASM_PATH = `${BASE}bb/barretenberg.wasm.gz`;
-
-const wasmUrl = (): string => new URL(BB_WASM_PATH, location.origin).href;
-
-/** Starts the page's one proof engine (bb.js, CRS, Noir). Call it once, when the page opens. */
+/** Creates the page's single-threaded prover. */
 export function startEngine(onTiming?: (step: string, ms: number) => void): Prover {
-  return proofEngine({ fetch: sameOriginFetch, wasmPath: wasmUrl(), onTiming });
+  return proofEngine({ fetch: sameOriginFetch, dataOrigin: PROVING_KEY_ORIGIN, onTiming });
 }
 
 let counts: FlowCounts | null = null;
@@ -59,6 +53,7 @@ export function pageCounts(): FlowCounts {
 }
 
 export function createCardProof(opts: {
+  redactedChoice?: FlowDeps["redactedChoice"];
   card: Card;
   /** The page's one engine, from startEngine(). */
   prover: Prover;
@@ -66,10 +61,12 @@ export function createCardProof(opts: {
   onTiming?: FlowDeps["onTiming"];
   onIdle?: FlowDeps["onIdle"];
   onProgress?: FlowDeps["onProgress"];
+  onKeyDownload?: FlowDeps["onKeyDownload"];
   /** What `config` answered when the card proof started (askToStart). */
   startConfig?: Config | null;
 }): CardProofFlow {
   return new CardProofFlow({
+    redactedChoice: opts.redactedChoice,
     proofLog: PROOF_LOG,
     issuers: ISSUERS,
     knownPlatforms: KNOWN_PLATFORMS,
@@ -79,11 +76,12 @@ export function createCardProof(opts: {
     store: localStorageStore(),
     card: opts.card,
     prover: opts.prover,
-    startTreeBuilder: () => startTreeBuilder(treeWorkerCount(navigator.hardwareConcurrency ?? 1), wasmUrl()),
+    startTreeBuilder: (signal) => startTreeBuilder(sameOriginFetch, signal),
     onBackgroundStop: opts.onBackgroundStop,
     onTiming: opts.onTiming,
     onIdle: opts.onIdle,
     onProgress: opts.onProgress,
+    onKeyDownload: opts.onKeyDownload,
     idleMs: IDLE_LIMIT_MS,
     startConfig: opts.startConfig ?? null,
     counts: pageCounts(),
@@ -140,6 +138,8 @@ export const cardFaces = {
   choose: (d: Done, permit: string, face: string): Promise<string> => chooseFace(sameOriginFetch, { scopeString: d.record.scope_string, scopedId: d.scopedId, permit, face }),
 };
 
+export const accountDisplay = (account: string) => requestAccountDisplay(sameOriginFetch, account);
+
 /** The server's code of a failure of the requests above, and its request ID; `network` for anything else. */
 export const failureOf = (e: unknown): { code: string; requestId: string | null } => (e instanceof ServerError ? { code: e.code, requestId: e.requestId } : { code: "network", requestId: null });
 
@@ -160,6 +160,7 @@ export {
   type Progress,
   tooMany,
 } from "./flow.ts";
+export type { RedactedChoice } from "./flow.ts";
 export type { AcceptedKind, CardFace, CardPage, Config, FaceItem, FaceList, PauseReason, PlatformRow } from "./api.ts";
 export type { Account } from "iamreal-protocol/declaration-code.ts";
 export { CardError, type Card, type CardErrorCode } from "./card/card.ts";

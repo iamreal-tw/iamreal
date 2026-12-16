@@ -1,35 +1,65 @@
 import Foundation
 
-/// The files the app carries for computing a proof (ADR-0035): the two
-/// circuits, their verification keys and the CRS. They come with the app
-/// and are never downloaded; the core checks the SHA-256 of each against
-/// the one written in it before using it.
-enum BundledFile: String, CaseIterable {
-    case circuitRS2048 = "card_proof_rs2048.json"
-    case circuitRS4096 = "card_proof_rs4096.json"
-    case verificationKeyRS2048 = "card_proof_rs2048.vk"
-    case verificationKeyRS4096 = "card_proof_rs4096.vk"
-    case crsG1 = "bn254_g1_compressed_2p18.dat"
-    case crsG2 = "bn254_g2.dat"
+/// Public artifacts carried with the app (ADR-0035). The core checks the
+/// witness data and the uncompressed proving key against its pinned hashes.
+enum BundledFile: String {
+    case witnessRS2048 = "card_proof_rs2048.dat"
+    case witnessRS4096 = "card_proof_rs4096.dat"
+    case provingKeyRS2048 = "card_proof_rs2048.proving.key.gz"
+    case provingKeyRS4096 = "card_proof_rs4096.proving.key.gz"
 
     struct Missing: Error {}
 
-    /// The file's bytes, from the app's bundle.
-    func load() throws -> Data {
+    private func load() throws -> Data {
         guard let url = Bundle.main.url(forResource: rawValue, withExtension: nil) else { throw Missing() }
-        return try Data(contentsOf: url)
+        return try Data(contentsOf: url, options: .alwaysMapped)
     }
 
-    /// The four files a proof needs, for a certificate `issuer` issued:
-    /// card_proof_rs2048 for G2, card_proof_rs4096 for G3 (spec/issuers.md).
     static func proofFiles(for issuer: String) throws -> DeviceCore.ProofFiles {
-        let (circuit, key): (BundledFile, BundledFile)
+        // Limit gzip expansion to the pinned uncompressed size for this issuer.
+        let (witness, key, uncompressedSize): (BundledFile, BundledFile, Int)
         switch issuer {
-        case "G2": (circuit, key) = (.circuitRS2048, .verificationKeyRS2048)
-        case "G3": (circuit, key) = (.circuitRS4096, .verificationKeyRS4096)
+        case "G2": (witness, key, uncompressedSize) = (.witnessRS2048, .provingKeyRS2048, 507_637_274)
+        case "G3": (witness, key, uncompressedSize) = (.witnessRS4096, .provingKeyRS4096, 618_502_234)
         default: throw Missing()
         }
-        return DeviceCore.ProofFiles(circuit: try circuit.load(), verificationKey: try key.load(), crsG1: try crsG1.load(), crsG2: try crsG2.load())
+        return DeviceCore.ProofFiles(
+            witnessData: try witness.load(),
+            provingKey: try ProvingKey(compressed: key.load(), uncompressedSize: uncompressedSize)
+        )
+    }
+}
+
+/// Owns the uncompressed public key. The C helper unlinks the temporary
+/// file before writing any bytes, and the read-only map lasts as long as
+/// the proof files, including any ongoing background call.
+final class ProvingKey {
+    struct Failure: Error {
+        let code: Int32
+    }
+
+    private static let directory = NSTemporaryDirectory()
+    private static let cleanupStatus = directory.withCString { iamreal_key_cleanup($0) }
+    private var mapping = iamreal_key_mapping()
+
+    init(compressed: Data, uncompressedSize: Int) throws {
+        guard Self.cleanupStatus == 0 else { throw Failure(code: Self.cleanupStatus) }
+        let result = Self.directory.withCString { directory in
+            compressed.withUnsafeBytes { bytes in
+                iamreal_key_map(directory, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, uncompressedSize, &mapping)
+            }
+        }
+        guard result == 0 else { throw Failure(code: result) }
+    }
+
+    deinit {
+        iamreal_key_unmap(&mapping)
+    }
+
+    func withBytes<T>(_ body: (UnsafeRawBufferPointer) -> T) -> T {
+        withExtendedLifetime(self) {
+            body(UnsafeRawBufferPointer(start: mapping.data, count: mapping.len))
+        }
     }
 }
 

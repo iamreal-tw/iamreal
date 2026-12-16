@@ -68,7 +68,7 @@
 
 ## 頁面需要的標頭
 
-列出伺服器要對過卡頁面的檔案送出的三個標頭。見 [`docs/page-headers.md`](docs/page-headers.md)。
+列出伺服器要對過卡頁面的檔案送出的標頭。見 [`docs/page-headers.md`](docs/page-headers.md)。
 
 ## 怎麼單獨執行和測試
 

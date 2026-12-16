@@ -38,6 +38,8 @@
     "busy": "現在人太多，請稍後再來。"
   },
   "choose": {
+    "mobile_title": "請改用 app 或電腦",
+    "mobile_reader_title": "請改用電腦",
     "title": "你要用什麼裝置讀卡？",
     "by_phone": "用手機（不用讀卡機）",
     "by_phone_what": "用手機感應自然人憑證。需要有 NFC 的 iPhone 或 Android 手機。",
@@ -58,7 +60,9 @@
     "reader": "找到讀卡機和卡片",
     "certificate": "讀取卡片",
     "check": "檢查卡片",
-    "server": "連線",
+    "download": "下載簽署島民證明需要的檔案",
+    "downloaded": "已下載 {received} MB",
+    "downloaded_total": "已下載 {received} MB，共 {total} MB",
     "crl": "確認這張卡片沒有被停用",
     "read_card": "讀取卡片",
     "read_again": "再讀一次卡片",
@@ -69,6 +73,7 @@
     "pin_check": "請先確認 PIN 碼，再讀一次卡片。"
   },
   "stops": {
+    "account_redacted": "這個帳號不能再填在這張卡片上，請改填別的帳號或停用。",
     "component_unreachable": "連不上內政部的元件。請確認元件已經安裝並啟動。",
     "no_reader": "找不到讀卡機。請確認讀卡機已經接上電腦。",
     "no_card": "讀卡機裡沒有卡片。",
@@ -88,8 +93,9 @@
     "crl_rollback": "拿到的內政部資料比這台電腦上次用過的舊，不能繼續。請稍後再試。",
     "revoked": "這張卡片的憑證已經被廢止或暫時停用，不能用於島民證明。",
     "date_mismatch": "這台電腦的日期和伺服器不一致，請檢查電腦的時間。",
-    "engine": "這台電腦算不出證明。請關閉其他分頁再試，或換一個瀏覽器。",
-    "proof_check": "算出的證明不正確，沒有送出。請再試一次。",
+    "engine": "這次無法完成。請再試一次。",
+    "web_engine": "這台電腦無法產生證明。請關閉其他分頁再試，或換一個瀏覽器。",
+    "proof_check": "產生的證明不正確，沒有送出。請再試一次。",
     "challenge_expired": "等太久了，沒有公開任何東西。請再讀一次卡片。",
     "submit_failed": "送出失敗，不確定有沒有公開。請再試一次。",
     "rejected": "伺服器沒有接受這次送出的內容（代碼 {code}），沒有公開任何東西。",
@@ -132,6 +138,11 @@
     "switch": "改成別的帳號",
     "withdraw": "停用 {account} 的島民證明",
     "edit_list": "修改帳號清單",
+    "redacted_current": "這張卡片填的 Threads 帳號已經停止公開。你可以改填別的帳號，或停用島民證明。",
+    "redacted_exhausted": "這張卡片填的 Threads 帳號已經停止公開。改帳號的次數已經用完，你可以停用島民證明。",
+    "redacted_withdraw_kept": "{cannot_delete}原本的簽署紀錄在停用後仍然公開。",
+    "redacted_original": "原本的帳號不能再填在這張卡片上。",
+    "redacted_unknown": "這張島民證明有一個帳號名稱已停止公開。請使用支援該帳號所屬平台的新版 app。",
     "switch_effect": "改了之後，{account} 不再是這張島民證明現在的帳號。",
     "switch_limit": "一張卡片終身最多只能改 5 次，這次之後還可以改 {switches_left} 次。",
     "preview": "預覽個人檔案",
@@ -164,6 +175,7 @@
   "confirm": {
     "intro": "按下後，會公開這張卡片的帳號清單：",
     "intro_withdraw_all": "按下後，這張島民證明不再寫著任何帳號：",
+    "linked_redacted": "遮蔽前下載過證明紀錄的人，看得出原本的帳號和 {account} 用的是同一張自然人憑證。",
     "linked": "改了之後，任何人都看得出 {previous} 和 {account} 用的是同一張自然人憑證。",
     "date": "日期",
     "short_id_label": "島民編號",
@@ -171,6 +183,7 @@
     "uses_switch": "這次會用掉一次改帳號的機會，之後還可以改 {switches_left} 次。",
     "uses_final_switch": "這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。",
     "withdraw_stays": "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
+    "terms_of_use": "使用條款",
     "privacy_statement": "隱私權說明",
     "listed_together": "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
     "new_day": "已經過了午夜，簽署日期換成今天。請再確認一次。",
@@ -180,13 +193,32 @@
     "button_withdraw_all": "停用這張島民證明",
     "button_withdraw": "停用 {account} 的島民證明"
   },
+  "display_stop": {
+    "redacted": "這個帳號名稱已停止公開。",
+    "before_hidden": "依這個帳號的顯示設定，本網站不會在這張島民證明上顯示這個帳號。",
+    "before_selection_unknown": "依目前的設定，這個帳號只可能顯示在指定的那張島民證明上。",
+    "before_unavailable": "目前無法查詢這個帳號的顯示設定。公開後，這個帳號可能不會顯示在本網站。",
+    "after_unavailable": "目前無法查詢這張島民證明的顯示狀態。",
+    "owner_hidden": "這個帳號設定不顯示在這張島民證明上。",
+    "other_hidden": "本網站已停止顯示這個帳號",
+    "record_public": "本網站仍會在證明紀錄中公開這個帳號。",
+    "record_intro": "以下是將公開的證明紀錄：",
+    "before_replacement_card": "如果這是你的帳號，而且你換了新卡，請在公開島民證明後用這個帳號私訊 @iamreal.tw，並附上這張島民證明的連結。",
+    "replacement_card": "如果這是你的帳號，而且你換了新卡，請用這個帳號私訊 @iamreal.tw，並附上這張島民證明的連結。",
+    "copy_failed": "無法複製連結。請選取上方的網址並手動複製。",
+    "terms": "使用條款「帳號顯示設定」"
+  },
   "progress": {
     "title": "進行中",
-    "keep_open": "請不要關閉這一頁，也不要切到別的分頁。",
+    "expect": "這一步在這台裝置上計算，大約需要 1 分鐘。請不要關閉這一頁，也不要切到別的分頁。",
+    "longer": "這次比平常久，仍在進行。請不要關閉這一頁，也不要切到別的分頁。",
     "server": "連線",
     "sign": "卡片確認",
-    "compute": "正在這台裝置上計算，大約 10 到 30 秒",
+    "witness": "準備證明所需的資料",
+    "prove": "產生證明",
     "submit": "送出",
+    "submit_detail": "伺服器正在驗證這份證明，大約需要 10 秒。",
+    "elapsed": "已經過 {seconds} 秒",
     "back": "回到上一步",
     "retry": "再試一次"
   },
@@ -198,7 +230,9 @@
     "use": "換成這一張",
     "in_use": "使用中",
     "change": "換一張卡面",
+    "designer_notice": "這張卡面的設計師可以在後台查看所有使用這張卡面的島民證明。",
     "unavailable": "現在無法載入卡面的清單。",
+    "current_stopped": "你目前使用的卡面已停止提供。換成其他卡面後，就無法再選回這張卡面。",
     "expired": "要換卡面，請再用自然人憑證簽署一次。"
   },
   "done": {
@@ -229,7 +263,7 @@
     "record_withdraw_all": "有人用一張有效的自然人憑證，停用了這張島民證明：",
     "kinds_unreadable": "這一頁讀不出伺服器回報每個帳號記成什麼。打開這張島民證明，可以看到現在的清單。",
     "short_id": "這張卡片的島民編號開頭是 {short_id}。",
-    "other_cards": "還有人用別的卡片填了 {account}。帳號主人承認哪一張，看個人檔案上放的是哪一張的連結。",
+    "other_cards": "還有人用別的卡片填了 {account}。個人檔案上有哪一張的連結，就代表這個帳號承認哪一張。",
     "mismatch": "公開的紀錄和你確認時畫面說的不同。請看下面標出來的地方。",
     "mismatch_expected": "確認時畫面說的是：{expected}",
     "mismatch_no_platform": "沒有這個平台",
@@ -252,6 +286,7 @@
     "unlink_single": "你可以拿掉 {platform} 個人檔案上的證明連結。"
   },
   "app_before": {
+    "before_confirm_idle": "簽署後的等待時間已到。這次已經結束，沒有公開任何東西。請重新開始。",
     "confirm_idle": "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。",
     "whose_card": "這張卡片是 {name} 的。",
     "pin_restart": "請先確認 PIN 碼，再重新開始。",
@@ -329,6 +364,7 @@
   "app_pin": {
     "need_pin": "請輸入 PIN 碼。",
     "nfc_off": "手機的 NFC 關著。請先打開 NFC，再輸入 PIN 碼。",
+    "edit_rejected": "這次輸入在 PIN 欄位原有的圓點後加了空白，欄位沒有更新。請清除欄位，再用鍵盤輸入 PIN 碼。",
     "pin_format": "卡片的 PIN 碼是 6 到 10 個半形的英數字或符號。這個 PIN 碼沒有送給卡片，請再輸入一次。"
   },
   "app_accounts": {
@@ -338,7 +374,7 @@
   },
   "app_progress": {
     "keep_open": "請不要關閉 app，也不要切到別的 app。",
-    "compute": "正在這支手機上計算，大約 {seconds} 秒"
+    "expect": "這一步在這支手機上計算，通常不到 1 分鐘。請不要關閉 app，也不要切到別的 app。"
   },
   "app_faces": {
     "use_after_check": "更新島民證明後換上",
@@ -368,8 +404,8 @@
     "private": "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
     "cannot_delete": "公開之後無法刪除。",
     "kept_forever": "{cannot_delete}即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。",
-    "agree_sign": "簽署即表示你接受{privacy_statement}。",
-    "agree_publish": "公開即表示你接受{privacy_statement}。",
+    "agree_sign": "簽署即表示你同意{terms_of_use}，並接受{privacy_statement}。",
+    "agree_publish": "公開即表示你同意{terms_of_use}，並接受{privacy_statement}。",
     "agree_withdraw": "停用即表示你接受{privacy_statement}。",
     "wait_title": "把卡片貼到手機背面",
     "busy_title": "簽署中，不要移動卡片",
@@ -385,7 +421,7 @@
     "date": "簽署日期",
     "date_today": "{date}（今天）",
     "withdraw_search": "停用後，在網站上搜尋 {account}，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
-    "withdraw_kept": "{cannot_delete}停用後，任何人還是看得到這張島民證明寫過哪些帳號。",
+    "withdraw_kept": "{cannot_delete}停用後，先前的紀錄仍然公開，任何人還是看得到這張島民證明用過的帳號。",
     "switch_now": "現在是 {account}，要改成哪個帳號？",
     "face_title": "選一張卡面",
     "face_use": "選這張卡面"

@@ -40,6 +40,7 @@ export const COMPONENT_ORIGIN = "http://localhost:61161";
  * The page's Content-Security-Policy allows it in `connect-src` (README.md).
  */
 export const DATA_ORIGIN = "https://data.iamreal.tw";
+export { PRODUCTION_PROVING_KEY_ORIGIN as PROVING_KEY_ORIGIN } from "iamreal-protocol/circuits.ts";
 
 /** How long the PIN, the certificate and the first signature wait for the second signature (5 minutes). */
 export const IDLE_LIMIT_MS: number = IDLE_MS;
@@ -56,7 +57,7 @@ export const SITE_DOMAIN = "iamreal.tw";
  * on a phone it opens the app, or the page for those without it. Where it is
  * not null, the card proof starts with the choice of a way, before step 1: the
  * QR code holds it, and the phone's button links to it (design/copy/card-proof.md,
- * the choice of a way). The production site's app domain, app.iamreal.tw, comes
- * at launch; until then this site's card proof starts at step 1.
+ * the choice of a way). The production site's app domain, which the production
+ * app opens for.
  */
-export const APP_LINK: string | null = null;
+export const APP_LINK: string | null = "https://app.iamreal.tw/";

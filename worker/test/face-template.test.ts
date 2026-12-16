@@ -9,8 +9,9 @@ import { test } from "node:test";
 import { inflateSync } from "node:zlib";
 import { type CardImage, TOKENS, cardBox, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
 import { CARD_VIEW, ISLAND_FACE } from "../src/pages/proof-card.ts";
-import { ACCOUNTS, CHECKED_ON, DPI, HEIGHT, NAMES, ORDINAL, OVERLAYS, PHYSICAL, SMALL_BOX, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
+import { ACCOUNTS, CHECKED_ON, DPI, HEIGHT, NAMES, ORDINAL, OVERLAYS, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
 import { packBits } from "../scripts/psd.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 const files = await faceTemplateFiles();
 const committed = (file: string): Buffer => readFileSync(join(TEMPLATE_DIR, file));
@@ -112,57 +113,49 @@ test("the template's files are what scripts/face-template.ts writes: run it afte
   assert.ok(Buffer.from(files["face-template.psd"]!).equals(committed("face-template.psd")), "face-template.psd");
   assert.equal(committed("face-template.svg").toString("utf8"), new TextDecoder().decode(files["face-template.svg"]), "face-template.svg");
   // A PNG by its pixels: the bytes zlib writes are not the same in every runtime.
-  for (const file of Object.keys(OVERLAYS)) assert.ok(readRgbaPng(committed(file)).rgba.equals(readRgbaPng(files[file]!).rgba), file);
+  for (const file of Object.keys(OVERLAYS)) assertSameBytes(readRgbaPng(files[file]!).rgba, readRgbaPng(committed(file)).rgba, file);
 });
 
-test("every file is 2022 by 1276 pixels: the card, 85.6 mm wide, at 600 dpi", () => {
-  assert.equal(WIDTH, 2022);
-  assert.equal(HEIGHT, 1276);
-  assert.equal(Math.round((PHYSICAL.width / 25.4) * DPI), WIDTH);
+test("each template has the dimensions required of a submission", () => {
+  const { submission } = JSON.parse(readFileSync(new URL("../../design/face-contract.json", import.meta.url), "utf8"));
+  const { widthPx, heightPx } = submission;
   const psd = readPsd(files["face-template.psd"]!);
-  assert.deepEqual([psd.width, psd.height, psd.dpi], [WIDTH, HEIGHT, DPI]);
+  assert.deepEqual([psd.width, psd.height, psd.dpi], [widthPx, heightPx, DPI]);
   const svg = new TextDecoder().decode(files["face-template.svg"]);
-  assert.match(svg, new RegExp(`<svg [^>]*width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}"`));
+  assert.match(svg, new RegExp(`<svg [^>]*width="${widthPx}" height="${heightPx}" viewBox="0 0 ${widthPx} ${heightPx}"`));
   for (const file of Object.keys(OVERLAYS)) {
     const png = readRgbaPng(files[file]!);
-    assert.deepEqual([png.width, png.height, png.perMetre], [WIDTH, HEIGHT, Math.round(DPI / 0.0254)], file);
+    assert.deepEqual([png.width, png.height, png.perMetre], [widthPx, heightPx, Math.round(DPI / 0.0254)], file);
   }
 });
 
-test("the PSD has two parts: the guides, in a group, shown, and an empty layer to draw on; the SVG the same, in the same order", () => {
+test("the PSD keeps artwork and guides in separate groups, with text bounds off by default", () => {
   const W = NAMES.words;
   const want = [
     { name: NAMES.guide, visible: true, group: true, depth: 0 },
-    { name: NAMES.small, visible: true, group: false, depth: 1 },
+    { name: "文字佔用範圍", visible: false, group: false, depth: 1 },
     { name: NAMES.corners, visible: true, group: false, depth: 1 },
     { name: W.ink.short, visible: true, group: false, depth: 1 },
     { name: W.ink.long, visible: false, group: false, depth: 1 },
     { name: W.white.short, visible: false, group: false, depth: 1 },
     { name: W.white.long, visible: false, group: false, depth: 1 },
     { name: NAMES.gradient, visible: false, group: false, depth: 1 },
-    { name: NAMES.draw, visible: true, group: false, depth: 0 },
+    { name: "創作", visible: true, group: true, depth: 0 },
+    { name: NAMES.draw, visible: true, group: false, depth: 1 },
   ];
   assert.deepEqual(readPsd(files["face-template.psd"]!).layers, want);
   // The SVG lists them the bottom first, as it draws them.
   const svg = new TextDecoder().decode(files["face-template.svg"]);
   const svgLayers = [...svg.matchAll(/<g id="[^"]+" data-name="([^"]+)" inkscape:groupmode="layer" inkscape:label="\1"( style="display:none")?>/g)].map((m) => ({ name: m[1], visible: m[2] === undefined }));
   const draw = want.at(-1)!;
-  assert.deepEqual(svgLayers, [draw, want[0]!, ...want.slice(1, -1).reverse()].map(({ name, visible }) => ({ name, visible })));
+  assert.deepEqual(svgLayers, [draw, want[0]!, ...want.slice(2, -2).reverse()].map(({ name, visible }) => ({ name, visible })));
 });
 
-test("the part of a face a small card shows is marked, in the SVG and in every overlay, where the site cuts it", () => {
-  const { x, y, width, height } = SMALL_BOX;
-  // src/face-list.ts, SMALL_PART, in the template's pixels: a part of the card 856 by 540.
-  assert.deepEqual([x, y, width, height].map(Math.round), [862, 298, 1160, 733]);
-  const svg = new TextDecoder().decode(files["face-template.svg"]);
-  const rect = /<g id="small-card"[^>]*><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="none" stroke="#BF2150" stroke-width="5"\/><\/g>/.exec(svg);
-  assert.ok(rect !== null);
-  for (const [i, want] of [x + 2.5, y + 2.5, width - 5, height - 5].entries()) assert.ok(Math.abs(Number(rect[i + 1]) - want) < 0.001);
+test("the PNG overlays omit the former comment crop frame", () => {
   for (const file of Object.keys(OVERLAYS)) {
     const { rgba } = readRgbaPng(files[file]!);
     const at = (px: number, py: number): string => rgba.subarray((py * WIDTH + px) * 4, (py * WIDTH + px) * 4 + 4).toString("hex");
-    for (const [px, py] of [[865, 600], [2019, 600], [1500, 301], [1500, 1028]] as const) assert.equal(at(px, py), "bf2150ff", `${file} at ${px}, ${py}`);
-    assert.notEqual(at(1500, 600), "bf2150ff", "a line around it, not a field");
+    for (const [px, py] of [[865, 600], [2019, 600], [1500, 301], [1500, 1028]] as const) assert.notEqual(at(px, py), "bf2150ff", `${file} at ${px}, ${py}`);
   }
 });
 

@@ -10,7 +10,7 @@
 
 **圖的網址帶圖的雜湊**（[#631](https://github.com/iamreal-tw/iamreal/issues/631)）。Threads 這類平台照圖的網址快取預覽圖，網址沒變就不重抓；換了圖，網址跟著變，平台就會去抓新的。雜湊不是每次請求時算的：`scripts/site-files.ts` 拷貝圖的時候一起寫出 `src/pages/og-image-path.ts`（`OG_IMAGE_PATH`），頁面照它寫。查詢字串不影響 Static Assets：`/og-image.png?v=…` 送的是同一個檔，也不跑 Worker（`run_worker_first` 的 `!/og-image.png` 只比路徑）。換了 `design/screens/og-image.png` 卻沒重跑那支腳本的話，`test/pages.test.ts` 不過（它自己從圖算雜湊，不讀 Worker 的程式），部署前的檢查也不過（`checkOgImagePath`）。
 
-**單張卡面頁的快取**：上架中的頁面用私有快取和 `Vary: User-Agent`，避免共享快取把另一種裝置的使用入口送給訪客。連結預覽沿用帶圖片雜湊的卡面網址，分享服務可以直接使用快取裡的圖。
+**單張卡面頁的快取**：上架中的頁面會依 User-Agent 送出使用入口，帶 `Vary: User-Agent` 和 `Cache-Control: no-store`。連結預覽沿用帶圖片雜湊的卡面網址，分享服務可以直接使用快取裡的圖。
 
 **圖示**（`/favicon.ico`，[#356](https://github.com/iamreal-tw/iamreal/issues/356)）：每一頁的 `<head>` 都有 `<link rel="icon" href="/favicon.ico">`，瀏覽器和 Threads 這類連結預覽不看那一行、直接要 `/favicon.ico` 的，拿到的也是同一個檔（Threads 怎麼取圖示還不知道，兩種都放）。圖案由 `scripts/favicon.ts` 用這台電腦的 Chrome 畫（改了記號時手動跑；部署和建置都不跑）。
 
@@ -21,7 +21,7 @@
 現在做的事在 [`src/pages/card-image.ts`](../src/pages/card-image.ts) 和 [`src/raster.ts`](../src/raster.ts)，測試在 [`test/card-image.test.ts`](../test/card-image.test.ts)。
 
 - **網址帶版本號**（`cardImageVersion`）：圖上畫的每一樣東西都算進版本號，所以任何一樣變了網址就變，平台下次讀這一頁時就會去抓新的圖；沒變的時候網址不變。改了畫法、會動到任何一個像素的，`DRAWING` 加一：`test/card-image.test.ts` 釘著三張卡的像素的 SHA-256，畫法變了它不過，訊息會提醒。
-- **這個資料中心的快取**（Cache API，`caches.default`）：快取省的是畫圖，不省問證明紀錄。Cloudflare 上 Worker 前面沒有快取（[維護者的說明](rate-limits.md#維護者的說明)「三」），這是 Worker 自己的快取，不是設定。
+- **這個資料中心的快取**（Cache API，`caches.default`）：快取省的是畫圖，不省問證明紀錄。瀏覽器可以保留預覽圖 60 秒。換用有顯示判斷的版本以前，送出的舊網址已設定一年快取，部署無法收回外部已保存的圖。Cloudflare 上 Worker 前面沒有快取（[維護者的說明](rate-limits.md#維護者的說明)「三」），這是 Worker 自己的快取，不是設定。
 - 字的外框在 [`src/pages/card-glyphs.ts`](../src/pages/card-glyphs.ts)，由 [`scripts/card-glyphs.ts`](../scripts/card-glyphs.ts) 寫出（改了圖上的字時手動跑，部署和建置都不跑）。腳本從 Google Fonts 的程式庫釘 commit 下載 Noto Sans TC、先核對 SHA-256 才讀，用釘版本的 fonttools（`uv run --with`）讀出外框。授權是 SIL OFL 1.1，附在 [`scripts/card-glyphs-OFL.txt`](../scripts/card-glyphs-OFL.txt)
 - 和頁面上的卡的差別：不做字距調整（kerning）；字和字之間加的間距（`letter-spacing`）和頁面相同。數字和頁面相同：第幾張和日期用 Noto Sans TC 的等寬數字（`tnum`）
 
@@ -37,29 +37,49 @@
 
 這張表是 #715 之前量的；之後畫一張多了卡的兩層影子和記號，還沒有重量（同一台電腦忙的時候量到畫一張和寫成 PNG 差不多久）。本機的 workerd 不限 CPU，這些數字只說明量級。一張卡的一個版本，在一個資料中心的快取還留著時不重畫（同時進來的第一批請求各畫一次，快取也可能提早清掉）；Cloudflare 上的 CPU 時間合併後在儀表板的 Metrics 看。不夠時改成寫進紀錄時先畫好存起來（#694）。
 
+### 訪客頁面的快取
+
+[#472](https://github.com/iamreal-tw/iamreal/issues/472) 用本機 workerd 開同一張島民證明，每批 12 個並行 GET。測試分別從 HTTP 入口和證明紀錄的 `pageCards` 數次數。
+
+| 方案 | 第一批 Worker／證明紀錄 | 第二批 Worker／證明紀錄 |
+|---|---:|---:|
+| 修改前 | 12／12 | 12／12 |
+| Cache API | 12／1 | 12／0 |
+
+本機第一批的 1 次受請求排程影響。正式環境同時遇到冷快取時，可能每個請求都讀物件。各資料中心各有一份快取，也可能在期限前被清掉。用 `cd worker` 後的 `node --experimental-strip-types --test --test-concurrency=1 test/visitor-cache.test.ts` 可重做量測，以及檢查快取過期和限流。
+
+- **維持現狀**：每個訪客都讀一次物件，照 IP 的限流擋不住從不同 IP 同時打開同一頁。保留現狀能維持原本的讀取時效，但沒有減少這批讀取。
+- **Workers Cache**：命中時連 Worker 也省下，會略過 Worker 照 IP 的頁面限流。Cloudflare 的文件沒有寫清楚它和 WAF 誰先，快取命中仍算 Worker 請求。[Workers Cache](https://developers.cloudflare.com/workers/cache/) · [Workers 計價](https://developers.cloudflare.com/workers/platform/pricing/) · [WAF 的執行順序](https://developers.cloudflare.com/waf/feature-interoperability/)
+- **採用 Cache API**：保留逐請求限流，命中時省下物件的讀取和 HTML 產生。快取出錯就讀來源，沒有替換來源資料或更改部署設定。[Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/)
+
+**看見更新的時間**：從開始讀資料算 60 秒。回應的 `Age` 把已用掉的秒數交給瀏覽器或代理，避免再加一個 60 秒。`must-revalidate` 要求過期後重新讀取。停用島民證明、改帳號、換卡面，正常讀取的頁面會在變更後最多 60 秒內反映。原本沒有的島民證明也可能在這段時間內仍回 `404`。預覽圖仍照版本號送，更新後的頁面會指向新版本，第三方仍照自己的時程重抓。
+
+**命中時重設期限**：測試網站首次回 `max-age=60`，Cache API 命中時曾回 `max-age=14400`。這與 Cloudflare 的 Browser Cache TTL 可拉長瀏覽器快取期限、預設四小時的說明相符。回應期限由 [Worker](../src/visitor-cache.ts) 決定，避免沿用資料中心或下游代理的期限。[實測](https://github.com/iamreal-tw/iamreal/issues/472#issuecomment-7454613176)、[Browser Cache TTL](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/)、[CDN-Cache-Control](https://developers.cloudflare.com/cache/concepts/cdn-cache-control/)
+
+**網址和回應**：首頁、正規的島民證明、帳號查詢頁和該帳號的準備私訊頁、證明紀錄首屏和帶正規短編號的示範可以共用。除證明紀錄頁外，這些路徑的查詢字串不影響回應，快取的鍵也不收它。帶查詢字串的證明紀錄頁可能回顯搜尋文字或依參數分頁，回 `no-store`。照主機名稱和證明紀錄分開存。帶憑證、Cookie、Range、要求重新向來源讀取的請求及 HEAD 不用這份快取。格式錯誤直接回答，回顯訪客輸入的島民證明錯誤頁用 `no-store`。過卡的四個介面（題目、卡片現況、送出、設定）回 `no-store`。卡面清單 `GET /api/v1/faces` 依 API 規格帶 `Cache-Control: public, max-age=300`。
+
 ### 讀證明紀錄經過一個介面
 
 頁面要的資料只從 [`src/page-data.ts`](../src/page-data.ts) 的 `PageData` 拿（ADR-0026）。之後讀取要搬出 Durable Object（ADR-0026 的 Consequences），換的是這一塊，頁面的程式不動。
 
 - **掛上去的示範**（`/hang`、`/hang/<短編號>`，`design/copy/hang.md`「示範」，[#371](https://github.com/iamreal-tw/iamreal/issues/371)、[#372](https://github.com/iamreal-tw/iamreal/issues/372)）：`/hang/<短編號>` 原本就准本站的程式（`script-src 'self'`）；`/hang` 原本完全不准程式，為了示範改成相同（[#369](https://github.com/iamreal-tw/iamreal/issues/369)，維護者 2026-11-26 同意）。
   - **示範有兩個版本**（回到「連結」那一頁後，iPhone 按右上角的「完成」，Android 按左上角的 ✕）：頁面同時帶著兩個版本要按的那一顆，由播放程式在瀏覽器裡看 `navigator.userAgent` 選（有 `Android` 的是 Android 的版本，其餘是 iPhone 的）。後端送給每一種裝置的頁面相同，不讀 `User-Agent`，回應不帶 `Vary`，頁面的快取不受影響。規格（[#369](https://github.com/iamreal-tw/iamreal/issues/369)）原本寫伺服器選；改成瀏覽器選的理由在那張票 2026-11-26 的最後一則留言
-- **快取**：Worker 產生的每一頁都帶 `Cache-Control: public, max-age=60`，查不到的 `404` 和轉址（`301`、`302`、`303`）也一樣（ADR-0026：Workers 的快取打開時，沒帶的話它會把 `404` 放更久；現在沒有打開，見這一點的最後）。**這個標頭現在只對瀏覽器和中間的代理有用：Cloudflare 上 Worker 前面沒有快取**，每一個跑到 Worker 的頁面請求都跑一次 Worker（量到的和文件：[維護者的說明](rate-limits.md#維護者的說明)「三」第 2 題；要不要打開在 [#472](https://github.com/iamreal-tw/iamreal/issues/472)）。
 
 ### 頁面用的衍生表
 
 現在做的事在 [`src/views.ts`](../src/views.ts) 和 [`src/proof-log.ts`](../src/proof-log.ts) 的 `#fillViews`，測試在 [`test/views.test.ts`](../test/views.test.ts)。
 
-- **整份重建時有紀錄檔已經搬到 R2**：先清空，再一檔一檔從 R2 讀（每一檔核對 SHA-256 是 `full_files` 記的那一個、剛好 1,000 行），一檔一個交易寫進衍生表，最後寫物件裡還留著的紀錄。讀 R2 是非同步的，所以這一種不在啟動的當下做完：物件先啟動、照常回答，重建在背景進行，做完之前衍生表算沒跟上（見下面）。中途失敗時衍生表停在做到的那一檔（不是維持原樣：開頭就清空了），仍然算沒跟上，之後從頭再來。沒有用 `blockConcurrencyWhile` 把請求擋到重建做完：它有 30 秒的上限，超過物件會被重設（[Durable Object State](https://developers.cloudflare.com/durable-objects/api/state/)：「there is a 30 second timeout applied when executing the callback. If this timeout is exceeded, the Durable Object will be reset」，2026-11-20 讀的），而重建的時間隨證明紀錄的檔數變長。重建進行中不搬檔。
+- **整份重建時有紀錄檔已經搬到 R2**：先清空，再一檔一檔從 R2 讀（每一檔核對 SHA-256 是 `full_files` 記的那一個、剛好 100 行），一檔一個交易寫進衍生表，最後寫物件裡還留著的紀錄。讀 R2 是非同步的，所以這一種不在啟動的當下做完：物件先啟動、照常回答，重建在背景進行，做完之前衍生表算沒跟上（見下面）。中途失敗時衍生表停在做到的那一檔（不是維持原樣：開頭就清空了），仍然算沒跟上，之後從頭再來。沒有用 `blockConcurrencyWhile` 把請求擋到重建做完：它有 30 秒的上限，超過物件會被重設（[Durable Object State](https://developers.cloudflare.com/durable-objects/api/state/)：「there is a 30 second timeout applied when executing the callback. If this timeout is exceeded, the Durable Object will be reset」，2026-11-20 讀的），而重建的時間隨證明紀錄的檔數變長。重建進行中不搬檔。
 - **重建失敗會自己再試。** 失敗後一分鐘再做一次（`timedWork()` 的一件），連續失敗時等得更久，最長 5 分鐘。物件啟動時也做一次，但上一次失敗後等的時間還沒到時不做，等 alarm：Cloudflare 上物件沒事做幾秒就休眠、被叫醒時重新啟動，每次啟動都重建的話，等的時間就沒有意義。成功的那一刻頁面和送出就恢復，不必重啟物件。讀 R2 的失敗有會自己好的（逾時、暫時的錯誤），所以要再試。資料或程式造成的失敗（R2 裡的檔不見或被改過、這一版讀不懂的一行、規則不接受的一筆）再試也不會好：**每次嘗試寫一行 `views_not_filled`**，約十分鐘之後是每 5 分鐘一行，直到原因排除。
 - **衍生表沒跟上時**（物件啟動時決定；重建做完的那一刻改成跟上）：衍生表反映到的筆數和證明紀錄的筆數不同，而且重建失敗、從 R2 的重建還沒做完，或正在 `paused` 不能重建。這時候物件照樣啟動，但不用衍生表：
   - 首頁和島民證明回 `500`（純文字，`no-store`）。不拿沒跟上的衍生表出頁面：那會是「現在有 0 張」，或把一張存在的島民證明說成找不到，還被快取 60 秒。
   - 重建失敗時寫一行 `{event: "views_not_filled", error}`。之後照上面再試，物件啟動時等的時間已經到了也試；原因排除後（例如把 R2 的那一檔放回去、部署了讀得懂那一筆的程式），下一次嘗試就補上。
   - **營運上的後果**：一筆這一版程式讀不懂、或規則不接受的紀錄，或 R2 裡少了一個紀錄檔、內容和寫入時不同，會讓頁面和送出都停在 `500`，直到換上處理得了它的程式、或把那一檔放回去（ADR-0033 的副本）；衍生表本來就跟上的物件不讀 R2 的紀錄檔，不受影響；但已經過卡的人查得到現況，證明紀錄本身（紀錄、卡片狀態、指紋）沒有被動到。後端自己不會寫出這樣的列；會碰到的情況是紀錄規則改了、舊的紀錄照新規則不接受，那照 ADR-0030、ADR-0031 本來就要先處理。
-- **重建多久沒有量過。** 一檔要讀 20 MB、讀 1,000 行、套 1,000 次規則。證明紀錄長到幾十檔時，重建的那段時間頁面和送出都是 `500`。頁面的讀取之後要搬出 Durable Object（ADR-0026），到時候這個重建也要跟著重想。
+- **重建多久沒有量過。** 一個滿檔的 G3 紀錄約 15 MB、讀 100 行、套 100 次規則。證明紀錄長到幾十檔時，重建的那段時間頁面和送出都是 `500`。頁面的讀取之後要搬出 Durable Object（ADR-0026），到時候這個重建也要跟著重想。
 
 ### 測試的證明紀錄的標示
 
-現在做的事在 [`src/pages/layout.ts`](../src/pages/layout.ts) 和 [`src/settings.ts`](../src/settings.ts)，測試在 [`test/pages.test.ts`](../test/pages.test.ts)（`design/copy/test-site.md`，ADR-0028）。
+現在做的事在 [`src/pages/layout.ts`](../src/pages/layout.ts)（標示的句子）、[`src/pages/site-frame.tsx`](../src/pages/site-frame.tsx)（放進頁面、`noindex`）和 [`src/settings.ts`](../src/settings.ts)，測試在 [`test/pages.test.ts`](../test/pages.test.ts)（`design/copy/test-site.md`，ADR-0028）。
 
 - **檔案的 `X-Robots-Tag` 不是 Worker 加的**，是 `site/_headers` 寫的，上傳時就定了，不跟著 `PROOF_LOG_KIND` 變。所以 `_headers` 照證明紀錄的種類各有一份（[`scripts/site-files.ts`](../scripts/site-files.ts) 的 `siteHeaders`），版控裡的是測試的證明紀錄的；部署前的檢查核對每個環境的 `_headers` 是它那一種證明紀錄的那一份（[Static Assets](#static-assets)）。
 - **過卡的頁面上的這一行不是 Worker 加的。** `/proof` 是 `web/` 建置出來的檔案，原樣送出，只有標頭是另外加的；標示由 `web/` 測試網站的建置自己寫在頁面最上面（[三種用真元件的建置](../../web/docs/real-component-builds.md)），句子同樣來自 `design/copy/test-site.md`，日期是建置時從 `wrangler.jsonc` 的 `TEST_PROOF_LOG_CLEARED_ON` 帶進去的。所以改這個日期要重新部署才會兩邊一致；部署前的檢查核對頁面裡的日期就是設定裡的那一個（`scripts/proof-page.ts`）。
@@ -81,7 +101,7 @@
 
 **部署前對 `site/proof/` 的檢查**（`checkProofPage`，[#69](https://github.com/iamreal-tw/iamreal/issues/69)）其中一項是建置裡有測試的證明紀錄的標示。把 `target-test-site.ts` 的證明紀錄改成正式的再建置，建置就停；連建置的那一道也拿掉，這裡擋下（兩種都實際改過、跑過）。
 
-這些檢查找的是「放錯了哪一種建置」的幾種已知情況，不是頁面的程式做了什麼；兩種證明紀錄的場合字串都在 `protocol/` 的表裡、每一種建置都有，光找字串分不出簽的是哪一個，所以看的是標示裡那段 JSON 寫的場合字串；它是建置時寫的，不是從打包好的過卡流程讀出來的（`web/test/e2e/ui.ts` 在瀏覽器裡另外看頁面自己說的場合字串）。檔案沒有逐檔的清單和雜湊：`assets/` 多一支或少一支程式、某一支被改過，這裡看不出來。兩個入口每次都清空重建，所以那要建置本身出錯才會發生，結果是測試網站壞掉。電路檔和通用參數的內容這裡不比：頁面自己在用之前核對它們的 SHA-256（[從伺服器拿到的值](../../web/docs/server-values.md)）。正式的證明紀錄的環境這裡一律不過：它要另一種建置和自己的檢查，等有正式環境時再加。
+這些檢查找的是「放錯了哪一種建置」的幾種已知情況，不是頁面的程式做了什麼；兩種證明紀錄的場合字串都在 `protocol/` 的表裡、每一種建置都有，光找字串分不出簽的是哪一個，所以看的是標示裡那段 JSON 寫的場合字串；它是建置時寫的，不是從打包好的過卡流程讀出來的（`web/test/e2e/ui.ts` 在瀏覽器裡另外看頁面自己說的場合字串）。檔案沒有逐檔的清單和雜湊：`assets/` 多一支或少一支程式、某一支被改過，這裡看不出來。兩個入口每次都清空重建，所以那要建置本身出錯才會發生。電路檔和通用參數的內容這裡不比：頁面自己在用之前核對它們的 SHA-256（[從伺服器拿到的值](../../web/docs/server-values.md)）。正式環境檢查正式資料網域與金鑰網域，並確認頁面沒有測試的證明紀錄標示。
 
 `site/` 裡 `proof/` 以外的檔案由 `checkSiteFiles` 核對：`pages.css`、`copy.js`、`count.js`、`deck.js`、`demo.js`、`feedback.js`、`more.js` 和 `favicon.ico` 要和目前 checkout 的 commit（`HEAD`）裡的那一份逐位元組相同（`git show HEAD:./pages.css`，`deploy-build-checks.ts` 的 `sha256InHead`）。所以部署上傳的是提交過的那一份（GitHub Actions 上就是 `main` 審查過的那一份）：本機 `pnpm run deploy:test` 時這幾個檔有還沒提交的改動、或建置過程改到它們，都過不了；`HEAD` 裡讀不到那一份（不在 git 的 checkout 裡、檔案沒進版控）也不過，不會跳過。`test/environments.test.ts` 也拿真的設定跑這項檢查，所以改了之前先提交，再跑測試、再部署。
 
@@ -188,7 +208,7 @@
 - 檔案存在時直接送、不跑 Worker。線上沒有 `GET /__test/seen` 這種入口，從外面分不出一個回應有沒有經過 Worker；本機的 workerd 上是不跑。
 - 真的瀏覽器打開 `https://test.iamreal.tw/proof`、從 `https` 的網域開內政部元件的視窗、用真卡片走完整個流程：等 [#71](https://github.com/iamreal-tw/iamreal/issues/71)。無頭的 Chrome 開到第一個畫面為止（不按「讀取卡片」，元件沒有收到請求）看過一次，2026-11-21，`web/test/e2e/smoke.ts`：頁面是跨來源隔離的、證明引擎啟動（3.5 秒）、畫面是第 1 步、`Document-Isolation-Policy` 和 `Cross-Origin-Opener-Policy` 對。那時有三項不過：連到別的網域和 CSP 違規，都是上面那個被加進來的 script；`Content-Security-Policy` 那一項是 `smoke.ts` 比的是正式的證明紀錄的那一份。`smoke.ts` 改成照網址比該有的那一份之後（[#241](https://github.com/iamreal-tw/iamreal/issues/241)），2026-11-26 再跑一次，八項都過：`Content-Security-Policy` 是測試網站的（`connect-src` 是 `test-data.iamreal.tw`），沒有連到別的網域，沒有 CSP 違規。
 
-**加正式環境時**：`assets` 在最上層，每個環境共用同一個 `site/`，而 `_headers` 只有一份。正式的證明紀錄的 `_headers` 沒有 `X-Robots-Tag`，所以兩個環境不能用同一個目錄；部署前的檢查（`checkSiteFiles`）會擋下來。到時候給正式環境自己的目錄，或在上傳之前照環境寫出 `_headers`。
+正式部署的建置工作在自己的 checkout 用 `siteHeaders("production")` 生成 `_headers`。其中過卡頁面的 CSP 允許正式資料與金鑰網域，且沒有測試站的 `X-Robots-Tag`。通過 `checkSiteFiles` 後，建置工作把這份 `_headers` 交給部署工作放回 `site/`。測試部署沿用版控中的 `_headers`。
 
 ### 用假卡片走完一次
 
@@ -196,8 +216,14 @@
 
 | 在 `web/` 跑 | 做什麼 |
 |---|---|
-| `pnpm test:e2e` | 引擎：三種設定各過卡兩次，Worker 驗證、寫入，再用原生的 `bb` 驗一次 |
+| `pnpm test:e2e` | 引擎。用兩代假卡過卡，交給 `spartan-verify` 驗證證明及公開輸入。另用本機 Worker 驗證、寫入，並核對寫入的紀錄 |
 | `pnpm test:ui` | 畫面：`design/copy/card-proof.md` 的每一步、每一種停止原因、跨午夜、同一天第 4 筆、更換的上限、Worker 重啟；最後 Worker 公布證明紀錄，Go 的 `iamreal-verify` 照預設的讀法獨立驗證寫出來的每個檔（證明是真的） |
 | `pnpm test:worker` | [`web/test/worker-card-proof.ts`](../../web/test/worker-card-proof.ts)：過卡之後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子，各拍桌機和手機寬度的截圖（`web/test-output/worker/screens/`）。接著 [`web/test/worker-admin.ts`](../../web/test/worker-admin.ts)：管理後台的每一頁各拍桌機和手機寬度的截圖（`web/test-output/worker-admin/screens/`），確認沒有左右捲動、側欄標對了項目；在手機寬度改處理狀態後按「存下」，再按「刪除」，兩個按鈕都在手機寬度按（[管理後台](admin.md#每個請求怎麼檢查)）。最後 [`web/test/worker-proof-log.ts`](../../web/test/worker-proof-log.ts)：在「所有島民證明」頁按「更多」 |
 
 - 三套測試用到的埠都由系統分配：Worker、它前面的小服務、假的內政部和假的元件各自的埠，以及 Chrome 的除錯埠。所以不同工作樹裡的測試可以同時跑。同一個工作樹裡，同一套一次只跑一份：每一套的建置和輸出寫在 `web/test-output/` 裡各自固定的位置，開始時會清空或覆寫。
+
+### 保存期限與還原
+
+核對公開檔案的期限時，依 [ADR-0027](../../docs/adr/0027-public-files-on-data-subdomain.md) 與 [ADR-0025](../../docs/adr/0025-each-proof-reverified-once-by-a-second-implementation.md)：紀錄目錄、雜湊清單、指紋檔及廢止清冊存檔永久保存，卡片狀態檔留 7 天；有日期的宣告總覽只保留最新一份往前 7 天內的日期，`summary/latest.jsonl` 持續更新。連線紀錄、使用統計明細及加總的公開期限檢查檔各只留最新版。
+
+SQLite Durable Object 的 [Cloudflare 還原點](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)涵蓋過去 30 天，例如已過期的題目、換卡面時被取代的資料和設計師後台資料。R2 存放的連線紀錄、回饋、使用統計和公開檔案不適用這個還原機制。測試環境清空時留下的舊物件，見[清空測試的證明紀錄](clear-test-proof-log.md)。

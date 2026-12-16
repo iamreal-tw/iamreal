@@ -2,8 +2,11 @@
 
 Status: **Draft**.
 
-Before the card signs a list of accounts, the device shows the cardholder
-the whole list that will be signed and what it does on every platform
+The device shows the cardholder the whole list of accounts and what it does
+on every platform. The web client shows this before the card signs the
+declaration code. On Android and iOS, the card signs the scope string and
+the declaration code in one tap. The app then reads the card's state and
+shows the confirmation before generating the proof
 ([`docs/api/card-proof.md`](../docs/api/card-proof.md), `card-state`, "What
 the device does with it"). The device computes it itself, by the record
 rules ([`record-rules.md`](record-rules.md)), from two answers of the
@@ -60,6 +63,19 @@ ignored.
 
 ## Reading the card's state
 
+On first reading a redacted current declaration, the device discards the PIN and
+all signatures before generating a proof or submitting. On Threads the holder
+can explicitly replace the account (if a switch remains) or withdraw it.
+The chosen action starts a fresh signing session. The device reads the state
+again, preserves other platforms, and shows the consequence before submission.
+A redacted current declaration on an unknown platform always stops the session:
+the device cannot carry the account forward and asks the holder to update.
+The rest of the answer is still read in full, so the device can act on what
+it says of the platforms it knows (on Threads redacted too, hide what it
+keeps of the account). No list is declared from such an answer: its
+consequence is that of an answer that cannot be read.
+A redacted historical declaration does not trigger this screen.
+
 The answer **cannot be read** unless all of the following hold:
 
 - It is an object with `last_card_proof` (a date `YYYY-MM-DD` that exists,
@@ -71,16 +87,20 @@ The answer **cannot be read** unless all of the following hold:
   otherwise.
 - **Every platform the device knows that has an entry in `platforms`**:
   the entry is an object with `current` and `last_declared` (null, or a
-  `username` in the row's format) and `switch_count` (a count from 0 to 5),
+  `username` in the row's format, or the one-key
+  object `{"commitment":"C"}` with 64 lowercase hex digits) and `switch_count` (a count from 0 to 5),
   and the slot is possible ([`record-rules.md`](record-rules.md), "State"):
   `current`, when not null, equals `last_declared`; `switch_count` is 0
   when `last_declared` is null; and nothing is set when `last_card_proof`
   is null.
 - **Every other entry of `platforms`** (a platform the device does not
   know) is an object with `current`. When `current` is null, the entry is
-  passed over. Otherwise the entry's key is a platform ID, `current` is 1 or
-  more printable ASCII characters without `"` and `\`, and
-  `last_card_proof` is not null; the account is **kept**.
+  passed over. Otherwise the entry's key is a platform ID and
+  `last_card_proof` is not null, and either `current` is the one-key object
+  `{"commitment":"C"}` with 64 lowercase hex digits (the account is
+  **redacted on a platform the device does not know**) or `current` is 1 or
+  more printable ASCII characters without `"` and `\` (the account is
+  **kept**).
 
 Fields the device does not know are ignored, in the answer and in an entry
 it reads.
@@ -122,10 +142,14 @@ A row has:
 | `platform` | The platform |
 | `known` | False for a platform whose account is kept, true otherwise |
 | `kind` | `first`, `refresh`, `switch` or `withdraw` |
-| `username` | The account the list has there; for `withdraw`, the account withdrawn |
-| `current` | The slot's `current` before the record |
+| `username` | The account the list has there; for `withdraw`, the account withdrawn, or the empty string when its name is redacted |
+| `current` | The visible name before the record, or null when absent or redacted |
 | `previous` | For `switch`: the account replaced, `current` or, after a withdrawal, `last_declared`. Otherwise null |
 | `switches_left` | For `switch`: 5 minus the slot's `switch_count` after it. Otherwise null |
+
+After a withdrawal with a redacted last declaration, any visible name is a
+switch (blocked if no switch remains). Omitting the platform has no event.
+The previous username of such a switch is unknown and the row gives null.
 
 A kept account is always a `refresh` with `known` false: the list keeps
 it as it is.
@@ -143,7 +167,7 @@ today's date; every client shows the same for the same answers and date.
 | `daily_limit` | True when the card's records of today are `daily_limit` or more: the server writes no list of the card today. The records of today are `proofs_on_last_date` when `last_card_proof` is today, and 0 otherwise |
 | `records_per_day` | The answer's `daily_limit`: the most records of one card the server writes with one date. It is the server's and can differ from one server to another; the screen says it when `daily_limit` is true |
 | `known_platforms` | The platforms the device knows, in ascending order, offered or not |
-| `rows` | One row for every platform offered and one for every kept account, in ascending order of platform |
+| `rows` | One row for every platform offered, one for every kept account and one for every account redacted on a platform the device does not know, in ascending order of platform |
 
 A row of a platform offered has `platform`, `known` true, and of the
 platform's entry `current`, `last_declared` and `switch_count`; then
@@ -153,6 +177,11 @@ allow).
 A row of a kept account has `platform`, `known` false and `current`, the
 account as the server sent it. The screen shows it and does not offer to
 change it.
+
+A row of an account redacted on a platform the device does not know has
+`platform`, `known` false and `current`, the object `{"commitment":"C"}` as
+the server sent it. No screen of the accounts follows: the device stops
+(see "Reading the card's state").
 
 ## Test vectors
 

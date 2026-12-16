@@ -8,14 +8,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The libraries of the system a program linking the static library names
-/// (`cargo rustc -- --print native-static-libs`): libc++ for Barretenberg,
+/// (`cargo rustc -- --print native-static-libs`): the C++ runtime for circom,
 /// the rest for Rust's standard library.
 #[cfg(target_os = "macos")]
 const SYSTEM_LIBRARIES: &[&str] = &["-lc++", "-liconv", "-lSystem", "-lc", "-lm"];
 #[cfg(target_os = "linux")]
 const SYSTEM_LIBRARIES: &[&str] = &[
-    "-lc++",
-    "-lc++abi",
+    "-lstdc++",
     "-lgcc_s",
     "-lutil",
     "-lrt",

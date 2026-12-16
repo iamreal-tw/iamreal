@@ -102,15 +102,30 @@ async function submitFrom(card: string, device: string | null): Promise<void> {
 }
 
 describe("a day's totals", () => {
+  test("home share sheet presses add daily app action counts, with no card proof attempts", async () => {
+    const share = (client: string) => ({ client, event: "action", action: "done_share_sheet" });
+    await putMinute(`${D}T10:00Z`, [share("android"), share("ios"), share("ios")]);
+    await runAt(AFTER_D);
+
+    const day = await dayFile();
+    assert.equal(day.actions.android.done_share_sheet, 1);
+    assert.equal(day.actions.ios.done_share_sheet, 2);
+    assert.equal(day.actions.web.done_share_sheet, undefined);
+    assert.deepEqual([day.attempts.web.started, day.attempts.android.started, day.attempts.ios.started], [0, 0, 0]);
+    const month = await monthFile();
+    assert.deepEqual(month.cards, {});
+    assert.doesNotMatch(JSON.stringify(month), /done_share_sheet/);
+  });
+
   test("the pages opened in a day, by kind; every kind of the table is there, with 0 for one nobody opened", async () => {
-    await putMinute(`${D}T10:00Z`, [page("home"), page("home"), page("faq"), page("face")]);
+    await putMinute(`${D}T10:00Z`, [page("home"), page("home"), page("faq"), page("face"), page("designer")]);
     await runAt(AFTER_D);
     const day = await dayFile();
     assert.equal(day.date, D);
-    assert.deepEqual(day.pages, { home: 2, card: 0, account: 0, proof_log: 0, faq: 1, verify: 0, check: 0, prepare: 0, privacy: 0, developers: 0, why: 0, how: 0, hang: 0, face: 1 });
-    assert.deepEqual(day.browsers, { chrome: 4, edge: 0, firefox: 0, safari: 0, samsung: 0, other: 0 });
-    assert.deepEqual(day.oses, { windows: 4, macos: 0, linux: 0, chromeos: 0, android: 0, ios: 0, other: 0 });
-    assert.deepEqual(day.clients, { web: 4, android: 0, ios: 0 });
+    assert.deepEqual(day.pages, { home: 2, card: 0, account: 0, proof_log: 0, faq: 1, verify: 0, check: 0, prepare: 0, terms: 0, privacy: 0, developers: 0, why: 0, how: 0, hang: 0, face: 1, designer: 1 });
+    assert.deepEqual(day.browsers, { chrome: 5, edge: 0, firefox: 0, safari: 0, samsung: 0, other: 0 });
+    assert.deepEqual(day.oses, { windows: 5, macos: 0, linux: 0, chromeos: 0, android: 0, ios: 0, other: 0 });
+    assert.deepEqual(day.clients, { web: 5, android: 0, ios: 0 });
     assert.deepEqual([day.minutes, day.dropped], [1, 0]);
   });
 
@@ -215,7 +230,7 @@ describe("a day's totals", () => {
     await putMinute(`${D}T10:00Z`, counts);
     await runAt(AFTER_D);
     const { sources } = await dayFile();
-    assert.deepEqual(Object.keys(sources), ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "why", "how", "hang", "face"]);
+    assert.deepEqual(Object.keys(sources), ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "terms", "privacy", "developers", "why", "how", "hang", "face", "designer"]);
     const kept = new Set(Object.values(sources).flatMap((s: any) => Object.keys(s.domains)));
     assert.deepEqual([...kept].sort(), Array.from({ length: 100 }, (_, i) => `d${i}.example`).sort());
     assert.deepEqual([sources.home.domains["d0.example"], sources.card.domains["d0.example"]], [51, 50]);
@@ -272,7 +287,7 @@ describe("each proof page: by month, only short IDs the proof log has", () => {
   });
 });
 
-describe("the card proofs by month: by version, browser, system and card reader", () => {
+describe("the card proofs by month: by phone model, version, browser, system and card reader", () => {
   test("each value's attempts, those done, and the reasons; attempts that carried no value; no threshold", async () => {
     const [a, b, c, d] = IDS.attempts;
     await putMinute(`${D}T10:00Z`, [
@@ -281,9 +296,12 @@ describe("the card proofs by month: by version, browser, system and card reader"
       web(a!, { event: "step", step: "done" }),
       web(b!, { event: "step", step: "open" }),
       web(b!, { event: "stop", reason: "no_reader" }),
-      app("android", c!, { event: "step", step: "open" }),
+      app("android", c!, { event: "step", step: "open", model: "Pixel 9" }),
+      app("android", c!, { event: "retry", reason: "pin_incorrect" }),
       app("android", c!, { event: "stop", reason: "no_tap" }),
-      app("ios", d!, { event: "step", step: "open" }, { app: "1.0.1" }),
+      app("ios", d!, { event: "step", step: "open", model: "iPhone15,2" }, { app: "1.0.1" }),
+      app("ios", d!, { event: "step", step: "done" }, { app: "1.0.1" }),
+      app("ios", "a4444444444444444444444444444444", { event: "step", step: "open" }, { app: "1.0.2" }),
     ]);
     await runAt(AFTER_D);
     const { card_proofs } = await monthFile();
@@ -294,9 +312,63 @@ describe("the card proofs by month: by version, browser, system and card reader"
       os: { values: { "windows 10.0": both }, none: empty, other: empty },
       reader: { values: { "ACS ACR39U": both }, none: empty, other: empty },
     });
-    assert.deepEqual(card_proofs.android.os_version, { values: { 15: { attempts: 1, done: 0, stops: { no_tap: 1 }, retries: {} } }, none: empty, other: empty });
-    assert.deepEqual(card_proofs.ios.os_version, { values: {}, none: { attempts: 1, done: 0, stops: {}, retries: {} }, other: empty });
-    assert.deepEqual(card_proofs.ios.app_version.values, { "1.0.1": { attempts: 1, done: 0, stops: {}, retries: {} } });
+    const stopped = { attempts: 1, done: 0, stops: { no_tap: 1 }, retries: { pin_incorrect: 1 } };
+    const done = { attempts: 1, done: 1, stops: {}, retries: {} };
+    const started = { attempts: 1, done: 0, stops: {}, retries: {} };
+    assert.deepEqual(card_proofs.android.os_version, { values: { 15: stopped }, none: empty, other: empty });
+    assert.deepEqual(card_proofs.ios.os_version, { values: {}, none: { ...done, attempts: 2 }, other: empty });
+    assert.deepEqual(card_proofs.ios.app_version.values, { "1.0.1": done, "1.0.2": started });
+    assert.deepEqual(card_proofs.android.model, { values: { "Pixel 9": stopped }, none: empty, other: empty });
+    assert.deepEqual(card_proofs.ios.model, { values: { "iPhone15,2": done }, none: started, other: empty });
+    assert.doesNotMatch(JSON.stringify(await dayFile()), /Pixel 9|iPhone15,2/);
+  });
+
+  test("each client keeps the top 100 models per day before merging into the month", async () => {
+    const modelAttempt = (client: "android" | "ios", n: number, model: string) =>
+      app(client, n.toString(16).padStart(32, "0"), { event: "step", step: "open", model });
+    await putMinute(`${D}T10:00Z`, [
+      ...Array.from({ length: 101 }, (_, i) => modelAttempt("android", i + 1, `Phone ${String(i).padStart(3, "0")}`)),
+      modelAttempt("android", 102, "Phone 100"),
+      modelAttempt("ios", 103, "Phone 099"),
+    ]);
+    await putMinute("2026-11-21T10:00Z", [
+      modelAttempt("android", 104, "Phone 099"),
+      modelAttempt("android", 105, "Phone 100"),
+    ]);
+
+    await runAt(AFTER_D);
+    const first = (await monthFile()).card_proofs;
+    assert.equal(Object.keys(first.android.model.values).length, 100);
+    assert.equal(first.android.model.values["Phone 099"], undefined);
+    assert.equal(first.android.model.values["Phone 100"].attempts, 2);
+    assert.equal(first.android.model.other.attempts, 1);
+    assert.equal(first.ios.model.values["Phone 099"].attempts, 1);
+    assert.equal(first.ios.model.other.attempts, 0);
+
+    await runAt("2026-11-22T02:00:00Z");
+    const second = (await monthFile()).card_proofs.android.model;
+    assert.equal(Object.keys(second.values).length, 101);
+    assert.equal(second.values["Phone 099"].attempts, 1);
+    assert.equal(second.values["Phone 100"].attempts, 3);
+    assert.equal(second.other.attempts, 1);
+  });
+
+  test("an existing month's first model counts do not include days already totalled without models", async () => {
+    const [first, second] = IDS.attempts;
+    await putMinute(`${D}T10:00Z`, [app("ios", first!, { event: "step", step: "open", model: "iPhone15,2" })]);
+    await runAt(AFTER_D);
+    const oldMonth = await monthFile();
+    delete oldMonth.card_proofs.android.model;
+    delete oldMonth.card_proofs.ios.model;
+    await worker.putInConnectionLogBucket("count-totals/month/2026-11.json", `${JSON.stringify(oldMonth)}\n`);
+    await putMinute("2026-11-21T10:00Z", [app("ios", second!, { event: "step", step: "open", model: "iPhone15,2" })]);
+    await runAt("2026-11-22T02:00:00Z");
+
+    const { days, card_proofs } = await monthFile();
+    assert.deepEqual(days, [D, "2026-11-21"]);
+    assert.equal(card_proofs.ios.model.values["iPhone15,2"].attempts, 1);
+    assert.equal(card_proofs.ios.model.none.attempts, 0);
+    assert.equal(card_proofs.ios.app_version.values["1.0.0"].attempts, 2);
   });
 });
 

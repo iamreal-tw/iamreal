@@ -55,7 +55,7 @@ describe("declaration-summary.json: the summary of the first records of a case",
   });
 });
 
-const ID = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880";
+const ID = "QSP7N676SN000000000000000000000000000000000000000000";
 const d = (s: string): number => parseDay(s)!;
 const card = (accounts: Record<string, { username: string; from: string; to: string | null }[]>, more: Partial<SummaryCard> = {}): SummaryCard => ({
   scopedId: ID,
@@ -64,6 +64,14 @@ const card = (accounts: Record<string, { username: string; from: string; to: str
   accounts: new Map(Object.entries(accounts).map(([p, spans]) => [p, spans.map((s) => ({ username: s.username, from: d(s.from), to: s.to === null ? null : d(s.to) }))])),
   ...more,
 });
+
+for (const { scoped_id: scopedId, content } of v.scoped_id_format as { scoped_id: string; content: string | null }[]) {
+  test(`declaration summary scoped ID at the format boundary (${content === null ? "rejected" : "accepted"})`, () => {
+    const summary = () => declarationSummary("production", [{ scopedId, date: d("2026-01-01"), changes: [{ platform: "threads", kind: "first", username: "alice" }] }]);
+    if (content === null) assert.throws(summary, /scoped_id/);
+    else assert.equal(summary(), content);
+  });
+}
 
 describe("writing a row", () => {
   test("platforms in ascending order of their ID, whatever order they are given in; a platform without a span is not written", () => {

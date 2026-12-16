@@ -40,42 +40,53 @@
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
-import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
+import { type CardRow, cardStateFileWriter, readCardStateFile } from "iamreal-protocol/card-state-file.ts";
 import { declarationSummaryWriter, summaryCards } from "iamreal-protocol/declaration-summary.ts";
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
+import { invalidateVisitorPages, visitorCache } from "./visitor-cache.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
-import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
+import { type CardState, type Kind, RULES_VERSION, applyList, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
+import type { FaceAvailability } from "./face-list.ts";
 import { dropRetiredTables } from "./retired-tables.ts";
+import { REDACTION_SHARDS_TABLE, SHARD_READS_PER_ROLLOVER, type ShardSummaries, prefixAccounts } from "./redaction-shards.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
-import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
+import { CRL_INDEX_KEY, CRL_TREE_ID, type CrlOrder, type KnownCrl, type NewestCrls, compareCrls, newestCrlLines, newestOfEach, readIndex } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
 import type { CardsOfAccount, CardsOfShortId, Counts, LogPart } from "./page-data.ts";
 import {
   CACHE_DAILY,
   DAILY_JSON_LINES,
   CACHE_FULL_FILE,
+  CACHE_FULL_HASH_LIST,
   FINGERPRINT_FILE,
   type FileBucket,
   PROOF_LOG_DIRECTORY,
+  SUMMARY_DIRECTORY,
   SUMMARY_LATEST,
   TYPE_JSON_LINES,
   TYPE_TEXT,
   cardStateFileKey,
   deleteOldSummaries,
   lengthAndSha256,
+  REDACTIONS_FILE,
   readFullFile,
   summaryKey,
   writeAndReadBack,
   writeStreamAndReadBack,
 } from "./proof-log-files.ts";
-import { PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
+import { accountCommitment, validSalt } from "iamreal-protocol/declaration-code.ts";
+import { type Opening, type RedactionResult, type PlannedAccount, type RedactionTarget, type RedactionJob, appendJob, appendOnce, auditLine, fitsHistoryBudget, editOf, publicLines, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
+import type { RedactionLog, RedactionKind } from "iamreal-protocol/redactions.ts";
+import { REDACTION_LINES_TABLE, bucketHistory, deferredLines, localHistory, savedHistoryDigest, PUBLISHED_REDACTIONS_TABLE, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
+import type { FaceProof } from "./studio-listing.ts";
 import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
 
 /**
@@ -129,16 +140,19 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * (spec/record.md, "Lines and files"); `record_hash` its record hash;
  * `fingerprint` the proof log fingerprint once it is added,
  * `fingerprint(seq)`. The table came after the first three, with
- * SCHEMA_VERSION unchanged.
+ * SCHEMA_VERSION unchanged. Until their log file is in the data bucket the
+ * rows are the only copy of those records, so the table only ever gains
+ * columns: none is removed or comes to mean something else, and the primary
+ * key stays (docs/challenge-card-state-settings.md, "改已經存在的表").
  *
  * full_files: one row per full log file that is in the data bucket and
  * whose records this object therefore no longer keeps (spec/record.md, "The
  * published proof log"). `records_before` is the number of records before the
  * file, the number in its name; `fingerprint_after` the proof log fingerprint
- * at its end, `fingerprint(records_before + 1000)`, which is the first line
+ * at its end, `fingerprint(records_before + LINES_PER_FILE)`, which is the first line
  * of the next file's record hash list; `file_sha256` the SHA-256 of the
  * file's bytes as they were written and read back. The files are those of
- * `records_before` 0, 1000, 2000 and so on, without a gap, and the rows of
+ * `records_before` 0, 100, 200 and so on, without a gap, and the rows of
  * `records` begin right after the last of them. The table came after the
  * others, with SCHEMA_VERSION unchanged.
  *
@@ -153,8 +167,8 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * published: one row per line of the fingerprint file (spec/record.md,
  * "The published proof log"): a date in Taiwan on which the proof log was
  * published, `YYYY-MM-DD`, with the number of records and the proof log
- * fingerprint read at that moment. A row is written once and never changed
- * or deleted: the line of a date does not change. The table is the
+ * fingerprint read at that moment. A confirmed row is immutable. A local row
+ * whose line was never published expires when its date ends. The table is the
  * fingerprint file's source; the file in the data bucket is written from
  * it, whole, and read only to see that it is the beginning of what is
  * written over it (`#fingerprintFileToWrite`). `in_bucket` is 0 from the moment the row is
@@ -188,16 +202,17 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * newest_crls: for each issuer key, its newest usable CRLs as the CRL mirror
  * last told them (src/mirror.ts): `place` 0 is the newest. `root` is the
  * root of the CRL's tree, 64 lowercase hex digits; `crl_number` its
- * cRLNumber in decimal; `crl_date` its CRL date, `YYYY-MM-DD`. The table
- * came after the others, with SCHEMA_VERSION unchanged: an object that was
- * made without it gets it, empty, when it next starts.
+ * cRLNumber in decimal; `crl_date` its CRL date, `YYYY-MM-DD`; `sha256` the
+ * file's digest (empty for a cached CRL whose digest the old build did not
+ * store). An object made without this table gets it, empty, when it next
+ * starts. SCHEMA_VERSION is unchanged.
  *
- * crl_arrivals: when each CRL among the newest was first told to the object
- * (`setNewestCrls`), in milliseconds since the epoch on the object's clock;
- * a CRL is its issuer key, `crl_number` and `root`, as in `newest_crls`. A
- * row is written once and not changed: told again, a CRL keeps its first
- * time. Every row of `newest_crls` has one. A row is deleted
- * CRL_ARRIVAL_KEPT_MS after its time, unless its CRL is among the newest.
+ * crl_file_arrivals: when each CRL among the newest was first told to the
+ * object, in milliseconds since the epoch on the object's clock, keyed by
+ * issuer and the file's SHA-256. A row is written once and not changed:
+ * told again, a file keeps its first time. Every row of `newest_crls` has
+ * one. A row is deleted CRL_ARRIVAL_KEPT_MS after its time, unless its CRL
+ * is among the newest.
  * The table came after the others, with SCHEMA_VERSION unchanged: an object
  * made without it gets it when it next starts, with the time of that start
  * for the CRLs it holds then.
@@ -234,7 +249,22 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * default face until it is listed again (faces.ts, `shown`). The table came
  * after the others, with SCHEMA_VERSION unchanged.
  */
+const encoder = new TextEncoder();
 const TABLES: readonly string[] = [
+  "CREATE TABLE IF NOT EXISTS redaction_job (id INTEGER PRIMARY KEY CHECK (id = 1), job TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS redaction_file_digest (records_before INTEGER PRIMARY KEY, sha TEXT NOT NULL)",
+  `CREATE TABLE IF NOT EXISTS withheld_accounts (
+    scope_string TEXT NOT NULL, scoped_id TEXT NOT NULL, platform TEXT NOT NULL, username TEXT NOT NULL,
+    seq INTEGER NOT NULL, kind TEXT NOT NULL, commitment TEXT NOT NULL,
+    PRIMARY KEY(scope_string, scoped_id, platform, username, seq)
+  ) WITHOUT ROWID`,
+  "CREATE TABLE IF NOT EXISTS deferred_file_work (id INTEGER PRIMARY KEY CHECK (id = 1), start INTEGER NOT NULL, last INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS unmatched_snapshots (key TEXT PRIMARY KEY, date TEXT NOT NULL) WITHOUT ROWID",
+  "CREATE TABLE IF NOT EXISTS missing_redaction_records (seq INTEGER PRIMARY KEY)",
+  "CREATE TABLE IF NOT EXISTS deferred_redactions (id INTEGER PRIMARY KEY, job TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, UNIQUE(job, seq))",
+  REDACTION_LINES_TABLE,
+  PUBLISHED_REDACTIONS_TABLE,
+  REDACTION_SHARDS_TABLE,
   `CREATE TABLE IF NOT EXISTS challenges (
      challenge   TEXT    PRIMARY KEY,
      issued_ms   INTEGER NOT NULL,
@@ -268,14 +298,19 @@ const TABLES: readonly string[] = [
      root       TEXT    NOT NULL,
      crl_number TEXT    NOT NULL,
      crl_date   TEXT    NOT NULL,
+     sha256     TEXT    NOT NULL DEFAULT '',
      PRIMARY KEY (issuer, place)
    ) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS crl_arrivals (
+  `CREATE TABLE IF NOT EXISTS crl_tree_pending (
+     sha256     TEXT PRIMARY KEY,
+     issuer     TEXT NOT NULL,
+     crl_number TEXT NOT NULL
+   ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS crl_file_arrivals (
      issuer     TEXT    NOT NULL,
-     crl_number TEXT    NOT NULL,
-     root       TEXT    NOT NULL,
+     sha256     TEXT    NOT NULL,
      first_ms   INTEGER NOT NULL,
-     PRIMARY KEY (issuer, crl_number, root)
+     PRIMARY KEY (issuer, sha256)
    ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS published (
      date        TEXT    PRIMARY KEY,
@@ -283,9 +318,15 @@ const TABLES: readonly string[] = [
      fingerprint TEXT    NOT NULL,
      in_bucket   INTEGER NOT NULL
    ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS publication_intents (
+     date TEXT PRIMARY KEY, count INTEGER NOT NULL, fingerprint TEXT NOT NULL, pending INTEGER NOT NULL, state_file TEXT NOT NULL
+   ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS first_day (
      id   INTEGER PRIMARY KEY CHECK (id = 1),
      date TEXT    NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS latest_summary_write (
+     id INTEGER PRIMARY KEY CHECK (id = 1), count INTEGER NOT NULL, sha TEXT NOT NULL, verified INTEGER NOT NULL, previous_count INTEGER
    )`,
   `CREATE TABLE IF NOT EXISTS summary_written (
      id   INTEGER PRIMARY KEY CHECK (id = 1),
@@ -322,6 +363,7 @@ const TABLES: readonly string[] = [
      face         TEXT NOT NULL,
      PRIMARY KEY (scope_string, scoped_id)
    ) WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS card_faces_by_face ON card_faces (scope_string, face)",
 ];
 
 /**
@@ -337,7 +379,10 @@ const TABLES: readonly string[] = [
  * object reads and writes nothing more: `CREATE TABLE IF NOT EXISTS` left
  * its tables as they were, and this build would read them wrongly. There is
  * no code that carries tables from one version to the next; the way out is
- * a new object (README.md, "兩個版本號").
+ * a new object (docs/challenge-card-state-settings.md, "兩個版本號").
+ *
+ * How a table that already exists changes once the proof log can no longer
+ * be emptied: docs/challenge-card-state-settings.md, "改已經存在的表".
  *
  * It is not the version of the record rules (`rules_version`,
  * protocol/'s RULES_VERSION), which says what the stored state of the cards
@@ -359,17 +404,12 @@ export const VIEWS_BEHIND = "the object's views are not at its last record";
 export type SubmissionRefusal = "paused" | "challenge_unknown" | "challenge_used" | "challenge_attempts";
 
 /** Why the object does not write a record whose proof verified, in the order of docs/api/card-proof.md. */
-export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit";
+export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit" | "account_redacted";
 
 /** What a record that was written did on one platform (docs/api/card-proof.md, `kinds`). */
-export interface AcceptedKind {
-  readonly platform: string;
-  readonly kind: Kind;
-  /** The account: the one the list has for the platform, or for `withdraw` the one that was withdrawn. */
-  readonly username: string;
-  /** The number of cards whose `current` on the platform is that username, in the record's scope, once the record is applied. */
-  readonly accountCards: number;
-}
+export type AcceptedKind =
+  | { platform: string; kind: Kind; username: string; accountCards: number }
+  | { platform: string; kind: "withdraw"; commitment: string; accountCards: null };
 
 /** A record that was written. */
 export interface Accepted {
@@ -631,6 +671,7 @@ export class ProofLog extends DurableObject<Env> {
    * wait for it; nothing else reads it from outside this file.
    */
   protected viewsFilling: Promise<void>;
+  #startingRebuild?: Promise<boolean | void>;
   /** The failures in a row of filling the views, and when they are tried again. */
   readonly #fillRetries = new Retries(this.ctx.storage.sql, "views", LONGEST_VIEWS_RETRY_MS);
   /** Whether a filling of the views is going on: no other is begun meanwhile. Kept in memory, as the filling is. */
@@ -663,7 +704,7 @@ export class ProofLog extends DurableObject<Env> {
     // What an object of an earlier build kept and this one does not (retired-tables.ts). Not on an object whose
     // tables are of another version: nothing of it is read or written.
     if (this.#tablesAreThisVersion) dropRetiredTables(sql);
-    this.#paused = rules_version !== RULES_VERSION;
+    this.#paused = rules_version !== RULES_VERSION || sql.exec("SELECT 1 FROM missing_redaction_records").toArray().length > 0;
     // Views that are not at the last record are written again from the records: an object that has records
     // from before it had the views, or whose views were cleared. Not while the proof log is paused: the stored
     // records were then taken by other rules than the ones this build would compute their kinds by.
@@ -683,9 +724,25 @@ export class ProofLog extends DurableObject<Env> {
       if (this.#paused) sql.exec("DELETE FROM retries WHERE work IN ('views', 'publication', 'summary')");
       // The proof log is published from the date after this one on (`#dailyPublication`); on an object that has the row this changes nothing.
       sql.exec("INSERT OR IGNORE INTO first_day (id, date) VALUES (1, ?)", formatDay(taiwanDay(now().getTime())));
-      // The CRLs it holds count as first told now, on an object made before `crl_arrivals`: a card proof under way
-      // when the build came keeps the second newest CRL's root. On any other object every one has its row already.
-      sql.exec("INSERT OR IGNORE INTO crl_arrivals (issuer, crl_number, root, first_ms) SELECT issuer, crl_number, root, ? FROM newest_crls", now().getTime());
+      this.ctx.storage.transactionSync(() => {
+        if (sql.exec("SELECT 1 FROM pragma_table_info('newest_crls') WHERE name = 'sha256'").toArray().length === 0) {
+          sql.exec("ALTER TABLE newest_crls ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''");
+          // The previous build saved the newest digest separately when it wrote the snapshot.
+          for (const issuer of ISSUER_NAMES) {
+            const latest = this.#latestCrlOrder(issuer);
+            if (latest) sql.exec("UPDATE newest_crls SET sha256 = ? WHERE issuer = ? AND place = 0 AND crl_number = ?", latest.sha256, issuer, latest.crlNumber);
+          }
+        }
+        // Roots kept by a pre-Spartan2 Worker must be rebuilt from the archive.
+        if (ctx.storage.kv.get("crl-tree") !== CRL_TREE_ID) {
+          sql.exec("DELETE FROM newest_crls");
+          sql.exec("DELETE FROM crl_file_arrivals");
+          ctx.storage.kv.put("crl-tree", CRL_TREE_ID);
+        }
+        // Legacy timestamps keyed by root cannot be attributed to a file. Count an untracked CRL
+        // as first told now so an in-flight card proof can still use the second newest root.
+        sql.exec("INSERT OR IGNORE INTO crl_file_arrivals (issuer, sha256, first_ms) SELECT issuer, sha256, ? FROM newest_crls", now().getTime());
+      });
       // An object that starts has its alarm set, once the constructor has returned (`timedWork` is a subclass's to
       // override): the daily publication is due at a time of day, whether or not anything is asked of the object.
       ctx.waitUntil(Promise.resolve().then(() => this.#setAlarmWithoutFailing()));
@@ -695,8 +752,10 @@ export class ProofLog extends DurableObject<Env> {
       // setting is a new version of the Worker, and the object starts again with it.
       const { rebuildName, cardProofsPauseReason } = this.settings;
       if (rebuildName !== null && !this.#replaced) {
-        if (cardProofsPauseReason !== null) ctx.waitUntil(Promise.resolve().then(() => this.beginRebuild(rebuildName)).catch((e: unknown) => logFailure("rebuild_not_begun", e)));
-        else if (rebuildProgress(sql)?.token !== rebuildName) console.log(JSON.stringify({ event: "rebuild_not_begun", reason: "card proofs are not stopped" }));
+        if (cardProofsPauseReason !== null) {
+          this.#startingRebuild = Promise.resolve().then(() => this.beginRebuild(rebuildName)).catch((e: unknown) => logFailure("rebuild_not_begun", e));
+          ctx.waitUntil(this.#startingRebuild);
+        } else if (rebuildProgress(sql)?.token !== rebuildName) console.log(JSON.stringify({ event: "rebuild_not_begun", reason: "card proofs are not stopped" }));
       }
     }
   }
@@ -736,10 +795,11 @@ export class ProofLog extends DurableObject<Env> {
     this.#filling = true;
     try {
       const files = sql.exec<{ records_before: number; file_sha256: string }>("SELECT records_before, file_sha256 FROM full_files ORDER BY records_before").toArray();
+      const history = localHistory(sql);
       if (files.length === 0) {
         this.ctx.storage.transactionSync(() => {
           clearViews(sql);
-          writeViewsOf(sql, kind, platforms, cards, storedLines(sql));
+          writeViewsOf(sql, kind, platforms, cards, storedLines(sql), history);
         });
       } else {
         this.ctx.storage.transactionSync(() => clearViews(sql));
@@ -749,10 +809,10 @@ export class ProofLog extends DurableObject<Env> {
         for (const [i, file] of files.entries()) {
           if (file.records_before !== i * LINES_PER_FILE) throw new Error("the full files are not one after the other");
           const lines = await readFullFile(this.bucket(), file.records_before, file.file_sha256);
-          this.ctx.storage.transactionSync(() => writeViewsOf(sql, kind, platforms, cards, lines.map((line, n) => ({ seq: file.records_before + n + 1, line }))));
+          this.ctx.storage.transactionSync(() => writeViewsOf(sql, kind, platforms, cards, lines.map((line, n) => ({ seq: file.records_before + n + 1, line })), history));
         }
         // Nothing waits from here on: the records this object keeps are the ones after the last file read.
-        this.ctx.storage.transactionSync(() => writeViewsOf(sql, kind, platforms, cards, storedLines(sql)));
+        this.ctx.storage.transactionSync(() => writeViewsOf(sql, kind, platforms, cards, storedLines(sql), history));
       }
       if (viewSeq(sql) !== this.#proofLogRow().count) throw new Error("the views are not at the last record after they were filled");
       this.#viewsAtLastRecord = true;
@@ -939,7 +999,7 @@ export class ProofLog extends DurableObject<Env> {
   #acceptAt(record: ProofLogRecord, hash: string, fingerprint: string, permit: FacePermit): AcceptTry {
     const sql = this.ctx.storage.sql;
     // A rebuild may have begun while the record was hashed: it reads the records as they are, and none is added under it.
-    if (this.#rebuilding()) return refused("paused");
+    if (this.#paused || this.#rebuilding()) return refused("paused");
     if (this.#proofLogRow().count !== record.seq - 1) return { outcome: "the count moved" };
     const { kind, platforms } = this.settings;
     const date = parseChallenge(record.challenge);
@@ -955,6 +1015,16 @@ export class ProofLog extends DurableObject<Env> {
     // lets nothing more through.
     const crlDates = this.#crlDatesOf(record.issuer, record.smtRoot, challenge.issuedMs);
     if (typeof crlDates === "string") return refused(crlDates);
+
+    const pending = this.#pendingRedaction();
+    for (const account of record.accounts) {
+      if (!("username" in account)) continue;
+      const target = { scopeString: record.scopeString, scopedId: record.scopedId, platform: account.platform, username: account.username };
+      if ((pending && sameTarget(pending.target, target)) || sql.exec(
+        "SELECT 1 FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ? LIMIT 1",
+        target.scopeString, target.scopedId, target.platform, target.username,
+      ).toArray().length) return refused("account_redacted");
+    }
 
     // The record rules, on the state this object keeps.
     const { card: before, proofsOnLastDate, latestValidDate } = this.ruleState(record.scopeString, record.scopedId);
@@ -978,9 +1048,11 @@ export class ProofLog extends DurableObject<Env> {
 
     // The account of each kind: the one the list has for the platform, or for `withdraw` the one the slot had.
     const accounts = kinds.map(({ platform, kind: what }) => {
-      const username = (what === "withdraw" ? before.slots.get(platform)?.current : record.accounts.find((a) => a.platform === platform)?.username) ?? null;
-      if (username === null) throw new Error("a kind without an account");
-      return { platform, kind: what, username };
+      const entry = record.accounts.find(a => a.platform === platform);
+      const username = what === "withdraw" ? before.slots.get(platform)?.current : entry && "username" in entry ? entry.username : null;
+      if (typeof username === "string") return { platform, kind: what, username };
+      if (what === "withdraw" && username) return { platform, kind: what, commitment: username.commitment } as const;
+      throw new Error("a kind without an account");
     });
 
     // What the record changes in the views, from the states the rules read and left.
@@ -1009,7 +1081,9 @@ export class ProofLog extends DurableObject<Env> {
         seq: record.seq,
         recordHash: hash,
         ordinal: ordinalOf(sql, record.scopeString, record.scopedId),
-        kinds: accounts.map((a) => ({ ...a, accountCards: this.accountCards(record.scopeString, a.platform, a.username) })),
+        kinds: accounts.map((a): AcceptedKind => typeof a.username === "string"
+          ? { platform: a.platform, kind: a.kind, username: a.username, accountCards: this.accountCards(record.scopeString, a.platform, a.username) }
+          : { platform: a.platform, kind: a.kind, commitment: a.commitment, accountCards: null }),
         // As pageCards reads it, in the views the record leaves.
         page: inPagesScope ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
         facePermit: givesPermit ? permit.permit : null,
@@ -1030,7 +1104,8 @@ export class ProofLog extends DurableObject<Env> {
   #crlDatesOf(issuer: IssuerName, smtRoot: string, issuedMs: number): Day[] | "crl_stale" | "root" {
     const known = this.newestCrls()[issuer];
     const newest = known.map((crl) => ({ root: crl.root, date: crlDay(crl.crlDate) }));
-    if (newest.length === 0 || taiwanDay(now().getTime()) > newest[0]!.date + CRL_MAX_AGE_DAYS) return "crl_stale";
+    const pending = this.ctx.storage.sql.exec("SELECT 1 FROM crl_tree_pending WHERE issuer = ? LIMIT 1", issuer).toArray().length > 0;
+    if (pending || newest.length === 0 || taiwanDay(now().getTime()) > newest[0]!.date + CRL_MAX_AGE_DAYS) return "crl_stale";
     const secondNewestUntilMs = this.#firstTold(issuer, known[0]!) + CRL_SWITCH_GRACE_MS;
     const acceptable = issuedMs <= secondNewestUntilMs ? newest : newest.slice(0, 1);
     if (!acceptable.some((crl) => crl.root === smtRoot)) return "root";
@@ -1086,10 +1161,29 @@ export class ProofLog extends DurableObject<Env> {
     return { today: taiwanDay(now().getTime()), cards: cardsOfShortId(this.ctx.storage.sql, scopeOf(this.settings.kind), short) };
   }
 
-  /** The cards that give their place on a platform to this username now, in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */
-  pageAccount(platform: string, username: string): CardsOfAccount {
+  /** Whether the current account index contains this declaration in the open scope. */
+  hasCurrentAccount(platform: string, username: string): boolean {
     this.#checkViews();
-    return { today: taiwanDay(now().getTime()), cards: cardsOfAccount(this.ctx.storage.sql, scopeOf(this.settings.kind), platform, username) };
+    return this.ctx.storage.sql.exec(
+      "SELECT 1 FROM view_slots WHERE scope_string = ? AND platform = ? AND current = ? LIMIT 1",
+      scopeOf(this.settings.kind), platform, username,
+    ).toArray().length !== 0;
+  }
+
+  /** The cards that give their place on a platform to this username now, in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */
+  pageAccount(platform: string, username: string, withOrdinals = false): CardsOfAccount {
+    this.#checkViews();
+    return { today: taiwanDay(now().getTime()), cards: cardsOfAccount(this.ctx.storage.sql, scopeOf(this.settings.kind), platform, username, withOrdinals) };
+  }
+
+  /** The current declarations of these Threads accounts, for the maintainers' display count. */
+  currentThreadsDeclarations(usernames: readonly string[]): { scopedId: string; username: string }[] {
+    this.#checkViews();
+    const sql = this.ctx.storage.sql;
+    const scope = scopeOf(this.settings.kind);
+    return usernames.flatMap((username) =>
+      cardsOfAccount(sql, scope, "threads", username).map(({ scopedId }) => ({ scopedId, username })),
+    );
   }
 
   /** The home page's two numbers and at most `n` of the latest valid records on a platform, before the `seq` `before`, read at once, in the proof log's open scope (page-data.ts, `PageData`). */
@@ -1150,9 +1244,12 @@ export class ProofLog extends DurableObject<Env> {
    * Chooses the face `face` with a permit a card's last card proof gave
    * (docs/api/card-proof.md, `card-face`): from then on the card is drawn
    * with it (`pageFace`). `card` is the card the request names, or null when
-   * it names none, which only a signed permit allows. `inList` says whether
-   * the face is listed. The card can choose again while the permit is
-   * accepted. Nothing of the proof log changes.
+   * it names none, which only a signed permit allows. `availability` says
+   * which cards may choose the face (faces.ts, `choosable`): a face whose
+   * offering is stopped only the card that has it now, so that the same
+   * request sent again is taken; once the card changed, it is not. The card
+   * can choose again while the permit is accepted. Nothing of the proof log
+   * changes.
    *
    * With the key (face-permits.ts) only a signed permit is taken, and the
    * card is the one of the record the permit names. In order:
@@ -1164,18 +1261,17 @@ export class ProofLog extends DurableObject<Env> {
    * `permit_unknown` and nothing else. Then `permit_expired` when its moment
    * has come; `permit_unknown` when the card's last record is no longer
    * that one, having changed while the HMAC was computed;
-   * `face_unknown` for a face not
-   * listed.
+   * `face_unknown` for a face the card may not choose.
    *
    * Without the key only an unsigned permit is taken, of a request that
    * names its card. In order: a permit not in the
    * format of one is `permit_unknown`; one whose moment has come,
    * `permit_expired`, whether or not its row was deleted (and whether or not
    * this object gave it); one this object does not have, `permit_unknown`;
-   * one of another card, `permit_card`; a face not listed,
+   * one of another card, `permit_card`; a face the card may not choose,
    * `face_unknown`.
    */
-  async chooseFace(card: CardNamed | null, permit: string, face: string, inList: boolean): Promise<FaceChoice> {
+  async chooseFace(card: CardNamed | null, permit: string, face: string, availability: FaceAvailability): Promise<FaceChoice> {
     this.#checkTables();
     const sql = this.ctx.storage.sql;
     const key = this.#facePermitKey;
@@ -1211,7 +1307,11 @@ export class ProofLog extends DurableObject<Env> {
       if (row.scope_string !== card.scopeString || row.scoped_id !== card.scopedId) return { chosen: false, why: "permit_card" };
       chooses = card;
     }
-    if (!inList) return { chosen: false, why: "face_unknown" };
+    if (availability === "none") return { chosen: false, why: "face_unknown" };
+    if (availability === "kept") {
+      const has = sql.exec<{ face: string }>("SELECT face FROM card_faces WHERE scope_string = ? AND scoped_id = ?", chooses.scopeString, chooses.scopedId).toArray()[0]?.face;
+      if (has !== face) return { chosen: false, why: "face_unknown" };
+    }
     this.#checkViews();
     sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", chooses.scopeString, chooses.scopedId, face);
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };
@@ -1252,6 +1352,20 @@ export class ProofLog extends DurableObject<Env> {
     return Object.fromEntries(rows.toArray().map((r) => [r.face, r.cards]));
   }
 
+  /** The public proof links and current Threads usernames for cards that chose this face. */
+  proofsUsingFace(face: string): readonly (FaceProof & { scopedId: string })[] | null {
+    this.#checkTables();
+    if (!this.#viewsAtLastRecord) return null;
+    return this.ctx.storage.sql.exec<FaceProof & { scopedId: string }>(
+      `SELECT c.scoped_id AS scopedId, c.short_id AS shortId, s.current AS username FROM card_faces f
+       JOIN view_cards c USING (scope_string, scoped_id)
+       JOIN view_slots s USING (scope_string, scoped_id)
+       WHERE f.scope_string = ? AND f.face = ? AND s.platform = ? AND s.current <> ''
+       ORDER BY s.current, c.short_id`,
+      scopeOf(this.settings.kind), face, PAGES_PLATFORM,
+    ).toArray();
+  }
+
   /** The state of one card and the number of records it was computed at. */
   cardState(scopeString: string, scopedId: string): CardStateAnswer {
     this.#checkTables();
@@ -1260,38 +1374,83 @@ export class ProofLog extends DurableObject<Env> {
     return { card: stored?.card ?? null, proofsOnLastDate: stored?.proofsOnLastDate ?? 0, count: this.#proofLogRow().count };
   }
 
-  /**
-   * Replaces what the object knows of the CRL archive: for each issuer key,
-   * its newest usable CRLs, the newest first. Called by the CRL mirror, each
-   * time with all of what the index in the data bucket lists at that moment
-   * (src/crl-index.ts, `newestCrls`, which is where "newest" and how many
-   * are decided).
-   */
-  setNewestCrls(newest: NewestCrls): void {
-    this.#checkTables();
-    const time = now().getTime();
-    const sql = this.ctx.storage.sql;
-    this.ctx.storage.transactionSync(() => {
-      sql.exec("DELETE FROM newest_crls");
-      for (const issuer of ISSUER_NAMES) {
-        for (const [place, crl] of newest[issuer].entries()) {
-          sql.exec("INSERT INTO newest_crls (issuer, place, root, crl_number, crl_date) VALUES (?, ?, ?, ?, ?)", issuer, place, crl.root, crl.crlNumber, crl.crlDate);
-          // Told again, a CRL keeps its first time: a round that tells an older pair, and then one that tells the newest again, do not make it new.
-          sql.exec("INSERT OR IGNORE INTO crl_arrivals (issuer, crl_number, root, first_ms) VALUES (?, ?, ?, ?)", issuer, crl.crlNumber, crl.root, time);
-        }
-      }
-      sql.exec(
-        `DELETE FROM crl_arrivals WHERE first_ms < ? AND NOT EXISTS
-           (SELECT 1 FROM newest_crls n WHERE n.issuer = crl_arrivals.issuer AND n.crl_number = crl_arrivals.crl_number AND n.root = crl_arrivals.root)`,
-        time - CRL_ARRIVAL_KEPT_MS,
-      );
-    });
+  #latestCrlOrder(issuer: IssuerName): CrlOrder | undefined {
+    return this.ctx.storage.kv.get<CrlOrder>(`crl-latest:${issuer}`);
   }
 
-  /** When a CRL among the newest was first told to the object. Every one has its row (`crl_arrivals`). */
+  /** A newer unbuilt CRL closes intake until this CRL or a newer one is indexed. */
+  beginCrlTree(issuer: IssuerName, candidate: CrlOrder): void {
+    this.#checkTables();
+    const latest = this.#latestCrlOrder(issuer);
+    if (latest && compareCrls(candidate, latest) <= 0) return;
+    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO crl_tree_pending (sha256, issuer, crl_number) VALUES (?, ?, ?)",
+      candidate.sha256, issuer, candidate.crlNumber);
+  }
+
+  #crlSync = Promise.resolve();
+
+  /** Read and apply notifications in order while other proof log operations continue. */
+  syncCrlArchive(): Promise<void> {
+    this.#checkTables();
+    const sync = this.#crlSync.then(async () => {
+      const index = await this.env.DATA.get(CRL_INDEX_KEY);
+      const lines = index?.customMetadata?.tree === CRL_TREE_ID ? readIndex(await index.text()) : [];
+      const indexed = new Set(lines.map((line) => line.sha256));
+      const sql = this.ctx.storage.sql;
+      this.ctx.storage.transactionSync(() => {
+        const newest = newestOfEach((issuer) => {
+          const candidates = newestCrlLines(lines, issuer);
+          const first = candidates[0];
+          const saved = this.#latestCrlOrder(issuer);
+          const latest = first && (!saved || compareCrls(first, saved) >= 0) ? first : undefined;
+          if (latest) this.ctx.storage.kv.put(`crl-latest:${issuer}`, { crlNumber: latest.crlNumber, sha256: latest.sha256 });
+          const floor = latest ?? saved;
+          for (const { sha256, crl_number } of sql.exec<{ sha256: string; crl_number: string }>(
+            "SELECT sha256, crl_number FROM crl_tree_pending WHERE issuer = ?", issuer,
+          ).toArray()) {
+            if (indexed.has(sha256) || (floor && compareCrls({ sha256, crlNumber: crl_number }, floor) <= 0)) {
+              sql.exec("DELETE FROM crl_tree_pending WHERE sha256 = ?", sha256);
+            }
+          }
+          return latest ? candidates : [];
+        });
+        this.#writeNewestCrls(newest);
+      });
+    });
+    this.#crlSync = sync.then(() => undefined, () => undefined);
+    return sync;
+  }
+
+  /** Sets the fixture roots in the test and measurement builds. */
+  setNewestCrls(newest: NewestCrls): void {
+    this.#checkTables();
+    this.ctx.storage.transactionSync(() => this.#writeNewestCrls(newest));
+  }
+
+  /** Updates the accepted CRLs and their arrival times in the current transaction. */
+  #writeNewestCrls(newest: NewestCrls): void {
+    const time = now().getTime();
+    const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM newest_crls");
+    for (const issuer of ISSUER_NAMES) {
+      for (const [place, crl] of newest[issuer].entries()) {
+        sql.exec("INSERT INTO newest_crls (issuer, place, root, crl_number, crl_date, sha256) VALUES (?, ?, ?, ?, ?, ?)",
+          issuer, place, crl.root, crl.crlNumber, crl.crlDate, crl.sha256);
+        // Told again, a CRL keeps its first time.
+        sql.exec("INSERT OR IGNORE INTO crl_file_arrivals (issuer, sha256, first_ms) VALUES (?, ?, ?)", issuer, crl.sha256, time);
+      }
+    }
+    sql.exec(
+      `DELETE FROM crl_file_arrivals WHERE first_ms < ? AND NOT EXISTS
+         (SELECT 1 FROM newest_crls n WHERE n.issuer = crl_file_arrivals.issuer AND n.sha256 = crl_file_arrivals.sha256)`,
+      time - CRL_ARRIVAL_KEPT_MS,
+    );
+  }
+
+  /** When a CRL among the newest was first told to the object. Every one has its row. */
   #firstTold(issuer: IssuerName, crl: KnownCrl): number {
     const row = this.ctx.storage.sql
-      .exec<{ first_ms: number }>("SELECT first_ms FROM crl_arrivals WHERE issuer = ? AND crl_number = ? AND root = ?", issuer, crl.crlNumber, crl.root)
+      .exec<{ first_ms: number }>("SELECT first_ms FROM crl_file_arrivals WHERE issuer = ? AND sha256 = ?", issuer, crl.sha256)
       .toArray()[0];
     if (row === undefined) throw new Error("a CRL among the newest without the time it was first told");
     return row.first_ms;
@@ -1308,9 +1467,9 @@ export class ProofLog extends DurableObject<Env> {
     this.#checkTables();
     return newestOfEach((issuer) =>
       this.ctx.storage.sql
-        .exec<{ root: string; crl_number: string; crl_date: string }>("SELECT root, crl_number, crl_date FROM newest_crls WHERE issuer = ? ORDER BY place", issuer)
+        .exec<{ root: string; crl_number: string; crl_date: string; sha256: string }>("SELECT root, crl_number, crl_date, sha256 FROM newest_crls WHERE issuer = ? ORDER BY place", issuer)
         .toArray()
-        .map((row) => ({ root: row.root, crlNumber: row.crl_number, crlDate: row.crl_date })),
+        .map((row) => ({ root: row.root, crlNumber: row.crl_number, crlDate: row.crl_date, sha256: row.sha256 })),
     );
   }
 
@@ -1350,10 +1509,513 @@ export class ProofLog extends DurableObject<Env> {
     return this.env.DATA;
   }
 
+  /** How many log files a rollover may read to fix the redaction prefix (redaction-shards.ts). `protected` so that the test build can lower it; nothing else does. */
+  protected shardReadsPerRollover(): number {
+    return SHARD_READS_PER_ROLLOVER;
+  }
+
+  /** The bytes of the redaction history with the lines waiting for their records to be published: what `fitsHistoryBudget` counts against the limit. */
+  redactionHistoryBytes(): number {
+    const { bytes } = this.ctx.storage.sql.exec<{ bytes: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS bytes FROM redaction_lines").one();
+    return bytes + this.#deferredRedactionBytes();
+  }
+
+  /** The bytes of the lines waiting for their records to be published, with their LFs. */
+  #deferredRedactionBytes(): number {
+    return this.ctx.storage.sql.exec<{ bytes: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS bytes FROM deferred_redactions").one().bytes;
+  }
+
+  missingRedactionRecords(): number[] {
+    return this.ctx.storage.sql.exec<{ seq: number }>("SELECT seq FROM missing_redaction_records ORDER BY seq").toArray().map(row => row.seq);
+  }
+
+  /** Every accepted declaration by this card of this name, including refreshes after a withdrawal. */
+  redactionPreview(target: RedactionTarget): { seq: number; kind: RedactionKind }[] {
+    this.#checkTables();
+    this.#checkViews();
+    return this.ctx.storage.sql.exec<{ seq: number; kind: RedactionKind }>(
+      "SELECT seq, kind FROM view_history WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND after_username = ? ORDER BY seq",
+      target.scopeString, target.scopedId, target.platform, target.username,
+    ).toArray();
+  }
+
+  /** The confirmed records can still identify a retry after an alarm finished the rewrite. */
+  withheldRecords(target: RedactionTarget): { seq: number; kind: RedactionKind }[] {
+    return this.ctx.storage.sql.exec<{ seq: number; kind: RedactionKind }>(
+      "SELECT seq, kind FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ? ORDER BY seq",
+      target.scopeString, target.scopedId, target.platform, target.username,
+    ).toArray();
+  }
+
+  // Daily publication, moving files and administrative rewrites share the same R2 keys.
+  #fileWork = Promise.resolve();
+
+  #withFileWork<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.#fileWork.then(work);
+    this.#fileWork = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  /** Read only shards containing this card's records; verify moved shards against their saved digest. */
+  async *#cardRecords(target: RedactionTarget) {
+    const sql = this.ctx.storage.sql;
+    const ids = sql.exec<{ seq: number }>(
+      "SELECT DISTINCT seq FROM view_history WHERE scope_string = ? AND scoped_id = ? ORDER BY seq",
+      target.scopeString, target.scopedId,
+    ).toArray();
+    let previousFile = -1;
+    let lines: string[] = [];
+    for (const { seq } of ids) {
+      const before = Math.floor((seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+      if (before !== previousFile) {
+        const full = sql.exec<{ file_sha256: string }>("SELECT file_sha256 FROM full_files WHERE records_before = ?", before).toArray()[0];
+        lines = full ? await readFullFile(this.bucket(), before, full.file_sha256) : [];
+        previousFile = before;
+      }
+      const line = lines[seq - before - 1] ?? sql.exec<{ line: string }>("SELECT line FROM records WHERE seq = ?", seq).one().line;
+      const record = readRecordLine(this.settings.kind, line);
+      if (!record || record.seq !== seq || record.scopeString !== target.scopeString || record.scopedId !== target.scopedId) throw new Error("unexpected card record");
+      yield { record, line };
+    }
+  }
+
+  async #restorationPlan(target: RedactionTarget, openings: Opening[], history: RedactionLog, versions: Map<number, number>) {
+    const supplied = new Map(openings.map(o => [o.seq, o]));
+    const seen = new Set<number>();
+    for (const opening of openings) {
+      if (seen.has(opening.seq) || !validSalt(opening.salt)) return { invalid: opening.seq };
+      seen.add(opening.seq);
+    }
+    const sql = this.ctx.storage.sql;
+    const { platforms, kind } = this.settings;
+    const known = new Map(sql.exec<{ seq: number; username: string }>(
+      "SELECT seq, username FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ?",
+      target.scopeString, target.scopedId, target.platform,
+    ).toArray().map(r => [r.seq, r.username]));
+    const entries: PlannedAccount[] = [];
+    const cardSeqs = new Set(sql.exec<{ seq: number }>(
+      "SELECT seq FROM view_history WHERE scope_string = ? AND scoped_id = ? AND platform = ?", target.scopeString, target.scopedId, target.platform,
+    ).toArray().map(row => row.seq));
+    for (const seq of supplied.keys()) if (!cardSeqs.has(seq)) return { invalid: seq };
+    let alreadyRestored = false;
+    let current = newCard(platforms);
+    let proposed = newCard(platforms);
+    for await (const { record, line } of this.#cardRecords(target)) {
+      const { seq, accounts } = record;
+      const kinds = history.kinds(seq, accounts);
+      const account = accounts.find(a => a.platform === target.platform);
+      let changed = accounts;
+      const opening = supplied.get(seq);
+      if (opening && account && "username" in account && kinds.has(target.platform)
+          && account.username === target.username && (opening.username ?? target.username) === account.username
+          && opening.salt === account.salt) {
+        if (opening.history + 1 !== versions.get(seq)) return { stale: true };
+        alreadyRestored = true;
+        supplied.delete(seq);
+      }
+      if (account && "commitment" in account) {
+        if (!opening && (!known.has(seq) || known.get(seq) === target.username)) return { missing: seq };
+        if (opening) {
+          const username = opening.username ?? target.username;
+          const edit = { action: "restore" as const, seq, salt: opening.salt, commitment: account.commitment };
+          if (opening.history !== versions.get(seq)) return { stale: true };
+          if (await accountCommitment({ platform: target.platform, username, salt: opening.salt }) !== account.commitment) return { invalid: seq };
+          const restored = await rewriteAccount(kind, line, { ...target, username }, edit);
+          if (username === target.username) {
+            entries.push({ seq, kind: kinds.get(target.platform)!, commitment: account.commitment, salt: opening.salt });
+            changed = readRecordLine(kind, restored)!.accounts;
+          }
+          supplied.delete(seq);
+        }
+      }
+      const date = parseChallenge(record.challenge)!;
+      // Verification, root, challenge and date are identical in both histories. Only the event rules can differ.
+      const baseline = applyList(platforms, current, accounts, date, kinds);
+      current = baseline.card;
+      try {
+        const after = applyList(platforms, proposed, changed, date, kinds);
+        if (after.result.valid !== baseline.result.valid) return { conflict: seq };
+        if (after.result.valid && baseline.result.valid) {
+          const originalKinds = baseline.result.kinds;
+          if (after.result.kinds.length !== originalKinds.length || after.result.kinds.some((k, i) => k.platform !== originalKinds[i]?.platform || k.kind !== originalKinds[i]?.kind)) return { conflict: seq };
+        }
+        proposed = after.card;
+        if (platforms.some(p => proposed.slots.get(p.platform)?.switchCount !== current.slots.get(p.platform)?.switchCount)) return { conflict: seq };
+      } catch (error) {
+        if (error instanceof Error && error.message === "redactions") return { conflict: seq };
+        throw error;
+      }
+    }
+    if (supplied.size || (!entries.length && !alreadyRestored)) return { invalid: supplied.keys().next().value ?? openings[0]!.seq };
+    return { entries };
+  }
+
+  async changeAccountRedaction(target: RedactionTarget, step: "preview" | "confirm" | "restore", confirmation: string | null, openings?: Opening[]): Promise<RedactionResult> {
+    return this.#withFileWork(() => this.#changeAccountRedaction(target, step, confirmation, openings));
+  }
+
+  async #changeAccountRedaction(target: RedactionTarget, step: "preview" | "confirm" | "restore", confirmation: string | null, openings?: Opening[]): Promise<RedactionResult> {
+    if (this.#rebuilding() || publishedStatesDate(this.ctx.storage.sql) !== null) return { waiting: true };
+    const pendingPublication = this.#pendingPublication();
+    let resumedSkipped: number;
+    try {
+      resumedSkipped = await this.#resumeRedaction();
+      if (pendingPublication) await this.#publish();
+    } catch (error) {
+      if (!pendingPublication) throw error;
+      logFailure("proof_log_not_published", error);
+      return { publicationWaiting: true };
+    }
+    const action = step === "restore" ? "restore" : "redact";
+    await this.viewsFilling;
+    this.#checkViews();
+    if (this.#paused || this.#rebuilding() || this.#replaced) throw new Error("proof log unavailable");
+    const sql = this.ctx.storage.sql;
+    const lastSeq = () => sql.exec<{ n: number | null }>("SELECT MAX(seq) AS n FROM view_history WHERE scope_string = ? AND scoped_id = ?", target.scopeString, target.scopedId).one().n;
+    const until = lastSeq();
+    const { history } = await bucketHistory(this.bucket());
+    const digest = history.prefixHash(history.count);
+    if (digest !== savedHistoryDigest(sql).digest) throw new Error("redaction history differs from the object");
+    const versions = new Map<number, number>();
+    const deferred = new Set<number>();
+    const countLine = ({ seq, platform }: { seq: number; platform: string }) => {
+      if (platform === target.platform) versions.set(seq, (versions.get(seq) ?? 0) + 1);
+    };
+    for (const line of history.accounts()) countLine(line);
+    for (const row of sql.exec<{ seq: number; line: string }>("SELECT seq, line FROM deferred_redactions ORDER BY id")) {
+      const line = JSON.parse(row.line);
+      countLine(line);
+      if (line.platform === target.platform) deferred.add(row.seq);
+    }
+    let entries: PlannedAccount[] = [];
+    if (openings) {
+      const plan = await this.#restorationPlan(target, openings, localHistory(sql), versions);
+      if (!plan.entries) return plan;
+      entries = plan.entries;
+      if (!entries.length) {
+        const rows = openings.filter(row => (row.username ?? target.username) === target.username);
+        const pendingCount = rows.filter(row => deferred.has(row.seq)).length;
+        return { published: rows.length - pendingCount, deferred: pendingCount, skipped: resumedSkipped };
+      }
+    } else {
+      const visible = this.redactionPreview(target);
+      const rows = visible.length ? visible : this.withheldRecords(target);
+      if (!rows.length) return step === "preview" ? { rows: [] } : { stale: true };
+      const version = rows.map(({ seq, kind }) => [seq, kind, (versions.get(seq) ?? 0) - (visible.length ? 0 : 1)]);
+      const token = await sha256Hex(encoder.encode(JSON.stringify([target, version])));
+      if (step === "preview" && !visible.length) return { withheld: rows.map(({ seq }) => ({ seq, history: versions.get(seq)! })) };
+      if (step === "preview") {
+        const pending = await this.#unpublished(visible.map(row => row.seq));
+        return { rows: visible.map(row => ({ ...row, pending: pending.has(row.seq) })), confirmation: token };
+      }
+      if (confirmation !== token) return { stale: true };
+      if (!visible.length) {
+        const pendingCount = rows.filter(row => deferred.has(row.seq)).length;
+        return { published: rows.length - pendingCount, deferred: pendingCount, skipped: resumedSkipped };
+      }
+      const kinds = new Map(rows.map(r => [r.seq, r.kind]));
+      for await (const { record, line } of this.#cardRecords(target)) {
+        const kind = kinds.get(record.seq);
+        if (!kind) continue;
+        const account = record.accounts.find(a => a.platform === target.platform)!;
+        const commitment = await accountCommitment(account);
+        await rewriteAccount(this.settings.kind, line, target, { seq: record.seq, commitment, action: "redact" });
+        entries.push({ seq: record.seq, commitment, kind });
+      }
+    }
+    const unpublished = await this.#unpublished(entries.map(entry => entry.seq));
+    for (const entry of entries) if (unpublished.has(entry.seq)) entry.deferred = true;
+    const job: RedactionJob = { id: crypto.randomUUID(), target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: digest };
+    if (!fitsHistoryBudget(history.bytes, this.#deferredRedactionBytes(), job)) return { overBudget: true };
+    // Checks the lines the job will write: `#finishRedaction` writes them.
+    appendJob(history, job);
+    if (until !== lastSeq() || savedHistoryDigest(sql).digest !== digest || this.#pendingRedaction() || this.#rebuilding()) return { stale: true };
+    sql.exec("INSERT INTO redaction_job (id, job) VALUES (1, ?)", JSON.stringify(job));
+    const skipped = await this.#resumeRedaction();
+    const pendingCount = entries.filter(entry => entry.deferred).length;
+    return { published: entries.length - pendingCount, deferred: pendingCount, skipped };
+  }
+
+  /**
+   * The records of `seqs` that are not yet in the published proof log; in ascending order, each shard is read once. Moved full files are
+   * already public. For a partially written shard use its actual length, including a PUT that succeeded before a
+   * publication failed.
+   */
+  async #unpublished(seqs: readonly number[]): Promise<Set<number>> {
+    const unpublished = new Set<number>();
+    let beforeRead = -1;
+    let publicThrough = 0;
+    for (const seq of seqs) {
+      const before = Math.floor((seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+      if (before !== beforeRead) {
+        beforeRead = before;
+        const full = this.ctx.storage.sql.exec("SELECT 1 FROM full_files WHERE records_before = ?", before).toArray().length;
+        if (full) publicThrough = before + LINES_PER_FILE;
+        else {
+          const shard = await this.bucket().get(PROOF_LOG_DIRECTORY + proofLogFileName(before));
+          publicThrough = before + (shard ? (await shard.text()).split("\n").length - 1 : 0);
+        }
+      }
+      if (seq > publicThrough) unpublished.add(seq);
+    }
+    return unpublished;
+  }
+
+  #pendingRedaction(): RedactionJob | null {
+    const row = this.ctx.storage.sql.exec<{ job: string }>("SELECT job FROM redaction_job WHERE id = 1").toArray()[0];
+    return row ? JSON.parse(row.job) as RedactionJob : null;
+  }
+
+  async #resumeRedaction(): Promise<number> {
+    const file = this.ctx.storage.sql.exec<{ start: number; last: number }>("SELECT start, last FROM deferred_file_work").toArray()[0];
+    if (file) await this.#writeProofLogFile(file.start, file.last);
+    const job = this.#pendingRedaction();
+    return job ? this.#finishRedaction(job) : 0;
+  }
+
+  async #finishRedaction(job: RedactionJob): Promise<number> {
+    const bucket = this.bucket();
+    const sql = this.ctx.storage.sql;
+    const { history, etag } = await bucketHistory(bucket, [job.previousCount]);
+    const lines = publicLines(job);
+    if (appendJob(history, job)) await this.#writeHistory(etag, lines, history);
+    const byFile = new Map<number, PlannedAccount[]>();
+    for (const entry of job.entries) {
+      const before = Math.floor((entry.seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+      const entries = byFile.get(before) ?? [];
+      entries.push(entry);
+      byFile.set(before, entries);
+    }
+    for (const [before, entries] of byFile) {
+      await this.#rewriteRedactedFile(before, job, entries);
+    }
+    const { target } = job;
+    const args = [target.scopeString, target.scopedId, target.platform, target.username];
+    this.ctx.storage.transactionSync(() => {
+      for (const [i, line] of lines.entries()) sql.exec("INSERT OR REPLACE INTO redaction_lines VALUES (?, ?)", job.previousCount + i + 1, line);
+      for (const entry of job.entries) {
+        if (!entry.deferred) continue;
+        sql.exec("INSERT OR IGNORE INTO deferred_redactions (job, seq, line) VALUES (?, ?, ?)", job.id!, entry.seq, auditLine(job, entry));
+      }
+      if (job.action === "redact") {
+        for (const entry of job.entries) sql.exec("INSERT OR IGNORE INTO withheld_accounts VALUES (?, ?, ?, ?, ?, ?, ?)", ...args, entry.seq, entry.kind, entry.commitment);
+      }
+      this.#updateRedactionViews(job);
+    });
+    const skipped = await this.#rewriteRedactionSnapshots(job);
+    await invalidateVisitorPages(visitorCache(), new URL("https://" + this.settings.siteHost), this.env.PROOF_LOG_OBJECT_NAME, this.settings.testProofLogClearedOn);
+    this.ctx.storage.transactionSync(() => {
+      if (job.action === "restore") sql.exec("DELETE FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ?", ...args);
+      sql.exec("DELETE FROM redaction_file_digest");
+      sql.exec("DELETE FROM redaction_job");
+    });
+    return skipped;
+  }
+
+  async #rewriteRedactedFile(before: number, job: RedactionJob, entries: PlannedAccount[]): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const bucket = this.bucket();
+    const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);
+    const full = sql.exec<{ file_sha256: string }>("SELECT file_sha256 FROM full_files WHERE records_before = ?", before).toArray()[0];
+    const object = await bucket.get(key);
+    if (!object && full) throw new Error("missing full file");
+    if (object) {
+      const bytes = new Uint8Array(await object.arrayBuffer());
+      const digest = await sha256Hex(bytes);
+      const planned = sql.exec<{ sha: string }>("SELECT sha FROM redaction_file_digest WHERE records_before = ?", before).toArray()[0];
+      if (full && digest !== full.file_sha256 && digest !== planned?.sha) throw new Error("full file digest changed");
+      const lines = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes).split("\n");
+      if (lines.pop() !== "" || (full && lines.length !== LINES_PER_FILE)) throw new Error("unexpected record file length");
+      for (const entry of entries) {
+        const i = entry.seq - before - 1;
+        if (i >= lines.length) continue; // This record has not yet been published.
+        lines[i] = (await rewriteAccount(this.settings.kind, lines[i]! + "\n", job.target, editOf(job, entry))).slice(0, -1);
+      }
+      const changed = encoder.encode(lines.join("\n") + "\n");
+      const next = await sha256Hex(changed);
+      if (digest !== next) {
+        if (full) sql.exec("INSERT OR REPLACE INTO redaction_file_digest VALUES (?, ?)", before, next);
+        await writeAndReadBack(bucket, key, changed, full ? { cacheControl: CACHE_FULL_FILE, contentType: TYPE_JSON_LINES } : DAILY_JSON_LINES, { etag: object.etag });
+      }
+      if (full) sql.exec("UPDATE full_files SET file_sha256 = ? WHERE records_before = ?", next, before);
+    }
+    if (!full) for (const entry of entries) {
+      const { line } = sql.exec<{ line: string }>("SELECT line FROM records WHERE seq = ?", entry.seq).one();
+      const changed = await rewriteAccount(this.settings.kind, line, job.target, editOf(job, entry));
+      sql.exec("UPDATE records SET line = ? WHERE seq = ?", changed, entry.seq);
+    }
+  }
+
+  #updateRedactionViews(job: RedactionJob): void {
+    const sql = this.ctx.storage.sql;
+    const { scopeString, scopedId, platform, username } = job.target;
+    const card = readCard(sql, this.settings.platforms, scopeString, scopedId);
+    if (!card) throw new Error("missing redaction target card");
+    const changed = rewriteState(card.card, card.lastSeq, job);
+    writeCard(sql, scopeString, scopedId, changed, card.proofsOnLastDate, card.lastSeq);
+    if (this.#pendingPublication()) {
+      const frozen = readCard(sql, this.settings.platforms, scopeString, scopedId, "cards_copy");
+      if (frozen) writeCard(sql, scopeString, scopedId, rewriteState(frozen.card, frozen.lastSeq, job), frozen.proofsOnLastDate, frozen.lastSeq, "cards_copy");
+    }
+    const current = changed.slots.get(platform)?.current;
+    sql.exec("UPDATE view_slots SET current = ? WHERE scope_string = ? AND scoped_id = ? AND platform = ?",
+      typeof current === "string" ? current : current ? "" : null, scopeString, scopedId, platform);
+    const edits = new Set(job.entries.map(e => e.seq));
+    const rows = sql.exec<{ seq: number; kind: Kind; after_username: string | null }>(
+      "SELECT seq, kind, after_username FROM view_history WHERE scope_string = ? AND scoped_id = ? AND platform = ? ORDER BY seq", scopeString, scopedId, platform,
+    ).toArray();
+    let last: string | null = null;
+    for (const row of rows) {
+      const after = edits.has(row.seq) ? (job.action === "redact" ? null : username) : row.after_username;
+      sql.exec("UPDATE view_history SET before_username = ?, after_username = ? WHERE seq = ? AND platform = ?", last, after, row.seq, platform);
+      if (row.kind !== "withdraw") last = after;
+    }
+  }
+
+  async #rewriteRedactionSnapshots(job: RedactionJob): Promise<number> {
+    const bucket = this.bucket();
+    const sql = this.ctx.storage.sql;
+    const first = sql.exec<{ first: string | null }>("SELECT MIN(date) AS first FROM (SELECT date FROM publication_intents UNION ALL SELECT date FROM published)").one().first;
+    let skipped = 0;
+    const publishedCount = (date: string) => {
+      if (first === null || date < first) {
+        skipped++;
+        return null;
+      }
+      return sql.exec<{ count: number }>("SELECT count FROM publication_intents WHERE date = ? UNION SELECT count FROM published WHERE date = ?", date, date).one().count;
+    };
+    const rewriteIfChanged = async (key: string, chunks: () => AsyncGenerator<Uint8Array>) => {
+      const old = await bucket.get(key);
+      if (!old) return;
+      const original = await lengthAndSha256(old.body);
+      const next = await lengthAndSha256(chunks());
+      if (next.sha256 !== original.sha256) {
+        await writeStreamAndReadBack(bucket, key, { ...next, stream: streamOf(chunks()) }, DAILY_JSON_LINES, { etag: old.etag });
+      }
+    };
+    const rewriteSummary = async (key: string, count: number) => {
+      if (job.entries[0]!.seq > count) return;
+      const { scopeString, scopedId } = job.target;
+      const ordinal = ordinalOf(sql, scopeString, scopedId);
+      const batch = summaryRecords(sql, scopeString, ordinal - 1, 1, count);
+      if (!batch || batch.last !== ordinal) throw new Error("missing summary records for redaction target");
+      const { platform, username } = job.target;
+      const spans = summaryCards(batch.records)[0]!.accounts.get(platform) ?? [];
+      const fromName = job.action === "redact" ? username : null;
+      const toName = job.action === "redact" ? null : username;
+      await rewriteIfChanged(key, () => this.#rewriteSnapshotRows(key, job, line => {
+        // A failed daily PUT can leave latest at an older prefix. Each stored
+        // span has the same position and start, but may still be open there.
+        const row = JSON.parse(line);
+        const stored: { from: string; username: string | null }[] = row.accounts[platform] ?? [];
+        let changed = false;
+        for (const [i, span] of stored.entries()) {
+          const expected = spans[i];
+          if (!expected || formatDay(expected.from) !== span.from) throw new Error("summary span differs from the record history");
+          if (span.username === fromName && expected.username === toName) {
+            span.username = toName;
+            changed = true;
+          }
+        }
+        return changed ? JSON.stringify(row) : line;
+      }));
+    };
+    // Retention is by file: a failed daily job can leave gaps, or an older latest summary.
+    let cursor: string | undefined;
+
+    do {
+      const files = await bucket.list({ prefix: SUMMARY_DIRECTORY, cursor });
+      for (const { key } of files.objects) {
+        if (!key.endsWith(".jsonl")) continue;
+        const date = key.slice(SUMMARY_DIRECTORY.length, -".jsonl".length);
+        const day = parseDay(date);
+        if (day === null || key !== summaryKey(day)) continue;
+        const count = publishedCount(date);
+        if (count === null) continue;
+        await rewriteSummary(key, count);
+      }
+      cursor = files.truncated ? files.cursor : undefined;
+    } while (cursor);
+    const latestCount = await this.#latestSummaryCount();
+    if (latestCount !== undefined) {
+      await rewriteSummary(SUMMARY_LATEST, latestCount);
+    } else if (first !== null) {
+      // After bucket-only recovery, latest can outlive every local receipt of its write.
+      const latest = await bucket.get(SUMMARY_LATEST);
+      if (latest) {
+        await latest.body.cancel();
+        const newest = sql.exec<{ date: string; count: number }>("SELECT date, count FROM published WHERE in_bucket = 1 ORDER BY date DESC LIMIT 1").one();
+        await this.#writeSummary(parseDay(newest.date)!, newest.count);
+      }
+    }
+    do {
+      const files = await bucket.list({ prefix: PROOF_LOG_DIRECTORY + "card-state/", cursor });
+      for (const { key } of files.objects) {
+        const date = key.slice((PROOF_LOG_DIRECTORY + "card-state/").length, -".jsonl".length);
+        const day = parseDay(date);
+        if (day === null || key !== cardStateFileKey(day)) continue;
+        const count = publishedCount(date);
+        if (count !== null && job.entries[0]!.seq <= count) await rewriteIfChanged(key, () => this.#rewriteSnapshotRows(key, job, line => {
+          const read = readCardStateFile(this.settings.kind, encoder.encode(line + "\n"));
+          if (!read.valid || read.rows.length !== 1) throw new Error("invalid card state row");
+          const row = read.rows[0]!;
+          return cardStateFileWriter(this.settings.kind)({ ...row, card: rewriteState(row.card, row.lastSeq, job) }).trimEnd();
+        }));
+      }
+      cursor = files.truncated ? files.cursor : undefined;
+    } while (cursor);
+    return skipped;
+  }
+
+  async *#rewriteSnapshotRows(key: string, job: RedactionJob, replace: (line: string) => string): AsyncGenerator<Uint8Array> {
+    const file = await this.bucket().get(key);
+    if (!file) throw new Error("missing dated snapshot");
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    let tail = "";
+    for await (const chunk of file.body) {
+      const lines = (tail + decoder.decode(chunk, { stream: true })).split("\n");
+      tail = lines.pop()!;
+      for (const [i, line] of lines.entries()) {
+        const value = JSON.parse(line);
+        if (value.scoped_id === job.target.scopedId && (value.scope_string === undefined || value.scope_string === job.target.scopeString)) lines[i] = replace(line);
+      }
+      if (lines.length) yield encoder.encode(lines.join("\n") + "\n");
+    }
+    if (tail + decoder.decode() !== "") throw new Error("incomplete card state file");
+  }
+
+  /** The hourly migration visits at most eight full files, resuming at the last checked file. */
+  async maintainFileCache(): Promise<void> {
+    await this.#withFileWork(() => this.#maintainFileCache());
+  }
+
+  async #maintainFileCache(): Promise<void> {
+    await this.#resumeRedaction();
+    const cursorKey = "full-file-hour-cache";
+    const after = await this.ctx.storage.get<number>(cursorKey) ?? -1;
+    const files = this.ctx.storage.sql.exec<{ records_before: number; file_sha256: string }>(
+      "SELECT records_before, file_sha256 FROM full_files WHERE records_before > ? ORDER BY records_before LIMIT 8", after,
+    ).toArray();
+    const bucket = this.bucket();
+    for (const file of files) {
+      const key = PROOF_LOG_DIRECTORY + proofLogFileName(file.records_before);
+      const object = await bucket.get(key);
+      if (!object) throw new Error("a full log file is missing");
+      if (object.httpMetadata?.cacheControl !== CACHE_FULL_FILE) {
+        const bytes = new Uint8Array(await object.arrayBuffer());
+        if (await sha256Hex(bytes) !== file.file_sha256) throw new Error("a full log file differs from its stored digest");
+        await writeAndReadBack(bucket, key, bytes, { cacheControl: CACHE_FULL_FILE, contentType: TYPE_JSON_LINES }, { etag: object.etag });
+      } else {
+        await object.body.cancel();
+      }
+      await this.ctx.storage.put(cursorKey, file.records_before);
+    }
+  }
+
   /**
    * The number of records before the first log file that is full and
    * still in this object, or null if the object keeps no full file: its
-   * rows of `records` begin at that file, and the proof log has all 1,000
+   * rows of `records` begin at that file, and the proof log has all the
    * records of it.
    */
   #firstFullFile(): number | null {
@@ -1375,7 +2037,7 @@ export class ProofLog extends DurableObject<Env> {
    * to the other pieces.
    */
   #fullFiles: TimedWork = {
-    due: () => (this.#firstFullFile() === null ? null : (this.#moveRetries.againAt() ?? 0)),
+    due: () => (this.#rebuilding() || this.#pendingPublication() || this.#firstFullFile() === null ? null : (this.#moveRetries.againAt() ?? 0)),
     run: async (time) => {
       try {
         await this.#moveFullFiles();
@@ -1391,11 +2053,13 @@ export class ProofLog extends DurableObject<Env> {
    * bucket, the earliest first. One move at a time: whoever asks while one
    * is going on waits for that one.
    */
-  #moveFullFiles(): Promise<void> {
+  #moveFullFiles(through = Infinity): Promise<void> {
     this.#moving ??= (async () => {
       // Not while the views are being filled from the files and the records as they are now.
       await this.viewsFilling;
-      for (let before = this.#firstFullFile(); before !== null; before = this.#firstFullFile()) await this.#moveFile(before);
+      for (let before = this.#firstFullFile(); before !== null && before + LINES_PER_FILE <= through; before = this.#firstFullFile()) {
+        await this.#moveFile(before);
+      }
       // Whichever piece of timed work moved them (this one, or the daily publication first of all): the next failure is
       // a first one, and the next file that fills is moved at once.
       this.#moveRetries.succeeded();
@@ -1409,7 +2073,7 @@ export class ProofLog extends DurableObject<Env> {
    * Moves one full log file, the one that follows the first `before`
    * records: writes the file and its record hash list to the data bucket,
    * each read back and compared byte for byte, and only then deletes the
-   * file's 1,000 records here (spec/record.md, "The published proof log").
+   * file's records here (spec/record.md, "The published proof log").
    *
    * - The log file is written before its list: at no moment does the
    *   bucket hold a list without a log file (spec/record.md, "Record
@@ -1427,7 +2091,7 @@ export class ProofLog extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     const last = before + LINES_PER_FILE;
     if (before % LINES_PER_FILE !== 0) throw new Error("the stored records do not begin at a log file");
-    const { sha256, fingerprintAfter } = await this.#writeProofLogFile(before, last, CACHE_FULL_FILE);
+    const { sha256, fingerprintAfter } = await this.#writeProofLogFile(before, last);
     this.ctx.storage.transactionSync(() => {
       sql.exec("INSERT INTO full_files (records_before, fingerprint_after, file_sha256) VALUES (?, ?, ?)", before, fingerprintAfter, sha256);
       sql.exec("DELETE FROM records WHERE seq > ? AND seq <= ?", before, last);
@@ -1435,18 +2099,60 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /**
+   * Writes `lines` after the redaction history the bucket holds as the object of `etag` (with null, holds none),
+   * streamed from the bucket and not held; `history` is that history with `lines` added (`RedactionLog.add`), which
+   * gives the length and the SHA-256 of what is written. Throws if the object is no longer that one.
+   */
+  async #writeHistory(etag: string | null, lines: readonly string[], history: RedactionLog): Promise<void> {
+    const bucket = this.bucket();
+    async function* chunks(): AsyncGenerator<Uint8Array> {
+      if (etag !== null) {
+        const old = await bucket.get(REDACTIONS_FILE);
+        if (old?.etag !== etag) {
+          await old?.body.cancel();
+          throw new Error("redaction history changed while it was being written");
+        }
+        for await (const chunk of old.body) yield chunk;
+      }
+      yield encoder.encode(lines.map(line => line + "\n").join(""));
+    }
+    await writeStreamAndReadBack(bucket, REDACTIONS_FILE, { stream: streamOf(chunks()), length: history.bytes, sha256: history.prefixHash(history.count) }, DAILY_JSON_LINES, { etag });
+  }
+
+  async #publishDeferred(before: number, last: number): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    if (!sql.exec("SELECT 1 FROM deferred_redactions WHERE seq > ? AND seq <= ? LIMIT 1", before, last).toArray().length) return;
+    if (this.#pendingRedaction()) throw new Error("deferred publication waits for the redaction job");
+    sql.exec("INSERT OR IGNORE INTO deferred_file_work VALUES (1, ?, ?)", before, last);
+    const saved = savedHistoryDigest(sql);
+    const { history, etag } = await bucketHistory(this.bucket(), [saved.count]);
+    if (history.count < saved.count || history.prefixHash(saved.count) !== saved.digest) throw new Error("redaction history differs from the object");
+    // An earlier try may have written the lines already, dated as they were then.
+    const written = history.count > saved.count;
+    const date = written ? history.lastDate : formatDay(taiwanDay(now().getTime()));
+    const lines = deferredLines(sql, saved.lastDate, before, last, date);
+    if (appendOnce(history, saved.count, lines)) await this.#writeHistory(etag, lines, history);
+    this.ctx.storage.transactionSync(() => {
+      for (const line of lines) sql.exec("INSERT INTO redaction_lines (line) VALUES (?)", line);
+      sql.exec("DELETE FROM deferred_redactions WHERE seq > ? AND seq <= ?", before, last);
+    });
+  }
+
+  /**
    * Writes the log file of the stored records after the first `before`
    * up to `last`, both counts of records, and then its record hash list,
-   * each with `cacheControl`, each read back and compared byte for byte.
+   * each read back and compared byte for byte.
    * Returns the SHA-256 of the file and the proof log fingerprint at its end.
    * Throws unless the object keeps every one of those records and knows
    * the fingerprint at the end of the file before. The file is up to some
    * 20 MB: its lines are written into one buffer, without a second copy as
    * text, which is let go when this returns.
    */
-  async #writeProofLogFile(before: number, last: number, cacheControl: string): Promise<{ sha256: string; fingerprintAfter: string }> {
+  async #writeProofLogFile(before: number, last: number): Promise<{ sha256: string; fingerprintAfter: string }> {
     const sql = this.ctx.storage.sql;
     // The first line of the list: the proof log fingerprint at the end of the file before, which is no longer in `records`.
+    const interrupted = sql.exec<{ start: number; last: number }>("SELECT start, last FROM deferred_file_work").toArray()[0];
+    if (interrupted && (interrupted.start !== before || interrupted.last !== last)) throw new Error("another shard publication is incomplete");
     const fingerprintBefore = before === 0 ? EMPTY_FINGERPRINT : sql.exec<{ fingerprint_after: string }>("SELECT fingerprint_after FROM full_files WHERE records_before = ?", before - LINES_PER_FILE).toArray()[0]?.fingerprint_after;
     if (fingerprintBefore === undefined) throw new Error("the file before the log file is not among the full files");
     const { lines, length } = sql.exec<{ lines: number; length: number | null }>("SELECT COUNT(*) AS lines, SUM(LENGTH(CAST(line AS BLOB))) AS length FROM records WHERE seq > ? AND seq <= ?", before, last).one();
@@ -1465,8 +2171,26 @@ export class ProofLog extends DurableObject<Env> {
     }
     if (at !== file.length) throw new Error("the stored lines are shorter than they were counted");
     const bucket = this.bucket();
-    const sha256 = await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + proofLogFileName(before), file, { cacheControl, contentType: TYPE_JSON_LINES });
-    await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + hashListName(before), encoder.encode(hashList(fingerprintBefore, hashes)), { cacheControl, contentType: TYPE_TEXT });
+    const full = last - before === LINES_PER_FILE;
+    const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);
+    const pending = this.#pendingRedaction();
+    if (pending?.entries.some(e => e.deferred && e.seq > before && e.seq <= last)) throw new Error("publication waits for the deferred redaction");
+    if (pending && pending.entries.some(e => e.seq > before && e.seq <= last)) {
+      const old = await bucket.get(key);
+      if (old) {
+        const saved = new Uint8Array(await old.arrayBuffer());
+        if (saved.every((b, i) => b === file[i]) && saved.length === file.length) {
+          const listKey = PROOF_LOG_DIRECTORY + hashListName(before);
+          const list = await bucket.get(listKey);
+          if (list && await list.text() === hashList(fingerprintBefore, hashes)) return { sha256: await sha256Hex(saved), fingerprintAfter };
+        }
+        if (saved.length > file.length || !saved.every((b, i) => b === file[i])) throw new Error("publication waits for interrupted record rewrite");
+      }
+    }
+    await this.#publishDeferred(before, last);
+    const sha256 = await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + proofLogFileName(before), file, { cacheControl: full ? CACHE_FULL_FILE : CACHE_DAILY, contentType: TYPE_JSON_LINES });
+    await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + hashListName(before), encoder.encode(hashList(fingerprintBefore, hashes)), { cacheControl: full ? CACHE_FULL_HASH_LIST : CACHE_DAILY, contentType: TYPE_TEXT });
+    sql.exec("DELETE FROM deferred_file_work WHERE start = ? AND last = ?", before, last);
     return { sha256, fingerprintAfter };
   }
 
@@ -1486,7 +2210,9 @@ export class ProofLog extends DurableObject<Env> {
   #lineOf(row: { date: string; count: number; fingerprint: string }): FingerprintLine {
     const date = parseDay(row.date);
     if (date === null) throw new Error("published: a date is not a date");
-    return { date, count: row.count, fingerprint: row.fingerprint };
+    const history = this.ctx.storage.sql.exec<{ redactions: number; redactions_hash: string }>(
+      "SELECT redactions, redactions_hash FROM published_redactions WHERE date = ?", row.date).toArray()[0];
+    return { date, count: row.count, fingerprint: row.fingerprint, ...history };
   }
 
   /** The publication that is going on, if one is: a rebuild from the proof log does not begin inside it. */
@@ -1531,11 +2257,11 @@ export class ProofLog extends DurableObject<Env> {
   #dailyPublication: TimedWork = {
     due: () => {
       // Nor while a rebuild from the proof log runs: the line and the card state file would be of the states it is about to replace.
-      if (this.#paused || this.#rebuilding()) return null;
       const sql = this.ctx.storage.sql;
+      if (this.#paused || this.#rebuilding() || publishedStatesDate(sql) !== null) return null;
       const { last, behind } = sql.exec<{ last: string | null; behind: number }>("SELECT MAX(date) AS last, COALESCE(SUM(in_bucket = 0), 0) AS behind FROM published").one();
       const again = this.#publishRetries.againAt() ?? 0;
-      if (behind > 0) return again;
+      if (behind > 0 || this.#pendingPublication()) return again;
       return Math.max(this.#dateAfter(last), again);
     },
     run: async (time) => {
@@ -1577,16 +2303,16 @@ export class ProofLog extends DurableObject<Env> {
    *   states after exactly the line's `count` records (spec/record-rules.md,
    *   "The card state file"). Records written while the bucket is
    *   written wait for the next date. The copy is dropped when the publication
-   *   ends, whether the row was written or it broke off.
+   *   completes, or an unfinished publication is retired after the date changes.
    * - **The line comes last**, and not at all if anything before it
    *   failed: every record a line covers can be downloaded when the line
    *   is there. A publication that broke off before the row was written is
-   *   made again from a new moment, all of it; the count may have grown.
+   *   resumed at its saved count. A date that ended without a public line keeps its intent only.
    * - **The row decides.** Once the row of a date is written, nothing of
    *   that date is published again, and its line never changes
    *   (spec/record.md: "publishing again on the same date … with more
    *   records it is refused"). If the fingerprint file could not be
-   *   written after it, only the file is written again, from the table.
+   *   written after it, same-day retries write the file again from the table.
    * - **The fingerprint file is written from the table**, whole, and only
    *   over a file that is the beginning of it (`#fingerprintFileToWrite`): no line
    *   that is in the bucket's file is ever taken out of it or changed. A
@@ -1599,22 +2325,115 @@ export class ProofLog extends DurableObject<Env> {
    */
   async #publish(): Promise<void> {
     const sql = this.ctx.storage.sql;
-    await this.#fingerprintFileToWrite();
-    await this.#moveFullFiles();
-    try {
-      const moment = this.#publicationMoment();
-      if (moment !== null) {
+    const compared = await this.#fingerprintFileToWrite();
+    const today = formatDay(taiwanDay(now().getTime()));
+    if (compared.behind) {
+      // Only complete lines in the bucket can confirm an earlier publication.
+      // This also settles unconfirmed rows from before publication intents existed.
+      const expired = sql.exec<{ date: string }>(
+        "SELECT date FROM published WHERE in_bucket = 0 AND date < ? ORDER BY date", today,
+      ).toArray();
+      if (expired.some(row => row.date === compared.partialDate)) {
+        // Drop only the unfinished line, conditional on the bytes we compared.
+        const prefix = compared.file.subarray(0, compared.completeBytes);
+        await writeAndReadBack(this.bucket(), FINGERPRINT_FILE, prefix, DAILY_JSON_LINES, { etag: compared.etag });
+      }
+      this.ctx.storage.transactionSync(() => {
+        for (const { date } of expired) {
+          if (compared.lastCompleteDate !== null && date <= compared.lastCompleteDate) {
+            sql.exec("UPDATE published SET in_bucket = 1 WHERE date = ?", date);
+          } else {
+            sql.exec("INSERT OR IGNORE INTO publication_intents SELECT date, count, fingerprint, 0, 'verified' FROM published WHERE date = ?", date);
+            sql.exec("DELETE FROM published_redactions WHERE date = ?", date);
+            sql.exec("DELETE FROM published WHERE date = ?", date);
+          }
+        }
+      });
+    }
+    let pending = this.#pendingPublication();
+    if (pending && pending.date !== today) {
+      // An unfinished snapshot can already be public, even if its PUT lost the
+      // reply. Repair that snapshot before releasing the frozen card states.
+      const oldDay = parseDay(pending.date)!;
+      if (pending.state_file === "writing") {
+        const stored = await this.bucket().get(cardStateFileKey(oldDay));
+        if (stored) {
+          await stored.body.cancel();
+          await this.#writeCardStateFile(oldDay);
+        }
+      }
+      this.#finishPublication(pending.date);
+      pending = undefined;
+    }
+    const moment = pending ? { ...pending, date: parseDay(pending.date)! } : this.#publicationMoment();
+    if (moment) {
+      const date = formatDay(moment.date);
+      if (!sql.exec("SELECT 1 FROM published WHERE date = ?", date).toArray().length) {
+        await this.#moveFullFiles(moment.count);
         await this.#writeLastFile(moment.count);
+        if (pending && pending.count === this.#proofLogRow().count) {
+          // A maintainer may have repaired an unreadable card at the same log position.
+          this.ctx.storage.transactionSync(() => copyCards(sql));
+        }
+        sql.exec("UPDATE publication_intents SET state_file = 'writing' WHERE date = ?", date);
         await this.#writeCardStateFile(moment.date);
+        sql.exec("UPDATE publication_intents SET state_file = 'verified' WHERE date = ?", date);
         // A line is dated the day it is written: not this one, if the date changed while the bucket was written.
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the date changed while the proof log was being published");
-        sql.exec("INSERT INTO published (date, count, fingerprint, in_bucket) VALUES (?, ?, ?, 0)", formatDay(moment.date), moment.count, moment.fingerprint);
+        const previous = sql.exec<{ redactions: number; redactions_hash: string }>("SELECT redactions, redactions_hash FROM published_redactions ORDER BY date DESC LIMIT 1").toArray()[0];
+        const { history, etag } = await bucketHistory(this.bucket(), [previous?.redactions ?? 0]);
+        if (previous) history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
+        // With more log files to read than one rollover may, the prefix stays where it was (#1296).
+        const accounts = (previous?.redactions ?? 0) === history.count ? null
+          : await prefixAccounts(this.bucket(), PROOF_LOG_DIRECTORY, this.#shardSummaries(), this.settings.kind, moment.count, history, this.shardReadsPerRollover());
+        const fixed = !accounts ? previous?.redactions ?? 0 : await history.publicationPrefix(accounts, previous?.redactions ?? 0,
+          (seq, platform, kind) => sql.exec<{ kind: string }>(
+            "SELECT kind FROM view_history WHERE seq = ? AND platform = ?", seq, platform,
+          ).toArray()[0]?.kind === kind,
+        );
+        // A count found only once the history was read: its hash is read again, from the same object.
+        const digest = fixed === (previous?.redactions ?? 0) || fixed === history.count ? history.prefixHash(fixed) : await this.#bucketPrefixHash(fixed, etag);
+        if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the publication date changed");
+        this.ctx.storage.transactionSync(() => {
+          if (fixed) sql.exec("INSERT INTO published_redactions VALUES (?, ?, ?)", formatDay(moment.date), fixed, digest);
+          sql.exec("INSERT INTO published (date, count, fingerprint, in_bucket) VALUES (?, ?, ?, 0)", formatDay(moment.date), moment.count, moment.fingerprint);
+        });
       }
-    } finally {
-      // Whether the line was written or the publication broke off: the next one makes a copy of its own.
-      dropCardsCopy(sql);
     }
     await this.#writeFingerprintFile();
+    if (moment) this.#finishPublication(formatDay(moment.date));
+  }
+
+  /** The SHA-256 of the first `count` lines of the redaction history in the bucket, which must still be the object of `etag`. */
+  async #bucketPrefixHash(count: number, etag: string | null): Promise<string> {
+    const again = await bucketHistory(this.bucket(), [count]);
+    if (again.etag !== etag) throw new Error("redaction history changed while it was being read");
+    return again.history.prefixHash(count);
+  }
+
+  /** The summaries of the published log files in `redaction_shards`. */
+  #shardSummaries(): ShardSummaries {
+    const sql = this.ctx.storage.sql;
+    return {
+      all: () => new Map(sql.exec<{ records_before: number; etag: string; records: number; history_lines: number; accounts: string }>(
+        "SELECT records_before, etag, records, history_lines, accounts FROM redaction_shards",
+      ).toArray().map(row => [row.records_before, { etag: row.etag, records: row.records, historyLines: row.history_lines, accounts: JSON.parse(row.accounts) }])),
+      put: (before, summary) => void sql.exec("INSERT OR REPLACE INTO redaction_shards VALUES (?, ?, ?, ?, ?)",
+        before, summary.etag, summary.records, summary.historyLines, JSON.stringify(summary.accounts)),
+    };
+  }
+
+  #pendingPublication() {
+    return this.ctx.storage.sql.exec<{ date: string; count: number; fingerprint: string; state_file: string }>(
+      "SELECT date, count, fingerprint, state_file FROM publication_intents WHERE pending = 1 LIMIT 1",
+    ).toArray()[0];
+  }
+
+  #finishPublication(date: string): void {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("UPDATE publication_intents SET pending = 0 WHERE date = ?", date);
+      dropCardsCopy(this.ctx.storage.sql);
+    });
   }
 
   /**
@@ -1634,14 +2453,20 @@ export class ProofLog extends DurableObject<Env> {
       throw new Error("the proof log is already published for a later date than today");
     }
     const { count, fingerprint } = this.#proofLogRow();
-    copyCards(sql);
+    if (this.#pendingRedaction()?.entries.some(entry => entry.deferred && entry.seq <= count)) {
+      throw new Error("publication waits for the deferred redaction");
+    }
+    this.ctx.storage.transactionSync(() => {
+      copyCards(sql);
+      sql.exec("INSERT OR REPLACE INTO publication_intents VALUES (?, ?, ?, 1, 'unwritten')", formatDay(date), count, fingerprint);
+    });
     return { date, count, fingerprint };
   }
 
   /**
    * Writes the last log file of the first `count` records, which is not
    * full, and its record hash list, over those of the day before; nothing
-   * if `count` ends a full file. The file is at most 999 lines and is
+   * if `count` ends a full file. The file is at most 99 lines and is
    * built whole in one buffer, which is let go before the card state file
    * is written. Records after `count` may be written meanwhile and are not
    * in it.
@@ -1652,7 +2477,7 @@ export class ProofLog extends DurableObject<Env> {
     // Every full file is in the bucket by now (`#moveFullFiles`): the object keeps no record before the last file.
     const { earlier } = sql.exec<{ earlier: number }>("SELECT COUNT(*) AS earlier FROM records WHERE seq <= ?", before).one();
     if (earlier !== 0) throw new Error("the stored records are not those of the last log file");
-    if (count > before) await this.#writeProofLogFile(before, count, CACHE_DAILY);
+    if (count > before) await this.#writeProofLogFile(before, count);
   }
 
   /**
@@ -1741,13 +2566,28 @@ export class ProofLog extends DurableObject<Env> {
     return { date, count: row.count };
   }
 
+  /** A lost PUT reply can leave either summary in latest. Resolve its saved intent before editing the file. */
+  async #latestSummaryCount(): Promise<number | undefined> {
+    const sql = this.ctx.storage.sql;
+    const intended = sql.exec<{ count: number; sha: string; verified: number; previous_count: number | null }>("SELECT count, sha, verified, previous_count FROM latest_summary_write WHERE id = 1").toArray()[0];
+    if (intended?.verified) return intended.count;
+    if (intended) {
+      const latest = await this.bucket().get(SUMMARY_LATEST);
+      if (latest && (await lengthAndSha256(latest.body)).sha256 === intended.sha) {
+        sql.exec("UPDATE latest_summary_write SET verified = 1 WHERE id = 1");
+        return intended.count;
+      }
+      return intended.previous_count ?? undefined;
+    }
+    return undefined;
+  }
+
   /** Writes the declaration summary of the newest line (`#lineToSummarize`), then notes it written. */
   async #summarizeNewestLine(): Promise<void> {
     const line = this.#lineToSummarize();
     if (line === null) return;
     if (!this.#viewsAtLastRecord) throw new Error(VIEWS_BEHIND);
     await this.#writeSummary(line.date, line.count);
-    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO summary_written (id, date) VALUES (1, ?)", formatDay(line.date));
   }
 
   /**
@@ -1766,8 +2606,17 @@ export class ProofLog extends DurableObject<Env> {
     const { length, sha256 } = await this.#writeStreamed(summaryKey(date), () => this.#summaryChunks(count));
     const dated = await bucket.get(summaryKey(date));
     if (dated === null) throw new Error(`${summaryKey(date)} is not in the bucket after it was written`);
+    const previousCount = await this.#latestSummaryCount();
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO latest_summary_write VALUES (1, ?, ?, 0, ?)", count, sha256, previousCount ?? null);
     await writeStreamAndReadBack(bucket, SUMMARY_LATEST, { stream: dated.body, length, sha256 }, DAILY_JSON_LINES);
-    await deleteOldSummaries(bucket, date);
+    this.ctx.storage.sql.exec("UPDATE latest_summary_write SET verified = 1 WHERE id = 1");
+    const sql = this.ctx.storage.sql;
+    // Keep the recovery inventory through the first successful summary. Later dates prune normally.
+    const retained = new Set(sql.exec<{ key: string }>(
+      "SELECT key FROM unmatched_snapshots WHERE NOT EXISTS (SELECT 1 FROM summary_written WHERE date < ?)", formatDay(date),
+    ).toArray().map(row => row.key));
+    await deleteOldSummaries(bucket, date, retained);
+    sql.exec("INSERT OR REPLACE INTO summary_written (id, date) VALUES (1, ?)", formatDay(date));
   }
 
   /**
@@ -1830,15 +2679,22 @@ export class ProofLog extends DurableObject<Env> {
    * was compared comes with the answer (null when there was none), so that
    * the write can be made over that file and no other.
    */
-  async #fingerprintFileToWrite(): Promise<{ file: Uint8Array; lastDate: string | null; behind: boolean; etag: string | null }> {
+  async #fingerprintFileToWrite() {
     const rows = this.ctx.storage.sql.exec<{ date: string; count: number; fingerprint: string; in_bucket: number }>("SELECT date, count, fingerprint, in_bucket FROM published ORDER BY date").toArray();
     const file = new TextEncoder().encode(rows.map((row) => fingerprintLine(this.#lineOf(row))).join(""));
     const stored = await this.bucket().get(FINGERPRINT_FILE);
+    let storedBytes = 0;
     if (stored !== null) {
       const there = new Uint8Array(await stored.arrayBuffer());
+      storedBytes = there.length;
       if (there.length > file.length || there.some((byte, i) => byte !== file[i])) throw new FingerprintFileDiffers("the bucket's fingerprint file is not the beginning of the object's");
     }
-    return { file, lastDate: rows.at(-1)?.date ?? null, behind: rows.some((row) => row.in_bucket === 0), etag: stored?.etag ?? null };
+    const prefix = file.subarray(0, storedBytes);
+    const lf = 0x0a;
+    const completeBytes = prefix.lastIndexOf(lf) + 1;
+    const completeLines = prefix.reduce((lines, byte) => lines + Number(byte === lf), 0);
+    return { file, completeBytes, lastCompleteDate: rows[completeLines - 1]?.date ?? null,
+      partialDate: storedBytes > completeBytes ? rows[completeLines]!.date : null, lastDate: rows.at(-1)?.date ?? null, behind: rows.some((row) => row.in_bucket === 0), etag: stored?.etag ?? null };
   }
 
   /**
@@ -1850,6 +2706,7 @@ export class ProofLog extends DurableObject<Env> {
   async #writeFingerprintFile(): Promise<void> {
     const { file, lastDate, behind, etag } = await this.#fingerprintFileToWrite();
     if (!behind) return;
+    if (lastDate !== formatDay(taiwanDay(now().getTime()))) throw new Error("the publication date changed");
     // Only over the file that was just compared: one that changed since is not written over, and is compared at the next try.
     await writeAndReadBack(this.bucket(), FINGERPRINT_FILE, file, DAILY_JSON_LINES, { etag });
     // The rows that were written: one written meanwhile is not among them.
@@ -1861,12 +2718,13 @@ export class ProofLog extends DurableObject<Env> {
 
   /** Whether a rebuild from the proof log is running: begun and neither put in place nor refused. No challenge is issued and no record taken meanwhile. */
   #rebuilding(): boolean {
-    return rebuildProgress(this.ctx.storage.sql)?.status === "running";
+    return this.ctx.storage.sql.exec("SELECT 1 FROM rebuild_state WHERE id = 1 AND status = 'running'").toArray().length !== 0;
   }
 
   /** What is known of the last rebuild from the proof log this object began, or null if it never began one. */
-  rebuildStatus(): RebuildProgress | null {
+  async rebuildStatus(): Promise<RebuildProgress | null> {
     this.#checkTables();
+    await this.#startingRebuild;
     return rebuildProgress(this.ctx.storage.sql);
   }
 
@@ -1880,14 +2738,20 @@ export class ProofLog extends DurableObject<Env> {
    * name it has not made a rebuild for, and the test build.
    */
   protected async beginRebuild(token: string): Promise<boolean> {
+    return this.#withFileWork(() => this.#beginRebuild(token));
+  }
+
+  async #beginRebuild(token: string): Promise<boolean> {
     this.#checkTables();
     if (rebuildProgress(this.ctx.storage.sql)?.token === token) return false;
     // Not while the views are being filled, a full file moved, the proof log published or its summary written: they
     // read and write what a rebuild reads and replaces. (A publication or a summary that fails is its own piece's to say.)
+    await this.#resumeRedaction();
     await this.viewsFilling;
     await this.#moving;
     await this.#publishing?.catch(() => undefined);
     await this.#summarizing?.catch(() => undefined);
+    if (this.#pendingPublication()) await this.#publish();
     await beginRebuild(this.ctx.storage, this.bucket(), token, now().getTime());
     this.#rebuildRetries.succeeded();
     console.log(JSON.stringify({ event: "rebuild_begun", token }));
@@ -1922,8 +2786,7 @@ export class ProofLog extends DurableObject<Env> {
    *
    * The proof log is not published while a rebuild runs (`#dailyPublication`):
    * the date that changes meanwhile gets its line once the rebuild is over.
-   * Full files are moved between two steps as at any time: a step reads the
-   * list of the full files and the kept records as they are when it begins.
+   * Full files wait until the swap so the public and deferred histories stay at the rebuild boundary.
    */
   #rebuild: TimedWork = {
     due: () => (this.#rebuilding() || publishedStatesDate(this.ctx.storage.sql) !== null ? (this.#rebuildRetries.againAt() ?? 0) : null),
@@ -1941,6 +2804,7 @@ export class ProofLog extends DurableObject<Env> {
           this.#fillRetries.succeeded();
         } catch (e) {
           if (e instanceof RebuildRefused) {
+            if (sql.exec("SELECT 1 FROM missing_redaction_records").toArray().length) this.#paused = true;
             const progress = rebuildProgress(sql)!;
             console.log(JSON.stringify({ event: "rebuild_refused", token: progress.token, records: progress.records, reason: progress.reason }));
           } else {
@@ -1972,7 +2836,7 @@ export class ProofLog extends DurableObject<Env> {
 
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
+    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#dailyPublication, this.#fullFiles, this.#dailySummary];
   }
 
   /**
@@ -2002,14 +2866,28 @@ export class ProofLog extends DurableObject<Env> {
 
   /** The alarm: each piece of timed work that is due runs once, and the alarm is set again. */
   override async alarm(): Promise<void> {
+    await this.#withFileWork(() => this.#runAlarm());
+  }
+
+  async #runAlarm(): Promise<void> {
     // With tables of another version the object does nothing, and asks for no further alarm. Nor does the object of a proof log that was cleared.
     if (!this.#tablesAreThisVersion || this.#replaced) return;
+    try {
+      await this.#resumeRedaction();
+    } catch (error) {
+      logFailure("redaction_not_finished", error);
+    }
     const time = now().getTime();
     for (const work of this.timedWork()) {
       const due = work.due();
       if (due !== null && due <= time) await work.run(time);
     }
     await this.setAlarmForTimedWork();
+    if (this.#pendingRedaction()) {
+      const retry = Date.now() + 60_000;
+      const scheduled = await this.ctx.storage.getAlarm();
+      if (scheduled === null || retry < scheduled) await this.ctx.storage.setAlarm(retry);
+    }
   }
 }
 

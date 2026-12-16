@@ -1,55 +1,55 @@
 # The iOS check of a pull request: builds device-core/ for the simulator,
 # builds the app of ios/ and runs its tests in the simulator, and archives
 # the production app and the test app for an iPhone the way upload-ios.yml
-# and upload-ios-test.yml do (ios/README.md). Two jobs do it at the same
-# time, each on a macOS machine of its own: ios-tests and ios-builds. The
-# check is the job ios, which fails unless both passed: one that failed, was
-# cancelled or was skipped is not a pass (#1034; .github/docs/README.md).
+# and upload-ios-test.yml do (ios/README.md). The iOS proof flow builds and
+# runs its simulator tests on separate Mac jobs, and Linux verifies the proofs.
+# The ios job requires circuit preparation, the ordinary suite, archives,
+# proof build, first-record flow and Linux verification to pass.
+# ios-card-proof-nightly.yml runs the complete flow separately (#1377).
 #
-# Three steps of ios-builds are the tests of the checks themselves, the
-# "reverse tests" (each breaks what was built in one way and sees the check
-# turn it away): check-app-test.sh, and check-archive-test.sh on each of the
-# two archives.
-# On a pull request they run only when it changes a file of the list the
-# changes job is given (worker/test/workflows.ts; the script:
-# changed-paths.sh, as in checks.yml); on main and when started by hand they
-# always run. The builds, the archives and the checks on them run every time.
-# When the changes job fails ios-builds is skipped, and ios fails for that
-# (#1084; .github/docs/README.md).
+# The reverse tests run check-app-test.sh on the simulator's Debug build
+# and check-archive-test.sh on each archive. On pull requests, the changes
+# job selects these steps by path (#1084). On main it selects
+# check-app-test.sh by the same list, comparing the commit with main before
+# its push, and ios-card-proof-nightly.yml runs it every night (#1789); the
+# archive tests always run there. When started by hand, or retried by hand
+# on main, all three run. The
+# checks on the actual simulator builds and archives run every time the
+# workflow runs.
 #
-# The workflow runs on macOS, whose minutes count for more than Linux's, so only when
-# the pull request changes ios/, device-core/, a file the app carries or its
-# tests read, cache.yml, whose hash is in the keys of the caches, or this file
-# (issue #155; .github/docs/README.md).
-#
+# PRs run on app, circuit, protocol, app API, iOS test tool and cache input changes.
+# The site's pages and the face data behind the API are left out (#1709,
+# .github/docs/README.md).
+# checks-verified-main.yml calls every job regardless of paths; only the
+# reverse test of check-app.sh follows the commits of the push (#1789).
+
 # The same rules as checks.yml, but not on merge_group: this does not run in
 # the merge queue (#180). Triggered by pull_request, never
-# pull_request_target; read-only but for the comment at the end; no secret;
+# pull_request_target; read-only; no secret;
 # caches can only be restored; ASCII only.
 #
 # The screens the tests take of the app (ios/Tests/ScreensTests.swift) are
-# kept as the artifact screens-ios, and a comment on the pull request links
-# to it; on main the same runs after a merge, when a path below changed
-# (#859; checks-browser.yml says more).
+# kept under Artifacts as screens-ios on the run page (#859).
 # worker/test/workflows.test.ts checks this file against the rules in
 # worker/test/workflows.ts.
 #
-# Nothing is installed from a package registry: Xcode and rustup come with
-# the runner's image, the Rust is the one of device-core/rust-toolchain.toml,
-# and ios/build-core.sh gets Barretenberg's static library and the CRS from
-# device-core/'s two scripts, which check each SHA-256 before use.
+# ios/build-core.sh uses the verified circuit inputs and builds the native
+# Rust, C++ and GMP libraries. The iOS harness records the simulator's proof
+# frames and publishes the test log. The Linux job verifies both using the
+# checkout's spartan-verify and independent Go command.
 #
 # cargo's registry and device-core/target/ are restored from the caches
-# cache.yml saved on main, for exactly the files hashed in the keys (no
-# restore-keys). device-core/'s own sources are among them, so a pull request
-# that does not change them links the libraries cache.yml built (#838); with
-# no cache the job builds everything. The uploads restore nothing.
+# cache.yml saved on main, with exact key matches. So is the pinned GMP
+# source archive (#1752): build-gmp.sh checks its SHA-256 before each build
+# and downloads it only on a miss.
+# The target/ archive contains compiled dependencies. Cargo builds the two
+# workspace crates from this checkout (#1380). The uploads have cache-mode: none.
 #
 # The first step waits until the runner reaches github.com, 30 tries at most
 # with 10 seconds between: a runner has started before its DNS answered, and
 # the checkout failed its three tries within 32 seconds (run 46790218906,
-# #825). The two scripts that download have curl try again
-# (.github/docs/README.md).
+# #825). Pinned source downloads also retry transient network failures
+# (.github/docs/download-retries.md).
 #
 # When GitHub has no macOS machine for a job, it cancels the job after about
 # 15 minutes; rerun-ios.yml then runs what did not pass again, once (#869).
@@ -59,44 +59,69 @@ name: checks-ios
 
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
     paths:
       - ios/**
       - device-core/**
+      - circuits/card-proof/**
+      - circuits/sha256.sh
+      - circuits/download.sh
+      - spec/proof-verification.md
       - spec/vectors/**
-      - design/copy/**
-      - design/fonts/**
-      - design/motion/**
+      - design/copy/app.json
+      - design/copy/app.md
+      - design/copy/card-proof.json
+      - design/copy/card-proof.md
+      - design/copy/card-proof/**
+      - design/fonts/GenRyuMin2TW-B.otf
+      - design/motion/hang.json
+      - design/motion/sense.json
       - design/tokens.json
+      - design/face-contract.json
       - design/screens/proof-og-image.png
-      - docs/api/card-proof/**
+      - design/screens/proof-og-image-over.png
+      - docs/api/card-proof/face-preview.md
       - web/circuits/**
-      - verifier/vk/**
-      - web/scripts/fetch-crs.mjs
-      - web/test/fixtures/native-proof-randomness.mjs
-      - web/test/fixtures/proof-randomness.mjs
+      - web/scripts/build-wasm.sh
+      - web/test/app-backend.ts
+      - web/test/verify-ios-proofs.ts
+      - worker/test/ios-proof-recording.ts
+      - worker/src/api.ts
+      - worker/src/submission.ts
+      - worker/src/record-proof.ts
+      - worker/src/proof-log.ts
+      - worker/src/slot-json.ts
+      - worker/src/settings.ts
+      - worker/src/min-app.ts
+      - worker/src/rate-limit.ts
+      - worker/src/starts.ts
+      - worker/src/card-proofs-switch.ts
+      - worker/src/page-data.ts
+      - worker/src/card-faces.ts
+      - worker/src/face-copies.ts
+      - worker/src/counts.ts
+      - worker/src/feedback.ts
+      - protocol/**
+      - .cargo/config.toml
+      - .gitattributes
       - .github/workflows/cache.yml
-      - .github/workflows/checks-ios.yml
-  push:
-    branches:
-      - main
-    paths:
-      - ios/**
-      - device-core/**
-      - spec/vectors/**
-      - design/copy/**
-      - design/fonts/**
-      - design/motion/**
-      - design/tokens.json
-      - design/screens/proof-og-image.png
-      - docs/api/card-proof/**
-      - web/circuits/**
-      - verifier/vk/**
-      - web/scripts/fetch-crs.mjs
-      - web/test/fixtures/native-proof-randomness.mjs
-      - web/test/fixtures/proof-randomness.mjs
-      - .github/workflows/cache.yml
+      - .github/workflows/cache-summary.py
       - .github/workflows/checks-ios.yml
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+    outputs:
+      passed:
+        description: All required jobs completed successfully
+        value: ${{ jobs.changes.result == 'success' && jobs.ios-circuits.result == 'success' && jobs.ios-tests.result == 'success' && jobs.ios-builds.result == 'success' && jobs.ios-card-proof-build.result == 'success' && jobs.ios-card-proof.result == 'success' && jobs.ios-card-proof-verify.result == 'success' && jobs.ios.result == 'success' }}
 
 permissions:
   contents: read
@@ -107,75 +132,188 @@ cache-mode: read
 
 # Its own group: see checks-browser.yml.
 concurrency:
-  group: checks-ios-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: checks-ios-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ inputs.candidate == '' && github.event_name == 'pull_request' }}
 
 env:
+  CANDIDATE: ${{ inputs.candidate }}
   # The one Xcode the app is built with (ios/README.md), by its path on the runner's image.
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
-  # Whether ios-builds runs the tests of its checks. As the changes job of
-  # checks.yml: GitHub's checkout with the whole history, then the script.
+  # Whether the simulator and archive reverse tests run (on main, only the
+  # simulator's). As the changes job of checks.yml: GitHub's checkout with the
+  # whole history, then the script.
   changes:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       reverse-tests: ${{ steps.paths.outputs.reverse-tests }}
     env:
-      EVENT_NAME: ${{ github.event_name }}
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      EVENT_NAME: ${{ inputs.candidate && 'candidate-by-path' || github.event_name }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.candidate }}
       CHECKS: "reverse-tests"
-      REVERSE_TESTS_PATHS: "ios/check-app.sh ios/check-app-test.sh ios/check-archive.sh ios/check-archive-test.sh ios/archive.sh ios/Config/** ios/IamrealApp.xcodeproj/** ios/App/PrivacyInfo.xcprivacy ios/App/Bridge.h ios/Tests/Bridge.h device-core/prover/src/lib.rs device-core/include/iamreal_device_core_testing.h .github/workflows/checks-ios.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts"
+      REVERSE_TESTS_PATHS: "ios/check-app.sh ios/check-app-test.sh ios/check-proving-key.py ios/check-archive.sh ios/check-archive-test.sh ios/archive.sh ios/Config/** ios/IamrealApp.xcodeproj/** ios/App/PrivacyInfo.xcprivacy ios/App/Bridge.h ios/Tests/Bridge.h device-core/prover/src/lib.rs device-core/include/iamreal_device_core_testing.h .github/workflows/checks-ios.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - name: Which checks the changed paths call for
         id: paths
         run: bash .github/workflows/changed-paths.sh
 
-  ios-tests:
-    runs-on: xcode-27
+  # Restore the portable inputs on the same platform as the cache writer.
+  # A miss rebuilds them once. No SDK-specific products leave the Macs.
+  ios-circuits:
+    needs: changes
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      artifact-id: ${{ steps.publish.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-pk
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node26.15.0-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
+        if: always() && steps.time-circuit-pk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-pk) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node26.15.0-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
+        if: always() && steps.time-circuit-pk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-witness) }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk witness
+      - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.circuit-artifacts.outcome != 'success'
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
+      - name: Stage only the verified proving keys and witness files
+        run: for group in pk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/ios-circuits" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: publish
+        with:
+          name: ios-circuits-${{ inputs.candidate || github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-circuits
+          if-no-files-found: error
+          retention-days: 7
+
+  # Each Mac builds its own device-core for the selected SDK and features.
+  ios-tests:
+    needs:
+      - changes
+      - ios-circuits
+    runs-on: xcode-27
+    # A cold Rust build and XCTest each took about 20 minutes, before the six-minute check-app tests.
+    timeout-minutes: 55
     steps:
       - name: Wait until the runner reaches github.com
         run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
-          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-target
         with:
           path: device-core/target
-          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-target) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gmp-source
+        with:
+          path: ${{ runner.temp }}/gmp-source
+          key: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gmp-source
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gmp-source) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - name: Require the circuit artifact ID
+        env:
+          CIRCUIT_ID: ${{ needs.ios-circuits.outputs.artifact-id }}
+        run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-circuits.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-circuits
+      - name: Verify and install the circuit inputs for build-core.sh
+        run: mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Build the app and run its tests in the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build test
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.23.4
-          package-manager-cache: false
-      - name: Proof masks change across simulator app launches
-        run: node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-ios
           path: web/test-output/app/screens-ios
           if-no-files-found: error
+      - name: check-app.sh turns away what it should
+        if: needs.changes.outputs.reverse-tests != 'false'
+        working-directory: ios
+        run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
       # have made-up cards and accounts only; anyone can download these.
       - name: What Xcode and macOS wrote about the failure
@@ -191,7 +329,9 @@ jobs:
           overwrite: true
 
   ios-builds:
-    needs: changes
+    needs:
+      - changes
+      - ios-circuits
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -200,30 +340,58 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
-          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-target
         with:
           path: device-core/target
-          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-target) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gmp-source
+        with:
+          path: ${{ runner.temp }}/gmp-source
+          key: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gmp-source
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gmp-source) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - name: Require the circuit artifact ID
+        env:
+          CIRCUIT_ID: ${{ needs.ios-circuits.outputs.artifact-id }}
+        run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-circuits.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-circuits
+      - name: Verify and install the circuit inputs for build-core.sh
+        run: mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
-      - name: Build the app for the simulator
-        working-directory: ios
-        run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build
-      # Skipped only when the changes job said `false`: the pull request changes no file of its list.
-      - name: check-app.sh turns away what it should
-        if: needs.changes.outputs.reverse-tests != 'false'
-        working-directory: ios
-        run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Build the release configuration, with its checks
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build -configuration Release build
@@ -235,55 +403,265 @@ jobs:
       - name: Build device-core/ for the iPhone
         working-directory: ios
         run: ./build-core.sh device
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Archive the production app as upload-ios.yml does
         working-directory: ios
         run: ./archive.sh build/IamrealApp.xcarchive 1 2026.1.1
       - name: check-archive.sh turns away what it should, on the production app's archive
-        if: needs.changes.outputs.reverse-tests != 'false'
+        if: needs.changes.outputs.reverse-tests != 'false' || inputs.candidate != ''
         working-directory: ios
         run: ./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1
       - name: Archive the test app as upload-ios-test.yml does
         working-directory: ios
         run: ./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1
       - name: check-archive.sh turns away what it should, on the test app's archive
-        if: needs.changes.outputs.reverse-tests != 'false'
+        if: needs.changes.outputs.reverse-tests != 'false' || inputs.candidate != ''
         working-directory: ios
         run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
-  # The check of the two together. always(): when one of them failed or was
-  # cancelled this job would otherwise be skipped, which is not a failure.
+  ios-card-proof-build:
+    needs: ios-circuits
+    if: github.event.pull_request.draft != true
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - name: Wait until the runner reaches github.com
+        run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-cargo-registry
+        with:
+          path: ~/.cargo/registry
+          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-target
+        with:
+          path: device-core/target
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-target) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gmp-source
+        with:
+          path: ${{ runner.temp }}/gmp-source
+          key: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gmp-source
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gmp-source) }}
+      - name: Install the Rust of rust-toolchain.toml, with the simulator's target
+        working-directory: device-core
+        run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - name: Require the circuit artifact ID
+        env:
+          CIRCUIT_ID: ${{ needs.ios-circuits.outputs.artifact-id }}
+        run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-circuits.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-circuits
+      - name: Verify and install the circuit inputs for build-core.sh
+        run: mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness
+      - name: Build device-core/ for the simulator
+        working-directory: ios
+        run: ./build-core.sh simulator
+        env:
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
+      - name: Build the app and its tests for the simulator
+        working-directory: ios
+        run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build-for-testing
+      - name: Build the host CRL tree builder
+        run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
+      - name: Pack the simulator test products with their executable permissions
+        run: xcodebuild -version > ios/build/Build/xcode-version.txt && tar -czf "$RUNNER_TEMP/ios-proof-products.tar.gz" ios/build/Build/Products ios/build/Build/xcode-version.txt device-core/target/release/iamreal-crl-root
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-proof-products
+          path: ${{ runner.temp }}/ios-proof-products.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  ios-card-proof:
+    needs: ios-card-proof-build
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - name: Record the hosted runner hardware and macOS version
+        run: echo 'xcode-27 standard GitHub-hosted Apple Silicon' && (sysctl hw.memsize hw.ncpu hw.model || true) && sw_vers && uname -m
+      - name: Wait until the runner reaches github.com
+        run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-proof-products
+          path: ${{ runner.temp }}/ios-proof-products
+      - name: Restore the simulator test products on this runner
+        run: tar -xzf "$RUNNER_TEMP/ios-proof-products/ios-proof-products.tar.gz" && xcodebuild -version | diff - ios/build/Build/xcode-version.txt && python3 ios/test-checkout.py ios/build/Build/Products/*.xctestrun "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
+      - name: Install the packages
+        run: pnpm install --frozen-lockfile
+      - name: Proof masks change across simulator app launches
+        env:
+          IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
+        run: python3 ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/mask-runner-memory.jsonl" node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17" ios/build/Build/Products/*.xctestrun "$RUNNER_TEMP"
+      - name: Submit the first record with the local Worker
+        working-directory: web
+        env:
+          IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
+        run: python3 ../ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/runner-memory.jsonl" node --experimental-strip-types test/app-backend.ts first -- xcodebuild test-without-building -xctestrun ../ios/build/Build/Products/*.xctestrun -resultBundlePath "$RUNNER_TEMP/ios-flow" -destination "platform=iOS Simulator,name=iPhone 17" -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testAFirstRecordIsAccepted
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-proof-1
+          path: ${{ runner.temp }}/ios-proof-1
+          if-no-files-found: ignore
+          retention-days: 30
+      # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
+      # have made-up cards and accounts only; anyone can download these.
+      - name: What Xcode and macOS wrote about the failure
+        if: failure()
+        run: bash ios/test-simulator-diagnostics.sh "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ios-card-proof-failure
+          path: ${{ runner.temp }}/ios-failure
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  ios-card-proof-verify:
+    needs: ios-card-proof
+    # Leave evidence from a failed test available for verification, but skip
+    # verification if the recording job never ran.
+    if: always() && (needs.ios-card-proof.result == 'success' || needs.ios-card-proof.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-proof-1
+          path: ${{ runner.temp }}/ios-evidence/ios-proof-1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
+      - name: Install the packages
+        run: pnpm install --frozen-lockfile
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-vk
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-vk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node26.15.0-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
+        if: always() && steps.time-circuit-vk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-vk) }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" vk
+      - name: Rebuild and check the verifier keys
+        if: steps.circuit-artifacts.outcome != 'success'
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
+      - name: Build spartan-verify from this checkout
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
+        run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+      - name: Verify the simulator's submissions, mask proofs and published log
+        shell: bash
+        env:
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
+        run: node --experimental-strip-types web/test/verify-ios-proofs.ts "$RUNNER_TEMP/ios-evidence" 1 first-record 2>&1 | tee "$RUNNER_TEMP/ios-verification.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-proof-verification
+          path: ${{ runner.temp }}/ios-verification.txt
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Preserve the proof jobs' own results and report them even on failure.
   ios:
     needs:
+      - ios-circuits
       - ios-tests
       - ios-builds
-    if: always()
+      - ios-card-proof-build
+      - ios-card-proof
+      - ios-card-proof-verify
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: The tests and the builds passed
+      - name: Report the simulator proof and Linux verification results
         env:
+          CARD_PROOF: ${{ needs.ios-card-proof.result }}
+          PROOF_VERIFICATION: ${{ needs.ios-card-proof-verify.result }}
+        run: printf 'ios-card-proof %s / ios-card-proof-verify %s\n' "$CARD_PROOF" "$PROOF_VERIFICATION" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Require the simulator tests, archives, proof build, first record and Linux verification
+        env:
+          CIRCUITS: ${{ needs.ios-circuits.result }}
           TESTS: ${{ needs.ios-tests.result }}
           BUILDS: ${{ needs.ios-builds.result }}
-        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS" && [ "$TESTS" = success ] && [ "$BUILDS" = success ]
-
-  # Says on the pull request where its screens are: one comment, changed in
-  # place on each push. The one job of this file whose token can write, and
-  # only to pull requests: it checks out nothing, runs no code of
-  # the pull request, and takes nothing from the job above but that it passed.
-  # A pull request from a fork has a token that can only read, so it gets no
-  # comment; its screens are on the run's page.
-  comment-ios:
-    needs: ios
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Comment on the pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          MARK: "<!-- screens-ios -->"
-          BODY: "Screens of the iPhone app at ${{ github.event.pull_request.head.sha }}: [screens-ios](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md)."
-        run: id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi
+          PROOF_BUILD: ${{ needs.ios-card-proof-build.result }}
+          CARD_PROOF: ${{ needs.ios-card-proof.result }}
+          PROOF_VERIFICATION: ${{ needs.ios-card-proof-verify.result }}
+        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS, ios-card-proof-build with $PROOF_BUILD, ios-circuits with $CIRCUITS" && [ "$CIRCUITS" = success ] && [ "$TESTS" = success ] && [ "$BUILDS" = success ] && [ "$PROOF_BUILD" = success ] && [ "$CARD_PROOF" = success ] && [ "$PROOF_VERIFICATION" = success ]

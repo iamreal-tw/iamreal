@@ -8,7 +8,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/iamreal-tw/iamreal/crl/poseidon2"
+	"github.com/consensys/gnark-crypto/ecc/secp256r1/fp"
 )
 
 func readJSON(t testing.TB, path string, v any) {
@@ -41,19 +41,18 @@ func mustKey(t testing.TB, s string) Key {
 }
 
 func h2(t testing.TB, a, b *big.Int) *big.Int {
-	x, err := poseidon2.Hash(a, b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return x
+	var left, right fp.Element
+	x := hashBranch(*left.SetBigInt(a), *right.SetBigInt(b))
+	return x.BigInt(new(big.Int))
 }
 
 func h3(t testing.TB, a, b, c *big.Int) *big.Int {
-	x, err := poseidon2.Hash(a, b, c)
-	if err != nil {
-		t.Fatal(err)
+	var state [4]fp.Element
+	for i, v := range []*big.Int{a, b, c} {
+		state[i+1].SetBigInt(v)
 	}
-	return x
+	x := leafParams.permute(state)[0]
+	return x.BigInt(new(big.Int))
 }
 
 // refNode is node(S, l) of spec/revocation-tree.md, written as there: slow,
@@ -125,7 +124,7 @@ func TestRevocationTreeVectors(t *testing.T) {
 			} `json:"cases"`
 		} `json:"revocation_tree"`
 	}
-	readJSON(t, "../spec/vectors/poseidon2.json", &v)
+	readJSON(t, "../spec/vectors/poseidon7.json", &v)
 	if len(v.RevocationTree.Cases) == 0 {
 		t.Fatal("no cases")
 	}

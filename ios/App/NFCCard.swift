@@ -121,9 +121,10 @@ final class NFCCard: Card {
 private struct TagTransport: APDUTransport {
     let tag: NFCISO7816Tag
 
-    func send(_ apdu: [UInt8]) async throws -> (data: [UInt8], sw: UInt16) {
+    @MainActor func send(_ apdu: [UInt8]) async throws -> (data: [UInt8], sw: UInt16) {
         guard let command = NFCISO7816APDU(data: Data(apdu)) else { throw CardFailure.failed(code: "apdu") }
-        let (data, sw1, sw2) = try await tag.sendCommand(apdu: command)
+        var (data, sw1, sw2) = try await tag.sendCommand(apdu: command)
+        defer { data.resetBytes(in: 0..<data.count) }
         return (Array(data), UInt16(sw1) << 8 | UInt16(sw2))
     }
 }

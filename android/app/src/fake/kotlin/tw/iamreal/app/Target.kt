@@ -1,6 +1,7 @@
 package tw.iamreal.app
 
 import android.content.Context
+import java.io.File
 import tw.iamreal.app.core.TestingCore
 import tw.iamreal.app.fake.FakeCard
 import tw.iamreal.app.fake.TestSide
@@ -16,7 +17,24 @@ import tw.iamreal.app.fake.TestSide
 internal object Target {
     fun wiring(context: Context): Wiring {
         val side = TestSide(ORIGIN)
-        return Wiring(ORIGIN, ORIGIN, FakeCard(side), openSession = { TestingCore.sessionOpen(side.issuers()) }, appBuild = appBuildOf(context))
+        return Wiring(
+            ORIGIN, ORIGIN, FakeCard(side),
+            openSession = { TestingCore.sessionOpen(side.issuers()) },
+            appBuild = appBuildOf(context),
+            beforeProof = { holdProof(context.filesDir) },
+        )
+    }
+
+    private fun holdProof(directory: File) {
+        val hold = File(directory, "hold-proof")
+        if (!hold.isFile) return
+        val entered = File(directory, "proof-held")
+        entered.createNewFile()
+        try {
+            while (hold.isFile) Thread.sleep(25)
+        } finally {
+            entered.delete()
+        }
     }
 
     /**

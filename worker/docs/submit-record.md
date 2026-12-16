@@ -20,9 +20,9 @@
 
 ### 寫滿的紀錄檔搬到 R2
 
-證明紀錄每 1,000 筆切一檔（`spec/record.md`「The published proof log」）。一檔寫滿之後，證明紀錄的 Durable Object 把它和它的雜湊清單寫進資料儲存桶（ADR-0027），讀回來核對過，才刪掉自己存的那 1,000 筆。程式在 [`src/proof-log.ts`](../src/proof-log.ts) 的 `#moveFile` 和 [`src/proof-log-files.ts`](../src/proof-log-files.ts)；檔名和雜湊清單的寫法在 `protocol/`（`proofLogFileName`、`hashListName`、`hashList`），拿 `spec/vectors/record.json` 的紀錄目錄核對。測試在 [`test/proof-log-files.test.ts`](../test/proof-log-files.test.ts)。
+證明紀錄每 100 筆切一檔（`spec/record.md`「The published proof log」）。一檔寫滿之後，證明紀錄的 Durable Object 把它和它的雜湊清單寫進資料儲存桶（ADR-0027），讀回來核對過，才刪掉自己存的那 100 筆。程式在 [`src/proof-log.ts`](../src/proof-log.ts) 的 `#moveFile` 和 [`src/proof-log-files.ts`](../src/proof-log-files.ts)；檔名和雜湊清單的寫法在 `protocol/`（`proofLogFileName`、`hashListName`、`hashList`），拿 `spec/vectors/record-circom.json` 的紀錄目錄核對。測試在 [`test/proof-log-files.test.ts`](../test/proof-log-files.test.ts)。
 
-寫滿的檔和它的清單之後不會再變，所以標一年；資料網域的快取只照物件上的標頭，沒標的不快取。唯一會讓同一個網址換內容的是清空測試的證明紀錄，那時要另外清快取（[清空測試的證明紀錄](clear-test-proof-log.md#清空測試的證明紀錄)第 4 步、「清不到的快取」）。
+寫滿的紀錄檔送 `public, max-age=3600`。雜湊清單送 `public, max-age=31536000, immutable`。部署後，每小時的排程依檔案順序檢查最多八個寫滿的檔。舊檔的位元組和物件記下的 SHA-256 相符，才用一小時的標頭重寫並讀回核對。舊標頭已送出的回應仍可能被快取一年。維護者可依[清除資料網域快取的步驟](clear-test-proof-log.md#清空測試的證明紀錄)清除 CDN 快取。瀏覽器與第三方已存的副本仍在。
 
 `Content-Type` 寫入時一起設（維護者 2026-11-20 決定，[#149](https://github.com/iamreal-tw/iamreal/issues/149)），兩個字串定義在 `src/proof-log-files.ts` 一處，之後紀錄目錄裡其他 `.jsonl` 的檔用同一個：
 
@@ -30,20 +30,20 @@
 - 紀錄檔標 `application/x-ndjson`。這不是 IANA 註冊的型別，只是這種一行一個 JSON 的檔常見的寫法；`iamreal-verify` 和照規格讀證明紀錄的人都不看它。
 - 清冊存檔（`crl/` 底下）的物件寫入時沒有設 `Content-Type`，已經寫出去的不動，所以兩邊不同。
 
-**寫入第 1,000 筆的回應不等 R2。** 寫 R2 是非同步的，放不進寫入一筆的那個 SQLite 交易；等 R2 的時候，物件照常收別的請求，新的紀錄屬於下一檔，搬檔不讀它們。
+**寫入第 100 筆的回應不等 R2。** 寫 R2 是非同步的，放不進寫入一筆的那個 SQLite 交易；等 R2 的時候，物件照常收別的請求，新的紀錄屬於下一檔，搬檔不讀它們。
 
 - **先寫紀錄檔，再寫清單。** 規格說沒有紀錄檔的雜湊清單是一個問題（「There is no list without a log file」），所以任何時刻儲存桶裡不會有清單而沒有它的紀錄檔。
 - **失敗後重做，第一次只等一分鐘也不更短**，是為了避開 R2 的限制：同一個物件一秒最多寫一次，超過回 `429`（[R2 limits](https://developers.cloudflare.com/r2/platform/limits/)：「Maximum concurrent writes to the same object name (key)：1 per second」，2026-11-20 讀的）。
-- **寫入時帶著 SHA-256**（`put` 的 `sha256` 選項）。只靠讀回來核對的話，錯的位元組要等寫進去之後才看得出來，那時它已經帶著一年的快取標頭在公開的網址上，至少留到一分鐘後重寫。R2 的文件寫這個選項是「A SHA-256 hash to use to check the received object's integrity」（[R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)，2026-11-20 讀的），沒有寫不符時會怎樣。**不符時的行為是在本機的 workerd 上看到的，Cloudflare 上還沒確認**：`put` 丟例外（「The SHA-256 checksum you specified did not match what we received」），物件沒有被寫入。所以讀回來核對照樣留著：它不靠這個選項，也管得到「R2 存下來的和它收到的不同」和標頭。
+- **寫入時帶著 SHA-256**（`put` 的 `sha256` 選項）。只靠讀回來核對的話，錯的位元組要等寫進去之後才看得出來，那時它已經帶著可快取的標頭在公開的網址上，至少留到一分鐘後重寫。R2 的文件寫這個選項是「A SHA-256 hash to use to check the received object's integrity」（[R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)，2026-11-20 讀的），沒有寫不符時會怎樣。**不符時的行為是在本機的 workerd 上看到的，Cloudflare 上還沒確認**：`put` 丟例外（「The SHA-256 checksum you specified did not match what we received」），物件沒有被寫入。所以讀回來核對照樣留著：它不靠這個選項，也管得到「R2 存下來的和它收到的不同」和標頭。
 - **讀回來核對靠得住的理由**：R2 的寫入是強一致的，寫入成功之後的讀取一定看得到新的物件（[R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)：「R2 writes are strongly consistent. Once the Promise resolves, all subsequent read operations will see this key value pair globally」，2026-11-20 讀的）。
 
-**最後一檔和寫滿的檔同名，所以最後一檔只能從 alarm 的定時工作裡寫**：定時工作在一次 alarm 裡一件做完才做下一件，寫最後一檔就不會落在搬檔「讀回來核對過」和「刪掉紀錄」之間；從別的地方寫，可能把剛核對過的 1,000 行蓋成比較短的舊檔，而物件接著就刪了那 1,000 筆。
+**最後一檔和寫滿的檔同名，所以最後一檔只能從 alarm 的定時工作裡寫**：定時工作在一次 alarm 裡一件做完才做下一件，寫最後一檔就不會落在搬檔「讀回來核對過」和「刪掉紀錄」之間；從別的地方寫，可能把剛核對過的 100 行蓋成比較短的舊檔，而物件接著就刪了那 100 筆。
 
-**記憶體**：一檔約 20 MB（一筆約 20 KB，幾乎都是證明）。搬檔時各行直接寫進一塊緩衝區，寫入後讀回來是邊讀邊比，不另外存一份。重建衍生表的那條路不一樣：一次讀一檔，但那一檔同時有位元組、解出來的字串和切好的 1,000 行在記憶體裡，另外有一張每張卡片一項的表（規則的狀態），隨卡片數變大、沒有上限。都沒有量過。
+**記憶體**：一個寫滿 G3 紀錄的檔案約 15 MB（一筆約 151 KB，幾乎都是證明）。搬檔時各行直接寫進一塊緩衝區，寫入後讀回來是邊讀邊比，不另外存一份。重建衍生表的那條路不一樣：一次讀一檔，但那一檔同時有位元組、解出來的字串和切好的 100 行在記憶體裡，另外有一張每張卡片一項的表（規則的狀態），隨卡片數變大、沒有上限。都沒有量過。
 
-**只在本機的 workerd 上跑過，Cloudflare 上還沒看過的**：一次寫一個 20 MB 的物件、讀回來要多久；搬檔時物件的記憶體高點；R2 寫入失敗時實際丟的是什麼。測試的證明紀錄現在不到 1,000 筆，第一次寫滿時要看 `wrangler tail` 有沒有 `full_file_not_moved`，和 `test-data.iamreal.tw/proof-log/0000000000000000.jsonl` 的回應標頭。
+**只在本機的 workerd 上跑過，Cloudflare 上還沒看過的**：一次寫一個約 15 MB 的物件、讀回來要多久；搬檔時物件的記憶體高點；R2 寫入失敗時實際丟的是什麼。切換後測試的證明紀錄第一次寫滿時要看 `wrangler tail` 有沒有 `full_file_not_moved`，和 `test-data.iamreal.tw/proof-log/0000000000000000.jsonl` 的回應標頭。
 
-**Go 讀得懂**：`test/proof-log-files.test.ts` 寫入 2,001 筆，把 R2 的模擬裡的紀錄目錄抄到一個目錄，跑 `go test -run '^TestWorkerDirectory$' ./cmd/iamreal-verify`（環境變數 `IAMREAL_WORKER_DIRECTORY` 指到那個目錄；[`cmd/iamreal-verify/worker_directory_test.go`](../../cmd/iamreal-verify/worker_directory_test.go)）。要有 `go`；沒有時跳過，設了 `CI` 或 `IAMREAL_BB` 時沒有 `go` 是失敗。
+**Go 讀得懂**：`test/proof-log-files.test.ts` 寫入 201 筆，把 R2 的模擬裡的紀錄目錄抄到一個目錄，跑 `go test -run '^TestWorkerDirectory$' ./cmd/iamreal-verify`（環境變數 `IAMREAL_WORKER_DIRECTORY` 指到那個目錄；[`cmd/iamreal-verify/worker_directory_test.go`](../../cmd/iamreal-verify/worker_directory_test.go)）。要有 `go`；沒有時跳過，設了 `CI` 或 `IAMREAL_SPARTAN_VERIFY` 時沒有 `go` 是失敗。
 
 ### 每天換日公布證明紀錄
 
@@ -54,6 +54,7 @@
   寫入和重試的實作改在這一節記錄。只要公布順序、保留期限和其他界線仍成立，不用改 ADR-0027；要改界線時，先改 [ADR-0027](../../docs/adr/0027-public-files-on-data-subdomain.md#怎麼判斷一個修改有沒有越線)。
 - **有日期的宣告總覽留 7 個日期**，是程式刪的，不是儲存桶的生命週期規則（卡片狀態檔用的那種）：生命週期規則照物件建立的時間刪，公布停了 7 天以上時會連 `latest.jsonl` 一起刪掉。
 - **同一刻。** 日期、筆數、指紋和卡片狀態表的複本，是在同一段不等任何東西的程式裡取的（`#publicationMoment`，中間沒有 `await`）。複本是用 SQLite 把卡片狀態表整張複製成另一張表 `cards_copy`，資料不經過 JavaScript。之後的讀和寫都可以等：最後一檔用 `seq` 不超過那一刻筆數的紀錄組成（紀錄只往後加，那些不會變，所以不需要複本），卡片狀態檔只從複本讀。所以卡片狀態檔就是那一行 `count` 筆之後的狀態，這是它的格式要的。
+- 在寫檔之前，物件保存這次公布的日期、筆數、指紋和卡片狀態複本。同日中斷就從同一筆數續作。跨日仍保留舊日期的意圖，讓遮蔽和恢復可以找到當時的日期檔。尚未定下的指紋行只在新的台灣日公布。
 - **那一行最後寫，前面有一步沒成就不寫。** 指紋檔的一行涵蓋的每一筆紀錄，在那一行出現時都下載得到。
 - **後端不刪、不改任何一行已經公開的指紋。** 指紋檔每次整個從 `published` 表寫出來，但寫之前先讀儲存桶裡現有的那一份：現有的內容必須是要寫的內容的開頭。
   - 是開頭的（檔不存在、是空的、少了後面幾行、斷在一行中間）：照表整個寫，少的行補回來。**補回來的時間是下一次公布**，通常是隔天的台灣午夜：物件只在有一行還沒寫進檔的時候才寫指紋檔，每一行都寫過之後，同一天的 alarm 和物件重啟都不會去看儲存桶。所以儲存桶裡的指紋檔被刪掉的話，最長約一天公開的指紋檔不在，那段時間 `iamreal-verify` 拿不到指紋檔；`GET /api/v1/fingerprint` 照常回答。
@@ -67,7 +68,7 @@
 **什麼時候公布**
 
 - **`paused`**（存著的規則版本和程式的不同）：不公布，寫滿的檔照搬。那時存著的卡片狀態是另一版規則算的，公布出去會被當成這一版的。恢復之後照常：下一次 alarm 就公布當天的。
-- 最後一檔和寫滿之後的那一檔同名，所以最後一檔只在這件定時工作裡寫：一次 alarm 裡的工作一件做完才做下一件，不會落在搬檔「核對過」和「刪掉紀錄」之間（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)）。公布和搬檔會在不同時候寫同一個檔名，兩者的先後靠的就是這一點，程式裡沒有另外的鎖：一個物件的 alarm 不會同時跑兩個（[Alarms](https://developers.cloudflare.com/durable-objects/api/alarms/)：「Only one instance of `alarm()` will ever run at a given time per Durable Object instance.」，2026-11-20 讀的），而一次 alarm 裡的定時工作是依序做的。公布寫了最後一檔之後不到一秒，那一檔剛好寫滿、搬檔寫同一個檔名的話，會碰到 R2 一秒一次的限制：搬檔那一次失敗，一分鐘後重做。
+- 最後一檔和寫滿之後的那一檔同名，所以最後一檔只在這件定時工作裡寫：一次 alarm 裡的工作一件做完才做下一件，不會落在搬檔「核對過」和「刪掉紀錄」之間（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)）。搬檔、換日公布、重建、遮蔽和恢復共用物件內的寫檔佇列，上一件結束才執行下一件。公布寫了最後一檔之後不到一秒，那一檔剛好寫滿、搬檔寫同一個檔名的話，會碰到 R2 一秒一次的限制：搬檔那一次失敗，一分鐘後重做。
 
 **大小的上限**（在本機的 workerd 上量過；Cloudflare 上還沒量，[#196](https://github.com/iamreal-tw/iamreal/issues/196)）
 
@@ -77,8 +78,32 @@
   - 複本讀兩遍：第一遍算長度和 SHA-256（`crypto.DigestStream`），第二遍當串流寫給 R2（`writeStreamAndReadBack`）。R2 只收知道長度的串流，所以串流接過一個給定長度的 `FixedLengthStream`。
   - 這幾件在本機的 workerd 上試過（2026-11-21）：給長度的串流 `put` 寫得進去，邊讀邊算的 SHA-256 和整塊算的相同；SHA-256 給錯、長度不符時 `put` 失敗，儲存桶裡沒有那個物件；沒給長度的串流 `put` 直接被拒。
 - **宣告總覽**一列約 150 個位元組加每個帳號約 60 個位元組。卡片很多時要多久、物件要等多久，還沒量：`test/publication-size.ts` 只寫卡片狀態表、沒有紀錄，衍生表是空的（#196 一起量）。
-- **最後一檔**最多 999 行，和搬檔一樣直接寫進一塊緩衝區（`#storedFile`），只有一份位元組，快寫滿時約 20 MB；它和雜湊清單寫完、放掉之後才開始寫卡片狀態檔。
+- **最後一檔**最多 99 行，和搬檔一樣直接寫進一塊緩衝區（`#writeLastFile` 呼叫 `#writeProofLogFile`），只有一份位元組，快寫滿 G3 紀錄時約 15 MB；它和雜湊清單寫完、放掉之後才開始寫卡片狀態檔。
 - 複本在 SQLite 裡複製，不經過 JavaScript。SQLite 複製時用的記憶體算不算在 isolate 的 128 MB 裡（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)：「Each isolate can consume up to 128 MB of memory, including the JavaScript heap and WebAssembly allocations」，2026-11-20 讀的），還沒量（#196）。
+
+**遮蔽紀錄**（`proof-log/redactions.jsonl`）的上限是 16 MiB（`src/redaction-write.ts` 的 `HISTORY_BYTE_LIMIT`），比 Go 的驗證器讀的 64 MiB（`spec/record.md`）小。約 17 萬行、8.5 萬對遮蔽和恢復。待公布的行也算在內；到上限時，管理後台拒絕新的遮蔽和恢復，用到 75% 起，遮蔽頁（`/admin/redactions`）提醒維護者。
+
+為了讓上限能比改之前的 4 MiB 大，物件不在記憶體裡留遮蔽紀錄的每一行（#1728，做法見 [`protocol/src/redactions.ts`](../../protocol/src/redactions.ts) 和 [`src/proof-log.ts`](../src/proof-log.ts) 的 `#writeHistory`）。換日時要固定幾行，讀完才知道，那幾行的雜湊要再讀一次 R2 來算。開始重建（`beginRebuild`）例外，把整份讀成一段文字，因為它要在同一個交易裡把每一行抄進暫存的表。
+
+每條路徑單獨在 Node 22 跑，限制 heap 大小（`--max-old-space-size`，每次少 2 MiB），能跑完的最小值，單位 MiB，含 Node 自己的 8～10 MiB（2026-12-15，Apple Silicon 的 Mac；遮蔽和恢復成對、每行約 99 位元組）。開始重建另外在 heap 外握著 R2 給的位元組，大小和遮蔽紀錄相同，表上寫成「＋」。Node 的 V8 不壓縮指標，workerd 的會，Worker 上用得更少：
+
+| 遮蔽紀錄 | 行數 | 遮蔽一筆 | 延後公布 | 換日 | 重建一步、填衍生表 | 開始重建 |
+|---|---|---|---|---|---|---|
+| 4 MiB | 42,366 | 10 | 10 | 10 | 10 | 14＋4 |
+| 16 MiB | 169,467 | 22 | 12 | 14 | 12 | 28＋16 |
+| 32 MiB | 338,934 | 38 | 16 | 24 | 16 | 48＋32 |
+
+平常會走的路徑裡「遮蔽一筆」最多：恢復時同時握著從 R2 讀的紀錄、每個序號的行數、物件自己的紀錄加待公布的行（`localHistory`），確認後寫回時又從 R2 讀一次。改之前，4 MiB 時遮蔽一筆的峰值約 60 MiB，約為遮蔽紀錄大小的 15 倍。上限選 16 MiB，最多的開始重建約 44 MiB，在 Worker 的 128 MB 一半以內；32 MiB 時開始重建約 80 MiB，超過一半。
+
+CPU：16 MiB 的遮蔽紀錄讀一次（解析每一行、算雜湊）約 0.33 秒，其中雜湊約 0.16 秒；改之前解析加 WebCrypto 的雜湊約 0.21 秒（同一台機器）。重建的每一步都讀一次物件自己的紀錄。
+
+量法：[`test/redaction-memory.ts`](../test/redaction-memory.ts)，`node --experimental-strip-types test/redaction-memory.ts [行數…]`，它不是 `pnpm test` 的一部分。
+
+**換日固定遮蔽前綴**（#1277）不再每次讀全部的紀錄檔（#1296，做法見 [`src/redaction-shards.ts`](../src/redaction-shards.ts)）。數字和理由：
+- 讀一個紀錄檔（100 筆）約 62 毫秒 CPU，幾乎都花在逐行檢查紀錄。全部重讀時 1 萬筆 6.1 秒、5 萬筆 31 秒，約 48 萬筆就用完 `cpu_ms` 的 300 秒，比子請求的上限更早出問題。
+- 記住各檔的帳號之後，一天裡一次遮蔽只改了一個檔時，1 萬、10 萬、100 萬筆都只讀那 1 個檔，CPU 約 60 到 90 毫秒；另外列目錄 1、1、10 次（R2 一次最多列 1,000 個，列目錄的次數仍隨筆數成長，每 10 萬筆一次）。實際的換日還要讀那天新增的檔和最後一檔。
+- 一次換日最多讀 `SHARD_READS_PER_ROLLOVER`（1,000）個檔：約 62 秒 CPU，一天約 10 萬筆的新檔讀得完。部署後第一次換日、重建之後，每個檔都要讀一次；檔多於上限時分幾天讀完，那幾天遮蔽行數維持前一次的值。
+- 量法：[`test/redaction-shards-size.ts`](../test/redaction-shards-size.ts)，`node --experimental-strip-types test/redaction-shards-size.ts [every|summaries]`（2026-12-15，Node 22，Apple Silicon 的 Mac）。它不是 `pnpm test` 的一部分：儲存桶在記憶體裡、紀錄是假資料，所以數字只有讀的次數和 CPU，不含 R2 的延遲；workerd 和真的 R2 上沒有量。
 
 **本機 workerd 上量到的**（2026-11-21，Apple Silicon 的 Mac）：
 
@@ -90,7 +115,7 @@
   - R2 裡的卡片狀態檔逐位元組等於 `cardStateFile` 一次組出來的；公布完物件的資料庫裡沒有複本
 - 本機的 workerd 上，物件在等 R2 寫入、讀回的時候不收請求（一次組出整個檔的舊做法在 2 萬張卡片時，一個請求等到寫完 R2：整次 363 ms 裡等了 347 ms）。現在每一批之間有計時器，所以不受這個影響。Cloudflare 上是不是這樣，和上面的數字一起要在 #196 量。
 
-**撞到上限時會怎樣**（照程式和文件推的，沒有試過）：不會寫出截斷的檔。卡片狀態檔寫到一半斷掉時，R2 收到的位元組數或 SHA-256 不對，不存（測試讓寫入在串流中間斷掉，儲存桶裡沒有那個檔、指紋檔沒有那一行、複本沒有留下，重做時照重做那一刻的證明紀錄）；其他物件先在記憶體裡組好、算好 SHA-256 才交給 R2。指紋檔的那一行排在最後。同一頁文件寫超過記憶體上限時「the Workers runtime lets in-flight requests complete and creates a new isolate for subsequent requests」：物件換了 isolate 的話，下一次再試的時間和失敗的次數存在物件的儲存裡，照樣在，等的時間照樣拉長（[過期的題目怎麼刪](challenge-card-state-settings.md#過期的題目怎麼刪)的「失敗後多久再試」）。
+**撞到上限時會怎樣**（照程式和文件推的，沒有試過）：不會寫出截斷的檔。卡片狀態檔寫到一半斷掉時，R2 收到的位元組數或 SHA-256 不對，不存（測試讓寫入在串流中間斷掉，儲存桶裡沒有那個檔、指紋檔沒有那一行、物件保留複本，同日重試使用原本的筆數和卡片狀態）；其他物件先在記憶體裡組好、算好 SHA-256 才交給 R2。指紋檔的那一行排在最後。同一頁文件寫超過記憶體上限時「the Workers runtime lets in-flight requests complete and creates a new isolate for subsequent requests」：物件換了 isolate 的話，下一次再試的時間和失敗的次數存在物件的儲存裡，照樣在，等的時間照樣拉長（[過期的題目怎麼刪](challenge-card-state-settings.md#過期的題目怎麼刪)的「失敗後多久再試」）。
 
 - **指紋檔**一天多一行，一行 110 個位元組上下：一年約 40 KB，一次公布讀它三次（開始前看一次、寫之前再看一次、寫完讀回核對一次）、整個重寫一次。
 
@@ -110,11 +135,11 @@
 
 | | [`test/publication-verify.test.ts`](../test/publication-verify.test.ts) | [`test/records-real.test.ts`](../test/records-real.test.ts) 的第二項 |
 |---|---|---|
-| 證明 | 佔位的位元組；後端用替身驗證器，Go 用它測試的假驗證器 | 真的證明；後端用部署的驗證器，Go 用原生的 `bb`（要設 `IAMREAL_BB`） |
-| Go 怎麼跑 | `go test -run '^TestWorkerData$' ./cmd/iamreal-verify`：指令的 `run`，只給 `-proof-log test -data <R2 的模擬抄下來的目錄>` | `go build -tags iamrealtest` 建出來的執行檔，`-data` 加測試建置才有的 `-test-issuers` |
+| 證明 | 佔位的位元組；後端用替身驗證器，Go 用它測試的假驗證器 | 真的證明；後端用部署的驗證器，Go 用原生的 `spartan-verify`（需指定驗證器和金鑰目錄） |
+| Go 怎麼跑 | `go test -run '^TestWorkerData$' ./cmd/iamreal-verify`：指令的 `run`，只給 `-proof-log test -data <R2 的模擬抄下來的目錄>` | `go build -tags iamrealtest` 建出來的執行檔，給 `-spartan-verify`、`-vk-dir`、`-data` 和測試建置的 `-test-issuers` |
 | 結果 | 結束碼 0；2,003 筆每一筆有效、指紋相同；指紋檔三行、三份雜湊清單都對；卡片狀態檔 1,998 張都是相同、沒有跳過；清冊存檔的索引和重建的相同；三張改過清單的卡片的現況和 `card-state` 相同 | 結束碼 0；11 筆每一筆有效；指紋檔的每一行、一份雜湊清單都對；卡片狀態檔 2 張都是相同 |
 
-假卡片的那一個比不到的只有證明；真的證明的那一個只有 11 筆，沒有跨過 1,000 筆。
+假卡片的那一個比不到的只有證明；真的證明的那一個只有 11 筆，沒有跨過 100 筆。
 
 ### 紀錄規則和 Go 的 `prooflog/` 逐筆比對
 
@@ -135,7 +160,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 
 **什麼時候要跑第 3 層**：改到紀錄規則的狀態怎麼存、怎麼讀的時候，也就是 `src/proof-log.ts` 的 `ruleState`、`keepRuleState`、`accountCards`，`src/card-table.ts`，數卡片查的衍生表（`src/views.ts` 的 `viewOf`、`writeView`、`accountCards`），和這些表的結構；刪掉舊的後端之前也要跑一次。PR 的說明寫跑的結果。為什麼不是每個 PR 都跑：規則本身的不同由第 2 層擋著，存了再讀的不同由第 1 層擋著（標準答案的每一案，每筆之間重啟），兩層都在改到 `typescript` 清單的 PR 和合併佇列跑；第 3 層多守的是長序列累積出來的狀態存了再讀，只有上面那幾處會改變它，而每個 PR 多跑約 2 分鐘（維護者 2026-11-20 決定）。CI 上不在這些路徑有改時自動跑。這是 [#69](https://github.com/iamreal-tw/iamreal/issues/69) 施工時定的（那張票把這個問題留給施工的人），不是量過之後的結論，維護者可以改。理由：`checks.yml` 的工作固定是四個必要檢查，要照路徑多跑一項就得多一個工作流程檔和它在 `test/workflows.ts` 的一份白名單，換來的只是上面那幾處有改時少一個手動的步驟。所以改到上面那幾處、或要刪掉舊的後端時，在這個目錄手動跑 `IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.test.ts`，PR 的說明寫結果；沒改到的 PR 寫明沒改到。
 
-要有 `go`：沒有時跳過，但設了 `CI` 或 `IAMREAL_BB` 時沒有 `go` 是失敗，和 `test/workflows.test.ts` 相同。
+要有 `go`：沒有時跳過，但設了 `CI` 或 `IAMREAL_SPARTAN_VERIFY` 時沒有 `go` 是失敗，和 `test/workflows.test.ts` 相同。
 
 測試把序列寫進 `worker/test-output/sequence-…/events.json`，跑 `go test -count=1 -run '^TestSequenceAnswers$' ./prooflog`（環境變數 `IAMREAL_PROOF_LOG_SEQUENCE` 指到那個目錄），Go 把答案寫成同一個目錄的 `answers.json`。`test-output/` 不進版控（`worker/.gitignore`）：每一項都過時刪掉這個目錄；有任何一項失敗（包括 Go 那邊失敗、最後的現況不同）時留著，失敗的訊息寫著路徑。產生序列和比對的程式在 [`test/sequence.ts`](../test/sequence.ts) 和 [`prooflog/sequence_test.go`](../../prooflog/sequence_test.go)。
 
@@ -173,9 +198,13 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | 第 5 次更換 | 一個 `switch` 讓那個名額的 `switch_count` 變成 5 | 251 | 165 |
 | 第 6 次被擋 | `switch_limit` | 2,401 | 980 |
 | 同一天換帳號 | `switch`，任何平台，日期就是那張卡片在這一筆之前的上次過卡日 | 794 | 595 |
-| 全部收回後再宣告 | 有效、清單不是空的，那張卡片之前有有效紀錄、一個帳號都沒宣告 | 347 | 230 |
+| 停用島民證明後重填帳號 | 有效、清單不是空的，那張卡片之前有有效紀錄、一個帳號都沒宣告 | 347 | 230 |
 | 帳號被兩張以上的卡宣告 | 有效，之後清單裡有一個帳號被兩張以上的卡宣告 | 4,609 | 3,300 |
 
 下限是 2026-11-20 第 2 版時定的（約是當時次數的四分之三），只有「同一天換帳號」是第 3 版新加的。
 
 量到的時間（Apple Silicon，本機的 workerd 1.20261110.1）：2026-11-20 單獨跑這個檔約 107 秒（2026-11-27 約 126 秒）。Go 算答案（含編譯測試）約 0.7 秒，記憶體 0.07 秒，Durable Object 約 106 秒（含啟動 Worker）：每一筆約 10 ms，是套用、重啟、讀 `card-state` 三次往返，加上 100 次讀 `rule-state`。
+
+### 公開的證明資料
+
+對照 [紀錄格式](../../spec/record.md)，一筆過卡的公開資料包括帳號清單、島民編號、一次性題目（含日期）、內政部發證金鑰的世代、廢止清冊樹根和證明。證明綁定該題目，不能改用另一個題目送出。核對一筆舊紀錄時，用樹根找到當時所用的清冊，從發證金鑰看出是第二代或第三代。這兩項公開輸入讓外人能檢查當時的憑證有效性，代價是看得出第二代換成第三代的卡片曾經展期。見 [ADR-0004](../../docs/adr/0004-scoped-ids-and-proofs-are-public.md)。

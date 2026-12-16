@@ -79,6 +79,10 @@ struct IamrealApp: App {
                         .transaction { $0.animation = nil }
                     }
                 }
+                .opensFaceLinks { code in
+                    guard pages.pages.isEmpty else { return }
+                    await model.openFaceLink(code)
+                }
                 // The colors are design/tokens.json's, whatever the phone's appearance.
                 .preferredColorScheme(.light)
                 // Back from the system's settings, where notifications may have been allowed.
@@ -110,7 +114,9 @@ extension CardProofModel {
             crlNumbers: StoredCRLNumbers(),
             openSession: { try DeviceCore.Session(AppEnvironment.proofLog) },
             proofFiles: BundledFile.proofFiles(for:),
-            counts: Counts.ofThisDevice(backend: backend))
+            counts: Counts.ofThisDevice(backend: backend),
+            beginCRLDownload: beginCRLDownload,
+            interruptedProof: InterruptedProof())
         return CardProofModel(CardProofModel.Dependencies(
             flow: flow,
             copy: copy,
@@ -128,15 +134,38 @@ extension CardProofModel {
             openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) },
             kept: kept,
             faces: backend,
+            accountDisplay: backend.accountDisplay,
             keepAwake: { UIApplication.shared.isIdleTimerDisabled = $0 }))
+    }
+
+    /// The system can give the request time to finish if the phone is locked. It can take that time
+    /// back, and either way the request and the signatures still have their own deadlines.
+    private static func beginCRLDownload() -> @MainActor () -> Void {
+        let app = UIApplication.shared
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end: @MainActor () -> Void = {
+            guard task != .invalid else { return }
+            let finished = task
+            task = .invalid
+            app.endBackgroundTask(finished)
+        }
+        task = app.beginBackgroundTask(withName: "CRL download", expirationHandler: end)
+        return end
     }
 
     /// The system's share sheet with `text`, over what the app shows.
     private static func share(_ text: String) {
         let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-        var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
+        UIApplication.shared.presentOverApp(sheet)
+    }
+}
+
+extension UIApplication {
+    /// Present a system view controller over the app's window.
+    func presentOverApp(_ controller: UIViewController) {
+        var top = connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
-        top?.present(sheet, animated: true)
+        top?.present(controller, animated: true)
     }
 }
 

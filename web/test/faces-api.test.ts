@@ -3,7 +3,7 @@
 // and that the short ID is in a request's body, never in its address.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type Fetch, ServerError, chooseFace, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
+import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
 
 const SHORT = "7K2Q9FM4XD";
 
@@ -20,9 +20,23 @@ function server(res: () => Response): { fetch: Fetch; asked: { path: string; met
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const png = (): Response => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200, headers: { "Content-Type": "image/png" } });
 
-const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明提供", credit_url: null, thumbnail: `/face-img/${"a".repeat(64)}.360.png`, ...o });
+const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明", credit_url: null, thumbnail: `/face-img/${"a".repeat(64)}.360.png`, ...o });
 
 describe("the list of faces (GET /api/v1/faces)", () => {
+  test("only the server's explicit flag calls for the designer notice", async () => {
+    const s = server(() => json(200, {
+      faces: [
+        face("bear", { designer_sees_use: true }),
+        face("glass", { designer_sees_use: false }),
+        face("legacy", { designer: "ds-7k2q9fm4" }),
+        face("other", { designer_sees_use: "true" }),
+      ],
+      categories: [], row: [],
+    }));
+    const { faces } = await requestFaces(s.fetch);
+    assert.deepEqual(faces.map((f) => f.designerSeesUse), [true, false, false, false]);
+  });
+
   test("the faces, the categories and the row, as given", async () => {
     const s = server(() => json(200, { faces: [face("black-bear"), face("glass-white", { credit_url: "https://example.org/a" })], categories: [{ code: "animals", name: "台灣的動物", faces: ["black-bear"] }, { code: "glass", name: "海棠花玻璃", faces: ["glass-white"] }], row: ["glass-white", "black-bear"] }));
     const list = await requestFaces(s.fetch);
@@ -74,15 +88,30 @@ describe("the list of faces (GET /api/v1/faces)", () => {
 });
 
 describe("the short ID goes in the body, never in the address (#736, 定了的, 25)", () => {
-  const bear = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: null };
-  const card = (ordinal: number, face: unknown, version: string) => ({ account: "alice", ordinal, last_card_proof: "2026-11-16", face, card_image_version: version, proofs_today: 1 });
+  const bear = { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: null };
+  const card = (ordinal: number, face: unknown, version: string | null) => ({ account: "alice", ordinal, last_card_proof: "2026-11-16", face, card_image_version: version, proofs_today: 1 });
   const cards = (...list: unknown[]) => server(() => json(200, { cards: list, daily_limit: 3 }));
   const isMalformed = (e: unknown) => e instanceof ServerError && e.code === "malformed_response";
 
   test("card-page: the face the card has, and the version", async () => {
     const s = cards(card(128, bear, "0123456789ab"));
-    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 128), { face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: null }, cardImageVersion: "0123456789ab" });
+    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 128), { face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: null }, cardImageVersion: "0123456789ab" });
     assert.deepEqual(s.asked, [{ path: "/api/v1/card-page", method: "POST", body: JSON.stringify({ short_id: SHORT }) }]);
+  });
+
+  test("card-page: the matching card supplies its own display stop", async () => {
+    const s = cards({ ...card(7, bear, "aa"), display_stop: "other" }, { ...card(128, null, null), account: null, display_stop: "account_owner" });
+    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 128), { displayStop: "account_owner", face: null, cardImageVersion: null });
+    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 7), { displayStop: "other", face: null, cardImageVersion: null });
+    const hidden = cards({ ...card(128, null, null), account: null, display_stop: "redacted" });
+    assert.equal((await requestCardPage(hidden.fetch, SHORT, 128)).displayStop, "redacted");
+  });
+
+  test("card-page: a redacted card keeps its switches left; a visible card is read; one both redacted and named is malformed (#1302)", async () => {
+    const redacted = { ...card(128, null, null), account: null, display_stop: "redacted", switches_left: 2 };
+    assert.deepEqual(await requestCardPage(cards(redacted).fetch, SHORT, 128), { switchesLeft: 2, face: null, cardImageVersion: null, displayStop: "redacted" });
+    assert.equal((await requestCardPage(cards(card(128, bear, "bb")).fetch, SHORT, 128)).cardImageVersion, "bb");
+    await assert.rejects(requestCardPage(cards({ ...redacted, account: "alice" }).fetch, SHORT, 128), isMalformed);
   });
 
   test("card-page: the face the server draws itself is null", async () => {
@@ -123,4 +152,12 @@ describe("the short ID goes in the body, never in the address (#736, 定了的, 
       await assert.rejects(chooseFace(server(() => json(400, { error: code })).fetch, { scopeString: "s", scopedId: "i", permit: "p", face: "f" }), (e) => e instanceof ServerError && e.code === code);
     }
   });
+});
+
+
+test("account display reads public settings with the account alone", async () => {
+  const s = server(() => json(200, { selection: "only", visible_card: null }));
+  assert.deepEqual(await requestAccountDisplay(s.fetch, "alice"), { selection: "only", visibleCard: null });
+  assert.deepEqual(s.asked, [{ path: "/api/v1/account-display", method: "POST", body: JSON.stringify({ account: "alice" }) }]);
+  await assert.rejects(requestAccountDisplay(server(() => json(200, { selection: "only", visible_card: "invalid" })).fetch, "alice"));
 });

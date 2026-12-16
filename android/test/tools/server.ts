@@ -2,7 +2,7 @@
 // holds back and notes, and the cards it holds to the phone.
 import { type ServerResponse, createServer, request as httpRequest } from "node:http";
 import { sleep } from "../emulator.ts";
-import { backend } from "./backend.ts";
+import { backend, toBackend } from "./backend.ts";
 import { PLAN, check, noted, waitUntil } from "./run.ts";
 
 // 2. The server between the app and the back end -----------------------------------
@@ -22,6 +22,16 @@ export const server = {
   configsBeforeStart: 0,
   /** Whether the next request for a challenge gets no answer ([challengesAsked]). */
   dropNextChallenge: false,
+  /** Whether to close the connection after reading the next submission. */
+  dropNextRecord: false,
+  /** A withdrawal whose account was redacted after the phone read the card state. */
+  redactedWithdrawal: false,
+  secondVisiblePlatform: false,
+  /** Whether card-state has a redacted current on a platform the app does not know. */
+  unknownRedacted: false,
+  redactBeforeSubmit: null as string | null,
+  currentRedactedSwitchCount: null as number | null,
+  redactedDailyLimitOn: null as string | null,
   /** Whether the phone the app is on has NFC (src/fake/…/FakeCard.kt asks once, when the app opens). */
   phoneHasNfc: true,
   /** Whether its NFC is turned on (GET /__test/phone). */
@@ -33,8 +43,14 @@ export const server = {
   minApp: undefined as { value: unknown } | "unanswered" | undefined,
   /** Whether the next card's state is answered with the first one ([firstCardState]). */
   cardStateFromBefore: false,
+  withdrawnRedacted: false,
   /** Whether the server takes as long as an ordinary network to answer ([ANSWERS_IN]). */
   slow: false,
+  /** The face picker fixture for #1058, while that screen is under test. */
+  faceLinks: false,
+  ownerDisplayBlocked: false,
+  cardDisplayBlocked: false,
+  cardDisplayRedacted: false,
   /** The card proof under way, before its submission: what the app is to ask after it. */
   toAsk: undefined as { proof: string; lines: string[] } | undefined,
 };
@@ -49,6 +65,7 @@ export let challengesAsked = 0;
 export const turnAway = new Map<string, { status: 429 | 503; code: "rate_limited" | "busy" }[]>();
 /** How many requests came, by `METHOD /path?query`. */
 export const asked = new Map<string, number>();
+export const ownerDisplayBodies: unknown[] = [];
 /** The next request `line` that comes is turned away as too many. */
 export const away = (line: string, status: 429 | 503, code: "rate_limited" | "busy"): void => void turnAway.set(line, [...(turnAway.get(line) ?? []), { status, code }]);
 /**
@@ -84,7 +101,7 @@ const ANSWERS_IN: readonly (readonly [RegExp, number])[] = [
 ];
 /**
  * From the submission's answer until the app asked for what it shows of the card ([Asking]) and, while [slow], until what 你的島民證明 is
- * made of was answered: the screen is not read meanwhile. Reading it holds up this process for seconds, the answers with it.
+ * made of was answered. The screen wait starts once the card's requests and answers have reached that point.
  */
 export let pictures: Promise<void> | undefined;
 
@@ -154,14 +171,14 @@ async function heldBack(line: string): Promise<void> {
  */
 export const FIRST_MS = 1_000;
 /** What this part's card proofs asked of the card: each of them, and how long after its submission's answer. */
-export function askingsChecked(): void {
+export async function askingsChecked(): Promise<void> {
   console.log(`#880 Android: asked for the card after the submission's answer, in ms: ${askings.map((a) => `${a.proof} ${a.ms ?? "never"}`).join(", ") || "no card proof"}`);
   const ended = PLAN.proofs.filter((p) => p.asks !== undefined);
   const names = (of: { name: string }[]): string => of.map((p) => p.name).join(", ");
-  check(askings.map((a) => a.proof).join(", ") === names(ended), `${ended.length} card proofs ended with a card to show (${askings.map((a) => a.proof).join(", ")})`);
+  await check(askings.map((a) => a.proof).join(", ") === names(ended), `${ended.length} card proofs ended with a card to show (${askings.map((a) => a.proof).join(", ")})`);
   const withImage = askings.filter((a) => a.image).map((a) => a.proof).join(", ");
   const images = ended.filter((p) => p.asks === "page and image");
-  check(withImage === names(images), `${images.length} of them asked for the card's image (${withImage})`);
+  await check(withImage === names(images), `${images.length} of them asked for the card's image (${withImage})`);
 }
 let requestNumber = 0;
 /** When each answer was sent, by `METHOD /path?query`: the last one. */
@@ -189,6 +206,17 @@ export const hold = async (held: string): Promise<void> => {
   server.taps++;
   res.writeHead(200, { "Content-Type": "application/json" }).end(held);
 };
+
+let submissionRedaction: ReturnType<typeof toBackend> | undefined;
+
+/** Checks the redaction from the test flow, where failure diagnostics can use adb in sequence. */
+export async function checkSubmissionRedaction(): Promise<void> {
+  const pending = submissionRedaction;
+  submissionRedaction = undefined;
+  if (pending === undefined) return;
+  const result = await pending.catch(() => undefined);
+  await check(result?.status === 204, "the visible account was redacted before submission");
+}
 
 export const front = createServer(async (req, res) => {
   const number = ++requestNumber;
@@ -227,6 +255,20 @@ export const front = createServer(async (req, res) => {
     askedAt.set(line, Date.now());
     asked.set(line, (asked.get(line) ?? 0) + 1);
     askedOfCard(line);
+    if (server.faceLinks && line === "GET /designers/ds-7k2q9fm4") {
+      return void res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>@alice</h1>");
+    }
+    if (line === SUBMISSION && server.redactBeforeSubmit !== null) {
+      const shortId = server.redactBeforeSubmit;
+      server.redactBeforeSubmit = null;
+      submissionRedaction = toBackend("PUT", "/__app-test/redact-threads", shortId, AbortSignal.timeout(60_000));
+      await submissionRedaction;
+    }
+    if (line === "POST /api/v1/records" && server.dropNextRecord) {
+      server.dropNextRecord = false;
+      for await (const _ of req) void _;
+      return void req.socket.destroy();
+    }
     const failed = failNext.get(line);
     if (failed !== undefined) {
       failNext.delete(line);
@@ -236,10 +278,16 @@ export const front = createServer(async (req, res) => {
     const turned = turnAway.get(line)?.shift();
     if (turned !== undefined) {
       for await (const _ of req) void _;
+      await heldAnswers.get(line);
       return void res.writeHead(turned.status, { "Content-Type": "application/json", "Cache-Control": "no-store", "Retry-After": "60" }).end(JSON.stringify({ error: turned.code }));
     }
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
+    if (line === "POST /api/v1/account-display") {
+      ownerDisplayBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown);
+      const selection = server.ownerDisplayBlocked ? "none" : null;
+      return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ selection }));
+    }
     if (req.method === "POST" && path === "/api/v1/card-face") {
       try {
         faceChoices.push(Object.keys(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>).sort());
@@ -282,12 +330,70 @@ export const front = createServer(async (req, res) => {
       if (value !== undefined && !["content-encoding", "transfer-encoding", "content-length", "connection"].includes(name)) sent[name] = value;
     }
     let body = answer.body;
+    if (server.redactedWithdrawal && line === SUBMISSION && answer.status === 201) {
+      const record = JSON.parse(body.toString("utf8"));
+      if (record.kinds.length !== 1 || record.kinds[0].kind !== "withdraw") throw new Error("expected a withdrawal");
+      record.kinds = [{ platform: "threads", kind: "withdraw", commitment: "ab".repeat(32), account_cards: null }];
+      body = Buffer.from(JSON.stringify(record));
+    }
+    if (server.cardDisplayRedacted && line === "POST /api/v1/card-page" && answer.status === 200) {
+      const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
+      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map(card => ({ ...card, account: null, display_stop: "redacted", redacted_seq: 1, switches_left: 5, face: null, card_image_version: null })) }));
+    }
+    if (server.cardDisplayBlocked && line === "POST /api/v1/card-page" && answer.status === 200) {
+      const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
+      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map((card) => ({ ...card, account: null, face: null, card_image_version: null, display_stop: "account_owner" })) }));
+    }
+    if (server.faceLinks && line === "GET /api/v1/faces" && answer.status === 200) {
+      const list = JSON.parse(body.toString("utf8")) as { categories: { code: string; name: string; faces: string[] }[] };
+      // The face is in two categories. Its warning follows the face, even in the other category.
+      list.categories = [
+        { code: "official", name: "島民證明", faces: ["test-light"] },
+        { code: "first", name: "第一類", faces: ["test-dark"] },
+        { code: "politics", name: "政治", faces: ["test-dark"] },
+      ];
+      body = Buffer.from(JSON.stringify(list));
+    }
+    if (server.secondVisiblePlatform && path === "/api/v1/config" && answer.status === 200) {
+      const config = JSON.parse(body.toString("utf8"));
+      config.platforms.unshift({ platform: "elsewhere", display_name: "Elsewhere", username_format: "[a-z0-9._]{1,30}" });
+      body = Buffer.from(JSON.stringify(config));
+    }
     const given = server.minApp;
     if (path === "/api/v1/config" && typeof given === "object" && answer.status === 200) body = Buffer.from(JSON.stringify({ ...(JSON.parse(body.toString("utf8")) as object), min_app: given.value }));
     if (path === "/api/v1/card-state" && answer.status === 200) {
       firstCardState ??= body;
       if (server.cardStateFromBefore) body = firstCardState;
       server.cardStateFromBefore = false;
+      if (server.currentRedactedSwitchCount !== null) {
+        const state = JSON.parse(body.toString("utf8"));
+        const hidden = { commitment: "ab".repeat(32) };
+        state.last_card_proof ??= "2026-11-06";
+        state.proofs_on_last_date ||= 1;
+        if (server.redactedDailyLimitOn) {
+          state.last_card_proof = server.redactedDailyLimitOn;
+          state.proofs_on_last_date = state.daily_limit;
+        }
+        state.platforms.threads = { current: hidden, last_declared: hidden, switch_count: server.currentRedactedSwitchCount };
+        body = Buffer.from(JSON.stringify(state));
+      }
+      if (server.secondVisiblePlatform) {
+        const state = JSON.parse(body.toString("utf8"));
+        state.platforms.elsewhere = { current: "alice.e", last_declared: "alice.e", switch_count: 0 };
+        body = Buffer.from(JSON.stringify(state));
+      }
+      if (server.unknownRedacted) {
+        const state = JSON.parse(body.toString("utf8"));
+        const hidden = { commitment: "cd".repeat(32) };
+        state.platforms.elsewhere = { current: hidden, last_declared: hidden, switch_count: 0 };
+        body = Buffer.from(JSON.stringify(state));
+      }
+      if (server.withdrawnRedacted) {
+        const state = JSON.parse(body.toString("utf8"));
+        state.platforms.threads = { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 };
+        body = Buffer.from(JSON.stringify(state));
+        server.withdrawnRedacted = false;
+      }
     }
     answered.set(line, answer.status);
     tookMs.set(line, Date.now() - askedAt.get(line)!);

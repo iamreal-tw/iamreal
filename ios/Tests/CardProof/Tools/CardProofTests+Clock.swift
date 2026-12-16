@@ -10,7 +10,7 @@ extension CardProofTests {
     /// which make none either, can run before it or after it.
     func onTheLastDay() async throws {
         now = backend.start.addingTimeInterval(2 * 24 * 3600)
-        try await backend.setClock(now)
+        try await setBackendClock(now)
     }
 
     /// Time passes, on both clocks.

@@ -56,6 +56,8 @@ extension Screens {
         var reminder = HomeReminder()
         /// Today, Taiwan's date: how long ago the last card proof was is counted to it.
         var today: Day
+        var display: ProofDisplay? = nil
+        var interruptedProof = false
     }
 
     /// What a card proof that left an account did, as the home screen says it right after it (#1003).
@@ -111,6 +113,12 @@ extension Screens {
     /// The home screen. `kept`: the island proof the phone keeps, if any.
     func home(_ kept: KeptProof?, _ state: HomeState) -> Screen {
         var warnings: [Notice] = []
+        if state.interruptedProof {
+            warnings.append(Notice(
+                text: appCopy("interrupted_proof.body"),
+                button: Button(label: appCopy("interrupted_proof.close"), action: .dismissInterruptedProof),
+                stop: true, title: appCopy("interrupted_proof.title")))
+        }
         if let updateFrom = state.updateFrom {
             warnings.append(Notice(text: copy("app_before.update_soon", ["min_app_from": updateFrom, "store": Self.store]), button: update))
         }
@@ -139,10 +147,12 @@ extension Screens {
             title: [appCopy("home.title_1"), appCopy("home.title_2")],
             lead: appCopy("home.lede"),
             need: appCopy("home.need"),
+            citizensOnly: copy("before.citizens_only"),
             remind: state.reminder.on ? remindRow(state.reminder) : nil,
             notOfficial: appCopy("home.not_official"),
             pages: [
                 Button(label: appCopy("settings.faq"), action: .openFAQ),
+                Button(label: appCopy("settings.terms"), action: .openTerms),
                 Button(label: appCopy("settings.privacy"), action: .openPrivacy),
             ])
         // Under the picture, closed: why the card, how to apply.
@@ -173,8 +183,10 @@ extension Screens {
         } else {
             checked = appCopy("home.checked", ["days": String(days)])
         }
-        let handle = Platform.handle(kept.platform, kept.account)
-        let card = Button(label: handle, action: .openProof, spoken: cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof))
+        let handle = kept.hiddenBy == nil ? Platform.handle(kept.platform, kept.account) : ""
+        let spoken = kept.hiddenBy?.hiddenNotice.map { copy($0) }
+            ?? cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof)
+        let card = Button(label: handle, action: .openProof, spoken: spoken)
         let share = Button(label: appCopy("home.share"), action: .shareOn(platform.id))
         let shareOther = Button(label: copy("app_done.share_other"), action: .share)
         let update = Button(label: appCopy("home.update"), action: .start(.update), enabled: !state.starting)
@@ -182,12 +194,16 @@ extension Screens {
         let faces = HomeRow(button: Button(label: appCopy("home.faces"), action: .allFaces))
         var rows: [HomeRow] = []
         // More than three months: updating is the main button, sharing the first of the rows (#736, 定了的, 4).
-        if stale {
+        if state.display != nil {
+            rows = kept.hiddenBy == nil ? [faces] : []
+        } else if stale {
             rows = [HomeRow(button: share), faces]
         } else {
             rows = [faces] + (state.paused ? [] : [HomeRow(button: update)])
         }
-        rows.append(HomeRow(button: Button(label: appCopy("home.hang"), action: .hangKept)))
+        if state.display == nil {
+            rows.append(HomeRow(button: Button(label: appCopy("home.hang"), action: .hangKept)))
+        }
         // Not answered yet: the question in the place of the reminder's row (#736, 定了的, 5).
         var ask: HomeAsk?
         if state.reminder.ask {
@@ -200,9 +216,10 @@ extension Screens {
         }
         let home = HomeKept(
             image: kept.imageNow, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
-            finished: state.finished.flatMap { $0.on == state.today ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: appCopy("home.finished_share"), cardLands: state.cardLands, others: $0.others) },
+            finished: state.finished.flatMap { $0.on == state.today && kept.hiddenBy == nil ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: state.display == nil ? appCopy("home.finished_share") : nil, cardLands: state.cardLands, others: $0.others) },
             lands: state.cardLands)
-        if stale {
+        let blocks = blocks + (state.display?.blocks(copy) ?? [])
+        if stale || state.display != nil {
             // Stopped card proofs: no button to start one, the message in its place.
             return Screen(step: .home, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
         }
@@ -230,7 +247,7 @@ extension Screens {
     /// card as it is now (spec/records-response.md). Only this link carries
     /// it: the one for the profiles is the card's page.
     func shared(_ kept: KeptProof, page: URL) -> String? {
-        guard let platform = Platform.of(kept.platform) else { return nil }
+        guard kept.hiddenBy == nil, let platform = Platform.of(kept.platform) else { return nil }
         let values = ["platform": platform.name, "account": Platform.handle(kept.platform, kept.account)]
         let text = kept.ordinal.map { copy("done.share_text", values.merging(["ordinal": Self.thousands($0)]) { $1 }) } ?? copy("done.share_text_unnumbered", values)
         let link = kept.cardImageVersion.map { "\(page.absoluteString)?v=\($0)" } ?? page.absoluteString

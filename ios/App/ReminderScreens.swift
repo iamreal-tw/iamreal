@@ -93,24 +93,20 @@ struct SettingsScreen: Equatable {
     var about: String
     var version: Row
     /// The rows under the version, each with what it opens: the feedback,
-    /// and the pages the browser opens (the questions, the privacy notice).
+    /// and the pages the browser opens (the questions, the terms, the privacy notice).
     var links: [Link]
 
     /// The rows of the island proof kept: the card proofs that change its
     /// account or take it away, and having the phone forget it, which asks first.
     struct Proof: Equatable {
-        /// The heading over the three rows.
+        /// The heading over the four rows.
         var title: String
         var switchAccount: String
-        /// Under it, the account it is now.
-        var switchAccountNow: String
         var newCard: String
-        /// Under it, what it is for.
-        var newCardMeans: String
         var withdraw: String
-        /// Under it, what it does.
-        var withdrawMeans: String
         var forget: String
+        /// Under it, once forgetting could not delete the file: that it is to be done again (#1299).
+        var forgetFailed: String?
         /// What forgetting asks before it does: the question, what it does, the two answers.
         var forgetAsk: String
         var forgetWhat: String
@@ -119,7 +115,7 @@ struct SettingsScreen: Equatable {
     }
 
     struct Link: Equatable {
-        enum Opens: Equatable { case feedback, faq, privacy }
+        enum Opens: Equatable { case feedback, faq, terms, privacy }
         var label: String
         var opens: Opens
     }
@@ -193,20 +189,19 @@ struct ReminderScreens {
         day.map { appCopy("reminder.expires", ["valid_until": $0.iso]) }
     }
 
-    /// `version`: of this app; `kept`: the island proof the phone keeps, if any.
-    func settings(version: String, kept: KeptProof? = nil) -> SettingsScreen {
+    /// `version`: of this app; `kept`: the island proof the phone keeps, if any; `forgetFailed`: the last forgetting of it
+    /// could not delete it.
+    func settings(version: String, kept: KeptProof? = nil, forgetFailed: Bool = false) -> SettingsScreen {
         var proof: SettingsScreen.Proof?
         if let kept {
             let account = Platform.handle(kept.platform, kept.account)
             proof = SettingsScreen.Proof(
                 title: appCopy("settings.proof"),
                 switchAccount: appCopy("settings.switch_account"),
-                switchAccountNow: appCopy("settings.switch_account_now", ["account": account]),
                 newCard: appCopy("settings.new_card"),
-                newCardMeans: appCopy("settings.new_card_means"),
-                withdraw: appCopy("settings.withdraw", ["account": account]),
-                withdrawMeans: appCopy("settings.withdraw_means"),
+                withdraw: kept.hiddenBy != nil ? Copy.bundled()("confirm.button_withdraw_all") : appCopy("settings.withdraw", ["account": account]),
                 forget: appCopy("settings.forget"),
+                forgetFailed: forgetFailed ? appCopy("settings.forget_failed") : nil,
                 forgetAsk: appCopy("settings.forget_title"),
                 forgetWhat: appCopy("settings.forget_body"),
                 forgetConfirm: appCopy("settings.forget_confirm"),
@@ -221,6 +216,7 @@ struct ReminderScreens {
             links: [
                 .init(label: appCopy("settings.feedback"), opens: .feedback),
                 .init(label: appCopy("settings.faq"), opens: .faq),
+                .init(label: appCopy("settings.terms"), opens: .terms),
                 .init(label: appCopy("settings.privacy"), opens: .privacy),
             ])
     }

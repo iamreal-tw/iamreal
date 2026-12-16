@@ -38,7 +38,8 @@ process.stdout.write(fs.readFileSync(process.env.FAKE_ANSWER, "utf8"));
 type Call = { args: string[]; stdin: string; url: string };
 
 /** A status as the API lists it, with the fields the script reads. */
-const status = (id: number, state: string, more: Record<string, unknown> = {}) => ({ id, state, context: "full-flow", description: "", target_url: "https://github.com/iamreal-tw/iamreal/issues/7", ...more });
+const round = "https://github.com/iamreal-tw/iamreal/actions/runs/42/attempts/1";
+const status = (id: number, state: string, more: Record<string, unknown> = {}) => ({ id, state, context: "full-flow", description: "", target_url: round, ...more });
 
 /** Runs the script as the job does, with curl replaced (answering with these statuses, or with `answer` as it is): its result, what it wrote to the run's summary and the calls it made. */
 function check(t: { after: (f: () => void) => void }, args: string[], statuses: unknown[], fakeExit = "", answer = JSON.stringify(statuses)) {
@@ -83,6 +84,18 @@ test("full-flow-commit.sh: a commit whose latest full-flow status is success goe
     // The token goes to curl through stdin, as a header, never on its command line.
     assert.ok(!r.calls[0]!.args.join(" ").includes("ghs_a-token-of-the-test"));
     assert.match(r.calls[0]!.stdin, /^Authorization: Bearer ghs_a-token-of-the-test$/m);
+  }
+});
+
+test("full-flow-commit.sh: the latest success must link to the verified round, even if an earlier one did", (t) => {
+  for (const target_url of [
+    "https://github.com/iamreal-tw/iamreal/blob/main/.github/full-flow/README.md",
+    null, round.replace("iamreal-tw", "another"), round.replace("attempts/1", "attempts/2"), round + "\n",
+  ]) {
+    const r = check(t, [SHA], [status(9, "success", { target_url }), status(5, "success")]);
+    assert.equal(r.status, 1, String(target_url));
+    assert.match(r.stdout, /verified round/);
+    assert.equal(r.summary, "");
   }
 });
 

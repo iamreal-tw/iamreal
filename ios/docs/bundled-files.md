@@ -4,9 +4,8 @@ app 算證明要的檔案都在安裝檔裡，執行時不下載（ADR-0035）�
 
 | app 裡的檔名 | 來源 |
 |---|---|
-| `card_proof_rs2048.json`、`card_proof_rs4096.json` | `web/circuits/`（版控裡的檔，和網頁版同一份） |
-| `card_proof_rs2048.vk`、`card_proof_rs4096.vk` | `verifier/vk/`（後端和獨立驗證的人用的那兩把） |
-| `bn254_g1_compressed_2p18.dat`、`bn254_g2.dat` | 參數檔。`device-core/fetch-crs.sh` 下載，核對 `device-core/crs.sha256`，和網頁版的 `web/scripts/fetch-crs.mjs` 是同樣的兩個檔 |
+| `card_proof_rs2048.dat`、`card_proof_rs4096.dat` | circom 產生的見證資料 |
+| `card_proof_rs2048.proving.key.gz`、`card_proof_rs4096.proving.key.gz` | Spartan2 的兩把證明金鑰，由 `build-core.sh` 用 gzip 封裝 |
 | `card-proof.json` | `design/copy/card-proof.json`：畫面上的每一句話 |
 | `app.json` | `design/copy/app.json`：只在 app 上、不屬於過卡的字 |
 | `GenRyuMin2TW-B.otf` | `design/fonts/GenRyuMin2TW-B.otf`：標題用的源流明體 TW 的子集 |
@@ -15,4 +14,4 @@ app 算證明要的檔案都在安裝檔裡，執行時不下載（ADR-0035）�
 | `proof-og-image.png` | `design/screens/proof-og-image.png`：島民證明頁的連結預覽圖的例子，主畫面介紹的圖裡的那張卡。Xcode 打包時會重新壓縮 PNG，所以 `check-app.sh` 不逐位元組核對它，`Tests/BuildTests.swift` 改核對兩邊解開的像素 |
 | `PrivacyInfo.xcprivacy` | `App/PrivacyInfo.xcprivacy`：privacy manifest（[privacy manifest](privacy-manifest.md)） |
 
-Xcode 專案直接引用這些位置，不另存一份。核心在用之前還會自己核對電路檔、驗證金鑰、參數檔的 SHA-256（`idc_session_check_artifacts`，算證明時再核對一次）。
+過卡時，app 依憑證的發證金鑰選一組檔案。證明金鑰解到 app 暫存目錄裡已解除連結的檔案，以唯讀方式對映，流程和背景工作都結束時釋放。建置檢查和核心分別核對見證資料與解開的金鑰是否符合 `circuits/card-proof/artifacts.sha256`。

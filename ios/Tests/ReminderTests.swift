@@ -386,13 +386,17 @@ final class FakeNotifier: Notifier {
     private(set) var asked = 0
     private(set) var scheduled: [Moment] = []
     private(set) var cancelled = 0
+    var beforeScheduleReturns: (() async -> Void)?
 
     func authorize() async -> Bool {
         asked += 1
         return allows
     }
 
-    func schedule(at moment: Moment) async { scheduled.append(moment) }
+    func schedule(at moment: Moment) async {
+        scheduled.append(moment)
+        await beforeScheduleReturns?()
+    }
 
     func cancel() {
         cancelled += 1

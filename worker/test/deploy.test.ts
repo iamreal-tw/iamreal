@@ -8,10 +8,68 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { REMOTE_DIFF_ENDS, REMOTE_DIFF_STARTS, WORKER_DIR, buildArgs, deployTokenOf, hidingRemoteValues, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
+import { REMOTE_DIFF_ENDS, REMOTE_DIFF_STARTS, WORKER_DIR, buildArgs, deployTokenOf, pushedContainerReference, hidingRemoteValues, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
+import { STUDIO_NOT_DEPLOYED, STUDIO_UPLOAD, UPLOAD } from "./workflows.ts";
 
 const TOKEN = "made-up-token_0123456789";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
+const REPOSITORY = `registry.cloudflare.com/${ACCOUNT}/iamreal-proof-verifier`;
+const MANIFEST = `${REPOSITORY}@sha256:${"a".repeat(64)}`;
+
+test("Studio without a token still succeeds but reports no upload to the receipt step", (t) => {
+  const dir = mkdtempSync(join(WORKER_DIR, "studio-no-upload-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, "output");
+  const run = spawnSync("bash", ["-c", STUDIO_UPLOAD], { encoding: "utf8", cwd: dir, env: { GITHUB_OUTPUT: out } });
+  assert.equal(run.status, 0);
+  assert.equal(run.stdout.trim(), STUDIO_NOT_DEPLOYED);
+  assert.equal(readFileSync(out, "utf8"), "not_configured=true\n");
+});
+
+test("selects a single manifest digest for the repository that received the push", () => {
+  const other = `docker.io/example/image@sha256:${"b".repeat(64)}`;
+  assert.equal(pushedContainerReference(REPOSITORY, `${other}\r\n${MANIFEST}\r\n`), MANIFEST);
+  for (const digests of [other, `${MANIFEST}\n${MANIFEST}`, `${REPOSITORY}@sha256:1234`, `${REPOSITORY}:latest`]) {
+    assert.throws(() => pushedContainerReference(REPOSITORY, digests), /manifest digest/);
+  }
+});
+
+test("the CI upload uses the exact pushed digest and stops if Docker cannot give one", () => {
+  mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
+  const dir = mkdtempSync(join(WORKER_DIR, "test-output", "image-digest-"));
+  try {
+    mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", ".bin", "wrangler"), `#!/bin/sh
+set -eu
+case "$1" in
+  containers) [ "$2" = push ]; [ "$3" = "iamreal-proof-verifier:$DEPLOY_SHA" ]; touch pushed ;;
+  deploy) [ -f pushed ]; touch deployed ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(join(dir, "docker"), `#!/bin/sh
+set -eu
+[ -f pushed ]
+[ "$1 $2 $3" = "image inspect --format" ]
+[ "$5" = "registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier:$DEPLOY_SHA" ]
+printf '%s\n' "$REPO_DIGESTS"
+`, { mode: 0o755 });
+    writeFileSync(join(dir, "wrangler.jsonc"), '{"image":"./container.Dockerfile"}\n');
+    for (const [repoDigests, valid] of [[MANIFEST, true], ["", false], [`${MANIFEST}\n${MANIFEST}`, false]] as const) {
+      rmSync(join(dir, "deployed"), { force: true });
+      rmSync(join(dir, "pushed"), { force: true });
+      const run = spawnSync("bash", ["-c", UPLOAD], { cwd: dir, encoding: "utf8", env: {
+        PATH: `${dir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+        CLOUDFLARE_ACCOUNT_ID: ACCOUNT, GITHUB_SHA: "c".repeat(40), DEPLOY_SHA: "a".repeat(40), RUNNER_TEMP: dir, REPO_DIGESTS: repoDigests,
+      } });
+      assert.equal(run.status === 0, valid, JSON.stringify({ repoDigests, status: run.status, out: run.stdout, error: run.stderr }));
+      assert.equal(existsSync(join(dir, "deployed")), valid);
+      if (valid) assert.deepEqual(JSON.parse(readFileSync(join(dir, "wrangler-upload.jsonc"), "utf8")), { image: MANIFEST });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("the token and the account are read from their two lines, whatever else the file holds", () => {
   const expected = { token: TOKEN, accountId: ACCOUNT };
@@ -61,6 +119,8 @@ test("wrangler gets nothing of the shell that says where to send requests or as 
     WRANGLER_API_ENVIRONMENT: "staging",
     WRANGLER_SEND_METRICS: "true",
     WRANGLER_LOG_PATH: "/somewhere",
+    R2_PROVING_KEYS_ACCESS_KEY_ID: "an-r2-access-key",
+    r2_proving_keys_secret_access_key: "an-r2-secret",
     UNSET: undefined,
   };
   assert.deepEqual(wranglerEnv(shell, { token: TOKEN, accountId: ACCOUNT }), {
@@ -82,7 +142,7 @@ test("the builds the tests make run wrangler in the same environment, without a 
 });
 
 test("deploying is two commands: a build of the test environment, then an upload of that build as it is", () => {
-  // Why each argument: scripts/deploy.ts, at WRANGLER_ARGS. The test build (test/build.ts) adds an
+  // Why these arguments: scripts/deploy.ts, at wranglerSafeFlags. The test build (test/build.ts) adds an
   // entry point, `--alias` and `--define` to the first; nothing here may.
   assert.deepEqual(buildArgs("/tmp/out"), [
     "deploy",
@@ -93,6 +153,7 @@ test("deploying is two commands: a build of the test environment, then an upload
     "--experimental-provision=false",
     "--env-file=/dev/null",
     "--dry-run",
+    "--containers-rollout=none",
     "--outdir",
     "/tmp/out",
   ]);
@@ -110,7 +171,7 @@ test("deploying is two commands: a build of the test environment, then an upload
 });
 
 test("wrangler reads none of the .env files it would read by default", () => {
-  // wrangler 4.160.1 loads `.env`, `.env.local`, `.env.<env>` and `.env.<env>.local` from its working
+  // wrangler 4.171.0 loads `.env`, `.env.local`, `.env.<env>` and `.env.<env>.local` from its working
   // directory into its environment unless `--env-file` names others; one of them could set
   // CLOUDFLARE_API_BASE_URL and send the token elsewhere. Each file here sets
   // WRANGLER_OUTPUT_FILE_PATH, which wrangler writes to right after loading them, so the file
@@ -119,6 +180,7 @@ test("wrangler reads none of the .env files it would read by default", () => {
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "dotenv-"));
   try {
     copyFileSync(join(WORKER_DIR, "wrangler.jsonc"), join(dir, "wrangler.jsonc"));
+    copyFileSync(join(WORKER_DIR, "container.Dockerfile"), join(dir, "container.Dockerfile"));
     symlinkSync(join(WORKER_DIR, "node_modules"), join(dir, "node_modules"));
     mkdirSync(join(dir, "out"));
     // The directory wrangler.jsonc names for Static Assets has to be there for wrangler to start.
@@ -134,7 +196,7 @@ test("wrangler reads none of the .env files it would read by default", () => {
         ["upload", uploadArgs("out/index.js")],
       ] as const) {
         rmSync(marker, { force: true });
-        const r = spawnSync(join(dir, "node_modules", ".bin", "wrangler"), [...args, "--dry-run"], { cwd: dir, encoding: "utf8", env: wranglerEnv(process.env) });
+        const r = spawnSync(join(dir, "node_modules", ".bin", "wrangler"), [...args, "--dry-run", "--containers-rollout=none"], { cwd: dir, encoding: "utf8", env: wranglerEnv(process.env) });
         assert.equal(r.status, 0, `${what}, ${file}:\n${r.stdout}\n${r.stderr}`);
         if (existsSync(marker)) read.push(`${what} ${file}`);
       }
@@ -157,13 +219,13 @@ test("both ways of deploying build and check the card proof page before the Work
   const increasing = (at: readonly number[]): boolean => at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!));
 
   const local = statements("deploy-test.ts");
-  assert.ok(increasing(order(local, ["buildSite();", "buildDeploy(dir);", "deployTokenOf(", "spawnSync(WRANGLER"])), "deploy-test.ts: the page, the Worker's build, the token, the upload, in that order");
+  assert.ok(increasing(order(local, ["buildSite();", "buildDeploy(build);", "rebuild-keys.sh", "await packProvingKeys(", "await buildContainerImage(", "deployTokenOf(", "await uploadProvingKeys(", "checkPublicProvingKeys(packed);", '["containers", "push"', "uploadArgs(entry, config)", "if (!draft && status === 0) checkPublicProvingKeys(packed);"])), "deploy-test.ts: build, publish keys, check public downloads, upload Worker, check again");
   assert.equal(local.split("buildSite();").length, 2, "deploy-test.ts builds the page once");
   // What it built is not left for a later upload to find.
   assert.match(local, /finally \{[\s\S]*?rmSync\(PROOF_DIR, \{ recursive: true, force: true \}\);/);
 
   const workflow = statements("build-deploy.ts");
-  assert.ok(increasing(order(workflow, ["buildSite();", "buildDeploy(args[0]!)"])), "build-deploy.ts: the page, then the Worker's build");
+  assert.ok(increasing(order(workflow, ["buildSite(kind);", "buildDeploy(outDir, kind)"])), "build-deploy.ts: the page, then the Worker's build");
   assert.ok(!/deployTokenOf|uploadArgs|WRANGLER\b/.test(workflow), "build-deploy.ts reads no token and uploads nothing");
 });
 
@@ -262,7 +324,7 @@ test("when the sentence after the list never comes, nothing after the first one 
 
 test("the wrangler of the lockfile prints the two sentences the filter looks for", () => {
   const cli = readFileSync(join(WORKER_DIR, "node_modules", "wrangler", "wrangler-dist", "cli.js"), "utf8");
-  const warning = cli.indexOf(`${REMOTE_DIFF_STARTS} of your Worker set via the Cloudflare Dashboard:\n\${configDiff.diff}\n\n${REMOTE_DIFF_ENDS} with your local one.`);
+  const warning = cli.indexOf(`${REMOTE_DIFF_STARTS} of your Worker set via the Cloudflare Dashboard:\\n\${configDiff.diff}\\n\\n${REMOTE_DIFF_ENDS} with your local one.`);
   assert.notEqual(warning, -1, "wrangler words the warning differently: scripts/deploy.ts, HIDE_REMOTE_VALUES");
   // The differences are printed nowhere else.
   assert.equal(cli.split("configDiff.diff}").length - 1, 1);

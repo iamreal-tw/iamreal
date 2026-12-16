@@ -1,25 +1,184 @@
 // What the designers' studio (studio/, another Worker) may ask the back end
-// (#771; ADR-0043): a named entrypoint of this Worker, with one method,
-// `list`. The studio has a service binding to it and to nothing else of the
+// (ADR-0043): a named entrypoint of this Worker.
+// The studio has a service binding to it and to nothing else of the
 // back end (studio/wrangler.jsonc).
 //
 // - It has no `fetch`, and no domain leads to it: a request from outside
 //   always goes to the default export (index.ts).
-// - It can only add a face. Nothing here unlists one, changes one, or sets a
-//   category or the default face: whoever holds the studio can add faces,
-//   and cannot change one a card is drawn with.
-// - It takes a designer's face only: the designer is a designer number,
-//   never `official`, the licence is the terms the designer agreed to
-//   (`face-terms`), and there is no link of the credit.
-// - It believes nothing the studio checked: `listStudioWork` (faces.ts) looks at
-//   every field and at the picture itself.
+// - It checks public declarations, reads public uses of a listed designer
+//   face, updates the face catalog, and accepts work review totals.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { listStudioWork } from "./faces.ts";
-import type { AskedByStudio, StudioListing, StudioWork } from "./studio-listing.ts";
+import { displayStopsOf } from "./display-stops.ts";
+import { keepReviewCounts } from "./admin/review-counts.ts";
+import { isCode, isFaceCode, isThreadsUsername } from "./face-list.ts";
+import { isDesigner, OFFICIAL } from "./generated-id.ts";
+import { facesOf, listStudioWork } from "./faces.ts";
+import { proofLogOf } from "./proof-log.ts";
+import { publicationEdition, REVIEW_TERMS_SHA256 } from "./studio-listing.ts";
+import type { OfferingChange, OfferingStatus } from "./studio-listing.ts";
+import type { AskedByStudio, DesignerOrder, OrderChange, OrderResult, TopicChange, TopicResult, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+
+function validOperation(query: PublicationQuery): boolean {
+  const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+  return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && id(query.id) && id(query.operation)
+    && Number.isSafeInteger(query.revision) && query.revision > 0;
+}
+
+function validOfferingChange(query: OfferingChange): boolean {
+  return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
+    && Number.isSafeInteger(query.version) && query.version > 0
+    && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
+    && Object.keys(query).every(key => ["designer", "code", "operation", "version", "action"].includes(key))
+    && (query.action === "stop" || query.action === "resume");
+}
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
+  /** Whether a valid record currently declares this Threads account. */
+  async hasValidThreadsProof(username: string): Promise<boolean> {
+    if (!isThreadsUsername(username)) return false;
+    return proofLogOf(this.env).hasCurrentAccount("threads", username);
+  }
+
+  /** Writes the designer’s new attribution. Returns only its outcome. */
+  async changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange> {
+    if (!isDesigner(designer) || designer === OFFICIAL || !isThreadsUsername(threads)) return "not_written";
+    return facesOf(this.env).changeDesignerThreads(designer, threads);
+  }
+
   /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */
   list(work: StudioWork): Promise<StudioListing> {
-    return listStudioWork(this.env, work);
+    // Only a work its designer submitted under the review edition's terms, as the studio
+    // says it was: a studio built before it sent them, or one under other terms, is
+    // refused, so the two deploy together. A staged edition cannot strand approvals
+    // that the studio still issues under review terms.
+    if ("operation" in work || "rights" in work || "agree" in work || work.terms !== REVIEW_TERMS_SHA256) return Promise.resolve({ came: "refused", why: "licence" });
+    return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));
+  }
+
+  /** Separate RPC so a previous build cannot interpret a publication as approval. */
+  async publish(work: Publication | (PublicationQuery & { readonly cancel: true })): Promise<StudioListing> {
+    if (!validOperation(work)) return { came: "refused", why: "licence" };
+    const faces = facesOf(this.env);
+    const { designer, id, operation, revision } = work;
+    if ("cancel" in work) {
+      if (work.cancel === true && Object.keys(work).sort().join(",") === "cancel,designer,id,operation,revision") {
+        await faces.finishRefusal({ designer, id, operation, revision });
+      }
+      return { came: "refused", why: "licence" };
+    }
+    const edition = publicationEdition(this.env);
+    if (!edition || work.terms !== edition || work.rights !== true || work.agree !== true) {
+      await faces.finishRefusal({ designer, id, operation, revision });
+      return { came: "refused", why: "licence" };
+    }
+    if (Object.keys(work).some(key => !["designer", "id", "threads", "name", "categories", "ink", "shade", "crop",
+      "picture", "operation", "revision", "terms", "rights", "agree"].includes(key))) return { came: "refused", why: "code_taken" };
+    return faces.whileListing(designer, id, async () => {
+      const result = await listStudioWork(this.env, work);
+      if (result.came === "refused") await faces.finishRefusal({ designer, id, operation, revision });
+      return result;
+    });
+  }
+
+  async publicationStatus(query: PublicationQuery): Promise<PublicationStatus> {
+    if (!validOperation(query)) return { result: "unknown" };
+    try {
+      return await facesOf(this.env).publicationStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  /** Not behind the self-publishing edition: a designer stops and resumes in the review flow too (ADR-0043). */
+  async offer(query: OfferingChange): Promise<OfferingStatus> {
+    if (!validOfferingChange(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).offerByDesigner(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  async offeringStatus(query: OfferingChange): Promise<OfferingStatus> {
+    if (!validOfferingChange(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).offeringStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  /** Before the studio deletes or disables an account. `refused`: not a designer's number; it throws if it could not write. Only `done` lets the studio delete the account. */
+  async closeDesigner(designer: string): Promise<"done" | "refused"> {
+    if (!isDesigner(designer) || designer === OFFICIAL) return "refused";
+    return facesOf(this.env).closeDesigner(designer);
+  }
+
+  /** Read only. Never fall back to a public code or replay a listing. */
+  async listingStatus(query: ListingQuery): Promise<ListingStatus> {
+    if (!query || !isDesigner(query.designer) || query.designer === OFFICIAL ||
+        typeof query.id !== "string" || !/^[0-9a-f]{32}$/.test(query.id) ||
+        typeof query.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(query.sha256) ||
+        (query.code !== null && !isFaceCode(query.code)) ||
+        (query.at !== null && (query.code === null || typeof query.at !== "string" || !Number.isFinite(Date.parse(query.at))))) {
+      return { result: "unknown" };
+    }
+    try {
+      return await facesOf(this.env).listingStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  /** Not behind the self-publishing edition: a designer orders their faces in the review flow too (#1698). */
+  async designerOrder(designer: string): Promise<DesignerOrder | null> {
+    if (!isDesigner(designer) || designer === OFFICIAL) return null;
+    return facesOf(this.env).designerOrder(designer);
+  }
+
+  async changeOrder(change: OrderChange): Promise<OrderResult> {
+    const codes = (value: unknown) => Array.isArray(value) && value.every(isFaceCode);
+    if (!change || !isDesigner(change.designer) || change.designer === OFFICIAL || !codes(change.previous) || !codes(change.faces) ||
+        Object.keys(change).some(key => !["designer", "previous", "faces"].includes(key))) return "refused";
+    try {
+      return await facesOf(this.env).changeOrder(change);
+    } catch {
+      return "unavailable";
+    }
+  }
+
+  topics(): Promise<readonly Topic[]> {
+    return facesOf(this.env).topics();
+  }
+
+  async changeTopics(query: TopicChange): Promise<TopicResult> {
+    if (!publicationEdition(this.env) || !query || !isDesigner(query.designer) || query.designer === OFFICIAL ||
+        !isFaceCode(query.code) || typeof query.version !== "string" || !/^[0-9a-f]{64}$/.test(query.version) ||
+        typeof query.operation !== "string" || !/^[0-9a-f]{64}$/.test(query.operation) ||
+        !Array.isArray(query.subjects) || !query.subjects.length || !query.subjects.every(isCode) ||
+        new Set(query.subjects).size !== query.subjects.length ||
+        Object.keys(query).some(k => !["designer", "code", "version", "subjects", "operation"].includes(k))) return "refused";
+    try {
+      return await facesOf(this.env).changeTopics(query);
+    } catch {
+      return "unavailable";
+    }
+  }
+
+  reportReviewCounts(counts: ReviewCounts): Promise<boolean> {
+    return keepReviewCounts(this.env.CONNECTION_LOG, counts);
+  }
+
+  async proofsUsingFace(code: string, withStatus?: true): Promise<FaceUsage | readonly FaceProof[] | null> {
+    const listedAt = isFaceCode(code) ? await facesOf(this.env).listedDesignerFaceAt(code) : null;
+    const proofs = listedAt === null ? [] : await this.#publicUses(code);
+    return withStatus ? { listedAt, proofs } : proofs;
+  }
+
+  async #publicUses(code: string): Promise<readonly FaceProof[] | null> {
+    const proofs = await proofLogOf(this.env).proofsUsingFace(code);
+    if (!proofs?.length) return proofs;
+    const stops = await displayStopsOf(this.env).decisions(proofs.map(({ scopedId, username }) => ({ scopedId, username })));
+    return proofs.flatMap(({ shortId, username }, i) => stops[i] === null ? [{ shortId, username }] : []);
   }
 }

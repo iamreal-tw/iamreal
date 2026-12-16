@@ -1,7 +1,6 @@
 // Too many people: at the start, on the way, at the submission.
 
-import { CLOSE_AGAIN_MS } from "../../../src/card/hipki.ts";
-import { check, PIN, THREADS } from "../tools/run.ts";
+import { run, check, PIN, THREADS } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
 import { makeCard } from "../tools/cards.ts";
 import { component, worker } from "../tools/server.ts";
@@ -16,6 +15,9 @@ import { tryStep } from "../tools/try-step.ts";
 import { tooManyOn, tooMany, checkNoReport } from "../tools/turned-away.ts";
 import { toAccounts } from "../tools/proof.ts";
 
+// In the first half, as stopped-taking-card-proofs.ts before it (#1757).
+run.half = "1";
+
 const busyCards = { start: await makeCard({ serial: "0b90567890abcdef1234567890abcd01" }), records: await makeCard({ serial: "0b90567890abcdef1234567890abcd02" }), overloaded: await makeCard({ serial: "0b90567890abcdef1234567890abcd03" }) };
 
 await tryStep("too many people: the start turned away before a card is read; the reading's config turned away goes on; card state and challenge asked again with 再試一次, the card not read again", async () => {
@@ -29,7 +31,7 @@ await tryStep("too many people: the start turned away before a card is read; the
     const start = await tooManyOn("*/api/v1/config?start*", status, code, 1, counted);
     try {
       await page.clickButton(C.common.next);
-      await page.waitFor(`document.querySelector('[data-busy]') || null`, `step 1: too many people (${status})`, 15_000);
+      await page.waitFor(`document.querySelector('[data-busy]') !== null`, `step 1: too many people (${status})`, 15_000);
       check(start.answered() === 1, `step 1: 下一步 asked config with the mark of a start (${status})`);
       check((await page.text("[data-busy]")) === C.before.busy, `step 1, ${status} ${code}: "${await page.text("[data-busy]")}"`);
       check((await page.eval<string>(`document.querySelector('[data-step]')?.dataset.step`)) === "before" && (await buttonTexts()).includes(C.common.next), `step 1, ${status}: still step 1, 下一步 there to press again`);
@@ -77,7 +79,7 @@ await tryStep("too many people: the start turned away before a card is read; the
   try {
     const signs = componentCount("MakeSignature");
     await confirmPin(PIN);
-    await page.waitFor(`document.querySelector('[data-retry]') || null`, "step 3: 再試一次", 30_000);
+    await page.waitFor(`document.querySelector('[data-retry]') !== null`, "step 3: 再試一次", 30_000);
     const m = await page.text("[data-message]");
     check(m.startsWith(C.stops.too_many), `step 3, card state busy: "${m}"`);
     await checkNoReport("too many");
@@ -104,13 +106,12 @@ await tryStep("too many people: the start turned away before a card is read; the
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.progress.back, C.progress.retry]), `step 5, challenge rate limited: 回到上一步 and 再試一次 ${JSON.stringify(await buttonTexts())}`);
     check(componentCount("MakeSignature") === signs, "step 5, challenge rate limited: no second signature");
     await screenshot("busy-5-challenge");
-    // The window opened for the second signature was closed unused, a few milliseconds after it opened (the challenge was
-    // turned away at once): Chrome may keep such a window, and the page closes it again on its schedule (CLOSE_AGAIN_MS).
-    // 再試一次 is pressed after the last of those looks, as a cardholder reading the message would.
-    await new Promise((r) => setTimeout(r, Math.max(...CLOSE_AGAIN_MS) + 500));
-    await page.clickButton(C.progress.retry);
-    const ok = await waitDoneOrMessage();
-    check(ok.done && (await recordCount()) === records + 1 && componentCount("MakeSignature") === signs + 1, `step 5, 再試一次: a challenge, the second signature, one record more (${ok.message})`);
+    await tryStep("retry the challenge and write a proof after rate limiting", async () => {
+      // Retry as soon as the screen offers it. The overlap check records every window opened.
+      await page.clickButton(C.progress.retry);
+      const ok = await waitDoneOrMessage();
+      check(ok.done && (await recordCount()) === records + 1 && componentCount("MakeSignature") === signs + 1, `step 5, 再試一次: a challenge, the second signature, one record more (${ok.message})`);
+    });
   } finally {
     await challenge.undo();
   }
@@ -122,7 +123,13 @@ await tryStep("too many people at the submission: 再試一次 sends the same re
   await typeRows({ [THREADS]: "ren" });
   await waitConfirm();
   const records = await recordCount();
-  const submit = await tooManyOn("*/api/v1/records", 503, "busy");
+  const submitted: string[] = [];
+  const undo = await intercept("*/api/v1/records", async (p) => {
+    const { postData } = await page.send("Network.getRequestPostData", { requestId: p.networkId });
+    submitted.push(postData);
+    if (submitted.length === 1) await tooMany(p, 503, "busy");
+    else await page.send("Fetch.continueRequest", { requestId: p.requestId });
+  });
   try {
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
@@ -132,9 +139,13 @@ await tryStep("too many people at the submission: 再試一次 sends the same re
     const signs = componentCount("MakeSignature");
     await page.clickButton(C.progress.retry);
     const ok = await waitDoneOrMessage();
-    check(ok.done && (await recordCount()) === records + 1 && componentCount("MakeSignature") === signs, `再試一次: the same record, one record more, nothing signed again (${ok.message})`);
+    check(submitted.length === 2 && typeof submitted[0] === "string" && submitted[0] === submitted[1], "再試一次 sends the same record bytes");
+    check(componentCount("MakeSignature") === signs, "再試一次 never signs again");
+    await tryStep("retry the same submission and write a proof after rate limiting", async () => {
+      check(ok.done && (await recordCount()) === records + 1, `再試一次: one record more (${ok.message})`);
+    });
   } finally {
-    await submit.undo();
+    await undo();
   }
 });
 
@@ -161,7 +172,10 @@ await tryStep("the proof log overloaded (the Worker's own 503 busy): the screen 
   } finally {
     await worker.overloadProofLog(false);
   }
-  await page.clickButton(C.progress.retry);
-  const ok = await waitDoneOrMessage();
-  check(ok.done && (await recordCount()) === records + 1, `no longer overloaded: 再試一次 makes the card proof (${ok.message})`);
+  await tryStep("write a proof when the proof log recovers", async () => {
+    await page.clickButton(C.progress.retry);
+    const ok = await waitDoneOrMessage();
+    check(ok.done && (await recordCount()) === records + 1, `no longer overloaded: 再試一次 makes the card proof (${ok.message})`);
+  });
+
 });

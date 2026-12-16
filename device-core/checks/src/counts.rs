@@ -34,12 +34,14 @@ pub const PAGES: &[&str] = &[
     "verify",
     "check",
     "prepare",
+    "terms",
     "privacy",
     "developers",
     "why",
     "how",
     "hang",
     "face",
+    "designer",
 ];
 
 /// A code of the table and the clients it is for.
@@ -142,6 +144,9 @@ pub const CARD_PROOF_ACTIONS: &[Code] = &[
     ("done_copy_link", ALL),
     ("done_share_threads", ALL),
 ];
+
+/// App actions outside a card proof, with no IDs or device details.
+pub const APP_ACTIONS: &[Code] = &[("done_share_sheet", APPS)];
 
 /// The actions of a visitor.
 pub const VISITOR_ACTIONS: &[Code] = &[
@@ -391,6 +396,9 @@ fn rules_of(count: &[(&str, &str)], client: &str) -> Option<Vec<(&'static str, R
         "duration" => vec![("step", Rule::TimedStep), ("took", Rule::Took)],
         "action" => {
             let action = get(count, "action")?;
+            if is_for(APP_ACTIONS, action, client) {
+                return Some(vec![("action", Rule::Action)]);
+            }
             if is_for(VISITOR_ACTIONS, action, client) {
                 // Pressed on a proof page, a visitor's action carries the page's short ID too.
                 let mut r = vec![("action", Rule::Action), ("short_id", Rule::ShortId)];

@@ -12,8 +12,15 @@ final class DeviceCoreTests: XCTestCase {
         XCTAssertEqual(DeviceCore.headerABIVersion, version)
     }
 
-    func testBarretenbergAnswers() throws {
+    func testTheCoreMatchesThePoseidonKnownAnswer() throws {
         XCTAssertNoThrow(try DeviceCore.selfCheck())
+    }
+
+    func testTheAppBudgetSelectsThreadsBeforeProving() {
+        let low = DeviceCore.proofBudget(memoryAvailable: 2 * 1024 * 1024 * 1024, activeCPUs: 4)
+        let enough = DeviceCore.proofBudget(memoryAvailable: 3 * 1024 * 1024 * 1024, activeCPUs: 4)
+        XCTAssertEqual(idc_proof_threads(low), 1)
+        XCTAssertEqual(idc_proof_threads(enough), 4)
     }
 
     func testTheScopeStringOfEachProofLog() throws {

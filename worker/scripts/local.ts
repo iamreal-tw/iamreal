@@ -3,8 +3,7 @@
 //
 //   pnpm local [--port 8080] [--data DIR]
 //
-// 1. the common reference string (web/scripts/fetch-crs.mjs, only what is
-//    missing or differs is downloaded)
+// 1. the Spartan2 reactor and witness calculators (web/scripts/build-wasm.sh)
 // 2. the page, built in web/'s mode "localcard" (web/src/target-local.ts:
 //    MOICA's issuer keys, the component at http://localhost:61161, no fake
 //    card and no test key, and the test log's scope string
@@ -26,16 +25,17 @@
 // DIR (default worker/local/) keeps the proof log between runs; delete it to
 // start from an empty proof log. It is not web/local/, where the Go back end
 // kept its proof log, which this does not read or write. The requests to other
-// hosts are the CRS download (only if web/crs/ lacks a file) and the
-// mirror's download of MOICA's two CRLs.
+// hosts are the pinned circuit toolchain downloads, the mirror's download
+// of MOICA's two CRLs and the two pinned test proving keys when requested.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { unstable_startWorker } from "wrangler";
 import { runSiteCheck } from "../test/site-check.ts";
 import { WORKER_DIR } from "./deploy.ts";
-import { prepareEngineFiles } from "./engine-files.ts";
-import { fetchCrs } from "./proof-page.ts";
+import { prepareContainerKeys } from "./build-container.ts";
+import { prepareProofWasm } from "./proof-page.ts";
+import { deployEnvironment } from "./deploy-environment.ts";
 
 const WEB_DIR = join(WORKER_DIR, "..", "web");
 const args = process.argv.slice(2);
@@ -47,27 +47,34 @@ const port = Number(opt("--port", "8080"));
 const data = resolve(opt("--data", join(WORKER_DIR, "local")));
 if (data === resolve(WEB_DIR, "local")) throw new Error("web/local/ is the Go back end's proof log: give another --data");
 
-console.log("1/5 the CRS (web/scripts/fetch-crs.mjs)");
-fetchCrs();
+const keys = process.env.IAMREAL_SPARTAN_KEY_DIR;
+if (!keys) throw new Error("Set IAMREAL_SPARTAN_KEY_DIR to the vk/ directory from verifier/spartan-verify/rebuild-keys.sh");
+await prepareContainerKeys(resolve(keys));
+
+console.log("1/5 the browser WASM (web/scripts/build-wasm.sh)");
+prepareProofWasm();
 
 console.log("2/5 the page (vite build --mode localcard)");
 const site = join(data, "site");
 rmSync(site, { recursive: true, force: true });
 cpSync(join(WORKER_DIR, "site"), site, { recursive: true, filter: (source) => source !== join(WORKER_DIR, "site", "proof") });
 const vite = join(WEB_DIR, "node_modules", ".bin", "vite");
-const built = spawnSync(vite, ["build", "--mode", "localcard", "--outDir", join(site, "proof"), "--emptyOutDir", "--logLevel", "warn"], { cwd: WEB_DIR, stdio: "inherit" });
+const built = spawnSync(vite, ["build", "--mode", "localcard", "--outDir", join(site, "proof"), "--emptyOutDir", "--logLevel", "warn"],
+  { cwd: WEB_DIR, stdio: "inherit", env: deployEnvironment() });
 if (built.status !== 0) throw new Error("vite build --mode localcard in web/ failed");
 
 console.log("3/5 the Worker (local-build/index.ts, wrangler.jsonc's test environment)");
-prepareEngineFiles();
 mkdirSync(join(data, "state"), { recursive: true });
-// A copy of wrangler.jsonc, byte for byte, beside the site: its "assets.directory" (./site) is then DIR/site.
-copyFileSync(join(WORKER_DIR, "wrangler.jsonc"), join(data, "wrangler.jsonc"));
+// The assets resolve beside this copy. Docker's inputs still come from this checkout.
+const configuration = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8")
+  .replace('"./container.Dockerfile"', JSON.stringify(join(WORKER_DIR, "container.Dockerfile")))
+  .replace('"image_build_context": ".."', `"image_build_context": ${JSON.stringify(join(WORKER_DIR, ".."))}`);
+writeFileSync(join(data, "wrangler.jsonc"), configuration);
 const worker = await unstable_startWorker({
   config: join(data, "wrangler.jsonc"),
   env: "test",
   entrypoint: join(WORKER_DIR, "local-build", "index.ts"),
-  dev: { persist: join(data, "state"), server: { hostname: "127.0.0.1", port }, inspector: false, watch: false, logLevel: "log", testScheduled: true },
+  dev: { enableContainers: true, persist: join(data, "state"), server: { hostname: "127.0.0.1", port }, inspector: false, watch: false, logLevel: "log", testScheduled: true },
 });
 await worker.ready;
 

@@ -3,7 +3,7 @@
 // (page-data.ts): they ask `CardFaces` and know nothing of where the answer
 // comes from. src/index.ts and src/api.ts are the only places that say which
 // one it is.
-import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type FacesNow, facePageCopyKey } from "./face-list.ts";
+import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type DesignerWorks, type FacesNow, facePageCopyKey } from "./face-list.ts";
 import { facesOf } from "./faces.ts";
 import type { CardImage } from "./pages/card-image.ts";
 import { type CardFace, ISLAND_FACE, type PictureFace, isPicture } from "./pages/proof-card.ts";
@@ -23,8 +23,12 @@ export interface CardFaces {
   listed(code: string): Promise<PictureFace | null>;
   /** The list and the settings beside it (faces.ts, `now`). */
   now(): Promise<FacesNow>;
+  /** The public portfolio of this designer, or null without listed works. */
+  designerWorks(designer: string): Promise<DesignerWorks | null>;
   /** How many cards with an account are drawn with each face they chose themselves, by code; null while that cannot be told (proof-log.ts, `faceUses`). */
   uses(): Promise<Record<string, number> | null>;
+  /** Whether a listed face uses this hash. For a comment card match its crop too (null for the default). */
+  hasListedPicture(sha256: string, crop?: string | null): Promise<boolean>;
   /** The copy of a picture the pages show, a PNG, by the SHA-256 of the picture as it was uploaded; null if there is none. */
   pageCopy(sha256: string): Promise<Uint8Array | null>;
 }
@@ -40,7 +44,9 @@ export function cardFacesOf(env: Env): CardFaces {
     shown: (chosen) => facesOf(env).shown(chosen),
     listed: (code) => facesOf(env).listed(code),
     now: () => facesOf(env).now(),
+    designerWorks: (designer) => facesOf(env).designerWorks(designer),
     uses: () => proofLogOf(env).faceUses(),
+    hasListedPicture: (sha256, crop) => crop === undefined ? facesOf(env).hasListedPicture(sha256) : facesOf(env).hasListedCrop(sha256, crop),
     pageCopy: async (sha256) => {
       const object = await env.DATA.get(facePageCopyKey(sha256));
       return object === null ? null : new Uint8Array(await object.arrayBuffer());

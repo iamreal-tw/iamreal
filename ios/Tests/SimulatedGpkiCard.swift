@@ -96,7 +96,7 @@ final class SimulatedGpkiCard: APDUTransport {
 
     // APDUTransport ---------------------------------------------------------------------
 
-    func send(_ apdu: [UInt8]) async throws -> (data: [UInt8], sw: UInt16) {
+    @MainActor func send(_ apdu: [UInt8]) async throws -> (data: [UInt8], sw: UInt16) {
         let cla = apdu[0], ins = apdu[1], p1 = apdu[2], p2 = apdu[3]
         var data: [UInt8] = []
         if apdu.count > 5 {

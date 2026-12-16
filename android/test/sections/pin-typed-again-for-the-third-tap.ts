@@ -21,74 +21,74 @@ export async function pinTypedAgainForTheThirdTap(account: string): Promise<void
   const sent = recordsSent();
   await pressInSettings(account, app("settings.switch_account"));
   await waitText(step(1, 4), "the account before the PIN");
-  typeAccount("carol");
-  press(say("common.next"));
+  await typeAccount("carol");
+  await press(say("common.next"));
   await pinAndTap();
   await waitText(say("app_sign.confirm_title"), "the confirmation of another account", 120_000);
-  press(say("common.back"));
+  await press(say("common.back"));
   await waitText(say("accounts.declared_inline", { account }), "the accounts, from the confirmation", 10_000);
-  press(say("common.back"));
+  await press(say("common.back"));
   const withdraw = say("accounts.withdraw", { account });
   await waitText(withdraw, "the three choices", 10_000);
-  press(withdraw);
+  await press(withdraw);
   await atSign("用自然人憑證簽署 for another list");
-  const [handed, dots] = [pinsHanded, (): string => field("pin").text];
+  const [handed, dots] = [pinsHanded, async (): Promise<string> => (await field("pin")).text];
   {
-    const s = wholeScreen();
-    shows(s, "用自然人憑證簽署 for another list,", [step(2, 3), say("app_sign.button_sign"), say("common.back")]);
+    const s = await wholeScreen();
+    await shows(s, "用自然人憑證簽署 for another list,", [step(2, 3), say("app_sign.button_sign"), say("common.back")]);
     // The list was chosen on the accounts as the card has them: not the one of the first tap.
-    check(!visible().some((n) => n.id === "framed-sentence") && !s.some((t) => t.includes(NAME_MASKED)) && dots() === "", "用自然人憑證簽署 for another list: no frame of the first list, no name of a card, and the PIN is typed again");
+    await check(!(await visible()).some((n) => n.id === "framed-sentence") && !s.some((t) => t.includes(NAME_MASKED)) && await dots() === "", "用自然人憑證簽署 for another list: no frame of the first list, no name of a card, and the PIN is typed again");
   }
   // One digit wrong, seen once the panel is up.
-  emulator.tap(field("pin"));
-  emulator.type(`${PIN.slice(0, -1)}${(Number(PIN.at(-1)) + 1) % 10}`);
-  hideKeyboard();
-  pressSign();
+  await emulator.tap(await field("pin"));
+  await emulator.type(`${PIN.slice(0, -1)}${(Number(PIN.at(-1)) + 1) % 10}`);
+  await hideKeyboard();
+  await pressSign();
   await waitText(PANEL, "the panel of the third tap", 20_000);
-  press(say("common.cancel"));
+  await press(say("common.cancel"));
   await atSign("the PIN's field, the panel given up");
   for (let i = 0; i < 50 && waitingTaps.length > 0; i++) await sleep(100);
   {
-    const s = wholeScreen();
-    shows(s, "the third tap with a PIN typed again, its panel given up,", [step(2, 3), say("app_sign.button_sign"), say("common.back")]);
-    check(!s.includes(say("app_stops.tap_cancelled")) && !s.includes(say("app_read.tap_again")), "the third tap with a PIN typed again, its panel given up: no reason, no 再感應一次");
-    check(dots().length === PIN.length && pinsHanded === handed, "the third tap with a PIN typed again, its panel given up: the PIN is in its field, and no card was handed it");
+    const s = await wholeScreen();
+    await shows(s, "the third tap with a PIN typed again, its panel given up,", [step(2, 3), say("app_sign.button_sign"), say("common.back")]);
+    await check(!s.includes(say("app_stops.tap_cancelled")) && !s.includes(say("app_read.tap_again")), "the third tap with a PIN typed again, its panel given up: no reason, no 再感應一次");
+    await check((await dots()).length === PIN.length && pinsHanded === handed, "the third tap with a PIN typed again, its panel given up: the PIN is in its field, and no card was handed it");
   }
   // Corrected, and another card held to the phone: it gets no PIN.
-  emulator.tap(field("pin"));
-  emulator.shell("input keyevent KEYCODE_DEL");
-  check(dots().length === PIN.length - 1, "the third tap: the PIN in its field can be corrected");
-  emulator.type(PIN.at(-1)!);
-  hideKeyboard();
-  pressSign();
+  await emulator.tap(await field("pin"));
+  await emulator.shell("input keyevent KEYCODE_DEL");
+  await check((await dots()).length === PIN.length - 1, "the third tap: the PIN in its field can be corrected");
+  await emulator.type(PIN.at(-1)!);
+  await hideKeyboard();
+  await pressSign();
   await hold(otherCard);
   await waitText(say("app_stops.other_card_declare"), "the third tap with a PIN typed again: the sentence for another card", 20_000);
   {
-    const s = wholeScreen();
-    shows(s, "the third tap with a PIN typed again, another card,", [step(2, 3), say("app_read.tap_again"), say("common.back")]);
-    check(!s.includes(say("app_sign.button_sign")) && pinsHanded === handed, "the third tap with a PIN typed again, another card: no PIN handed over, and the buttons are 再感應一次 and 上一步");
+    const s = await wholeScreen();
+    await shows(s, "the third tap with a PIN typed again, another card,", [step(2, 3), say("app_read.tap_again"), say("common.back")]);
+    await check(!s.includes(say("app_sign.button_sign")) && pinsHanded === handed, "the third tap with a PIN typed again, another card: no PIN handed over, and the buttons are 再感應一次 and 上一步");
   }
   // 上一步: the accounts, the PIN gone; chosen again, it is typed again.
-  press(say("common.back"));
+  await press(say("common.back"));
   await waitText(withdraw, "the accounts, from the PIN's step of the third tap", 10_000);
-  press(withdraw);
+  await press(withdraw);
   await atSign("用自然人憑證簽署 for another list again");
-  check(dots() === "" && visible().some(signButton), "the PIN's step of the third tap again: the field is empty");
+  await check(await dots() === "" && (await visible()).some(signButton), "the PIN's step of the third tap again: the field is empty");
   // The card takes the PIN and leaves: the same PIN, the tap again.
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  hideKeyboard();
-  pressSign();
+  await emulator.tap(await field("pin"));
+  await emulator.type(PIN);
+  await hideKeyboard();
+  await pressSign();
   await hold(leaving("signing"));
   await waitText(say("app_stops.dropped"), "the third tap with a PIN typed again: the sentence for a card that left after the PIN", 20_000);
-  shows(wholeScreen(), "the third tap with a PIN typed again, the card left after the PIN,", [say("app_read.tap_again"), say("common.back")]);
-  press(say("app_read.tap_again"));
+  await shows(await wholeScreen(), "the third tap with a PIN typed again, the card left after the PIN,", [say("app_read.tap_again"), say("common.back")]);
+  await press(say("app_read.tap_again"));
   await tap();
   await waitText(say("app_sign.confirm_title_withdraw"), "the confirmation of the withdrawal", 120_000);
-  check(pinsHanded === handed + 2, "the third tap with a PIN typed again: the PIN was handed to the card at the tap it left and at the one it signed");
-  shows(wholeScreen(), "the confirmation of the withdrawal", [step(3, 3)]);
-  press(say("common.cancel"));
+  await check(pinsHanded === handed + 2, "the third tap with a PIN typed again: the PIN was handed to the card at the tap it left and at the one it signed");
+  await shows(await wholeScreen(), "the confirmation of the withdrawal", [step(3, 3)]);
+  await press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
-  check(recordsSent() === sent && waitingTaps.length === 0, "取消 of the confirmation: no record was sent");
-  check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `取消: the phone still keeps the island proof of ${account}`);
+  await check(recordsSent() === sent && waitingTaps.length === 0, "取消 of the confirmation: no record was sent");
+  await check(cardTold(account).test((await find((n) => n.id === "home-card", "the card of the home screen")).description), `取消: the phone still keeps the island proof of ${account}`);
 }

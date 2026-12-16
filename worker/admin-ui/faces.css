@@ -1,0 +1,137 @@
+:root {
+  --font-display: "GenRyuMin2 TW", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.18), 0 18px 34px -14px rgb(0 0 0 / 0.38);
+  --mark-light-card: #D94A72;
+  --mark-light-chip: #1B1B1F;
+  --mark-light-island: #F4F1EA;
+}
+#catalog { padding: 16px; overflow-wrap: anywhere; }
+main:has(> #catalog) { max-width: none; }
+.catalog-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#catalog h1 { margin: 0; font-size: 24px; }
+#catalog .press, #details-panel .press { width: auto; }
+#catalog .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 24px 0 16px;
+}
+#catalog .controls label { flex: 1 1 146px; min-width: 0; }
+#catalog [data-slot=native-select-wrapper] { width: 100%; }
+#catalog input[type=search] { flex: 0 0 100%; }
+:is(#catalog, #details-panel) [role=status] { color: var(--mute); }
+.list-order-note { margin: 0 0 8px; color: var(--mute); font-size: var(--tool-size-small); }
+/* The shade behind the details, as it was behind the native dialog. */
+[data-slot=dialog-overlay] { background: color-mix(in srgb, var(--ink) 28%, transparent); }
+.tiles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 238px), 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  gap: 24px 18px;
+}
+#catalog .tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+  text-align: left;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  gap: 4px;
+  color: var(--ink);
+  background: var(--bg);
+  border: none;
+  font-weight: normal;
+}
+#catalog .tile:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+#catalog .tile img, #catalog .missing {
+  width: 100%;
+  aspect-ratio: var(--card-ratio);
+  border-radius: var(--radius-card);
+  background: var(--soft);
+  margin-bottom: 6px;
+}
+#catalog .missing { display: grid; place-items: center; }
+.tile-title { gap: 8px; font-size: 16px; }
+.tile code, .tile-info { color: var(--mute); font-size: 13px; }
+.tile-info { padding-top: 6px; margin-top: auto; gap: 6px; }
+.tile .credit { margin-bottom: 4px; }
+/* The details beside the grid, at the right edge and as high as the window: the shared Dialog, not in its middle. */
+#details-panel {
+  inset: 0 0 0 auto;
+  translate: none;
+  transform: none;
+  display: block;
+  width: min(100%, 540px);
+  max-width: none;
+  height: 100dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 0 28px 32px;
+  border: none;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+#details-panel header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+#details-panel h2 { margin: 0; font-size: 18px; line-height: var(--tool-leading); }
+.picture-actions { gap: 8px; margin: 12px 0; }
+.picture-actions a, #details-panel summary {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--min-target);
+  gap: 6px;
+}
+#details-panel summary { display: list-item; line-height: var(--min-target); }
+#details-panel .plain .proof-card > :not(img), #details-panel .plain .sample, #details-panel .broken .preview, #details-panel .broken .sample { display: none; }
+#details-panel .preview { margin: 12px 0 24px; }
+#details-panel .sample, #details-panel .history li { color: var(--mute); font-size: 13px; }
+#details-panel .usage, #details-panel details, #details-panel .history { border-top: 1px solid var(--line); margin-top: 18px; }
+#details-panel .usage { padding-top: 16px; }
+#details-panel .history ul { padding-inline-start: 20px; }
+#details-panel .history h3 { font-size: 15px; }
+#details-panel .history li { margin: 6px 0; }
+#details-panel .failure, #catalog .failure { margin: 12px 0; }
+#official-listing [hidden] { display: none; }
+#official-listing [aria-invalid=true]:not(:focus:is(input[type="text"], select)) { outline: 2px solid var(--ink); }
+:is(#official-listing, #relist) legend { margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); font-weight: normal; }
+#official-listing .wrong { max-width: 40rem; margin-bottom: 16px; border-color: var(--ink); }
+/* What went wrong is in ink, as before, not in the shared Alert's grey. */
+:is(#official-listing, #relist, #catalog, #details-panel) [data-slot=alert-description] { color: var(--ink); }
+.official-confirmation { max-width: 40rem; overflow-wrap: anywhere; }
+.official-confirmation .preview { margin-bottom: 12px; }
+.listing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (width >= 1440px) {
+  /* Reserve the panel's width so it does not cover any tile. */
+  body:has(#details-panel) #catalog { margin-inline-end: 540px; }
+  body:has(#details-panel) [data-slot=dialog-overlay] { background: transparent; }
+}
+@media (width < 760px) {
+  #catalog { padding: 0; }
+  #catalog .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+    gap: 10px;
+    margin-top: 16px;
+  }
+  #catalog input[type=search] { grid-column: 1 / -1; }
+  #catalog .controls button { grid-column: -2; justify-self: end; }
+  .tiles-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 20px 12px; }
+  #details-panel { padding-inline: 16px; }
+  /* The form's buttons are as wide as the window, as the admin's are on a phone (style.ts). */
+  :is(#official-listing, #relist) [data-slot=button] { width: 100%; }
+}

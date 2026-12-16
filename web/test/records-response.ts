@@ -23,7 +23,7 @@ export interface RecordsResponseResult {
   card_image_version: string | null;
   face_permit: string | null;
   face_permit_expires: number | null;
-  kinds: { platform: string; kind: string; username: string; account_cards: number | null }[] | null;
+  kinds: { platform: string; kind: string; username: string | null; account_cards: number | null }[] | null;
   mismatches: string[];
 }
 

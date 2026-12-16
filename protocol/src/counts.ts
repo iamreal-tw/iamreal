@@ -28,7 +28,7 @@ export const EVENTS = ["page", "step", "stop", "retry", "action", "duration"] as
 export type CountEvent = (typeof EVENTS)[number];
 
 /** The kinds of visitors' pages (worker/src/visitor.ts names them the same). `card` is a proof page, and carries its short ID. */
-export const PAGES = ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "why", "how", "hang", "face"] as const;
+export const PAGES = ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "terms", "privacy", "developers", "why", "how", "hang", "face", "designer"] as const;
 
 /**
  * The steps of a card proof, in the order a card proof reaches them (the
@@ -146,6 +146,9 @@ export const CARD_PROOF_ACTIONS = {
 export type CardProofAction = keyof typeof CARD_PROOF_ACTIONS;
 /** The actions of a card proof pressed after it was done: sent with its attempt ID, and the only counts after `done`. */
 export const AFTER_DONE: ReadonlySet<CardProofAction> = new Set(["done_copy_link", "done_share_threads"]);
+
+/** App actions outside a card proof, with no IDs or device details. */
+export const APP_ACTIONS = { done_share_sheet: APPS } as const satisfies Codes;
 
 /** The actions of a visitor on a page. */
 export const VISITOR_ACTIONS = {
@@ -298,6 +301,7 @@ function rulesOf(c: Readonly<Record<string, string>>): Readonly<Partial<Record<M
     case "action":
       // Pressed on a proof page, a visitor's action carries the page's short ID too.
       if (isFor(VISITOR_ACTIONS, c["action"], client)) return { action: () => true, short_id: (v) => SHORT_ID.test(v), ...VISITOR };
+      if (isFor(APP_ACTIONS, c["action"], client)) return { action: () => true };
       if (!isFor(CARD_PROOF_ACTIONS, c["action"], client)) return null;
       return { action: () => true, ...(c["action"] === "tap_dropped" && { tap: (v: string) => has(TAPS, v) }), ...CARD_PROOF };
     default:

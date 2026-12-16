@@ -8,6 +8,19 @@ extension CardProofTests {
         return []
     }
 
+    func checkRedactedRetry(_ screen: Screen, typed: String = "", file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(screen.step, .accounts, file: file, line: line)
+        XCTAssertFalse(screen.texts.contains { $0.contains("alice") }, file: file, line: line)
+        let fields = screen.blocks.compactMap { block -> AccountRow? in
+            if case .account(let row) = block { return row }
+            return nil
+        }
+        XCTAssertEqual(fields.map(\.name), [Platform.threads.name], file: file, line: line)
+        XCTAssertEqual(fields.map(\.text), [typed], file: file, line: line)
+        let buttons = screen.buttons + fields.compactMap(\.preview)
+        XCTAssertFalse(buttons.contains { ($0.spoken ?? $0.label).contains("alice") }, file: file, line: line)
+    }
+
     /// Every sentence on the screen is one of design/copy/card-proof.md.
     func checkAgainstTheCopy(_ screen: Screen, file: StaticString, line: UInt) {
         document.check(screen, values: values, file: file, line: line)

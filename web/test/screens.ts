@@ -1,9 +1,8 @@
-// Takes the screens design/screens/README.md lists, each under the name it
-// has there:
+// Takes the screens indexed by design/screens/README.md:
 //
 //   pnpm screens                  every one of them
 //   pnpm screens web              the website's: pages, card-proof, studio and maintainer
-//   pnpm screens pages ios        only those groups (GROUPS, below)
+//   pnpm screens pages ios        only those groups (GROUPS in screen-list.ts)
 //
 //   --out <dir>    where to write them; without it design/screens/, where
 //                  git ignores them (design/screens/.gitignore)
@@ -11,66 +10,37 @@
 //                  take them left in test-output/, without running the tests
 //                  again (CI, right after running them)
 //
-// The README's table is the list: a group is done when it wrote every file
+// The tables are the inventory: a group is done when it wrote every file
 // the table has for it, and the command fails otherwise. What a group runs:
 //
 //   pages        a production proof log of made-up card proofs in the test
 //                Worker (worker/test/harness.ts), each page opened in headless
 //                Chrome; nothing is asked of Threads or any other site
-//   card-proof   pnpm test:ui (needs IAMREAL_BB and pnpm fetch-crs, web/README.md)
+//   card-proof   pnpm test:ui (circuit artifacts and local tools, web/docs/run-and-test.md)
 //   studio       test/worker-studio.ts
 //   maintainer   worker/test/maintainer-page-browser.ts
 //   ios          ios/Tests/ScreensTests.swift in a simulator (a Mac, and ios/build-core.sh simulator first;
 //                IAMREAL_IOS_DESTINATION for another simulator than iPhone 17)
 //   android      android/test/flow.ts on an emulator (a Mac, android/README.md)
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import type { Page } from "./e2e/cdp.ts";
+import { GROUPS, SCREENS_DIR, WEB_GROUPS, checkScreens, expectedScreens, type Group } from "./screen-list.ts";
+import { REVIEW_TERMS_SHA256 } from "../../worker/src/studio-listing.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(web, "..");
-export const SCREENS_DIR = join(repo, "design", "screens");
-
-const WEB_GROUPS = ["pages", "card-proof", "studio", "maintainer"] as const;
-const GROUPS = [...WEB_GROUPS, "ios", "android"] as const;
-export type Group = (typeof GROUPS)[number];
-
-/** A screen of the README's table: its file, and the group that takes it, or null for a picture no group takes. */
-export interface Listed {
-  readonly file: string;
-  readonly group: Group | null;
-}
-
-/** Which group takes a file, by the table's 版本 column and the file's name. */
-function groupOf(file: string, version: string): Group | null {
-  if (version === "定稿版" || version === "實作版（程式畫的）") return null;
-  if (version === "實作版（iOS）") return "ios";
-  if (version === "實作版（Android）") return "android";
-  if (version !== "實作版") throw new Error(`design/screens/README.md: ${file} has a version not known here: ${version}`);
-  if (file.startsWith("card-proof-web-")) return "card-proof";
-  if (file.startsWith("studio-")) return "studio";
-  if (file.startsWith("maintainer-")) return "maintainer";
-  return "pages";
-}
-
-/** Every screen of the README's tables: a row starts with its files and ends with its version. */
-export function listed(readme = readFileSync(join(SCREENS_DIR, "README.md"), "utf8")): Listed[] {
-  return readme.split("\n").flatMap((line) => {
-    const cells = line.split("|").map((c) => c.trim());
-    const files = [...(cells[1] ?? "").matchAll(/`([a-z0-9-]+\.png)`/g)].map((m) => m[1]!);
-    return files.map((file) => ({ file, group: groupOf(file, cells.at(-2)!) }));
-  });
-}
 
 /** The file of design/screens/ a screen of pnpm test:ui (test/e2e/tools/screenshots.ts, `screenshot`) is. */
 export const CARD_PROOF: Readonly<Record<string, string>> = {
   "card-proof-web-1-before-desktop.png": "single-1-before",
   "card-proof-web-1-busy-desktop.png": "busy-1-before",
   "card-proof-web-2-read-desktop.png": "single-2-read",
+  "card-proof-web-2-download-desktop.png": "single-2-download",
   "card-proof-web-2-read-revoked-desktop.png": "stop-2-revoked",
   "card-proof-web-3-pin-desktop.png": "single-3-pin",
   "card-proof-web-3-busy-desktop.png": "busy-3-pin",
@@ -82,6 +52,7 @@ export const CARD_PROOF: Readonly<Record<string, string>> = {
   "card-proof-web-5-confirm-switch-desktop.png": "single-5-confirm-switch",
   "card-proof-web-5-confirm-withdraw-desktop.png": "single-5-confirm-withdraw",
   "card-proof-web-5-progress-desktop.png": "single-switch-5-progress",
+  "card-proof-web-5-submit-desktop.png": "single-switch-5-submit",
   "card-proof-web-5-busy-desktop.png": "busy-5-challenge",
   "card-proof-web-6-your-card-desktop.png": "single-6-your-card",
   "card-proof-web-6-your-card-picked-desktop.png": "single-refresh-6-your-card",
@@ -95,6 +66,7 @@ interface Shot {
   readonly name: string;
   readonly path: string;
   readonly widths?: readonly WidthKind[];
+  readonly designerWidths?: boolean;
   readonly faceState?: "listed" | "unlisted";
   /** The demonstration of /hang: as the page opens, at its last frame, or not there because its player is not loaded. */
   readonly demo?: "first-frame" | "last-frame" | "no-player";
@@ -104,7 +76,6 @@ const ALICE = "7K2Q9FM4XD";
 const MISSING = "7K2Q9FM4XE";
 const PROOF = `/p/${ALICE}`;
 const FACE = "/faces/black-bear";
-const RELATED_FACE = { code: "sika-deer", name: "台灣梅花鹿" };
 const PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /** What the proof logs are made with: the Worker, and the tools of its tests, loaded only when the pages are taken. */
@@ -147,6 +118,7 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       { name: "check", path: "/check" },
       { name: "faq", path: "/faq" },
       { name: "faq-question", path: "/faq#threads-knows" },
+      { name: "faq-shutdown", path: "/faq#shutdown" },
       { name: "privacy", path: "/privacy" },
       { name: "prepare", path: "/prepare" },
       { name: "developers", path: "/developers" },
@@ -159,20 +131,18 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       const alice = await example(tools);
       const category = await worker.faces.setCategory("animals", "動物", 1, []);
       if (category !== "done") throw new Error(`the face's category was not made: ${JSON.stringify(category)}`);
-      const series = await worker.faces.makeSeries("official", "動物");
-      if (!series.made) throw new Error(`the series was not made: ${JSON.stringify(series)}`);
-      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", designer: "official", series: series.series.code };
+      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", designer: "official" };
       const listing = await worker.faces.list(face, ["animals"], await facePicture());
       if (!listing.listed) throw new Error(`the face was not listed: ${JSON.stringify(listing)}`);
-      const related = await worker.faces.list({ ...face, ...RELATED_FACE, creditUrl: "", ink: "dark", shade: "none" }, ["animals"], await lightFacePicture());
-      if (!related.listed) throw new Error(`the related face was not listed: ${JSON.stringify(related)}`);
+      const deer = await worker.faces.list({ ...face, code: "sika-deer", name: "台灣梅花鹿", creditUrl: "", ink: "dark", shade: "none" }, ["animals"], await lightFacePicture());
+      if (!deer.listed) throw new Error(`the second official face was not listed: ${JSON.stringify(deer)}`);
       await worker.faces.choose(alice, face.code);
     },
-    shots: [{ name: "proof-face", path: PROOF }, { name: "face-listed", path: FACE, faceState: "listed" }],
+    shots: [{ name: "proof-face", path: PROOF }, { name: "official-works", path: "/designers/official" }, { name: "face-listed", path: FACE, faceState: "listed" }],
   },
   {
     make: async ({ worker }) => {
-      const unlisted = await worker.faces.unlist("black-bear");
+      const unlisted = await worker.faces.ban("black-bear");
       if (unlisted !== "done") throw new Error(`the face was not unlisted: ${JSON.stringify(unlisted)}`);
     },
     shots: [{ name: "face-unlisted", path: FACE, faceState: "unlisted", widths: ["phone"] }],
@@ -216,6 +186,22 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       { name: "why", path: "/why" },
     ],
   },
+  {
+    make: async ({ worker, facePicture, lightFacePicture }) => {
+      for (const [i, name] of ["夏夜", "晨光", "午後"].entries()) {
+        const result = await worker.faces.listForStudio({
+          id: String(i + 1).repeat(32), name, code: "alice-" + i, threads: "alice", designer: "ds-7k2q9fm4",
+          categories: ["animals"], terms: REVIEW_TERMS_SHA256, ink: i === 1 ? "dark" : "light",
+          shade: i === 2 ? "deep" : "none", picture: await (i === 1 ? lightFacePicture() : facePicture()),
+        });
+        if (result.came !== "listed") throw new Error("could not list the example face: " + JSON.stringify(result));
+      }
+    },
+    shots: [
+      { name: "designer-works", path: "/designers/ds-7k2q9fm4", designerWidths: true },
+      { name: "designer-related", path: "/faces/alice-0", designerWidths: true },
+    ],
+  },
   { make: ({ worker }) => worker.overloadProofLog(true), shots: [{ name: "busy", path: PROOF }] },
 ];
 
@@ -223,6 +209,7 @@ const WIDTHS = [["desktop", 1280], ["phone", 390]] as const;
 type WidthKind = (typeof WIDTHS)[number][0];
 
 function shotsAtWidths(shot: Shot): { file: string; width: number; kind: WidthKind }[] {
+  if (shot.designerWidths) return [1024, 1440, 1920].map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" }));
   return WIDTHS.filter(([kind]) => shot.widths?.includes(kind) ?? true)
     .map(([kind, width]) => ({ file: `${shot.name}-${kind}.png`, width, kind }));
 }
@@ -253,12 +240,17 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
   }
   // Pictures below the window are loaded only when they come near it.
   await page.eval(`document.fonts.ready.then(() => Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); }))).then(() => true)`);
+  if (shot.designerWidths) {
+    const shown = await page.eval<string[]>(`[...document.querySelectorAll(".face-related a span")].map((s) => s.textContent)`);
+    const expected = shot.name === "designer-works" ? ["夏夜", "晨光", "午後"] : ["晨光", "午後"];
+    if (JSON.stringify([...shown].sort()) !== JSON.stringify([...expected].sort())) throw new Error(`unexpected faces on ${shot.name}: ${JSON.stringify(shown)}`);
+  }
   if (faceState !== undefined) {
     await page.waitFor(`(() => {
-      const name = document.querySelector('.face-related a[href="/faces/${RELATED_FACE.code}"] span');
+      const credit = document.querySelector('.face-credit a[href="/designers/official"]');
       const action = document.querySelector(${JSON.stringify(faceState === "unlisted" ? ".face-status" : kind === "phone" ? ".face-stores" : ".face-use a")});
-      return name?.checkVisibility() && name.innerText === ${JSON.stringify(RELATED_FACE.name)} && action?.checkVisibility();
-    })()`, "the related face name and the action or status to be visible", 5_000);
+      return credit?.checkVisibility() && !document.querySelector(".face-related") && action?.checkVisibility();
+    })()`, "the official credit and action or status without recommendations", 5_000);
   }
   await new Promise((r) => setTimeout(r, 400));
   const { cssContentSize } = await page.send("Page.getLayoutMetrics");
@@ -313,7 +305,7 @@ const node = (cwd: string, args: readonly string[], env?: Readonly<Record<string
 
 /** Copies the group's files from where a test left them. `from` gives a file's name there. */
 function copy(group: Group, dir: string, out: string, from: (file: string) => string = (file) => file): void {
-  for (const { file } of listed().filter((l) => l.group === group)) copyFileSync(join(dir, from(file)), join(out, file));
+  for (const file of expectedScreens(group)) copyFileSync(join(dir, from(file)), join(out, file));
 }
 
 const TAKE: Readonly<Record<Group, (out: string, lastRun: boolean) => void | Promise<void>>> = {
@@ -373,12 +365,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { groups, out, lastRun } = readArgs(process.argv.slice(2));
   mkdirSync(out, { recursive: true });
   for (const group of groups) {
-    const files = listed().filter((l) => l.group === group).map((l) => l.file);
+    const files = expectedScreens(group);
     // What an earlier run left is not what this one took.
     for (const file of files) rmSync(join(out, file), { force: true });
     await TAKE[group](out, lastRun);
-    const missing = files.filter((file) => !existsSync(join(out, file)));
-    if (missing.length > 0) throw new Error(`${group} did not take ${missing.join(", ")}`);
+    checkScreens(group, out);
     console.log(`${group}: ${files.length} screens in ${out}`);
   }
   process.exit(0);

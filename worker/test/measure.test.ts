@@ -11,7 +11,6 @@ import { test } from "node:test";
 import { unstable_startWorker } from "wrangler";
 import { MEASURE_BUCKETS, MEASURE_WORKER, checkMeasureConfig, deployedNames, measureConfig, writeMeasureConfig } from "../measure/config.ts";
 import { measureArgs, measureTokenOf } from "../measure/deploy.ts";
-import { prepareEngineFiles } from "../scripts/engine-files.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const REPO = join(WORKER_DIR, "..");
@@ -62,7 +61,6 @@ test("no workflow and no script of package.json runs the measurement", () => {
 });
 
 test("the measurement's doors are closed without the key the maintainer set, with a wrong one and with a short one", async () => {
-  prepareEngineFiles();
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "measure-doors-"));
   const key = "k".repeat(40);

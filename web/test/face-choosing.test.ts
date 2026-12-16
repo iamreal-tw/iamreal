@@ -2,10 +2,10 @@
 // and what the card is when it was not chosen. The clock is the test's.
 import assert from "node:assert/strict";
 import { beforeEach, describe, mock, test } from "node:test";
-import { type CardFace, type CardPage, ServerError } from "../src/api.ts";
-import { FaceChoosing, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
+import { type CardFace, type CardPage, type FaceList, ServerError } from "../src/api.ts";
+import { categoryOfFace, FaceChoosing, hasStoppedFace, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
 
-const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明提供", creditUrl: null });
+const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明", creditUrl: null });
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
@@ -50,6 +50,46 @@ describe("choosing a face by pressing it", () => {
   beforeEach(() => {
     mock.timers.reset();
     mock.timers.enable({ apis: ["setTimeout"] });
+  });
+
+  test("a display stop clears the local preview and cancels a queued choice", async () => {
+    for (const displayStop of ["account_owner", "other"] as const) {
+      const { c, asked } = setUp({ cardPage: async () => ({ face: null, cardImageVersion: null, displayStop }) });
+      c.pick("a");
+      c.preview("b");
+      await c.load();
+      assert.equal(c.shown, null);
+      assert.equal(c.version, null);
+      c.leaving();
+      assert.equal(asked.length, 0);
+    }
+  });
+
+  test("a linked face opens in its category as a preview until explicitly used (#1045)", async () => {
+    const list: FaceList = {
+      faces: ["a", "b"].map((code) => ({ ...face(code), thumbnail: `/face-img/${code}.png`, designerSeesUse: code === "b" })),
+      categories: [{ code: "first", name: "熱門", faces: ["a"] }, { code: "second", name: "植物", faces: ["b"] }],
+      row: ["a"],
+    };
+    for (const code of ["unlisted", "unknown"]) assert.equal(categoryOfFace(list, code), null);
+    assert.equal(categoryOfFace(list, "b"), 1);
+    for (const has of [undefined, "a", "b"]) {
+      const { c, asked } = setUp({ has });
+      await c.load();
+      c.preview("b");
+      assert.equal(c.shown, "b");
+      assert.equal(c.previewed, has === "b" ? null : "b");
+      mock.timers.tick(QUIET_MS * 5);
+      c.leaving();
+      assert.equal(await c.settle(), true);
+      assert.equal(asked.length, 0);
+      if (has === "b") continue;
+      assert.equal(c.use(), true);
+      const settled = c.settle();
+      assert.deepEqual(asked.map((x) => x.code), ["b"]);
+      await asked[0]!.answer();
+      assert.equal(await settled, true);
+    }
   });
 
   test("pressed: shown at once, sent once the presses stop, then the card's with its version", async () => {
@@ -365,4 +405,15 @@ describe("choosing a face by pressing it", () => {
     await loaded;
     assert.deepEqual([c.shown, c.version], ["b", "v-b"]);
   });
+});
+
+test("the card's face is called stopped only when the list it came with leaves it out (#1690)", () => {
+  const item = (code: string) => ({ ...face(code), thumbnail: `/faces/${code}.png`, designerSeesUse: true });
+  const list: FaceList = { faces: [item("bear"), item("glass")], categories: [{ code: "popular", name: "熱門", faces: ["bear", "glass"] }], row: ["bear"] };
+  assert.equal(hasStoppedFace(list, face("fox")), true, "the card has a face the list leaves out");
+  assert.equal(hasStoppedFace(list, face("bear")), false, "a face still offered");
+  assert.equal(hasStoppedFace(list, null), false, "the face the server draws itself");
+  assert.equal(hasStoppedFace(list, undefined), false, "before the card's page tells its face");
+  assert.equal(hasStoppedFace(null, face("fox")), false, "before the list");
+  assert.equal(hasStoppedFace("unavailable", face("fox")), false, "no list to tell by");
 });

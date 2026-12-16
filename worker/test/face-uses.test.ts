@@ -8,10 +8,12 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
-import { codeBlocks, copySection } from "./copy.ts";
+import { block, codeBlocks, copySection } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
+import { CARD_A, cardStarting } from "./pages.ts";
 import { START, TEST_SCOPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 let worker: TestWorker;
 let root: string;
@@ -23,11 +25,10 @@ type FaceCode = (typeof FACES)[number];
 before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
-  const picture = await darkPicture();
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 1, []), "done");
   for (const [i, code] of FACES.entries()) {
     await worker.setClock(new Date(Date.UTC(2026, 10, 1, 4, i)));
-    const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null }, ["animals"], picture);
+    const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official" }, ["animals"], await darkPicture());
     assert.equal(listing.listed, true, code);
   }
   await freshProofLog(worker);
@@ -80,7 +81,7 @@ describe("熱門", () => {
     assert.deepEqual(list.categories.map((c) => c.code), ["popular", "new-listings", "animals"]);
     assert.deepEqual(list.categories[1]!.faces, ["black-bear", "leopard-cat", "blue-magpie"], "new listings do not use the counts");
     assert.deepEqual(list.categories[2]!.faces, [...FACES], "the maintainer's category keeps its own order");
-    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "designer", "series"]);
+    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "designer", "designer_sees_use"]);
 
     // A card that chooses another face: one fewer of the face it had, one more of the one it has.
     await choose(a, "leopard-cat");
@@ -122,13 +123,13 @@ describe("熱門", () => {
     await day(worker, 0);
     await choose(await cardWithAccount(), "blue-magpie");
     assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
-    assert.equal(await worker.faces.unlist("blue-magpie"), "done");
+    assert.equal(await worker.faces.ban("blue-magpie"), "done");
     assert.deepEqual(await popular(), ["black-bear", "leopard-cat"]);
-    assert.equal(await worker.faces.relist("blue-magpie"), "done");
+    assert.equal(await worker.faces.unban("blue-magpie"), "done");
     assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
     // Listed again, a face is the one listed last: first of the faces with as many.
-    assert.equal(await worker.faces.unlist("leopard-cat"), "done");
-    assert.equal(await worker.faces.relist("leopard-cat"), "done");
+    assert.equal(await worker.faces.ban("leopard-cat"), "done");
+    assert.equal(await worker.faces.unban("leopard-cat"), "done");
     assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
@@ -137,12 +138,14 @@ describe("熱門", () => {
   });
 });
 
-describe("the admin's page that asks before a face is unlisted", () => {
+describe("the admin's page that asks before a face is banned", () => {
   test("has how many cards chose the face and have an account; while the views are behind it says it cannot be told, not 0, and the list is answered still", async () => {
     const key = await signingKey("test-key-1");
     await worker.setAccessCerts(certsOf(key));
+    const grid = async () => (await worker.fetch(`https://${ADMIN.host}/admin/faces`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } })).text();
+    const copy = block("admin.md", "卡面網格與詳情");
     const asks = async (face: FaceCode): Promise<string> => {
-      const res = await worker.fetch(`https://${ADMIN.host}/admin/faces/${face}/unlist`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } });
+      const res = await worker.fetch(`https://${ADMIN.host}/admin/faces/${face}/ban`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } });
       const page = await res.text();
       assert.equal(res.status, 200, page);
       return page;
@@ -150,15 +153,21 @@ describe("the admin's page that asks before a face is unlisted", () => {
     await freshProofLog(worker);
     await day(worker, 0);
     for (const card of [await cardWithAccount(), await cardWithAccount(), await cardWithAccount()]) await choose(card, "blue-magpie");
-    assert.ok((await asks("blue-magpie")).includes("選了它、現在有帳號的島民證明：<strong>3 張</strong>。"));
-    assert.ok((await asks("leopard-cat")).includes("選了它、現在有帳號的島民證明：<strong>0 張</strong>。"));
+    const known = await grid();
+    for (const count of [3, 0]) assert.ok(known.includes(copy[2]!.replace("{張數}", String(count))));
+    assert.ok(known.includes(copy[3]!));
+    const [counted, uncounted] = block("admin.md", "卡面的停止提供與禁止使用", 2);
+    assert.ok((await asks("blue-magpie")).includes(counted!.replace("{張數}", "3")));
+    assert.ok((await asks("leopard-cat")).includes(counted!.replace("{張數}", "0")));
     await worker.proofLog.setStoredRulesVersion("another");
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
     try {
+      const unknown = await grid();
+      assert.ok(unknown.includes(copy[4]!) && !unknown.includes(copy[2]!.replace("{張數}", "0")));
       for (const face of ["blue-magpie", "leopard-cat"] as const) {
         const page = await asks(face);
-        assert.ok(page.includes("選了它、現在有帳號的島民證明：現在算不出來有幾張。") && !page.includes("0 張"), face);
+        assert.ok(page.includes(uncounted!) && !page.includes("0 張"), face);
       }
       assert.equal((await popular()).length, FACES.length);
     } finally {
@@ -167,4 +176,42 @@ describe("the admin's page that asks before a face is unlisted", () => {
       await worker.proofLog.viewsFilled();
     }
   });
+});
+
+test("Studio sees only current, explicit choices with public accounts, and the public face page has no usage list", async () => {
+  await freshProofLog(worker);
+  await day(worker, 0);
+  const face = await worker.faces.listForStudio({
+    id: "1".repeat(32), code: null, name: "海棠花玻璃", threads: "alice", designer: "ds-7k2q9fm4",
+    ink: "light", shade: true, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: await darkPicture(),
+  });
+  assert.equal(face.came, "listed");
+  const usage = async () => (await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: face.code })).json();
+  const card = cardStarting(CARD_A);
+  const account = "threads:alice";
+  await mustSubmit(worker, await sub(worker, card, root, account), "threads first");
+  const chosen = [{ username: "alice", shortId: CARD_A }];
+  assert.equal(await worker.faces.setDefault(face.code), "done");
+  assert.deepEqual(await usage(), []);
+  assert.equal(await worker.faces.setDefault(null), "done");
+  await worker.faces.choose(card, face.code);
+  assert.deepEqual(await usage(), chosen);
+  const page = await worker.fetch(`/faces/${face.code}`);
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(await page.text(), /7K2Q9FM4XD|proof-uses|preview-mark|\/works\//);
+  await worker.faces.choose(card, "blue-magpie");
+  assert.deepEqual(await usage(), []);
+  await worker.faces.choose(card, face.code);
+  assert.deepEqual(await usage(), chosen);
+  await day(worker, 1);
+  await mustSubmit(worker, await sub(worker, card, root), "threads withdraw");
+  assert.deepEqual(await usage(), []);
+
+  await day(worker, 2);
+  await mustSubmit(worker, await sub(worker, card, root, account), "threads refresh");
+  assert.deepEqual(await usage(), chosen);
+  assert.equal(await worker.faces.takedown(face.code), "done");
+  assert.deepEqual(await usage(), []);
+  assert.equal(await worker.faces.unban(face.code), "authorization_required");
+  assert.deepEqual(await usage(), []);
 });

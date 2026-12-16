@@ -14,6 +14,7 @@ const VERSION_TAG: &[u8] = b"iamreal-declaration-v1";
 pub struct Account<'a> {
     pub platform: &'a str,
     pub username: &'a str,
+    pub salt: &'a str,
 }
 
 /// Why a preimage is not built: two different inputs would give one text.
@@ -25,6 +26,44 @@ pub enum PreimageError {
     ColonInPlatform,
     /// The list is not in ascending order of platform, or names one twice.
     NotAscending,
+    InvalidSalt,
+    InvalidCommitment,
+}
+
+/// Canonical account commitment from spec/declaration-code.md.
+pub fn account_commitment(
+    a: &Account<'_>,
+    hash: &mut impl Sha256,
+) -> Result<String, PreimageError> {
+    if base32::decode_strict(a.salt.as_bytes(), 16).is_none() {
+        return Err(PreimageError::InvalidSalt);
+    }
+    let preimage = format!(
+        "iamreal-account-v1\n{}:{}\n{}",
+        a.platform, a.username, a.salt
+    );
+    use std::fmt::Write;
+    let mut commitment = String::with_capacity(64);
+    for byte in hash.sha256(preimage.as_bytes()) {
+        write!(commitment, "{byte:02x}").unwrap();
+    }
+    Ok(commitment)
+}
+
+/// A published list may keep only the commitment for an account.
+#[derive(Clone, Copy)]
+pub enum PublishedAccount<'a> {
+    Full(Account<'a>),
+    Redacted {
+        platform: &'a str,
+        commitment: &'a str,
+    },
+}
+
+pub fn valid_commitment(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// The text hashed: the tag, the scope string, one line per account, the
@@ -33,34 +72,64 @@ pub fn declaration_preimage(
     scope_string: &[u8],
     accounts: &[Account<'_>],
     challenge: &[u8],
+    hash: &mut impl Sha256,
 ) -> Result<Vec<u8>, PreimageError> {
-    let has_lf = |part: &[u8]| part.contains(&b'\n');
-    if has_lf(scope_string) || has_lf(challenge) {
+    let entries: Vec<_> = accounts
+        .iter()
+        .copied()
+        .map(PublishedAccount::Full)
+        .collect();
+    published_preimage(scope_string, &entries, challenge, hash)
+}
+
+pub fn published_preimage(
+    scope_string: &[u8],
+    accounts: &[PublishedAccount<'_>],
+    challenge: &[u8],
+    hash: &mut impl Sha256,
+) -> Result<Vec<u8>, PreimageError> {
+    if scope_string.contains(&b'\n') || challenge.contains(&b'\n') {
         return Err(PreimageError::LineFeed);
     }
-    for (i, a) in accounts.iter().enumerate() {
-        if has_lf(a.platform.as_bytes()) || has_lf(a.username.as_bytes()) {
-            return Err(PreimageError::LineFeed);
-        }
-        if a.platform.contains(':') {
-            return Err(PreimageError::ColonInPlatform);
-        }
-        // Strings compare by their bytes, as every list of the specification is
-        // ordered. A platform ID is ASCII (spec/scope.md), where bytes and
-        // UTF-16 code units, which protocol/ compares, give the same order.
-        if i > 0 && accounts[i - 1].platform >= a.platform {
-            return Err(PreimageError::NotAscending);
-        }
-    }
-    let mut text = Vec::new();
-    text.extend_from_slice(VERSION_TAG);
+    let mut text = Vec::from(VERSION_TAG);
     text.push(b'\n');
     text.extend_from_slice(scope_string);
     text.push(b'\n');
-    for a in accounts {
-        text.extend_from_slice(a.platform.as_bytes());
+    let mut previous = None;
+    for &account in accounts {
+        let (platform, commitment) = match account {
+            PublishedAccount::Full(a) => {
+                if a.username.contains('\n') {
+                    return Err(PreimageError::LineFeed);
+                }
+                (
+                    a.platform,
+                    std::borrow::Cow::Owned(account_commitment(&a, hash)?),
+                )
+            }
+            PublishedAccount::Redacted {
+                platform,
+                commitment,
+            } => {
+                if !valid_commitment(commitment) {
+                    return Err(PreimageError::InvalidCommitment);
+                }
+                (platform, std::borrow::Cow::Borrowed(commitment))
+            }
+        };
+        if platform.contains('\n') {
+            return Err(PreimageError::LineFeed);
+        }
+        if platform.contains(':') {
+            return Err(PreimageError::ColonInPlatform);
+        }
+        if previous.is_some_and(|p| p >= platform) {
+            return Err(PreimageError::NotAscending);
+        }
+        previous = Some(platform);
+        text.extend_from_slice(platform.as_bytes());
         text.push(b':');
-        text.extend_from_slice(a.username.as_bytes());
+        text.extend_from_slice(commitment.as_bytes());
         text.push(b'\n');
     }
     text.extend_from_slice(challenge);
@@ -74,7 +143,8 @@ pub fn declaration_code(
     challenge: &[u8],
     hash: &mut impl Sha256,
 ) -> Result<[u8; DECLARATION_CODE_LENGTH], PreimageError> {
-    let digest = hash.sha256(&declaration_preimage(scope_string, accounts, challenge)?);
+    let preimage = declaration_preimage(scope_string, accounts, challenge, hash)?;
+    let digest = hash.sha256(&preimage);
     let mut code = [b'D'; DECLARATION_CODE_LENGTH];
     code[1..].copy_from_slice(&base32::encode(&digest).as_bytes()[..30]);
     Ok(code)

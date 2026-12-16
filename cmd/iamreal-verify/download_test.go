@@ -37,8 +37,8 @@ func proofLogFilesAsked(srv *dataServer) []string {
 // records; its list, fetched after, has grown with the day's new records.
 // Only the list's lines up to the count are checked (user story 25).
 func TestHashListGrewAfterTheFile(t *testing.T) {
-	files := dataFiles(500, fingerprintEntry("2026-11-16", 500))
-	files["proof-log/hashes/0000000000000000.txt"] = dataFiles(1000, "")["proof-log/hashes/0000000000000000.txt"]
+	files := dataFiles(50, fingerprintEntry("2026-11-16", 50))
+	files["proof-log/hashes/0000000000000000.txt"] = dataFiles(100, "")["proof-log/hashes/0000000000000000.txt"]
 	if code, _, errOut := runData(t, serveData(t, files).URL); code != exitAllValid {
 		t.Errorf("exit %d\n%s", code, errOut)
 	}
@@ -62,7 +62,7 @@ func TestDataWithoutACount(t *testing.T) {
 		{"empty", "", exitAllValid, "fingerprints.jsonl: 0 line(s), every fingerprint is the proof log's"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			files := dataFiles(1001, c.fps)
+			files := dataFiles(101, c.fps)
 			if c.fps == "-" {
 				delete(files, "proof-log/"+fingerprintsFileName)
 			}
@@ -91,13 +91,13 @@ func TestDataTooLarge(t *testing.T) {
 		name string
 		edit func(map[string][]byte)
 	}{
-		{"a record hash list of more than 1,001 lines", func(f map[string][]byte) {
-			f["proof-log/hashes/0000000000000000.txt"] = bytes.Repeat([]byte(prooflog.EmptyFingerprint+"\n"), 1002)
+		{"a record hash list of more than 101 lines", func(f map[string][]byte) {
+			f["proof-log/hashes/0000000000000000.txt"] = bytes.Repeat([]byte(prooflog.EmptyFingerprint+"\n"), 102)
 		}},
 		{"a fingerprint file larger than its limit", func(f map[string][]byte) {
 			f["proof-log/"+fingerprintsFileName] = bytes.Repeat([]byte(fingerprintEntry("2026-11-16", 1)), maxFingerprintFile/100)
 		}},
-		{"a log file larger than 1,000 lines can be", func(f map[string][]byte) {
+		{"a log file larger than 100 lines can be", func(f map[string][]byte) {
 			f["proof-log/0000000000000000.jsonl"] = bytes.Repeat([]byte{'x'}, maxProofLogFile+1)
 		}},
 	} {
@@ -135,7 +135,7 @@ func TestDataCRLNotItsName(t *testing.T) {
 	// whole (C is given by its patch from B, and its file not asked for).
 	var names []string
 	for _, name := range []string{crlA, crlB} {
-		b, err := os.ReadFile(filepath.Join("testdata", "archive", name))
+		b, err := os.ReadFile(filepath.Join(spartanFixtures, "archive", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,10 +154,10 @@ func TestDataCRLNotItsName(t *testing.T) {
 // directory, given as the log directory or with -data. Over HTTP there
 // is no listing.
 func TestHashListWithoutAProofLogFile(t *testing.T) {
-	files := dataFiles(1001, fingerprintEntry("2026-11-16", 1001))
-	files["proof-log/hashes/0000000000002000.txt"] = []byte(prooflog.EmptyFingerprint + "\n")
+	files := dataFiles(101, fingerprintEntry("2026-11-16", 101))
+	files["proof-log/hashes/0000000000000200.txt"] = []byte(prooflog.EmptyFingerprint + "\n")
 	dir := writeDir(t, files, "-")
-	const want = "hashes/0000000000002000.txt has no log file"
+	const want = "hashes/0000000000000200.txt has no log file"
 	if code, _, errOut := runDir(t, filepath.Join(dir, "proof-log")); code != exitInvalid || !strings.Contains(errOut, want) {
 		t.Errorf("log directory: exit %d\n%s", code, errOut)
 	}
@@ -169,7 +169,7 @@ func TestHashListWithoutAProofLogFile(t *testing.T) {
 	}
 	// A list after the count whose log file is there (a full file not
 	// published yet) has a log file.
-	files = dataFiles(2000, fingerprintEntry("2026-11-16", 1000))
+	files = dataFiles(200, fingerprintEntry("2026-11-16", 100))
 	if code, _, errOut := runData(t, writeDir(t, files, "-")); code != exitAllValid {
 		t.Errorf("a list after the count: exit %d\n%s", code, errOut)
 	}
@@ -233,9 +233,8 @@ func TestDataTempDirOnError(t *testing.T) {
 	if d := crlTempDirs(t, tmp); len(d) != 0 {
 		t.Errorf("left %v", d)
 	}
-	if code, _, _ := runDataArchive(t, served.URL); code != exitAllValid {
-		t.Errorf("exit %d", code)
-	}
+	code, _, diagnostics := runDataArchive(t, served.URL)
+	checkRebuiltArchive(t, code, diagnostics)
 	if d := crlTempDirs(t, tmp); len(d) != 0 {
 		t.Errorf("left %v", d)
 	}
@@ -273,20 +272,14 @@ func TestDataTempDirOnInterrupt(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { close(release) })
 	tmp := t.TempDir()
-	// The verifier is made before any CRL is downloaded, so the command
-	// needs a bb that says its version and the CRS file: a stand-in bb, and
-	// the 64 bytes of verifier/README.md.
+	// The verifier is initialized before any CRL is downloaded. The command
+	// checks the version of the stand-in and opens keys lazily.
 	tools := t.TempDir()
-	bb := filepath.Join(tools, "bb")
-	if err := os.WriteFile(bb, []byte("#!/bin/sh\necho "+verifier.BBVersion+"\n"), 0o755); err != nil {
+	binary := filepath.Join(tools, "spartan-verify")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\necho "+verifier.SpartanVerifyVersion+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	g1 := make([]byte, 64)
-	g1[31], g1[63] = 1, 2
-	if err := os.WriteFile(filepath.Join(tools, verifier.CRSFile), g1, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	c := exec.Command(cmd, "-bb", bb, "-crs", tools, "-proof-log", "test", "-data", srv.URL+"/")
+	c := exec.Command(cmd, "-spartan-verify", binary, "-vk-dir", tools, "-proof-log", "test", "-data", srv.URL+"/")
 	c.Env = append(os.Environ(), "TMPDIR="+tmp)
 	var errOut bytes.Buffer
 	c.Stderr = &errOut
@@ -344,9 +337,7 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	code, out, errOut := runDataArchive(t, srv.URL+"/")
-	if code != exitAllValid {
-		t.Fatalf("exit %d\n%s", code, errOut)
-	}
+	checkRebuiltArchive(t, code, errOut)
 	crls := 0
 	for p := range files {
 		if strings.HasSuffix(p, ".crl") {
@@ -399,6 +390,7 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 		}
 	}
 	codeDir, outDir, errDir := runDataArchive(t, dir)
+	checkRebuiltArchive(t, codeDir, errDir)
 	if codeDir != code || outDir != out {
 		t.Errorf("a directory: exit %d\n%s\n%s\nthe URL: exit %d\n%s", codeDir, outDir, errDir, code, out)
 	}
@@ -407,8 +399,10 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 		if json {
 			extra = append(extra, "-json")
 		}
-		_, a, _ := runDataArchive(t, srv.URL+"/", extra...)
-		_, b, _ := runDataArchive(t, dir, extra...)
+		urlCode, a, urlDiagnostics := runDataArchive(t, srv.URL+"/", extra...)
+		dirCode, b, dirDiagnostics := runDataArchive(t, dir, extra...)
+		checkRebuiltArchive(t, urlCode, urlDiagnostics)
+		checkRebuiltArchive(t, dirCode, dirDiagnostics)
 		if a != b || a == "" {
 			t.Errorf("-json %v: the URL and the directory print different results:\n%s\n%s", json, a, b)
 		}

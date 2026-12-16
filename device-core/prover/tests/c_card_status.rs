@@ -76,7 +76,7 @@ fn every_case_of_the_vectors() {
             read += 1;
         }
     }
-    assert!(read >= 19 && unread >= 3, "{read} read, {unread} unread");
+    assert!(read >= 21 && unread >= 4, "{read} read, {unread} unread");
 }
 
 /// The answers are read as for the consequence of a list: every answer
@@ -94,7 +94,11 @@ fn the_answers_are_read_as_for_a_list() {
             &c["known_platforms"],
             noon(text(c, "today")),
         );
-        if c["result"].get("unread").is_some() {
+        // Read, though no list is declared from it (spec/list-consequence.md,
+        // "Reading the card's state"); card-status.json has its rows.
+        let shown = name
+            == "the state: a redacted current on an unknown platform stops proof generation and submission";
+        if c["result"].get("unread").is_some() && !shown {
             assert_eq!(got, Err(IDC_ERR_INPUT), "{name}");
             unread += 1;
         } else {

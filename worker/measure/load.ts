@@ -9,7 +9,7 @@
 //
 //   colo      which Cloudflare data centre the requests enter (`cf-ray`); stops
 //             unless it is one near Taiwan, since the round trip is in every number
-//   generate  the made-up proof log, N records (100,000; a multiple of 1,000),
+//   generate  the made-up proof log, N records (100,000; a multiple of LINES_PER_FILE),
 //             written into the data bucket by the Worker. Before anything starts
 //             the proof log's object: it rebuilds from these files when it starts
 //   rebuild   starts the object and times its rebuild from the bucket, to `swapped`
@@ -30,6 +30,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
+import { LINES_PER_FILE } from "iamreal-protocol/record.ts";
 
 const args = process.argv.slice(2);
 const [base, step] = args;
@@ -43,7 +44,7 @@ const KEY = process.env["MEASURE_KEY"];
 if (KEY === undefined || KEY.length < 32) throw new Error("MEASURE_KEY is not in the environment (the key set on the Worker, 32 characters or more)");
 const QUICK = flag("--quick");
 const RECORDS = option("--records", QUICK ? 2000 : 100_000);
-if (!Number.isSafeInteger(RECORDS) || RECORDS < 1000 || RECORDS % 1000 !== 0) throw new Error("--records is a multiple of 1,000");
+if (!Number.isSafeInteger(RECORDS) || RECORDS < LINES_PER_FILE || RECORDS % LINES_PER_FILE !== 0) throw new Error(`--records is a positive multiple of ${LINES_PER_FILE}`);
 
 const stamp = (): string => new Date().toISOString().slice(0, 19) + "Z";
 const say = (line: string): void => console.log(`${stamp()} ${line}`);
@@ -134,10 +135,10 @@ async function generate(): Promise<void> {
   const day = taiwanDate(-2);
   let fingerprint = "0".repeat(64);
   const start = performance.now();
-  for (let before = 0; before < RECORDS; before += 1000) {
+  for (let before = 0; before < RECORDS; before += LINES_PER_FILE) {
     const file = await door<{ bytes: number; fingerprint: string }>("POST", "/__measure/log-file", { before, fingerprint, day });
     fingerprint = file.fingerprint;
-    if ((before / 1000) % 10 === 9 || before + 1000 === RECORDS) say(`generate: ${before + 1000} records, the last file ${file.bytes} bytes, ${((performance.now() - start) / 1000).toFixed(0)} s`);
+    if ((before / LINES_PER_FILE) % 10 === 9 || before + LINES_PER_FILE === RECORDS) say(`generate: ${before + LINES_PER_FILE} records, the last file ${file.bytes} bytes, ${((performance.now() - start) / 1000).toFixed(0)} s`);
   }
   await door("POST", "/__measure/fingerprints", { day: taiwanDate(0), count: RECORDS, fingerprint });
   say(`generate: done, ${RECORDS} records dated ${day}, the fingerprint file's line ${taiwanDate(0)}`);

@@ -76,6 +76,7 @@ extension CardProofTests {
         func within(_ block: Block) -> [Button] {
             switch block {
             case .button(let button, _), .linked(_, let button, _, _), .action(let button): return [button]
+            case .agreement(_, let terms, _, let privacy, _): return [terms, privacy]
             case .buttons(let buttons): return buttons
             case .demo(let demo): return [demo.control]
             case .senseDemo(let demo): return [demo.control]

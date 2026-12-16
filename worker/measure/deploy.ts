@@ -28,7 +28,6 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync }
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { WORKER_DIR, WRANGLER, envFileValue, wranglerEnv, wranglerSafeFlags } from "../scripts/deploy.ts";
-import { prepareEngineFiles } from "../scripts/engine-files.ts";
 import { MEASURE_WORKER, writeMeasureConfig } from "./config.ts";
 
 /** The two values of the token file. Throws, naming the variable and never a value, if one is missing or empty. */
@@ -55,7 +54,6 @@ if (isMain) {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-measure-"));
   let status = 1;
   try {
-    if (command === "deploy") prepareEngineFiles();
     const config = writeMeasureConfig(dir);
     const token = measureTokenOf(readFileSync(path, "utf8"));
     const r = spawnSync(WRANGLER, measureArgs(command, config), { cwd: WORKER_DIR, stdio: "inherit", env: wranglerEnv(process.env, token) });

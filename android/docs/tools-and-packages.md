@@ -12,10 +12,9 @@
 | `androidx.activity:activity`（讓畫面接上 Compose 的那個 `ComponentActivity`） | 1.13.0 | 2026-03-11 | `app/build.gradle.kts` |
 | JUnit（只在測試） | 4.13.2 | 2021-02-13 | `app/build.gradle.kts` |
 | `org.json:json`（只在測試：在 JVM 上讀 `spec/vectors/`；Android 內建同一套 JSON） | 20260814 | 2026-08-14 | `app/build.gradle.kts` |
-| Zig | 0.15.1 | 2025-08-19 | `fetch-zig.sh`、`zig.sha256` |
 | Android NDK | 29.0.14206865 | | `app/build.gradle.kts` |
 | Android SDK：`build-tools;36.0.0`、`platforms;android-36` | | | `app/build.gradle.kts` |
-| Rust、Barretenberg | 見 `device-core/README.md` | | |
+| Rust、Spartan2、circom、GMP | 見 `device-core/README.md` | | |
 
 Compose 用 1.11.4，不是最新的 1.13.0：1.12 起要用 Android 17 的 SDK（`compileSdk` 37）編，這裡的 `compileSdk` 是 36。沒有用 Compose 的 BOM、Material 元件、`activity-compose`：畫面只用 `foundation` 的基本元件自己畫按鈕和欄位。上面三個帶進來 60 幾個套件（`androidx.*` 的 lifecycle、savedstate、core、collection、annotation 等，`kotlinx-coroutines`、`kotlinx-serialization-core`，以及 `com.google.guava:listenablefuture`、`org.jspecify:jspecify` 兩個只有標註和介面的小套件），每一個的名稱都列在 `allowedLibraries`，版本和 SHA-256 在 `gradle/verification-metadata.xml`；`./gradlew :app:dependencies --configuration releaseRuntimeClasspath` 印得出解析到的版本。
 

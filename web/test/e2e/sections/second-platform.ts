@@ -3,7 +3,7 @@
 import { fill } from "../../../src/ui/copy.ts";
 import { THREADS_NAME, EXAMPLE, EXAMPLE_NAME, THREADS, check } from "../tools/run.ts";
 import { at, A, count, K, C } from "../tools/copy.ts";
-import { main } from "../tools/cards.ts";
+import { DAILY_LIMIT, main } from "../tools/cards.ts";
 import { page, browser } from "../tools/browser.ts";
 import { setDay } from "../tools/days.ts";
 import { componentCount, cardStateCount, challengeCount, recordCount, refused } from "../tools/counts.ts";
@@ -40,6 +40,8 @@ await tryStep("a second platform added, with 上一步 back and forth", async ()
   await page.clickButton(C.common.next);
   checkConfirm("add, again", await waitConfirm(), want, C.confirm.button_declare);
   check(componentCount() === signs && cardStateCount() === states && challengeCount() === challenges, "back and forth: no signature, no card-state, no challenge");
+});
+await tryStep("a second platform is recorded", async () => {
   await finish({
     label: "add",
     button: C.confirm.button_declare,
@@ -55,7 +57,7 @@ await tryStep("a second platform added, with 上一步 back and forth", async ()
   });
 });
 
-await tryStep("a switch on Threads (@alicia to @bob)", async () => {
+await tryStep("confirm a switch on Threads (@alicia to @bob)", async () => {
   await toAccounts();
   await typeRows({ [THREADS]: "bob" });
   checkConfirm(
@@ -68,6 +70,8 @@ await tryStep("a switch on Threads (@alicia to @bob)", async () => {
     C.confirm.button_declare,
   );
   await screenshot("switch-5-confirm");
+});
+await tryStep("a switch on Threads is recorded (@alicia to @bob)", async () => {
   await finish({
     label: "switch",
     button: C.confirm.button_declare,
@@ -83,8 +87,8 @@ await tryStep("a switch on Threads (@alicia to @bob)", async () => {
   });
 });
 
-await tryStep("one account withdrawn (the test-example row emptied)", async () => {
-  const st = await toAccounts({ screenshots: "withdraw-one" });
+await tryStep("confirm one account withdrawn (the test-example row emptied)", async () => {
+  await toAccounts({ screenshots: "withdraw-one" });
   checkRows("withdraw one", (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "a-b", [count(0)]], [THREADS]: [THREADS_NAME, "bob", [count(2)]] });
   await typeRows({ [EXAMPLE]: "" });
   checkConfirm(
@@ -97,6 +101,8 @@ await tryStep("one account withdrawn (the test-example row emptied)", async () =
     C.confirm.button_declare,
   );
   await screenshot("withdraw-one-5-confirm");
+});
+await tryStep("one account withdrawal is recorded", async () => {
   await finish({
     label: "withdraw one",
     button: C.confirm.button_declare,
@@ -112,16 +118,15 @@ await tryStep("one account withdrawn (the test-example row emptied)", async () =
 
 // The card's state says 2 records today (the answer changed on its way); the
 // server finds the third already there when the list is sent.
-await tryStep("the server finds 3 records today when the list is sent (daily_limit)", async () => {
-  const seen: any[] = [];
-  const undo = await rewrite("*/api/v1/card-state", (b) => void (b.proofs_on_last_date = 2), seen);
+await tryStep("daily_limit at submission: the error, request ID and fresh card read", async () => {
+  const seen: { proofs_on_last_date: number; daily_limit: number }[] = [];
   let st: AccountsSeen;
+  const restoreCount = await rewrite("*/api/v1/card-state", (b) => void (b.proofs_on_last_date = 2), seen);
   try {
     st = await toAccounts();
   } finally {
-    await undo();
+    await restoreCount();
   }
-  check(seen.length === 1 && seen[0].proofs_on_last_date === 3, `the server's card-state said ${seen[0]?.proofs_on_last_date} record(s) today`);
   check(st.state === "declared", `step 4 with 2 records today: ${st.state}`);
   const before = await recordCount();
   await typeRows({ [EXAMPLE]: "a-b" });
@@ -138,10 +143,11 @@ await tryStep("the server finds 3 records today when the list is sent (daily_lim
   await page.clickButton(C.confirm.button_declare);
   const d = await waitDoneOrMessage();
   const id = await page.text("[data-request-id]");
-  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0].daily_limit })}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
+  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0]?.daily_limit ?? DAILY_LIMIT })}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
   await checkReport("daily_limit", id);
   const res = browser.responses.filter((r) => r.url.endsWith("/api/v1/records") && r.status === 400).at(-1);
-  check(/^[0-9a-f]{16}$/.test(id) && res?.headers["x-request-id"] === id && refused("daily_limit", id), `the request ID on the screen (${id}) is the response's, and the Worker answered it daily_limit`);
+  check(/^[0-9a-f]{16}$/.test(id) && res?.headers["x-request-id"] === id, `the request ID on the screen (${id}) is the response's`);
+  check(seen.length === 1 && seen[0]?.proofs_on_last_date === 3 && refused("daily_limit", id), "the Worker reported three stored records and refused the submission");
   check(componentCount("MakeSignature") === signs + 1, "the second signature, once");
   check((await recordCount()) === before, "nothing was appended");
   check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again]), `stopped (the PIN dropped): 再讀一次卡片 only ${JSON.stringify(await buttonTexts())}`);

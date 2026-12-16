@@ -13,7 +13,7 @@ Google Play 商店頁的圖片（截圖是 [#489](https://github.com/iamreal-tw/
 
 ```
 cd ../web
-IAMREAL_STORE_SCREENS=$PWD/../android/test-output/store IAMREAL_BB=<bb 6.0.0 的路徑> node --experimental-strip-types ../android/test/flow.ts 4
+IAMREAL_STORE_SCREENS="$PWD/../android/test-output/store" node --experimental-strip-types ../android/test/flow.ts 4
 ```
 
 - 準備和[模擬器上過一次卡](build.md#模擬器上過一次卡)相同（模擬器、`-skin 1080x2280`）；第一次取得在第 4 份，所以只跑那一份，截圖在途中拍。測試沒有全過時，圖照樣留著，但先看哪裡沒過再用

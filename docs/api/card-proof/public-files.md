@@ -14,15 +14,26 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/count-totals/oldest.json` | When the server last looked (UTC), every hour, and the date of the earliest day of count totals it then held, in the same `checked` and `oldest` fields. The totals are kept permanently in the same private bucket as the detailed counts. The date lets anyone check whether the earliest day's totals were deleted by an expiration rule ([Count totals](../../../worker/docs/count-totals.md)). No device reads this file |
 | `https://data.iamreal.tw/feedback/oldest.json` | The same of the feedback the server keeps, which is kept 90 days: [`feedback.md`](../feedback.md), "Public file" |
 | `https://data.iamreal.tw/card-proof-pauses.jsonl` | Each time the maintainer stopped or resumed taking card proofs from the admin, or changed its pause reason ([the admin switch and the public file](../../../worker/docs/pause-and-resume.md#管理後台的開關和公開檔)), one line, oldest first: `{"time":"2026-11-30T03:12:45Z","action":"pause","reason":"…"}`. `time` is when (UTC, to the second); `action` is `pause`, `resume`, or `change_reason`; `reason` is the sentence the maintainer wrote, 1 to 200 characters, as it was written. A `change_reason` line also has `by: "maintainer"` (the authenticated role), and `from` and `to` for the old and new pause reasons of the admin switch (each `maintenance` or `proof_untrusted`). The server only adds lines at the end and never changes one (ADR-0029: only the Worker writes the data bucket). A line is written before the switch changes, and the switch does not change when it cannot be written. Rarely, a line is written while the server could not tell, and the switch did not change. A retry may leave two consecutive lines for the same operation: two pauses, two resumes, or two reason changes with the same `from` and `to`. A stop by the setting `CARD_PROOFS_PAUSED` writes no line. No file until the first stop; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
-| `https://data.iamreal.tw/faces/index.jsonl` | The list of card faces (#687): one line each time a maintainer listed or unlisted a face, oldest first, and one each time a series was given a name. A listing is `{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":"standard","sha256":"<64 hex>","licence":"repository","designer":"official","series":"s-x3p8d0qa"}`: `time` is when (UTC, to the second); `code` the face's code, a face ID (`spec/scope.md`, "Face ID"), which no other face ever has, listed or unlisted; `name` and `credit` its name and who made it; `credit_url` an `https:` address or `""`; `ink` the colour of the words on it, `light` (white) or `dark` (ink); `shade` the level of the shade between the picture and the words: `none`, `light`, `standard`, or `deep`. New listings write the level as a string. Readers also always accept the original booleans: `true` means `standard` and `false` means `none`. Only white words receive a shade, regardless of the setting for ink words; `sha256` the SHA-256 of its picture; `licence` is `repository` (this repository's licence), `face-terms` (the terms for its designer) or `iamreal-only` (a face this project provides, its picture for this service's use only, not under the repository's licence; #943), each as `design/face-terms.md` has it, and a reader that meets another value takes the picture as under no licence it knows; `designer` which designer's it is (#919): the designer number, the public number of an account of the designers' back end, `ds-` and 8 lowercase letters or digits picked at random when the account was made, the same on every face that account lists, whatever `credit` says. It is not the account's email and is not made from it. A face this project provides has no designer, and says `official`; `series` the code of the series the face is in, or `null`: a series has one `designer`, and a face is only ever in a series whose `designer` is its own. A `list` line with neither key was written before designers were: both are read as `null`, which says they were not written down, not that the face is official. A series is given its name by `{"time":"…","action":"series","code":"s-x3p8d0qa","designer":"official","name":"海棠花玻璃"}`: `code` is `s-` and 8 lowercase letters or digits, made by the server; a later `series` line of the same code gives the series another name, and its `designer` is never another. No two series of one name are made with the same `designer`; a renaming may give two the same name. An unlisting is `{"time":"…","action":"unlist","code":"black-bear"}`. Read from the first line, the lines give the list as it is now: `list` lists the face of that code, `unlist` unlists it, and a `list` of a code listed before lists it again with the same fields, as a listed face is never changed: which series it is in is one of them, the series' name is not. A reader skips a line whose `action` it does not know. The server only adds lines at the end and never changes one. A line is written before the list changes, and the list does not change when it cannot be written; rarely, a line is written while the server could not tell, and the same line follows it when the maintainer tries again. Which categories a face is in and which face is the default are not in this file. No file until the first listing; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. Readers ignore the legacy `political` key. Since it is omitted from new listings, a relisting need not carry that key even if the original did. No device reads this file |
-| `https://data.iamreal.tw/faces/<SHA-256>.png` | The picture of one face, the bytes the maintainer uploaded: a PNG, 2022 by 1276 pixels; `<SHA-256>` is the file's SHA-256 as 64 lowercase hex digits. What is at an address never changes, and the file stays when the face is unlisted; `Cache-Control: public, max-age=31536000, immutable`. `faces/<SHA-256>.1200.png`, with the same `<SHA-256>`, is a copy 1200 pixels wide that the server made from it, which the pages and the link previews are drawn from |
+| `https://data.iamreal.tw/display-stops.jsonl` | Each display change from the admin, oldest first. Example: `{"date":"2026-12-06","action":"stop","category":"official_document"}`. Dates are Taiwan dates, actions are `stop` and `resume` for `official_document`, and `set` and `clear` for `account_owner`. The line is written before changing display. There is no account, card number, or supporting evidence in the file. The file first appears after a change is logged. `Content-Type: application/x-ndjson`, `Cache-Control: public, max-age=60`. Independent verification does not use this file |
+| `https://data.iamreal.tw/account-owner-settings.jsonl` | Current account owner settings ([format and example](../../developers.md#帳號擁有者的設定)). The entire file is replaced when a setting is added, changed or cleared. An empty file means there are no active settings. Stops based on official documents are excluded. `Content-Type: application/x-ndjson`, `Cache-Control: public, max-age=60, must-revalidate`. Independent verification does not use this file |
+| `https://data.iamreal.tw/faces/index.jsonl` | [Currently listed faces](#reading-the-face-list), one JSON object per line. `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson` |
+| `https://data.iamreal.tw/faces/<SHA-256>.png` | The picture of one face, the bytes the maintainer uploaded: a PNG, 2022 by 1276 pixels; `<SHA-256>` is the file's SHA-256 as 64 lowercase hex digits. An address serves the same bytes while any listed face uses this SHA-256. The server withdraws both files when the last such face is unlisted and restores the same bytes when it is listed again. `Cache-Control: public, max-age=86400, must-revalidate`. `faces/<SHA-256>.1200.png`, with the same `<SHA-256>`, is a copy 1200 pixels wide that the server made from it, which the pages and the link previews are drawn from |
 | `https://data.iamreal.tw/summary/` | The declaration summaries of the dates within 7 days up to the newest one written, `summary/<date>.jsonl` (a date the server could not write one for has none), and the newest one again as `summary/latest.jsonl` ([`spec/declaration-summary.md`](../../../spec/declaration-summary.md)). For developers ([`docs/developers.md`](../../developers.md)); no device reads these files |
 | `https://data.iamreal.tw/proof-log/` | The log directory, its record hash lists (`hashes/`) and `fingerprints.jsonl` ([`spec/record.md`](../../../spec/record.md), "The published proof log"), and the card state files of the last days (`card-state/`, [`spec/record-rules.md`](../../../spec/record-rules.md), "The card state file") |
 
-A page of any origin may `GET` these files (CORS,
-`Access-Control-Allow-Origin: *`), and the card proof page's
-`Content-Security-Policy` lets it connect to this one domain besides its
-own (`web/README.md`).
+A page of any origin may `GET` the files in the table (CORS,
+`Access-Control-Allow-Origin: *`).
+
+The browser downloads proving keys from `https://keys.iamreal.tw`
+(`https://test-keys.iamreal.tw` on the test site). The path is
+`/proving-keys/<SHA-256>.key.gz`, with the SHA-256 of the uncompressed
+key. The response is `application/gzip` with
+`Cache-Control: public, max-age=31536000, immutable` and no
+`Content-Encoding`. The key domain allows `GET` from its corresponding
+site origin. The browser decompresses the key and verifies its length and
+SHA-256 before using it. The page's `Content-Security-Policy` allows both
+the data and key domains of its environment.
+[Page headers](../../../web/docs/page-headers.md#content-security-policy)
 
 What the device does with the CRL: takes from the index the usable line of
 its issuer with the highest `crl_number`, downloads that file, and checks
@@ -37,3 +48,56 @@ respects the existing boundaries. Changing a boundary, such as exposing
 more than the two values in one of these checks, needs an
 [ADR-0027](../../adr/0027-public-files-on-data-subdomain.md#怎麼判斷一個修改有沒有越線)
 update first.
+
+### Reading the face list
+
+The server replaces `faces/index.jsonl` with the complete set of currently listed faces, ordered by code. Each code occurs once. A face stopped for new choices remains listed. A banned or unlisted face is absent. Replace the local copy on each successful download. A listing contains its current name and credit. The file contains no listing or unlisting times. Before the first listing the file may be absent. When the last face leaves the list, the file is empty.
+
+```json
+{"code":"black-bear","name":"台灣黑熊","credit":"島民證明","credit_url":"","ink":"light","shade":"standard","sha256":"<64 lowercase hex digits>","licence":"repository","designer":"official"}
+```
+
+For a submitted face, `designer` is its designer number, `credit` is the current Threads attribution and `credit_url` is the profile URL. Include `crop` only when set. Download `faces/<sha256>.png` and compare the SHA-256 of its bytes with `sha256`. The file does not show categories, display order, the default face, availability for new choices or reasons for removal.
+
+- `code` is a face ID (`spec/scope.md`). A code stays reserved after removal.
+  `designer` is `official` or `ds-` followed by eight lowercase letters or digits.
+  The number is random and independent of the designer's email.
+- `name` and `credit` are the work name and attribution (at most 40 and 60
+  Unicode code points). `credit_url` is an HTTPS URL (at most 200 UTF-8 bytes)
+  or the empty string.
+- `ink` is `light` or `dark`. The shade behind light text is `none`, `light`,
+  `standard` or `deep`. Dark text has no shade.
+- `licence` is `repository` (repository licence), `face-terms` (designer terms)
+  or `iamreal-only` (only for this service). See `design/face-terms.md`.
+  An unknown value grants no known permission.
+
+The optional `crop` string is `x-y-zoom` in unsigned decimal integers
+without leading zeros. On an 856 × 540 canvas, the top left is (x, y)
+and the size is (491 × 100 / zoom, 310 × 100 / zoom). Reject rectangles
+outside the canvas or zoom outside 58–156. Absent means (365, 126)
+at 100%. Only the comment card uses this rectangle. Its path is
+`/face-img/<sha256>.small.<crop>.png`, or `/face-img/<sha256>.small.png`
+when absent.
+
+For example, download the full file and verify each original before replacing
+the local copy. A failed request or a hash mismatch leaves that copy intact.
+
+```python
+import hashlib, json, re
+from pathlib import Path
+from urllib.request import urlopen
+
+base = "https://data.iamreal.tw/faces/"
+with urlopen(base + "index.jsonl") as response:
+    snapshot = response.read()
+for line in snapshot.splitlines():
+    sha = json.loads(line)["sha256"]
+    if not re.fullmatch("[0-9a-f]{64}", sha):
+        raise ValueError("invalid digest")
+    with urlopen(base + sha + ".png") as image:
+        if hashlib.sha256(image.read()).hexdigest() != sha:
+            raise ValueError("picture changed")
+temp = Path("index.jsonl.tmp")
+temp.write_bytes(snapshot)
+temp.replace("index.jsonl")
+```

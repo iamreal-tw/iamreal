@@ -2,15 +2,15 @@ package main
 
 // The test log and CRL archive of testdata/ (see its README.md) with the
 // real archive and a fake proof verifier. e2e_test.go runs the same with the
-// real verifier and bb.
+// real verifier and Spartan2.
 
 import (
 	"bytes"
-	"crypto/rsa"
-	"crypto/x509"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,25 +18,7 @@ import (
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
-// testIssuerKeys reads the throwaway issuer keys of testdata/, named G2 and
-// G3. Only tests use them.
-func testIssuerKeys() ([]crl.NamedKey, error) {
-	var out []crl.NamedKey
-	for _, name := range []string{"G2", "G3"} {
-		der, err := os.ReadFile(filepath.Join("testdata", "issuer-"+name+".der"))
-		if err != nil {
-			return nil, err
-		}
-		k, err := x509.ParsePKIXPublicKey(der)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, crl.NamedKey{Name: name, Key: k.(*rsa.PublicKey)})
-	}
-	return out, nil
-}
-
-// archiveCase is a copy of testdata/archive changed by edit, and what the
+// archiveCase is a copy of testdata/spartan/archive changed by edit, and what the
 // command gives with it.
 type archiveCase struct {
 	name       string
@@ -49,14 +31,6 @@ type archiveCase struct {
 	// the command reports; it then continues with the rebuilt index.
 	diffs int
 }
-
-const (
-	crlA = "G2-2026111605.crl"
-	crlB = "G3-2026112005.crl"
-	crlC = "G3-2026112105.crl"
-)
-
-var allValid = []string{"1 valid threads first", "2 valid test-example first, threads first", "3 valid test-example withdraw, threads refresh"}
 
 func archiveCases() []archiveCase {
 	return []archiveCase{
@@ -131,47 +105,50 @@ func breakLine1(t *testing.T, dir string) {
 	editIndex(t, dir, func(b []byte) []byte { return bytes.Replace(b, []byte(`"G2"`), []byte(`"g2"`), 1) })
 }
 
-// removeCRL removes a CRL from the archive, and its line from the index if
-// reindex.
+// editPublishedCRL edits the matching line of the published test index.
+func editPublishedCRL(t *testing.T, dir, name string, edit func([]crl.IndexLine, int) []crl.IndexLine) {
+	t.Helper()
+	der, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(der))
+	editIndex(t, dir, func(b []byte) []byte {
+		lines, err := crl.ParseIndex(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(lines, func(line crl.IndexLine) bool { return line.SHA256 == digest })
+		if i < 0 {
+			t.Fatalf("no index entry for %s", name)
+		}
+		return crl.FormatIndex(edit(lines, i))
+	})
+}
+
+// removeCRL removes a CRL from the archive, and its line from the index if reindex.
 func removeCRL(name string, reindex bool) func(*testing.T, string) {
 	return func(t *testing.T, dir string) {
 		t.Helper()
+		if reindex {
+			editPublishedCRL(t, dir, name, func(lines []crl.IndexLine, i int) []crl.IndexLine {
+				return slices.Delete(lines, i, i+1)
+			})
+		}
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
-			t.Fatal(err)
-		}
-		if !reindex {
-			return
-		}
-		keys, err := testIssuerKeys()
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines, err := crl.BuildIndex(dir, keys, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, crl.IndexFileName), crl.FormatIndex(lines), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-// changeRoot replaces the root of a CRL in the index with zeros.
+// changeRoot replaces the published root with zeros.
 func changeRoot(name string) func(*testing.T, string) {
 	return func(t *testing.T, dir string) {
 		t.Helper()
-		der, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		keys, err := testIssuerKeys()
-		if err != nil {
-			t.Fatal(err)
-		}
-		l := crl.IndexFile(der, keys)
-		changed := l
-		changed.Root = strings.Repeat("0", 64)
-		editIndex(t, dir, func(b []byte) []byte { return bytes.Replace(b, l.Line(), changed.Line(), 1) })
+		editPublishedCRL(t, dir, name, func(lines []crl.IndexLine, i int) []crl.IndexLine {
+			lines[i].Root = strings.Repeat("0", 64)
+			return lines
+		})
 	}
 }
 
@@ -187,11 +164,11 @@ func editIndex(t *testing.T, dir string, f func([]byte) []byte) {
 	}
 }
 
-// copyTestArchive copies testdata/archive into a new directory.
+// copyTestArchive copies testdata/spartan/archive into a new directory.
 func copyTestArchive(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	files, err := filepath.Glob(filepath.Join("testdata", "archive", "*"))
+	files, err := filepath.Glob(filepath.Join(spartanFixtures, "archive", "*"))
 	if err != nil || len(files) != 4 {
 		t.Fatalf("%v %v", files, err)
 	}
@@ -200,14 +177,16 @@ func copyTestArchive(t *testing.T) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o600)
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }
 
 // runArchiveCases runs every case with the proof verifier mk makes.
 func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, error), args ...string) {
-	proofLogFile, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
+	proofLogFile, err := os.ReadFile(filepath.Join(spartanFixtures, "proof-log.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,16 +197,20 @@ func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, erro
 				c.edit(t, dir)
 			}
 			path := filepath.Join(t.TempDir(), "proof-log.jsonl")
-			os.WriteFile(path, proofLogFile, 0o600)
+			if err := os.WriteFile(path, proofLogFile, 0o600); err != nil {
+				t.Fatal(err)
+			}
 			a := append(append([]string{"-proof-log", "test", "-crl-archive", dir}, args...), path)
 			if c.trustIndex {
 				a = append([]string{"-crl-trust-index"}, a...)
 			}
 			var out, errOut bytes.Buffer
-			code := run(a, &out, &errOut, deps{mk, openArchive(testIssuerKeys)})
-			if code != c.exit {
-				t.Fatalf("exit %d, want %d\n%s\n%s", code, c.exit, out.String(), errOut.String())
-			}
+			code := run(a, &out, &errOut, deps{mk, openArchive(spartanFixtureIssuerKeys)})
+			t.Run("exit status", func(t *testing.T) {
+				if code != c.exit {
+					t.Fatalf("exit %d, want %d\n%s\n%s", code, c.exit, out.String(), errOut.String())
+				}
+			})
 			for _, want := range c.stderr {
 				if !strings.Contains(errOut.String(), want) {
 					t.Errorf("stderr lacks %q:\n%s", want, errOut.String())
@@ -247,41 +230,80 @@ func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, erro
 			if reported != c.diffs || (c.diffs > 0) != strings.Contains(errOut.String(), summary) {
 				t.Errorf("%d differences reported, want %d:\n%s", reported, c.diffs, errOut.String())
 			}
-			var got []string
-			for _, l := range strings.Split(out.String(), "\n") {
-				if strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "   ") && strings.Contains(l, "valid") {
-					got = append(got, strings.TrimSpace(l))
+			t.Run("record results", func(t *testing.T) {
+				var got []string
+				for _, l := range strings.Split(out.String(), "\n") {
+					if strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "   ") && strings.Contains(l, "valid") {
+						got = append(got, strings.TrimSpace(l))
+					}
 				}
-			}
-			if strings.Join(got, "\n") != strings.Join(c.records, "\n") {
-				t.Errorf("records\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(c.records, "\n"))
+				if strings.Join(got, "\n") != strings.Join(c.records, "\n") {
+					t.Errorf("records\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(c.records, "\n"))
+				}
+			})
+			if c.name == "full" {
+				t.Run("final state", func(t *testing.T) {
+					// The first card keeps Threads. The second card withdraws
+					// its test-example account and refreshes Threads.
+					const want = `scope iamreal-test:public:0__________
+  cards:
+    ST0XDT76DKS3RSKQC386T4VYZYGD4PK0G5BNH96V9Z7ZFSNQC400  last card proof 2026-11-24  ordinal 2
+      threads alice
+    T4WAG0EV2DKP3H4E5PGH9EA6P1C0RCWJXRJGG0A54KEN6R5NM400  last card proof 2026-11-16  ordinal 1
+      threads alice
+  accounts:
+    threads alice
+      ST0XDT76DKS3RSKQC386T4VYZYGD4PK0G5BNH96V9Z7ZFSNQC400  last card proof 2026-11-24
+      T4WAG0EV2DKP3H4E5PGH9EA6P1C0RCWJXRJGG0A54KEN6R5NM400  last card proof 2026-11-16
+redacted declarations: 0
+pending redaction lines: 0
+`
+					_, state, ok := strings.Cut(out.String(), "\nscope ")
+					if !ok {
+						t.Fatalf("no scope in output:\n%s", out.String())
+					}
+					if got := "scope " + state; got != want {
+						t.Errorf("final state:\n%s\nwant:\n%s", got, want)
+					}
+				})
 			}
 		})
 	}
 }
 
 func TestArchive(t *testing.T) {
-	runArchiveCases(t, func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }, "-bb", "bb", "-crs", "crs")
+	runArchiveCases(t, func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }, "-spartan-verify", "spartan-verify", "-vk-dir", "vk")
 }
 
-// The index of testdata/archive is the one its files give.
+// The index of testdata/spartan/archive is the one its files give.
 func TestArchiveIndex(t *testing.T) {
-	keys, err := testIssuerKeys()
+	dir := filepath.Join(spartanFixtures, "archive")
+	keys, err := spartanFixtureIssuerKeys()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join("testdata", "archive")
-	lines, err := crl.BuildIndex(dir, keys, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rebuilt := mustBuild(t, dir, keys)
 	want, err := os.ReadFile(filepath.Join(dir, crl.IndexFileName))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := crl.FormatIndex(lines); !bytes.Equal(got, want) {
-		t.Errorf("index\n%s\nwant\n%s", got, want)
+	published, err := crl.ParseIndex(want)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if len(rebuilt) != len(published) {
+		t.Fatalf("rebuilt %d lines, published %d", len(rebuilt), len(published))
+	}
+	for i, line := range rebuilt {
+		if ref := published[i]; line != ref {
+			t.Errorf("line %d: rebuilt %s, published %s", i+1, line.Line(), ref.Line())
+		}
+	}
+	t.Run("nonempty published roots", func(t *testing.T) {
+		if got := crl.FormatIndex(rebuilt); !bytes.Equal(got, want) {
+			t.Errorf("index\n%s\nwant\n%s", got, want)
+		}
+	})
 	// MOICA's keys do not verify the test CRLs: the program, which has only
 	// those, recognizes none of their roots.
 	moica, err := crl.MOICAKeys()

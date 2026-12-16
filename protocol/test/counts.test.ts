@@ -3,12 +3,12 @@
 // of the vectors is taken or dropped as the vectors say.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { AFTER_DONE, BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, DURATIONS, EVENTS, OSES, PAGES, REASONS, SOURCES, STEPS, TAPS, TIMED_STEPS, VISITOR_ACTIONS, deviceIdOn, readCount, readCountText, tookOf } from "../src/counts.ts";
+import { AFTER_DONE, APP_ACTIONS, BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, DURATIONS, EVENTS, OSES, PAGES, REASONS, SOURCES, STEPS, TAPS, TIMED_STEPS, VISITOR_ACTIONS, deviceIdOn, readCount, readCountText, tookOf } from "../src/counts.ts";
 import { taiwanDayOfSeconds } from "../src/date.ts";
 import { repoFile, vectors } from "./vectors.ts";
 
 const file = vectors("counts.json");
-const TABLE = { clients: CLIENTS, events: EVENTS, pages: PAGES, steps: STEPS, reasons: REASONS, card_proof_actions: CARD_PROOF_ACTIONS, visitor_actions: VISITOR_ACTIONS, taps: TAPS, timed_steps: TIMED_STEPS, durations: DURATIONS, sources: SOURCES, browsers: BROWSERS, oses: OSES };
+const TABLE = { clients: CLIENTS, events: EVENTS, pages: PAGES, steps: STEPS, reasons: REASONS, card_proof_actions: CARD_PROOF_ACTIONS, visitor_actions: VISITOR_ACTIONS, app_actions: APP_ACTIONS, taps: TAPS, timed_steps: TIMED_STEPS, durations: DURATIONS, sources: SOURCES, browsers: BROWSERS, oses: OSES };
 
 describe("counts.json", () => {
   test("the table of the vectors is the one this implementation has, code for code and client for client", () => {
@@ -70,6 +70,7 @@ describe("spec/counts.md lists the same table", () => {
     ["Reasons", REASONS],
     ["Actions of a card proof", CARD_PROOF_ACTIONS],
     ["Actions of a visitor", VISITOR_ACTIONS],
+    ["App actions without IDs", APP_ACTIONS],
     ["Timed steps", TIMED_STEPS],
   ];
   for (const [heading, codes] of withClients) {

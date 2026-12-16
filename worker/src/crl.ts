@@ -49,6 +49,19 @@ export interface TreeKeys {
   readonly count: number;
 }
 
+/** One fixed-width, big-endian serial per key, for the Container. */
+export function packTreeKeys({ words, count }: TreeKeys): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(count * KEY_WORDS * 4);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < count; i++) {
+    for (let w = 0; w < KEY_WORDS; w++) {
+      const word = words[i * KEY_WORDS + w]!;
+      view.setUint32((i * KEY_WORDS + KEY_WORDS - 1 - w) * 4, w < 4 ? reversed(word) : word);
+    }
+  }
+  return bytes;
+}
+
 /** What the archive index says of one file, without its SHA-256 and its root. */
 export interface CrlReading {
   /** The key under which the signature verifies, or `-`. */

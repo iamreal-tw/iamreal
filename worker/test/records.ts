@@ -3,18 +3,21 @@
 // through the Worker's HTTP (test/harness.ts).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, type ProofLogRecord, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
-import { CIRCUITS } from "../src/circuits.ts";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { makeCrl } from "./crls.ts";
-import type { TestWorker } from "./harness.ts";
+import { CRL_ROOT_COMMAND, type TestWorker } from "./harness.ts";
 
 export const TEST_SCOPE = "iamreal-test:public:0__________";
 
 export interface SubmittedAccount {
   readonly platform: string;
   readonly username: string;
+  readonly salt: string;
 }
 
 /** The body of `POST /api/v1/records` (docs/api/card-proof.md). */
@@ -59,13 +62,13 @@ export function kindsOf(body: { kinds?: { platform: string; kind: string }[] }):
 export function list(...accounts: string[]): SubmittedAccount[] {
   return accounts.map((a) => {
     const at = a.indexOf(":");
-    return { platform: a.slice(0, at), username: a.slice(at + 1) };
+    return { platform: a.slice(0, at), username: a.slice(at + 1), salt: encodeBase32(randomBytes(16)) };
   });
 }
 
 /** A new random scoped ID, in its one spelling. */
 export function newCard(): string {
-  return scopedIdText(BigInt(`0x${randomBytes(31).toString("hex")}`)); // below 2^248, so below p
+  return scopedIdText(BigInt(`0x${randomBytes(31).toString("hex")}`));
 }
 
 /** The `circuit` field of a record of an issuer key: the SHA-256 of its circuit's verification key. */
@@ -78,8 +81,8 @@ export const circuitOf = (issuer: IssuerName): string => (issuer === "G2" ? CIRC
  * accepts one whose first byte is 3 with the Worker's clock a millisecond
  * later than it was.
  */
-export function proofText(first: 0 | 1 | 2 | 3, second = 0): string {
-  const bytes = Buffer.alloc(14656);
+export function proofText(first: 0 | 1 | 2 | 3, second = 0, issuer: IssuerName = "G3"): string {
+  const bytes = Buffer.alloc(issuer === "G2" ? CIRCUITS.card_proof_rs2048.proofLength : CIRCUITS.card_proof_rs4096.proofLength);
   bytes[0] = first;
   bytes[1] = second;
   return bytes.toString("base64");
@@ -147,14 +150,33 @@ export const tw = (date: string, time: string): Date => new Date(`${date}T${time
  */
 export async function publishCrl(worker: TestWorker, c: { issuer: IssuerName; number: number; thisUpdate: Date; serials?: readonly number[] }): Promise<string> {
   worker.moica.serve(c.issuer, makeCrl({ issuer: c.issuer, number: BigInt(c.number), thisUpdate: c.thisUpdate, serials: (c.serials ?? []).map(BigInt) }));
+  const logged = (await worker.logLinesSoFar()).length;
   // The round ends as failed when the other issuer key has no CRL at the fake MOICA; it has done everything else by then.
-  await worker.runSchedule();
-  const index = new TextDecoder().decode((await worker.files("crl/index.jsonl"))[0]!.bytes);
+  const { outcome } = await worker.runSchedule();
+  const index = new TextDecoder().decode((await worker.files("crl/index.jsonl"))[0]?.bytes ?? new Uint8Array());
   for (const line of index.split("\n").slice(0, -1)) {
     const l = JSON.parse(line) as { issuer: string; crl_number: string; root: string };
     if (l.issuer === c.issuer && l.crl_number === String(c.number)) return l.root;
   }
-  throw new Error(`the index has no line for ${c.issuer} ${c.number}`);
+  // What the round said of each source and each file, for a failure on CI that does not come back when the test runs again (#1765).
+  const round = (await worker.logLinesSoFar()).slice(logged).filter((line) => line.startsWith('{"event":"crl_'));
+  throw noIndexLine(c, CRL_ROOT_COMMAND, [`the schedule's outcome: ${outcome}`, ...round]);
+}
+
+/**
+ * The error when the index has no line for a published CRL. Locally the usual
+ * cause is a checkout where iamreal-crl-root was never built: `/crl-tree`
+ * answers 503 and the mirror writes no line (#1744). `round` is what the
+ * round wrote to the log, one line each, put after it.
+ */
+export function noIndexLine(c: { issuer: string; number: number }, builder: string = CRL_ROOT_COMMAND, round: readonly string[] = []): Error {
+  const missing = `the index has no line for ${c.issuer} ${c.number}`;
+  const why = existsSync(builder)
+    ? missing
+    : `${missing}: the tree builder ${builder} does not exist. Build iamreal-crl-root from the repository root ` +
+      "(cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root, " +
+      "web/docs/run-and-test.md), or set IAMREAL_CRL_ROOT to where it is";
+  return new Error([why, ...round].join("\n"));
 }
 
 /** The G3 CRL most tests start with: number 1, dated 2026-11-20, serials 11 and 12. Returns its root. */
@@ -189,6 +211,7 @@ export async function wantError(worker: TestWorker, s: Submission, status: numbe
 }
 
 /** The `Cache-Control` of a full log file and of its record hash list in the data bucket (ADR-0027). */
+export const HOUR = "public, max-age=3600";
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 /** The `Content-Type` of a log file in the data bucket, and of a record hash list. */
 export const PROOF_LOG_FILE_TYPE = "application/x-ndjson";
@@ -202,7 +225,7 @@ export const HASH_LIST_TYPE = "text/plain; charset=utf-8";
  *
  *   - the object's stored records begin right after a number of full files
  *     (none, for a proof log that has not filled one), and each of those files
- *     is in the bucket with 1,000 lines, next to its record hash list;
+ *     is in the bucket with LINES_PER_FILE lines, next to its record hash list;
  *   - every line, of a file or stored, is a well-formed line of a log
  *     file of `kind` ("Check a line"), and the `seq`s are 1, 2, 3 and so
  *     on, in the line and in the stored row;
@@ -237,7 +260,7 @@ export async function checkProofLog(worker: TestWorker, kind: "test" | "producti
     const file = bucket.get(`proof-log/${proofLogFileName(before)}`);
     const list = bucket.get(`proof-log/${hashListName(before)}`);
     assert.ok(file && list, `the log file after ${before} records and its record hash list are in the bucket`);
-    assert.deepEqual([file.cacheControl, list.cacheControl], [IMMUTABLE, IMMUTABLE]);
+    assert.deepEqual([file.cacheControl, list.cacheControl], [HOUR, IMMUTABLE]);
     assert.deepEqual([file.contentType, list.contentType], [PROOF_LOG_FILE_TYPE, HASH_LIST_TYPE]);
     const lines = new TextDecoder().decode(file.bytes).split("\n");
     assert.equal(lines.pop(), "", "a log file ends with LF");

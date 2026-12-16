@@ -1,7 +1,7 @@
 package main
 
 // The published proof log (spec/record.md, "The published proof log"): a proof log
-// directory, cut every 1,000 lines, its record hash lists and its
+// directory, cut every 100 lines, its record hash lists and its
 // fingerprint file. A re-verifier checks the proof log up to the count of the
 // fingerprint file's last line; records after it are not published yet.
 
@@ -29,6 +29,9 @@ type fingerprintFile struct{ data []byte }
 
 // publishedProofLog is a log directory as read by readPublished.
 type publishedProofLog struct {
+	rawHistory []byte
+	history    *prooflog.Redactions
+	pending    int
 	// data is the log file: the log files concatenated in name
 	// order, without the records after the published count.
 	data []byte
@@ -61,12 +64,12 @@ const (
 // says how many records are published (its last line's count,
 // publishedCount), and so which log files there are: the file that
 // follows the first b records is named b in 16 digits, for every b below
-// the count in steps of 1,000. Nothing is listed, so src can be a URL.
+// the count in steps of 100. Nothing is listed, so src can be a URL.
 // Without a count (no fingerprint file, or no line of it as the spec
 // writes it) it does as without says; checkFingerprints reports why.
 //
-// The cut: every file holds exactly 1,000 lines but the last, which holds
-// 1 to 1,000; there is no empty file; with a count, every file below it is
+// The cut: every file holds exactly 100 lines but the last, which holds
+// 1 to 100; there is no empty file; with a count, every file below it is
 // there. Lines are counted by LF, plus one for bytes after the last LF; a
 // file whose lines are not well formed is then found by the checks of the
 // log file. A last file with fewer records than the count is not a
@@ -81,6 +84,35 @@ func readPublished(src source, without withoutCount) (*publishedProofLog, error)
 	default:
 		p.fingerprints = &fingerprintFile{fp}
 		p.published = publishedCount(fp)
+	}
+	rawHistory, err := src.get(redactionsFile, maxRedactionHistory)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return nil, err
+	}
+	p.rawHistory = rawHistory
+	p.history, err = prooflog.ReadRedactions(rawHistory)
+	failHistory := func(line int) (*publishedProofLog, error) {
+		p.broken = &prooflog.Broken{Line: line, Code: prooflog.CodeRedactions, Err: errors.New("redaction history does not match the publication")}
+		return p, nil
+	}
+	if err != nil {
+		return failHistory(1)
+	}
+	var fixed uint64
+	if p.fingerprints != nil {
+		for i, fl := range readableFingerprintLines(fp) {
+			if fl.Redactions < fixed {
+				return failHistory(i + 1)
+			}
+			p.pending, err = p.history.Publication(fl.Count, fl.Redactions, fl.RedactionsHash)
+			if err != nil {
+				return failHistory(i + 1)
+			}
+			fixed = fl.Redactions
+		}
+	}
+	if p.published == nil {
+		p.pending, _ = p.history.Publication(0, 0, emptyRedactionsHash)
 	}
 	if p.published == nil && without == noneWithoutCount {
 		return p, nil
@@ -282,16 +314,23 @@ func listsWithoutProofLogFile(src source) ([]string, error) {
 
 // fingerprintLine is one line of the fingerprint file.
 type fingerprintLine struct {
-	Date        verifier.Date
-	Count       uint64
-	Fingerprint string
+	Redactions     uint64
+	RedactionsHash string
+	Date           verifier.Date
+	Count          uint64
+	Fingerprint    string
 }
+
+const emptyRedactionsHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+const redactionsFile = "redactions.jsonl"
+
+const emptyRedactionsFields = `,"redactions":0,"redactions_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"`
 
 func (fl fingerprintLine) line() []byte {
-	return fmt.Appendf(nil, `{"date":"%s","count":%d,"fingerprint":"%s"}`+"\n", fl.Date, fl.Count, fl.Fingerprint)
+	return fmt.Appendf(nil, `{"date":"%s","count":%d,"fingerprint":"%s","redactions":%d,"redactions_hash":"%s"}`+"\n", fl.Date, fl.Count, fl.Fingerprint, fl.Redactions, fl.RedactionsHash)
 }
 
-var fingerprintLinePattern = regexp.MustCompile(`^\{"date":"([0-9-]{10})","count":([0-9]{1,16}),"fingerprint":"([0-9a-f]{64})"\}\n$`)
+var fingerprintLinePattern = regexp.MustCompile(`^\{"date":"([0-9-]{10})","count":([0-9]{1,16}),"fingerprint":"([0-9a-f]{64})","redactions":([0-9]{1,16}),"redactions_hash":"([0-9a-f]{64})"\}\n$`)
 
 // checkFingerprints checks the fingerprint file of a log directory
 // against the proof log's records: every line is the template filled in (one
@@ -335,11 +374,16 @@ func parseFingerprintLine(raw []byte) (fingerprintLine, error) {
 	if err != nil {
 		return fingerprintLine{}, fmt.Errorf("date: %v", err)
 	}
+	// The count is the seq of the last record, so it has the range of a seq.
 	count, err := strconv.ParseUint(string(m[2]), 10, 64)
-	if err != nil {
-		return fingerprintLine{}, fmt.Errorf("count: %v", err)
+	if err != nil || count > verifier.MaxSeq {
+		return fingerprintLine{}, errors.New("count outside its range")
 	}
-	fl := fingerprintLine{d, count, string(m[3])}
+	fixed, err := strconv.ParseUint(string(m[4]), 10, 64)
+	if err != nil || fixed > verifier.MaxSeq {
+		return fingerprintLine{}, errors.New("redactions count outside its range")
+	}
+	fl := fingerprintLine{Date: d, Count: count, Fingerprint: string(m[3]), Redactions: fixed, RedactionsHash: string(m[5])}
 	if !bytes.Equal(fl.line(), raw) {
 		return fingerprintLine{}, errors.New("not in its one spelling")
 	}

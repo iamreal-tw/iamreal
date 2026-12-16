@@ -42,8 +42,8 @@ extension CardProofTests {
             XCTAssertEqual(model.screen.step, step, context)
             XCTAssertTrue(texts.contains(say(copyKey)), "\(context): \(texts)")
             XCTAssertTrue(texts.contains { $0.hasPrefix(requestID) && $0 != requestID }, "\(context): the request ID")
-            XCTAssertEqual(model.screen.buttons.map(\.label), ["回到開頭"], "\(context): only 回到開頭, not 再試一次")
-            XCTAssertNil(model.screen.cancel, context)
+            XCTAssertEqual(model.screen.buttons.map(\.label), [copyKey == "stops.account_redacted" ? say("accounts.switch") : "回到開頭"], "\(context): only 回到開頭, not 再試一次")
+            if copyKey != "stops.account_redacted" { XCTAssertNil(model.screen.cancel, context) }
             XCTAssertFalse(model.holdsPIN, context)
         }
 
@@ -85,6 +85,15 @@ extension CardProofTests {
 
         // Taken again: the first declaration goes through, with a card that has not been tapped yet.
         try await backend.setPaused(false)
+        let refused = makeModel()
+        try await toConfirmation(refused)
+        asked.turnAway["records"] = [BackendFailure(code: "account_redacted", requestID: "3f9c2a7e5b1d4c80", status: 400)]
+        try await goesOnAndStops(refused)
+        stopped(refused, on: .confirm, "redacted account", copyKey: "stops.account_redacted")
+        await Snapshot.save(refused, as: "account-refused")
+        try await press(Copy.bundled()("accounts.switch"), in: refused)
+        XCTAssertEqual(refused.screen.step, .accounts)
+        await Snapshot.save(refused, as: "account-refused-retry")
         card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
     }
 }

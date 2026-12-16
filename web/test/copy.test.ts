@@ -53,6 +53,7 @@ const EXAMPLES: Record<string, string> = {
   // app_sign.kept_forever, app_sign.withdraw_kept: the words in bold, which end the sentence.
   cannot_delete: "公開之後無法刪除。",
   // app_sign.agree_publish and the others: the link in the sentence.
+  terms_of_use: "使用條款",
   privacy_statement: "隱私權說明",
   short_id: "7K2Q9FM4XD",
   // app_faces.under_way_title: the name of the face the update changes the card to.
@@ -72,6 +73,8 @@ const EXAMPLES: Record<string, string> = {
   store: "App Store",
   spot: "手機背面的上方",
   seconds: "5",
+  received: "18",
+  total: "44",
   // done.mismatch_expected: the sentences of step 5's row (it stays as it is).
   expected: "不變",
   // The app's reminder (step 6): the day and the time it is set for, about how far off, the day the certificate expires.
@@ -127,9 +130,10 @@ const VALUES = new Set([
  * A face's name and credit, and a category's name, shown as the list of
  * faces the server gives has them (docs/api/card-proof.md, faces): taken out
  * of a line before the entries, as one of them may hold an entry's words
- * (the credit 島民證明提供).
+ * (the credit 島民證明). The credit is taken out with the full-width space
+ * before it, as it follows a name: the words 島民證明 are in entries too.
  */
-const FACE_VALUES = ["海棠花玻璃・白", "島民證明提供", "台灣藍鵲", "海棠花玻璃", "台灣的動物", "熱門"];
+const FACE_VALUES = ["海棠花玻璃・白", "　島民證明", "台灣藍鵲", "海棠花玻璃", "台灣的動物", "熱門"];
 /** Entries that are not in card-proof.md on purpose. */
 const NOT_IN_MD = new Set<string>();
 
@@ -196,7 +200,7 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
   // Longest first, so that a short entry does not cut a longer one apart.
   const rendered = entries()
     .filter(([key]) => !NOT_IN_MD.has(key))
-    .map(([key, text]) => example(key, text))
+    .flatMap(([key, text]) => OVERRIDES[key] ? [example(key, text), fill(text, EXAMPLES)] : [example(key, text)])
     .sort((a, b) => b.length - a.length);
   const namingFace = entries()
     .filter(([key, text]) => !NOT_IN_MD.has(key) && text.includes("{face}"))
@@ -276,6 +280,11 @@ const OTHER_MEANINGS: Record<string, string[]> = {
   "nfc.usage": ["簽章"],
   "app_sign.stays": ["簽章"],
   "app_new_card.old_stays": ["證明紀錄"],
+  // A copy downloaded before redaction can link the original and new accounts (#1277).
+  "confirm.linked_redacted": ["證明紀錄"],
+  // The stopped-account confirmation names the public record to distinguish it from the island proof page (#1219).
+  "display_stop.record_public": ["證明紀錄"],
+  "display_stop.record_intro": ["證明紀錄"],
 };
 
 test("the old words of the flow are on no screen of getting and updating an island proof, nor in the apps", () => {

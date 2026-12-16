@@ -1,3 +1,4 @@
+// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, the licence section).
 // Writes the template for a face's artist into design/face-template/
 // (design/DESIGN.md, 島民證明卡; the page for artists is
 // design/face-template/README.md): a layered PSD, an SVG, and four PNGs to
@@ -11,27 +12,24 @@
 //   node --experimental-strip-types scripts/face-template.ts
 //
 // test/face-template.test.ts checks that the files are what this writes.
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { CARD, type CardWordsLayout, type MarkColours, REVERSED_MARK, TOKENS, glyph, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
+import { CARD, type CardWordsLayout, type MarkColours, type PlacedLine, REVERSED_MARK, TOKENS, glyph, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
 import { ISLAND_PATH, LOGO_DRAWING } from "../src/pages/layout.ts";
-import { SMALL_PART } from "../src/face-list.ts";
-import { SHADE, SHADE_SHAPE } from "../src/face-shade.ts";
-import { CARD_VIEW, type CardWords } from "../src/pages/proof-card.ts";
-import { type Colour, Layer, type Outline, colour, layerPng, roundedRect } from "../src/raster.ts";
+import { DEFAULT_SHADE, SHADE_LEVELS, SHADE_SHAPE } from "../src/face-shade.ts";
+import type { CardWords } from "../src/pages/proof-card.ts";
+import { type Colour, Layer, type Outline, type Point, colour, layerPng, roundedRect } from "../src/raster.ts";
 import { type PsdGroup, type PsdLayer, psd } from "./psd.ts";
 
 export const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "design", "face-template");
 
-/** The physical card, ISO/IEC 7810 ID-1, in millimetres; its corners' radius. */
-export const PHYSICAL = { width: 85.6, height: 53.98, radius: 3.18 } as const;
 /** The resolution the template is drawn at. */
 export const DPI = 600;
-/** The template's size in pixels: the card's width at 600 dpi, and the height that gives the card's proportions (85.6 by 54, CARD_VIEW). */
-export const WIDTH = Math.round((PHYSICAL.width / 25.4) * DPI);
-export const HEIGHT = Math.round((WIDTH * CARD_VIEW.height) / CARD_VIEW.width);
+/** The template's canvas is the size a designer submits. */
+export const { widthPx: WIDTH, heightPx: HEIGHT } = contract.submission;
 /** The card's corners, in hundredths of its width (pages.css, --radius-card). */
 const RADIUS = CARD.radius;
 
@@ -56,22 +54,23 @@ const INKS: Record<Ink, { words: Colour; mark: MarkColours }> = {
 };
 
 /**
- * The gradient behind white words (face-shade.ts, SHADE.standard; ink words have
+ * The default gradient behind white words (ink words have
  * none), as CSS draws it on a card W by H:
  * radial-gradient(130% 105% at 0% 100%, a, b 40%, transparent 74%) over
  * linear-gradient(180deg, c, transparent 30%), all one colour.
  */
-export const GRADIENT = { radius: [1.3, 1.05], radialStops: [0, 0.4, 0.74], topStop: 0.3 } as const;
+const gradient = SHADE_LEVELS[DEFAULT_SHADE];
+const { radiusX, radiusY, midStop, endStop, topEnds } = SHADE_SHAPE;
 
 function gradientOpacity(): (x: number, y: number) => number {
-  const { low: radial, top } = SHADE.standard;
-  const [rx, ry] = [GRADIENT.radius[0] * WIDTH, GRADIENT.radius[1] * HEIGHT];
-  const [, mid, end] = GRADIENT.radialStops;
+  if (!("low" in gradient)) return () => 0;
+  const { low: { first, middle }, top } = gradient;
+  const [rx, ry] = [radiusX * WIDTH, radiusY * HEIGHT];
   return (x, y) => {
     const t = Math.hypot(x / rx, (y - HEIGHT) / ry);
-    const a = t <= mid ? radial[0] + ((radial[1] - radial[0]) * t) / mid : t < end ? radial[1] * (1 - (t - mid) / (end - mid)) : 0;
+    const a = t <= midStop ? first + ((middle - first) * t) / midStop : t < endStop ? middle * (1 - (t - midStop) / (endStop - midStop)) : 0;
     const v = y / HEIGHT;
-    const b = v < GRADIENT.topStop ? top * (1 - v / GRADIENT.topStop) : 0;
+    const b = v < topEnds ? top * (1 - v / topEnds) : 0;
     return a + b * (1 - a);
   };
 }
@@ -88,10 +87,8 @@ function cornerOutlines(): Outline[] {
 /** The colour of what the corners cut away: the page's white. */
 const CORNER: Colour = colour(TOKENS["--bg"]);
 
-/** The part of a face a small card with no words shows (src/face-list.ts, SMALL_PART), in the template's pixels. */
-export const SMALL_BOX = { x: (SMALL_PART.x / CARD_VIEW.width) * WIDTH, y: (SMALL_PART.y / CARD_VIEW.height) * HEIGHT, width: (SMALL_PART.width / CARD_VIEW.width) * WIDTH, height: (SMALL_PART.height / CARD_VIEW.height) * HEIGHT } as const;
-/** The line that marks it, inside it: in the raspberry no word of the card has. */
-const SMALL_LINE = { width: 5, colour: colour(TOKENS["--you"]) } as const;
+/** The colour of the text bounds. */
+const GUIDE_COLOUR = colour(TOKENS["--you"]);
 
 /** Draws one part of the template onto a layer. */
 type Draw = (layer: Layer) => void;
@@ -105,20 +102,42 @@ const drawWords =
   };
 const drawGradient: Draw = (layer) => layer.paint(colour(SHADE_SHAPE.colour), gradientOpacity());
 const drawCorners: Draw = (layer) => layer.fill(cornerOutlines(), CORNER);
-const drawSmall: Draw = (layer) => {
-  const { x, y, width, height } = SMALL_BOX;
-  const w = SMALL_LINE.width;
-  layer.fill([roundedRect(x, y, width, height, 0), [...roundedRect(x + w, y + w, width - 2 * w, height - 2 * w, 0)].reverse()], SMALL_LINE.colour);
+
+/** Frame the area each text block occupies across both example accounts. */
+const drawTextBounds: Draw = (layer) => {
+  const blocks = new Map<PlacedLine["block"], Point[]>();
+  for (const account of Object.values(ACCOUNTS)) {
+    for (const line of layout(account).lines) {
+      const points = blocks.get(line.block) ?? [];
+      for (const outline of lineOutlines(line)) points.push(...outline);
+      blocks.set(line.block, points);
+    }
+  }
+  const padding = 4;
+  const stroke = 3;
+  for (const points of blocks.values()) {
+    const xs = points.map(({ x }) => x);
+    const ys = points.map(({ y }) => y);
+    const x = Math.floor(Math.min(...xs)) - padding;
+    const y = Math.floor(Math.min(...ys)) - padding;
+    const width = Math.ceil(Math.max(...xs)) + padding - x;
+    const height = Math.ceil(Math.max(...ys)) + padding - y;
+    layer.fill([
+      roundedRect(x, y, width, height, 0),
+      [...roundedRect(x + stroke, y + stroke, width - 2 * stroke, height - 2 * stroke, 0)].reverse(),
+    ], GUIDE_COLOUR);
+  }
 };
 
 /** The layers' names, as the artist's tool lists them. */
 export const NAMES = {
-  guide: "示意（交稿前關掉）",
-  small: "沒有字的小卡顯示的範圍",
-  corners: `圓角切掉的範圍（實體卡的圓角是 ${PHYSICAL.radius} mm）`,
-  words: { ink: { short: "墨色字，短的帳號", long: "墨色字，30 個字元的帳號" }, white: { short: "白色字，短的帳號", long: "白色字，30 個字元的帳號" } },
-  gradient: "字後面的漸層（白色字）",
-  draw: "畫在這裡",
+  guide: "示意",
+  textBounds: "文字佔用範圍",
+  corners: "圓角範圍",
+  words: { ink: { short: "墨色字・短帳號", long: "墨色字・長帳號" }, white: { short: "白字・短帳號", long: "白字・長帳號" } },
+  gradient: "白字漸層",
+  artwork: "創作",
+  draw: "底圖",
 } as const;
 
 /** One layer of the group of guides: its name, its id in the SVG, whether it is shown when the file is opened, how it is drawn. */
@@ -130,10 +149,9 @@ interface Guide {
   readonly svg: () => string;
 }
 
-/** The guides, the topmost first: the part a small card shows; the corners; the words, each colour with each account; the gradient behind white words. Shown at first: ink words with the short account. */
+/** The guides, the topmost first: the corners; the words, each colour with each account; the gradient behind white words. Shown at first: corners and ink words with the short account. */
 function guides(): Guide[] {
   const out: Guide[] = [
-    { name: NAMES.small, id: "small-card", visible: true, draw: drawSmall, svg: svgSmall },
     { name: NAMES.corners, id: "corners", visible: true, draw: drawCorners, svg: svgCorners },
   ];
   for (const ink of ["ink", "white"] as const) {
@@ -155,12 +173,6 @@ const escape = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<",
 function svgCorners(): string {
   const r = n((RADIUS * WIDTH) / 100);
   return `<path fill="${hex(CORNER)}" fill-rule="evenodd" d="M0 0H${WIDTH}V${HEIGHT}H0Z M${r} 0H${n(WIDTH - Number(r))}A${r} ${r} 0 0 1 ${WIDTH} ${r}V${n(HEIGHT - Number(r))}A${r} ${r} 0 0 1 ${n(WIDTH - Number(r))} ${HEIGHT}H${r}A${r} ${r} 0 0 1 0 ${n(HEIGHT - Number(r))}V${r}A${r} ${r} 0 0 1 ${r} 0Z"/>`;
-}
-
-function svgSmall(): string {
-  const { x, y, width, height } = SMALL_BOX;
-  const w = SMALL_LINE.width;
-  return `<rect x="${n(x + w / 2)}" y="${n(y + w / 2)}" width="${n(width - w)}" height="${n(height - w)}" fill="none" stroke="${hex(SMALL_LINE.colour)}" stroke-width="${w}"/>`;
 }
 
 function svgWords(ink: Ink, account: string): string {
@@ -188,13 +200,13 @@ function svgWords(ink: Ink, account: string): string {
 }
 
 function svgGradient(): string {
-  const { low: radial, top } = SHADE.standard;
+  if (!("low" in gradient)) return "";
+  const { low: { first, middle }, top } = gradient;
   const c = colour(SHADE_SHAPE.colour);
-  const [s0, s1, s2] = GRADIENT.radialStops;
-  return `<defs><radialGradient id="radial-white" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 ${HEIGHT}) scale(${n(GRADIENT.radius[0] * WIDTH)} ${n(GRADIENT.radius[1] * HEIGHT)})"><stop offset="${s0}" stop-color="${hex(c)}" stop-opacity="${radial[0]}"/><stop offset="${s1}" stop-color="${hex(c)}" stop-opacity="${radial[1]}"/><stop offset="${s2}" stop-color="${hex(c)}" stop-opacity="0"/></radialGradient><linearGradient id="top-white" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${HEIGHT}"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${top}"/><stop offset="${GRADIENT.topStop}" stop-color="${hex(c)}" stop-opacity="0"/></linearGradient></defs><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#top-white)"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#radial-white)"/>`;
+  return `<defs><radialGradient id="radial-white" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 ${HEIGHT}) scale(${n(radiusX * WIDTH)} ${n(radiusY * HEIGHT)})"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${first}"/><stop offset="${midStop}" stop-color="${hex(c)}" stop-opacity="${middle}"/><stop offset="${endStop}" stop-color="${hex(c)}" stop-opacity="0"/></radialGradient><linearGradient id="top-white" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${HEIGHT}"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${top}"/><stop offset="${topEnds}" stop-color="${hex(c)}" stop-opacity="0"/></linearGradient></defs><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#top-white)"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#radial-white)"/>`;
 }
 
-/** A layer of the SVG: a group, named for Illustrator (data-name), Inkscape (its label) and Figma (its id). */
+/** A layer of the SVG: a group, named for Illustrator (data-name), Inkscape (its label) and SVG readers (its id). */
 const svgLayer = (id: string, name: string, visible: boolean, inner: string): string =>
   `<g id="${id}" data-name="${escape(name)}" inkscape:groupmode="layer" inkscape:label="${escape(name)}"${visible ? "" : ' style="display:none"'}>${inner}</g>`;
 
@@ -233,7 +245,7 @@ function flatten(layer: Layer): Uint8Array {
   return out;
 }
 
-/** Each PNG to lay over a drawing: the part a small card shows, the corners, the words of one colour with one account, and under white words their gradient. */
+/** Each PNG to lay over a drawing: the corners, the words of one colour with one account, and under white words their gradient. */
 export const OVERLAYS: Readonly<Record<string, { ink: Ink; length: keyof typeof ACCOUNTS }>> = {
   "face-template-ink-short.png": { ink: "ink", length: "short" },
   "face-template-ink-long.png": { ink: "ink", length: "long" },
@@ -245,14 +257,16 @@ export const OVERLAYS: Readonly<Record<string, { ink: Ink; length: keyof typeof 
 export async function faceTemplateFiles(): Promise<Record<string, Uint8Array>> {
   const all = guides();
   const psdLayers: PsdLayer[] = all.map((g) => ({ kind: "pixels", name: g.name, visible: g.visible, rgba: drawn(g.draw).rgba() }));
-  const group: PsdGroup = { kind: "group", name: NAMES.guide, visible: true, layers: psdLayers };
+  const bounds: PsdLayer = { kind: "pixels", name: NAMES.textBounds, visible: false, rgba: drawn(drawTextBounds).rgba() };
+  const reference: PsdGroup = { kind: "group", name: NAMES.guide, visible: true, layers: [bounds, ...psdLayers] };
   const empty: PsdLayer = { kind: "pixels", name: NAMES.draw, visible: true, rgba: new Uint8Array(WIDTH * HEIGHT * 4) };
+  const artwork: PsdGroup = { kind: "group", name: NAMES.artwork, visible: true, layers: [empty] };
   const composite = flatten(drawn(...all.filter((g) => g.visible).map((g) => g.draw)));
   const files: Record<string, Uint8Array> = {
-    "face-template.psd": psd({ width: WIDTH, height: HEIGHT, dpi: DPI, layers: [group, empty], composite }),
+    "face-template.psd": psd({ width: WIDTH, height: HEIGHT, dpi: DPI, layers: [reference, artwork], composite }),
     "face-template.svg": new TextEncoder().encode(svg()),
   };
-  for (const [file, { ink, length }] of Object.entries(OVERLAYS)) files[file] = await layerPng(drawn(drawSmall, drawCorners, drawWords(ink, ACCOUNTS[length]), ...(ink === "white" ? [drawGradient] : [])), DPI);
+  for (const [file, { ink, length }] of Object.entries(OVERLAYS)) files[file] = await layerPng(drawn(drawCorners, drawWords(ink, ACCOUNTS[length]), ...(ink === "white" ? [drawGradient] : [])), DPI);
   return files;
 }
 

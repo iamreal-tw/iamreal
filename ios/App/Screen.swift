@@ -34,7 +34,7 @@ struct Screen: Equatable {
         /// 換了新的自然人憑證, opened from the settings: what a new card means, and its first island proof.
         case newCard
         /// 這是另一張自然人憑證: an update was signed by another card than the one of the island proof kept, and nothing was sent.
-        case anotherCard
+        case anotherCard, redacted
     }
 
     var step: Step
@@ -145,15 +145,18 @@ enum Home: Equatable {
     var texts: [String] {
         switch self {
         case .intro(let intro): return intro.title + [intro.lead]
-        case .kept(let kept): return (kept.finished.map { [$0.title] } ?? []) + [kept.card.spoken ?? kept.card.label, kept.checked] + (kept.finished.map { $0.others + [$0.share] } ?? [])
+        case .kept(let kept):
+            let card = [kept.card.spoken ?? kept.card.label, kept.checked]
+            guard let finished = kept.finished else { return card }
+            return [finished.title] + card + finished.others + (finished.share.map { [$0] } ?? [])
         }
     }
 
-    /// Under the buttons: what is needed and the picture of the introduction;
+    /// Under the buttons: the introduction's requirements and picture;
     /// the rows of a kept island proof, each label and the value after it.
     var rowTexts: [String] {
         switch self {
-        case .intro(let intro): return [intro.need, intro.picture.description]
+        case .intro(let intro): return [intro.need, intro.citizensOnly, intro.picture.description]
         case .kept(let kept): return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.expires.map { [$0] } ?? [])
         }
     }
@@ -186,6 +189,7 @@ struct HomeIntro: Equatable {
     var lead: String
     /// What is needed, in one line under the button.
     var need: String
+    var citizensOnly: String
     /// Under the questions, only while the reminder is on: after every
     /// account was withdrawn or the phone forgot the island proof, it is
     /// changed and turned off here all the same.
@@ -225,7 +229,7 @@ struct HomeKept: Equatable {
 /// (#1003; design/copy/app.md, 有島民證明時): over the card that it is done, over the main button to share it.
 struct HomeFinished: Equatable {
     var title: String
-    var share: String
+    var share: String?
     /// The screen comes up for the first time: its card is put down (CardLanding).
     var cardLands: Bool
     /// Under the day, in small words: the other cards that declare the account (done.other_cards).
@@ -282,8 +286,13 @@ struct FacePicker: Equatable {
     /// The credit at the end of the caption, and where it leads: the credit is a link then.
     var credit: String?
     var creditURL: URL?
+    var creditOpensInApp = false
+    var designerNotice: String?
     /// In place of the grid: the list could not be had.
     var unavailable: String?
+    /// Where `unavailable` would be: the card's face is no longer in the list (its offering stopped, #1690), so once the card
+    /// changes away it cannot choose it back.
+    var currentStopped: String?
     /// The categories as tabs, and which is chosen.
     var categories: [Button]
     var category: Int?
@@ -299,7 +308,7 @@ struct FacePicker: Equatable {
     /// (faces.expired), or the code of any other reason, and the request's ID under it.
     var failed: [String] = []
     var texts: [String] {
-        [title] + (caption.map { [$0] } ?? []) + (unavailable.map { [$0] } ?? []) + categories.map(\.label)
+        [title] + [caption, designerNotice, unavailable, currentStopped].compactMap { $0 } + categories.map(\.label)
             + tiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
             + failed
     }
@@ -339,8 +348,9 @@ struct Notice: Equatable {
     var text: String
     var button: Button?
     var stop = false
+    var title: String? = nil
 
-    var texts: [String] { [text] + (button.map { [$0.label] } ?? []) }
+    var texts: [String] { (title.map { [$0] } ?? []) + [text] + (button.map { [$0.label] } ?? []) }
 }
 
 /// The face an update is for, above its steps (design/copy/card-proof.md, 你的島民證明和卡面, app).
@@ -350,6 +360,29 @@ struct UnderWay: Equatable {
     var picture: Data? = nil
 
     var texts: [String] { [title] }
+}
+
+/// Counts time spent proving and submitting, including retries.
+struct ProofProgressTime: Equatable {
+    private(set) var startedAt: TimeInterval? = nil
+    private var accumulated: TimeInterval = 0
+
+    mutating func resume(at now: TimeInterval) {
+        if startedAt == nil { startedAt = now }
+    }
+
+    mutating func pause(at now: TimeInterval) {
+        accumulated = elapsed(at: now)
+        startedAt = nil
+    }
+
+    private func elapsed(at now: TimeInterval) -> TimeInterval {
+        accumulated + (startedAt.map { max(0, now - $0) } ?? 0)
+    }
+
+    func text(_ template: String, at now: TimeInterval) -> String {
+        template.replacingOccurrences(of: "{seconds}", with: String(Int(elapsed(at: now))))
+    }
 }
 
 enum Block: Equatable {
@@ -380,6 +413,8 @@ enum Block: Equatable {
     case demoLine([String])
     /// A sentence with a link in it: the words before, the link, the words after; `small`: in small words.
     case linked(String, Button, String, small: Bool = false)
+    /// The agreement line with two independently actionable links.
+    case agreement(String, terms: Button, between: String, privacy: Button, after: String)
     /// Points, each with a dot before it; `bold`: the words among them
     /// written in ink and bold.
     case points([String], bold: String? = nil)
@@ -387,6 +422,8 @@ enum Block: Equatable {
     case question(String, [Block])
     /// One of the two progress lists.
     case items([Item])
+    /// The elapsed-time caption below the proof and submission list.
+    case proofElapsed(String, ProofProgressTime)
     /// The field the PIN is typed in.
     /// `open`: whether a PIN can be typed: only while one is asked for.
     case pinField(label: String, open: Bool)
@@ -422,9 +459,16 @@ enum Block: Equatable {
         case .signed(let sentence, let account, let facts): return [sentence, account] + facts.flatMap { [$0.label, $0.value] }
         case .notes(let notes, _): return notes
         case .linked(let before, let link, let after, _): return [before + link.label + after]
+        case .agreement(let before, let terms, let between, let privacy, let after):
+            return [before + terms.label + between + privacy.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
-        case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why + ($0.report.map { [$0.label] } ?? []) }
+        case .items(let items):
+            return items.flatMap { item in
+                [item.label] + (item.status.isEmpty ? [] : [item.status]) +
+                    (item.workingDetail.map { [$0] } ?? []) + item.why + (item.report.map { [$0.label] } ?? [])
+            }
+        case .proofElapsed(let template, let time): return [time.text(template, at: time.startedAt ?? 0)]
         case .pinField(let label, _): return [label]
         case .account(let row): return [row.name] + (row.preview.map { [$0.label] } ?? []) + row.lines + (row.error.map { [$0] } ?? [])
         case .row(let name, let account, let lines): return [name, account] + lines
@@ -516,6 +560,8 @@ struct Item: Equatable {
     var state: State
     /// The words after it: in progress, done, stopped here; none before its turn.
     var status: String
+    /// Under an item in progress, to explain what it is doing.
+    var workingDetail: String? = nil
     /// Under a halted item: why, and the request ID to report.
     var why: [String] = []
     /// Under `why`: 回報問題, where the stop is an error to report.
@@ -549,6 +595,7 @@ struct Button: Equatable {
 
 /// What a button does. CardProofModel.perform does it.
 enum Action: Equatable {
+    case dismissInterruptedProof
     /// A card proof, from the home screen, the settings or the page of faces, with what it is for.
     case start(Intent)
     /// Back one screen.
@@ -588,6 +635,10 @@ enum Action: Equatable {
     /// The site's 常見問題 and 隱私權說明, in the browser (the introduction; the second on step 5 too).
     case openFAQ
     case openPrivacy
+    case openTerms
+    case openDisplayTerms
+    case retryOwnerDisplay
+    case retryKeptDisplay
     /// The confirmation, no card: the proof and the submission.
     case declare
     /// The same record to the server again.

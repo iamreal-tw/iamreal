@@ -12,6 +12,10 @@
 //
 // To have more or fewer parts: change PARTS, and the list of numbers in the
 // workflow, which that test compares with it.
+//
+// The apps in the stores are run with the parts.ts of their own commit
+// (.github/old-apps/android.ts, #1771): it reads PARTS, plan(...).proofs[].kind
+// and the section firstProof. Keep those names and shapes.
 
 /** What a card proof of a section leaves: its record's kind (web/test/app-backend.ts), and what the app does for it. */
 export interface Proof {
@@ -58,8 +62,10 @@ export const SECTIONS = {
   reminderFromHome: { from: "asks", to: "@alice" },
   settingsWithProof: { from: "@alice", to: "@alice" },
   homeWithProof: { from: "@alice", to: "@alice" },
+  recoverRedacted: { from: "@alice", to: "withdrawn", leaves: [{ name: "redacted-switch", kind: "switch", asks: "page and image" }, { name: "redacted-withdraw", kind: "withdraw" }] },
   leftAnUpdate: { from: "@alice", to: "@alice" },
   updateTurnedAway: { from: "@alice", to: "@alice twice", leaves: [{ name: "again", kind: "refresh", asks: "page" }] },
+  facesOfferingAndBan: { from: "@alice twice", to: "@alice twice" },
   facesFromHome: { from: "@alice twice", to: "@alice three times", leaves: [{ name: "face", kind: "refresh", asks: "page" }] },
   atDailyLimit: { from: "@alice three times", to: "@alice three times" },
   pullDown: { from: "@alice three times", to: "@alice" },
@@ -78,17 +84,28 @@ export const SECTIONS = {
 } as const satisfies Record<string, Section>;
 export type SectionName = keyof typeof SECTIONS;
 
-/** The parts: each about 7 minutes of the flow on GitHub's runner (2026-12-05), and what the runner does before it. */
+/**
+ * The parts, balanced by the time each section takes on GitHub's runner (#1757: the median of six runs, 2026-12-14). With the runner's
+ * own steps a part takes about 8 to 14 minutes; a part that begins with an island proof of its own spends about a minute and a half on it.
+ * Part 5 is the longest: its sections are one chain of states, and no part can begin in the middle of it. stoppedTakingCardProofs comes
+ * before a part's own island proof, which is what shows that a card proof goes through once they are taken again.
+ */
 export const PARTS: readonly (readonly SectionName[])[] = [
-  ["interruptions"],
-  ["anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp"],
+  ["interruptions", "anotherCardThenCancel"],
+  ["noSecureChannel", "noClockOfThePin", "leavingTheApp", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate", "pinTypedAgainForTheThirdTap"],
   ["oldVersionAndNoNfc", "feedbackForms"],
-  ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof"],
-  ["leftAnUpdate", "updateTurnedAway", "facesFromHome", "atDailyLimit", "pullDown"],
+  ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof", "leftAnUpdate"],
+  ["updateTurnedAway", "facesOfferingAndBan", "facesFromHome", "atDailyLimit", "pullDown"],
   ["forgetFromSettings", "firstWithTheCardsAccount", "anotherAccountTyped", "switchAccount"],
-  ["stoppedTakingCardProofs", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate", "pinTypedAgainForTheThirdTap"],
+  ["stoppedTakingCardProofs", "recoverRedacted"],
   ["updateWithAnotherCard", "newCard", "withdrawal", "reminderComes"],
 ];
+
+/** Sections that can start and finish without any record being accepted. */
+export const NO_RECORD_PARTS = PARTS.map((part) => part.filter((name) => {
+  const section: Section = SECTIONS[name];
+  return section.from === "new" && section.to === "new" && !section.leaves?.length;
+}));
 
 /** A part's own island proof, for sections that begin with one: not a section, so that it is in none of the counts of the whole flow. */
 export const OWN: Proof = { name: "own", kind: "first", cardFirst: true, asks: "page and image" };

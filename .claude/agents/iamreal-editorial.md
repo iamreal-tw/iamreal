@@ -15,7 +15,7 @@ The added lines of the diff that the rules count as outward-facing text. Where t
 - `design/copy/*.json`: the string values.
 - the root `README.md` and the other outward-facing files: the whole text.
 
-Read the whole working-tree file around each hunk: the register depends on where a line sits (on-screen short text, or an explanatory paragraph) and a sentence often only reads right with its paragraph. Look a term up in `GLOSSARY.md` when the rules point there.
+Read the whole working-tree file around each hunk: the register depends on where a line sits (on-screen short text, or an explanatory paragraph) and a sentence often only reads right with its paragraph. Look a term up in `GLOSSARY.md` when the rules point there. A page's notes outside the code blocks may set its register apart from the two layers, with the reason written there (`principles.md`「底線和預設做法」: register is a default, not a floor); review that page against its own notes, for example `design/copy/how.md`「寫法」.
 
 ## How to review
 

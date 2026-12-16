@@ -1,6 +1,6 @@
 ## app 網域
 
-ADR-0036，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.iamreal.tw` 是 Worker `iamreal-test` 的第二個自訂網域（2026-11-28 在儀表板加的，[#528](https://github.com/iamreal-tw/iamreal/issues/528)），不另開 Worker：部署的權杖只能部署這一個。在手機上打開這個網域的任何網址，裝了 app 就打開 app（Android App Links、iOS Universal Links），沒裝就落在沒裝 app 時的那一頁（`design/copy/app-domain.md`）。app 不讀網址裡的任何東西（#92）。程式在 [`src/app-domain.ts`](../src/app-domain.ts)、[`src/app-domain-setting.ts`](../src/app-domain-setting.ts)、[`src/pages/no-app.ts`](../src/pages/no-app.ts)；測試在 [`test/app-domain.test.ts`](../test/app-domain.test.ts)。
+ADR-0036，`GLOSSARY.md`「app 網域」。每個網站各有一個 app 網域，設定在它的環境的 `APP_DOMAIN`：正式網站是 `app.iamreal.tw`，測試網站是 `test-app.iamreal.tw`。測試網站的是 Worker `iamreal-test` 的第二個自訂網域（2026-11-28 在儀表板加的，[#528](https://github.com/iamreal-tw/iamreal/issues/528)），不另開 Worker：部署的權杖只能部署這一個。在手機上打開這個網域的任何網址，裝了 app 就打開 app（Android App Links、iOS Universal Links），沒裝就落在沒裝 app 時的那一頁（`design/copy/app-domain.md`）。app 不讀網址裡的任何東西（#92）。程式在 [`src/app-domain.ts`](../src/app-domain.ts)、[`src/app-domain-setting.ts`](../src/app-domain-setting.ts)、[`src/pages/no-app.ts`](../src/pages/no-app.ts)；測試在 [`test/app-domain.test.ts`](../test/app-domain.test.ts)。
 
 ### 照主機分流
 
@@ -19,26 +19,23 @@ ADR-0036，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.
 
 現在的值：
 
+- **每個網站的 app 網域只列連它的那一個 app**（ADR-0036「app 網域跟著連的網站」）：`app.iamreal.tw` 列正式 app，`test-app.iamreal.tw` 列測試 app；開發用 build 都不列。
 - **正式 app 列兩把**：Play Console 上「使用中」的那一把（傳統金鑰，不是後量子的那一把）和「先前的」那一把（#528）。Play 同一頁產生的 Digital Asset Links 片段只列先前的那一把，頁面上看不出手機上的 app 是哪一把簽的；兩把都列，任一把簽的 app 都驗證得過。實機用 `adb shell pm get-app-links tw.iamreal.app` 確認之後，再決定要不要拿掉一把（[#534](https://github.com/iamreal-tw/iamreal/issues/534)）。
-- **測試 app 還沒有**：還沒建在 Play Console（[#479](https://github.com/iamreal-tw/iamreal/issues/479)），沒有 Google 產生的金鑰。它在 `APPS_NOT_ON_GOOGLE_PLAY_YET`，`assetlinks.json` 先不列它，`apple-app-site-association` 照樣列。建好之後從「應用程式簽署」頁抄指紋寫進 `android_sha256`，同一個 PR 把它從 `APPS_NOT_ON_GOOGLE_PLAY_YET` 拿掉。
+- **測試 app 也列兩把**，和正式 app 同樣的情形：Play 的 Digital Asset Links 片段只列先前的那一把，「使用中」的傳統金鑰另外抄。
 
 ### 部署後的確認
 
 ```sh
-curl -sD - https://test-app.iamreal.tw/.well-known/assetlinks.json
-curl -sD - https://test-app.iamreal.tw/.well-known/apple-app-site-association
-curl -s https://app-site-association.cdn-apple.com/a/v1/test-app.iamreal.tw          # Apple 的 CDN，最多要等 24 小時
-curl -s 'https://digitalassetlinks.googleapis.com/v1/assetlinks:check?source.web.site=https://test-app.iamreal.tw&relation=delegate_permission/common.handle_all_urls&target.android_app.package_name=tw.iamreal.app&target.android_app.certificate.sha256_fingerprint=<指紋>'
+curl -sD - https://app.iamreal.tw/.well-known/assetlinks.json
+curl -sD - https://app.iamreal.tw/.well-known/apple-app-site-association
+curl -s https://app-site-association.cdn-apple.com/a/v1/app.iamreal.tw          # Apple 的 CDN，最多要等 24 小時
+curl -s 'https://digitalassetlinks.googleapis.com/v1/assetlinks:check?source.web.site=https://app.iamreal.tw&relation=delegate_permission/common.handle_all_urls&target.android_app.package_name=tw.iamreal.app&target.android_app.certificate.sha256_fingerprint=<指紋>'
 ```
 
-最後一行每把指紋各問一次，回 `"linked": true`。現在只問得到正式 app：測試 app 還沒有指紋（[#479](https://github.com/iamreal-tw/iamreal/issues/479)），補上之後也照這一行問它。兩個檔要在宣告了 app 網域的 app 發出去之前上線：Android 14 以下只在安裝或更新 app 時驗證網域（[Verify Android App Links](https://developer.android.com/training/app-links/verify-android-applinks)）。
+測試網站的照樣問，主機換成 `test-app.iamreal.tw`。最後一行每把指紋各問一次，回 `"linked": true`。測試 app 照這一行問，`package_name` 換成 `tw.iamreal.app.test`。兩個檔要在宣告了 app 網域的 app 發出去之前上線：Android 14 以下只在安裝或更新 app 時驗證網域（[Verify Android App Links](https://developer.android.com/training/app-links/verify-android-applinks)）。
 
 ### 上線那天
 
-ADR-0036「Consequences」：正式 app 改認 `app.iamreal.tw`，所以
+`app.iamreal.tw` 是正式 Worker 的自訂網域，由維護者在儀表板上加；正式網站部署、加好自訂網域之後，上面那四行才問得到。它要比宣告 `app.iamreal.tw` 的正式 app 先上線。
 
-1. `test-app.iamreal.tw` 的 `apps` 拿掉正式 app，`APP_DOMAINS.test.apps` 跟著拿掉；沒裝 app 時那一頁的商店連結換成測試 app 的（`design/copy/app-domain.md`）
-2. 正式環境的 `APP_DOMAIN` 寫 `app.iamreal.tw` 和正式 app，`APP_DOMAINS.production` 寫同樣的網域和 app；正式的那一頁照 #135 的第一版句子做
-3. 儀表板上把 `app.iamreal.tw` 加成正式 Worker 的自訂網域
-
-從測試的 app 網域拿掉正式 app 之後，裝著上線前正式 app 的手機要等系統再次驗證網域（Android 14 以下要等更新 app），測試網站的 QR code 才不會再打開舊的正式 app。在仍會打開舊 build 的那段期間，最低版本會擋在要 PIN 之前。手機上若裝了測試 app，由它開啟測試連結；沒裝能開啟連結的 app 時，就落在沒裝 app 的那一頁。
+`test-app.iamreal.tw` 已經不列正式 app。裝著連測試網站的正式 app 舊 build 的手機，要等系統再次驗證網域（Android 14 以下要等更新 app），測試網站的 QR code 才不會再打開它。在仍會打開舊 build 的那段期間，測試網站的最低版本調高之後會擋在要 PIN 之前；最低版本在商店放行正式 app 那天由維護者調（ADR-0036「測試網站的最低版本」）。手機上若裝了測試 app，由它開啟測試連結；沒裝能開啟連結的 app 時，就落在沒裝 app 的那一頁。

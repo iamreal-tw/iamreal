@@ -111,6 +111,16 @@ struct HTTPBackend: Backend, FeedbackBackend {
         try await api("GET", "api/v1/config", query: start ? "start" : nil, body: nil, expecting: 200)
     }
 
+    func accountDisplay(_ account: String) async -> OwnerDisplay {
+        var request = URLRequest(url: site.appendingPathComponent("api/v1/account-display"), timeoutInterval: 3)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        guard let body = try? JSONSerialization.data(withJSONObject: ["account": account]) else { return .unavailable }
+        request.httpBody = body
+        guard let (data, response) = try? await send(request), response.statusCode == 200 else { return .unavailable }
+        return OwnerDisplay.read(data)
+    }
+
     func crlIndex() async throws -> Data {
         try await file("crl/index.jsonl")
     }

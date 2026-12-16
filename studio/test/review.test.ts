@@ -14,14 +14,17 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
+import { block, copySection } from "../../worker/test/copy.ts";
+import { REVIEW_PROBLEMS } from "../src/review/pages.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
+import { disableFields, confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
 import { workInReview } from "./work-forms.ts";
 
 /** Every route of the review pages, as `<method> <path>`: the table of src/review/routes.ts, written out again. */
-const ROUTES = ["GET /admin/", "GET /admin/designers", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/designers/disable", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
+const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/review.js", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/registrations", "POST /admin/registrations/confirm", "POST /admin/registrations/reject", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "GET /admin/works/:work/small.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
 /** What each answers a maintainer, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") ? 303 : 200]));
+const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") || route === "GET /admin/" ? 303 : 200]));
 
 /** The review pages' setting the tests lay over the environment's: an Access application of their own, of the admin's team and not of its AUD. */
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
@@ -86,8 +89,8 @@ async function ask(path: string, init: { method?: string; jwt?: string | null; h
   });
 }
 
-const ALICE = { email: "alice@example.com", name: "Alice", link: "@alice" };
-const BOB = { email: "bob@example.com", name: "Bob", link: "https://example.com/bob" };
+const ALICE = { email: "alice@example.com", threads: "alice" };
+const BOB = { email: "bob@example.com", threads: "bob" };
 
 /** A form sent the way the studio's own page sends one, by a designer. */
 const post = (path: string, fields: Record<string, string>, cookie?: string): Promise<Response> =>
@@ -101,25 +104,29 @@ const home = (cookie: string): Promise<Response> => studio.fetch(`${ORIGIN}/`, {
 const codeIn = (mail: Mail | undefined): string => /驗證碼是 ([0-9]{6})，/.exec(mail?.text ?? "")?.[1] ?? "";
 
 /** Signs up `who` and logs in with the mailed code; the session's token. */
-async function signUp(who = ALICE): Promise<string> {
+async function signUp(who = ALICE, confirmed = true): Promise<string> {
   assert.equal((await post("/signup", who)).status, 200);
-  const res = await post("/login/code", { ...who, code: codeIn((await studio.mails())[0]) });
+  const res = await post("/login/code", { contact_notice: "shown", ...who, code: codeIn((await studio.mails())[0]) });
   assert.equal(res.status, 303, await res.text());
-  return /^__Host-studio-session=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie") ?? "")![1]!;
+  const token = /^__Host-studio-session=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie") ?? "")![1]!;
+  if (confirmed) {
+    await confirmRegistration(studio, `${COOKIE}=${token}`, { "Cf-Access-Jwt-Assertion": await maintainer() });
+    await studio.mails();
+  }
+  return token;
 }
 
 const form = (fields: Record<string, string>): string => new URLSearchParams(fields).toString();
-const approve = (email: string): Promise<Response> => ask("/admin/signups/approve", { method: "POST", body: form({ email }) });
-const reject = (email: string): Promise<Response> => ask("/admin/signups/reject", { method: "POST", body: form({ email }) });
-const disable = (email: string): Promise<Response> => ask("/admin/designers/disable", { method: "POST", body: form({ email, confirm: "yes" }) });
+const disableForm = async () => disableFields(studio, { "Cf-Access-Jwt-Assertion": await maintainer() });
+const disable = async (email: string): Promise<Response> => ask("/admin/designers/disable", { method: "POST", body: form({ ...await disableForm(), email }) });
 
 const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 const pathOf = (route: string): string => route.slice(route.indexOf(" ") + 1).replace(":work", work);
 /** The body a route that changes something is sent, to do what it does to ALICE. */
-const BODIES: Readonly<Record<string, string>> = {
-  "POST /admin/signups/approve": form({ email: ALICE.email }),
-  "POST /admin/signups/reject": form({ email: ALICE.email }),
-  "POST /admin/designers/disable": form({ email: ALICE.email, confirm: "yes" }),
+const BODIES: Record<string, string> = {
+  "POST /admin/designers/disable": "",
+  "POST /admin/registrations/confirm": "",
+  "POST /admin/registrations/reject": "",
   // A work that was uploaded, saved and submitted is at its third revision.
   "POST /admin/works/:work/approve": form({ revision: "3", subject: "plants", code: "" }),
   "POST /admin/works/:work/list": "",
@@ -133,8 +140,12 @@ async function submit(token: string): Promise<void> {
 async function readyFor(route: string): Promise<void> {
   await studio.empty();
   await studio.mails();
-  const token = await signUp();
-  if (route === "POST /admin/designers/disable" || route.includes("/works")) assert.equal((await approve(ALICE.email)).status, 303);
+  const registration = route.includes("/registrations");
+  const token = await signUp(ALICE, !registration);
+  if (route === "POST /admin/designers/disable") BODIES[route] = form(await disableForm());
+  if (registration && methodOf(route) === "POST") {
+    BODIES[route] = form(registrationFields(await (await ask("/admin/registrations")).text(), registrationCode(await (await home(token)).text())));
+  }
   if (route.includes("/works")) await submit(token);
   // The route that asks the back end again: of a work it did not answer for.
   if (route === "POST /admin/works/:work/list") {
@@ -161,7 +172,11 @@ describe("every route answers a maintainer", () => {
       await readyFor(route);
       const res = await ask(pathOf(route), { method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
-      assert.equal(res.headers.get("Content-Security-Policy"), CSP);
+      const paths = route === "GET /admin/designers" ? ["/admin/designers", "/admin/designers/disable"]
+        : route === "GET /admin/registrations" ? ["/admin/registrations", "/admin/registrations/confirm", "/admin/registrations/reject"] : [];
+      const extra = paths.length ? `; script-src ${ORIGIN}/admin/review.js; connect-src ${paths.map(p => ORIGIN + p).join(" ")}` : "";
+      assert.equal(res.headers.get("Content-Security-Policy"), CSP + extra);
+      if (route === "GET /admin/review.js") assert.match(res.headers.get("Content-Type")!, /javascript/);
       assert.equal(res.headers.get("Cache-Control"), "no-store");
       assert.equal(res.headers.get("Referrer-Policy"), "same-origin");
       assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
@@ -193,7 +208,6 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
     test(`${what}: 403 for each, and nothing changes`, async () => {
       await signUp();
       const bob = await signUp(BOB);
-      assert.equal((await approve(BOB.email)).status, 303);
       await submit(bob);
       await studio.mails();
       const before = await studio.stored();
@@ -212,7 +226,6 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
   test("a service token's valid JWT, of the review pages' own application: 403 on every route, as the AI may ask none, and nothing changes", async () => {
     await signUp();
     const bob = await signUp(BOB);
-    assert.equal((await approve(BOB.email)).status, 303);
     await submit(bob);
     await studio.mails();
     const before = await studio.stored();
@@ -233,7 +246,6 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
 
   test("a designer's session is no way in: 403 with the cookie of an approved account", async () => {
     const token = await signUp();
-    assert.equal((await approve(ALICE.email)).status, 303);
     await submit(token);
     for (const route of ROUTES) {
       const res = await ask(pathOf(route), { method: methodOf(route), jwt: null, headers: { Cookie: `${COOKIE}=${token}` }, ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
@@ -248,7 +260,7 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
   });
 
   test("the keys are asked of the team domain of the setting, at its certs", async () => {
-    assert.equal((await ask("/admin/")).status, 200);
+    assert.equal((await ask("/admin/")).status, 303);
     assert.deepEqual(await studio.accessCertsAsked(), [`${REVIEW.team_domain}/cdn-cgi/access/certs`]);
   });
 });
@@ -312,118 +324,81 @@ describe("the review pages are on the studio's own domain only, and only where t
   });
 });
 
-describe("approving a sign-up", () => {
-  test("sign up, see it on the review page, approve: the designer gets a mail, and the account's page waits no more", async () => {
-    const token = await signUp();
-    assert.match(await (await home(token)).text(), /<h1>等待核准<\/h1>/);
-    const list = await (await ask("/admin/")).text();
-    assert.match(list, /<p>1 筆註冊等待核准。<\/p>/);
-    assert.ok(list.includes("<h2>alice@example.com</h2>") && list.includes("<p>署名：Alice</p>") && list.includes("<p>Threads 帳號或作品集的連結：@alice</p>"), list);
-    // The time is Taiwan's: 03:04 UTC is 11:04 there.
-    assert.match(list, /<p class="note">\d{4}-\d{2}-\d{2} 11:04 註冊，30 天後刪除<\/p>/);
+describe("registration confirmation", () => {
+  const list = async (): Promise<string> => (await ask("/admin/registrations")).text();
+  const submitDecision = (fields: Record<string, string>, action = "confirm") =>
+    ask(`/admin/registrations/${action}`, { method: "POST", body: form(fields) });
 
-    const res = await approve(ALICE.email);
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.get("Location"), "/admin/");
-    const mails = await studio.mails();
-    assert.equal(mails.length, 1);
-    assert.equal(mails[0]!.to, ALICE.email);
-    assert.equal(mails[0]!.from, VARS.STUDIO.mail_from);
-    assert.equal(mails[0]!.subject, "你的設計師帳號已經核准");
-    assert.ok(mails[0]!.text.includes(`${ORIGIN}/login`));
-
-    const page = await (await home(token)).text();
-    assert.match(page, /<h1>設計師後台<\/h1>/);
-    assert.ok(!page.includes("等待核准"));
-    assert.match(await (await ask("/admin/")).text(), /<p>現在沒有等待核准的註冊。<\/p>/);
-    const designers = await (await ask("/admin/designers")).text();
-    assert.match(designers, /<p>已核准的設計師：1 位。已停用的帳號：0 個。<\/p>/);
-    assert.ok(designers.includes("<h2>alice@example.com</h2>"));
-  });
-
-  test("approving again, or an email that never signed up, changes nothing and mails nobody", async () => {
-    await signUp();
-    assert.equal((await approve(ALICE.email)).status, 303);
-    await studio.mails();
-    for (const email of [ALICE.email, "nobody@example.com"]) {
-      const res = await approve(email);
-      assert.equal(res.status, 409);
-      assert.ok((await res.text()).includes("這個註冊已經不在等待核准的清單裡。"));
-    }
+  test("only one account can confirm the same Threads name, and only the winner receives mail", async () => {
+    const first = await signUp(ALICE, false);
+    const second = await signUp({ ...BOB, threads: "alice" }, false);
+    const firstCode = registrationCode(await (await home(first)).text());
+    const secondCode = registrationCode(await (await home(second)).text());
+    assert.notEqual(firstCode, secondCode);
+    const queue = await list();
+    assert.match(queue, /申請時間：/);
+    const firstRequest = registrationFields(queue, firstCode);
+    const secondRequest = registrationFields(queue, secondCode);
     assert.deepEqual(await studio.mails(), []);
-    assert.equal((await ask("/admin/signups/approve", { method: "POST", body: "email=not-an-email" })).status, 400);
-    assert.equal((await ask("/admin/signups/approve", { method: "POST", body: "" })).status, 400);
+    assert.equal((await submitDecision({ ...firstRequest, code: secondCode })).status, 409, "the code belongs to a different registration");
+    const results = await Promise.all([submitDecision(firstRequest), submitDecision(secondRequest)]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [303, 409]);
+    const firstWon = results[0]!.status === 303;
+    const winner = firstWon ? first : second;
+    const loser = firstWon ? second : first;
+    assert.match(await (await home(winner)).text(), /action="\/works"/);
+    assert.match(await (await home(loser)).text(), /@alice 已由另一個設計師帳號確認/);
+    assert.equal((await submitDecision(firstWon ? firstRequest : secondRequest)).status, 409, "a consumed request cannot be replayed");
+    assert.equal((await submitDecision(firstWon ? secondRequest : firstRequest)).status, 409);
+    assert.doesNotMatch(await list(), /<h2>@alice/);
+    const mails = await studio.mails();
+    assert.deepEqual(mails.map(({ to, subject }) => [to, subject]), [[firstWon ? ALICE.email : BOB.email, "島民證明設計師帳號已確認"]]);
+    assert.equal((await post("/account/delete", { confirm: "yes" }, winner)).status, 303);
+    assert.equal((await submitDecision(firstWon ? secondRequest : firstRequest)).status, 409, "freeing the name does not revive the old code");
   });
 
-  test("when the mail cannot be sent the account is approved all the same, and the page says the mail did not go", async () => {
-    const token = await signUp();
+  test("replacement and expiry invalidate the old code; rejection removes the current request", async () => {
+    const token = await signUp(ALICE, false);
+    const original = registrationFields(await list(), registrationCode(await (await home(token)).text()));
+    assert.equal((await post("/threads/code", {}, token)).status, 303);
+    const next = registrationFields(await list(), registrationCode(await (await home(token)).text()));
+    assert.notEqual(next.code, original.code);
+    assert.equal((await submitDecision(original)).status, 409);
+    await later(7 * DAY);
+    assert.match(await (await home(token)).text(), /這組代碼已過期/);
+    assert.doesNotMatch(await list(), /<h2>@alice/);
+    assert.equal((await submitDecision(next)).status, 409);
+    assert.equal((await post("/threads/code", {}, token)).status, 303);
+    const current = registrationFields(await list(), registrationCode(await (await home(token)).text()));
+    assert.equal((await submitDecision(current, "reject")).status, 303);
+    assert.equal((await submitDecision(current)).status, 409);
+    assert.match(await (await home(token)).text(), /我們已拒絕這筆註冊/);
+    assert.doesNotMatch(await list(), /<h2>@alice/);
+    assert.deepEqual(await studio.mails(), []);
+  });
+
+  test("a failed confirmation email leaves the account usable", async () => {
+    const token = await signUp(ALICE, false);
+    const request = registrationFields(await list(), registrationCode(await (await home(token)).text()));
     await studio.failMail(true);
-    const res = await approve(ALICE.email);
-    assert.equal(res.status, 502);
-    assert.ok((await res.text()).includes("帳號已經核准，但通知信沒有寄出。設計師登入後，畫面不再顯示「等待核准」。"));
-    assert.match(await (await home(token)).text(), /<h1>設計師後台<\/h1>/);
-  });
-
-  test("what a designer typed is shown as text on the review pages, and the link is no link", async () => {
-    await signUp({ email: "eve@example.com", name: '<b>"Eve"</b>', link: "https://evil.example/<script>alert(1)</script>" });
-    const pending = await (await ask("/admin/")).text();
-    assert.ok(pending.includes("署名：&lt;b&gt;&#34;Eve&#34;&lt;/b&gt;"));
-    assert.equal((await approve("eve@example.com")).status, 303);
-    for (const page of [pending, await (await ask("/admin/designers")).text()]) {
-      assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe/i.test(page));
-      assert.deepEqual([...page.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
-    }
+    const response = await submitDecision(request);
+    assert.equal(response.status, 502);
+    assert.match(await response.text(), /Threads 帳號已確認，但通知信沒有寄出/);
+    assert.match(await (await home(token)).text(), /action="\/works"/);
+    assert.equal((await submitDecision(request)).status, 409);
   });
 });
 
-describe("not approving a sign-up, and one left for 30 days", () => {
-  test("a sign-up that is not approved is deleted: nothing stored holds the email, no mail is sent, and its session is over", async () => {
-    const token = await signUp();
-    await studio.mails();
-    const res = await reject(ALICE.email);
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.get("Location"), "/admin/");
-    assert.ok(!JSON.stringify(await studio.stored()).includes("alice"), JSON.stringify(await studio.stored()));
-    assert.deepEqual(await studio.mails(), []);
-    assert.equal((await home(token)).status, 303, "the cookie logs in no more");
-    assert.match(await (await ask("/admin/")).text(), /現在沒有等待核准的註冊。/);
-    assert.equal((await reject(ALICE.email)).status, 409);
-  });
-
-  test("the email may sign up again after it, and is given another designer number: nothing kept ties the two", async () => {
-    await signUp();
-    const first = (await studio.stored()).accounts[0]!.designer;
-    assert.equal((await reject(ALICE.email)).status, 303);
-    assert.ok(!JSON.stringify(await studio.stored()).includes(String(first)), "the number is deleted with the account");
-    const token = await signUp();
-    assert.notEqual((await studio.stored()).accounts[0]!.designer, first);
-    assert.match(await (await home(token)).text(), /<h1>等待核准<\/h1>/);
-  });
-
-  test("an approved account is not one to reject", async () => {
-    await signUp();
-    assert.equal((await approve(ALICE.email)).status, 303);
-    assert.equal((await reject(ALICE.email)).status, 409);
-    assert.equal((await studio.stored()).accounts.length, 1);
-  });
-
-  test("a sign-up left for 30 days is deleted, and the review page does not show it even before the nightly sweep", async () => {
-    await signUp();
-    await later(29 * DAY);
-    assert.match(await (await ask("/admin/")).text(), /1 天後刪除/);
-    await later(DAY);
-    assert.match(await (await ask("/admin/")).text(), /現在沒有等待核准的註冊。/);
-    assert.ok(!JSON.stringify(await studio.stored()).includes("alice"));
-    assert.equal((await approve(ALICE.email)).status, 409, "and it cannot be approved any more");
-  });
-
-  test("an approved account is kept past 30 days", async () => {
-    await signUp();
-    assert.equal((await approve(ALICE.email)).status, 303);
-    await later(31 * DAY);
-    await studio.sweep();
-    assert.equal((await studio.stored()).accounts.length, 1);
-  });
+test("reviewers can review a work after invitation preferences are retired", async () => {
+  const token = await signUp();
+  await submit(token);
+  await studio.beforeContactNotice(ALICE.email, [true]);
+  for (const path of ["/admin/designers", "/admin/works", `/admin/works/${work}`]) {
+    const response = await ask(path);
+    assert.equal(response.status, 200, path);
+    assert.doesNotMatch(await response.text(), /合作邀請/u, path);
+  }
+  assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"]! })).status, 303);
 });
 
 describe("disabling an account", () => {
@@ -432,7 +407,6 @@ describe("disabling an account", () => {
   /** Signs ALICE up, approves and disables her; her session's token. */
   async function disabled(): Promise<string> {
     const token = await signUp();
-    assert.equal((await approve(ALICE.email)).status, 303);
     designer = String((await studio.stored()).accounts[0]!.designer);
     assert.ok((await (await ask("/admin/designers")).text()).includes(`<p>設計師編號：${designer}</p>`), "the list of designers says whose number it is");
     const res = await disable(ALICE.email);
@@ -454,16 +428,17 @@ describe("disabling an account", () => {
     assert.match(designer, /^ds-[a-z0-9]{8}$/);
     assert.ok(!JSON.stringify(stored).includes(designer), "the designer number is deleted with the account");
     assert.equal((await home(token)).status, 303, "the session is over");
-    assert.match(await (await ask("/admin/designers")).text(), /<p>現在沒有已核准的設計師。已停用的帳號：1 個。<\/p>/);
+    assert.match(await (await ask("/admin/designers")).text(), /<p>現在沒有設計師帳號。已停用的帳號：1 個。<\/p>/);
   });
 
   test("it cannot log in: the login form answers as for any email, and the mail says the account is disabled, with no code", async () => {
     await disabled();
     await signUp(BOB);
     const res = await post("/login", { email: ALICE.email });
-    const other = await post("/login", { email: BOB.email });
     assert.equal(res.status, 200);
-    assert.equal((await res.text()).replaceAll(ALICE.email, "EMAIL"), (await other.text()).replaceAll(BOB.email, "EMAIL"), "the same page as for an email with an account");
+    const disabledPage = (await res.text()).replaceAll(ALICE.email, "EMAIL");
+    const other = await post("/login", { email: BOB.email });
+    assert.equal(disabledPage, (await other.text()).replaceAll(BOB.email, "EMAIL"), "the same page as for an email with an account");
     const [mail] = await studio.mails();
     assert.equal(mail!.to, ALICE.email);
     assert.equal(mail!.subject, "這個 Email 的設計師帳號已經停用");
@@ -475,7 +450,7 @@ describe("disabling an account", () => {
 
   test("the same email cannot sign up again: the same page, the same mail, and no account", async () => {
     await disabled();
-    const res = await post("/signup", { ...ALICE, name: "Alice again" });
+    const res = await post("/signup", { ...ALICE, threads: "alice_again" });
     assert.equal(res.status, 200);
     assert.match(await res.text(), /<h1>輸入驗證碼<\/h1>/);
     const mails = await studio.mails();
@@ -484,7 +459,7 @@ describe("disabling an account", () => {
     const stored = await studio.stored();
     assert.deepEqual(stored.accounts, []);
     assert.deepEqual(stored.codes, []);
-    assert.ok(!JSON.stringify(stored).includes("Alice again"), "nothing of the form is kept");
+    assert.ok(!JSON.stringify(stored).includes("alice_again"), "nothing of the form is kept");
   });
 
   test("the mail of a disabled email is counted in the day's limits as any, and a mail that fails says so as any", async () => {
@@ -498,26 +473,51 @@ describe("disabling an account", () => {
     assert.equal((await post("/login", { email: ALICE.email })).status, 429);
   });
 
+  test("the back end stops the account's faces first: if it cannot, nothing is disabled and the maintainer is told to try again (#1691)", async () => {
+    const token = await signUp();
+    const number = String((await studio.stored()).accounts[0]!.designer);
+    await studio.askedOfBackEnd();
+    await studio.setBackEnd("throws");
+    try {
+      const failed = await disable(ALICE.email);
+      assert.equal(failed.status, 503);
+      assert.ok((await failed.text()).includes(REVIEW_PROBLEMS.close_unconfirmed));
+    } finally {
+      await studio.setBackEnd(null);
+    }
+    assert.equal((await studio.stored()).accounts.length, 1);
+    assert.deepEqual((await studio.stored()).disabled, []);
+    assert.equal((await home(token)).status, 200, "the account and its session are as they were");
+    assert.equal((await disable(ALICE.email)).status, 303, "asked again, it is done");
+    const closing = (await studio.askedOfBackEnd()).filter((a) => a.method === "closeDesigner");
+    assert.deepEqual(closing, [{ method: "closeDesigner", designer: number }, { method: "closeDesigner", designer: number }]);
+    assert.deepEqual((await studio.stored()).accounts, []);
+  });
+
+  test("a stale designer number or Threads name cannot disable the current account", async () => {
+    const token = await signUp();
+    await studio.askedOfBackEnd();
+    const listed = await disableForm();
+    const fields = { ...ALICE, designer: listed.designer === "ds-00000000" ? "ds-00000001" : "ds-00000000", confirm: "yes" };
+    const send = () => ask("/admin/designers/disable", { method: "POST", body: form(fields) });
+    assert.equal((await send()).status, 409);
+    fields.designer = listed.designer;
+    fields.threads = "";
+    assert.equal((await send()).status, 409);
+    assert.equal((await home(token)).status, 200);
+    assert.deepEqual((await studio.askedOfBackEnd()).filter((a) => a.method === "closeDesigner"), [], "no designer number is closed for a form that does not match");
+  });
+
   test("without the box ticked nothing is disabled; an email with no account is not on the list", async () => {
     await signUp();
-    assert.equal((await approve(ALICE.email)).status, 303);
     const res = await ask("/admin/designers/disable", { method: "POST", body: form({ email: ALICE.email }) });
     assert.equal(res.status, 400);
     assert.ok((await res.text()).includes("請先勾選「確定停用這個帳號」。"));
     assert.equal((await studio.stored()).accounts.length, 1);
     const none = await disable("nobody@example.com");
     assert.equal(none.status, 409);
-    assert.ok((await none.text()).includes("這個帳號已經不在設計師的清單裡。"));
+    assert.ok((await none.text()).includes("設計師帳號資料已變更，或帳號已不在清單中。"));
     assert.deepEqual((await studio.stored()).disabled, []);
-  });
-
-  test("a sign-up that still waits is not one to disable: it is approved or not approved", async () => {
-    await signUp();
-    const res = await disable(ALICE.email);
-    assert.equal(res.status, 409);
-    const stored = await studio.stored();
-    assert.equal(stored.accounts.length, 1);
-    assert.deepEqual(stored.disabled, []);
   });
 
   test("the hash stays past the nightly sweep and past 30 days", async () => {
@@ -530,62 +530,60 @@ describe("disabling an account", () => {
   });
 });
 
-describe("the mail that tells the maintainers of new sign-ups", () => {
-  test("the hourly schedule sends one for the sign-ups not told of, to the setting's address, with nothing of a designer in it", async () => {
-    await signUp();
-    await signUp(BOB);
-    await studio.mails();
-    await studio.scheduled();
-    const mails = await studio.mails();
-    assert.equal(mails.length, 1);
-    const mail = mails[0]!;
-    assert.equal(mail.to, REVIEW.notify_to);
-    assert.equal(mail.from, VARS.STUDIO.mail_from);
-    assert.deepEqual(Object.keys(mail).sort(), ["from", "subject", "text", "to"]);
-    assert.equal(mail.subject, "設計師後台有 2 筆新的註冊");
-    assert.equal(mail.text, `設計師後台（${VARS.STUDIO.host}）有 2 筆還沒通知過的註冊，等待核准。\n\n審核頁：${ORIGIN}/admin/\n`);
-    for (const who of [ALICE, BOB]) for (const value of Object.values(who)) assert.ok(!`${mail.subject}\n${mail.text}`.includes(value), value);
-  });
+test("registrations do not send review notices", async () => {
+  await signUp(ALICE, false);
+  await signUp(BOB, false);
+  await studio.scheduled();
+  assert.deepEqual(await studio.mails(), []);
+});
 
-  test("no mail when there is nothing new; a sign-up is told of once", async () => {
-    await studio.scheduled();
-    assert.deepEqual(await studio.mails(), []);
-    await signUp();
-    await studio.mails();
-    await studio.scheduled();
-    assert.equal((await studio.mails()).length, 1);
-    await later(3_600_000);
-    await studio.scheduled();
-    assert.deepEqual(await studio.mails(), [], "the next hour: nothing new");
-    await signUp(BOB);
-    await studio.mails();
-    await later(3_600_000);
-    await studio.scheduled();
-    assert.equal((await studio.mails())[0]!.subject, "設計師後台有 1 筆新的註冊");
-  });
+test("review lists share the admin sidebar, stylesheet and current section", async () => {
+  for (const path of ["/admin/designers", "/admin/works", "/admin/registrations"]) {
+    const body = await (await ask(path)).text();
+    assert.match(body, /href="\/admin\/admin\.css"/);
+    assert.match(body, /class="side"/);
+    const [studioName, back] = block("admin.md", "設計師後台導覽");
+    const side = body.split("</nav>")[0]!;
+    assert.ok(side.includes(`aria-label="${studioName}"`));
+    assert.match(side, new RegExp(`href="https://test-admin\\.iamreal\\.tw/admin/" rel="noreferrer"[^>]*>(?:<[^>]+>)*${back}</span></a>`));
+    assert.deepEqual([...side.matchAll(/href="([^"]+)" aria-current="true"/g)].map(m => m[1]), [path]);
+    for (const local of ["/admin/registrations", "/admin/works", "/admin/designers"]) assert.ok(side.includes(`href="${local}"`));
+    assert.doesNotMatch(side, /data-slot="badge"|<time/);
+    assert.ok(body.includes(`class="environment">${block("admin.md", "分組導覽")[1]}</span>`));
+    assert.doesNotMatch(body, /accounts\.(js|css)/);
+    assert.equal(body.includes('<script defer src="/admin/review.js"></script>'), path !== "/admin/works");
+    for (const link of ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/display-stops", "/admin/redactions"]) {
+      assert.ok(body.includes(`href="https://test-admin.iamreal.tw${link}"`), link);
+    }
+  }
+});
 
-  test("a sign-up already approved or not approved before the mail is not counted", async () => {
-    await signUp();
-    await signUp(BOB);
-    assert.equal((await approve(ALICE.email)).status, 303);
-    assert.equal((await reject(BOB.email)).status, 303);
-    await studio.mails();
-    await studio.scheduled();
-    assert.deepEqual(await studio.mails(), []);
-  });
+test("review navigation uses the site's environment on a local studio origin", async () => {
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: "127.0.0.1" }, REVIEW });
+  const res = await ask("/admin/works", { host: "http://127.0.0.1" });
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /href="https:\/\/test-admin\.iamreal\.tw\/admin\/card-proofs"/);
+});
 
-  test("a mail that fails is not tried again in that hour, and the next hour's counts those sign-ups too", async () => {
-    await signUp();
-    await studio.mails();
-    await studio.failMail(true);
-    await studio.scheduled();
-    await studio.failMail(false);
-    await studio.scheduled();
-    assert.deepEqual(await studio.mails(), [], "the same hour");
-    await signUp(BOB);
-    await studio.mails();
-    await later(3_600_000);
-    await studio.scheduled();
-    assert.equal((await studio.mails())[0]!.subject, "設計師後台有 2 筆新的註冊");
-  });
+test("review counts follow pending registrations, work submissions and decisions", async () => {
+  await studio.reviewCountsAsked();
+  const token = await signUp(ALICE, false);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 1, works: 0 }]);
+  await confirmRegistration(studio, `${COOKIE}=${token}`, { "Cf-Access-Jwt-Assertion": await maintainer() });
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
+
+  await submit(token);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 1 }]);
+  assert.equal((await ask(`/admin/works/${work}/return`, { method: "POST", body: BODIES["POST /admin/works/:work/return"] })).status, 303);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
+
+  await submit(token);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 1 }]);
+  const detail = await (await ask(`/admin/works/${work}`)).text();
+  const approveButton = /^\[ (通過[^\n]+) \]$/m.exec(copySection("studio.md", "審核頁"))![1];
+  assert.ok(detail.includes(`>${approveButton}</button>`));
+  // A designer's work is not credited to the official faces' credit.
+  assert.doesNotMatch(detail, />島民證明</);
+  assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"] })).status, 303);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
 });

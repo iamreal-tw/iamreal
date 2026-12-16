@@ -4,24 +4,31 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p .",
-    "build": "vite build --mode production",
-    "build:test-site": "vite build --mode testsite",
+    "build": "pnpm build:wasm && vite build --mode production",
+    "build:test-site": "pnpm build:wasm && vite build --mode testsite",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "test:e2e": "node --experimental-strip-types test/e2e/run.ts",
     "test:ui": "node --experimental-strip-types test/e2e/ui.ts",
     "test:ui:1": "node --experimental-strip-types test/e2e/ui.ts 1",
     "test:ui:2": "node --experimental-strip-types test/e2e/ui.ts 2",
-    "test:worker": "node --experimental-strip-types test/worker-card-proof.ts && node --experimental-strip-types test/worker-admin.ts && node --experimental-strip-types test/worker-studio.ts && node --experimental-strip-types test/worker-proof-log.ts",
+    "test:worker": "pnpm run test:worker:pages && pnpm run test:worker:admin && pnpm run test:worker:studio",
+    "test:worker:pages": "node --experimental-strip-types test/worker-card-proof.ts && node --experimental-strip-types test/worker-proof-log.ts",
+    "test:worker:admin": "node --experimental-strip-types test/worker-admin.ts",
+    "test:worker:studio": "node --experimental-strip-types test/worker-studio.ts",
     "screens": "node --experimental-strip-types test/screens.ts",
-    "fetch-crs": "node scripts/fetch-crs.mjs"
+    "build:wasm": "sh scripts/build-wasm.sh"
   },
   "dependencies": {
-    "@aztec-foundation/bb.js": "6.0.0",
-    "@noir-lang/noir_js": "1.0.0",
-    "iamreal-protocol": "workspace:*"
+    "iamreal-protocol": "workspace:*",
+    "iamreal-ui": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@types/node": "22.20.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vite": "8.3.6"
   }

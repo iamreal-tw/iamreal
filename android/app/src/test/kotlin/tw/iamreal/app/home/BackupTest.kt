@@ -6,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The island proof the phone keeps is left out of the system's backups and of a move to another phone (ADR-0016, "app
+ * The island proof and calculation marker are left out of the system's backups and of a move to another phone (ADR-0016, "app
  * 在手機上留下什麼"): otherwise a backup made before the phone forgot it would bring it back. Its preferences and its file
  * are in the app's own storage, which the manifest and the rules of Android 12 on leave out whole.
  */

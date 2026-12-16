@@ -77,12 +77,11 @@ interface CardConnection {
     fun readCertificates(): List<ByteArray>
 
     /**
-     * Verifies [pin] with the card, then has the card's signing key sign [message] (RSASSA-PKCS1-v1_5 with
-     * SHA-256): 256 bytes. [pin] is a copy for this call: overwritten as soon as the card answered it, before the card
-     * signs, and no other is kept. Only
-     * after [readCertificates] on this connection, whose certificates the caller compares first.
+     * Takes [pin] at VERIFY, once the card and secure channel are ready, then has the card's signing key sign [message]
+     * (RSASSA-PKCS1-v1_5 with SHA-256): 256 bytes. The transport copy is overwritten before transmission.
+     * Only after [readCertificates] on this connection, whose certificates the caller compares first.
      */
-    fun sign(message: ByteArray, pin: ByteArray): ByteArray
+    fun sign(message: ByteArray, pin: PinSource): ByteArray
 
     /**
      * Verifies [pin] with the card once, then has the card's signing key sign [first] and then [second], on
@@ -92,7 +91,7 @@ interface CardConnection {
      *
      * A connection takes one PIN: after [sign] or [signTwo] sent one, neither sends another.
      */
-    fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray>
+    fun signTwo(first: ByteArray, second: ByteArray, pin: PinSource): Pair<ByteArray, ByteArray>
 
     /**
      * Whether the card took the PIN of [sign] or [signTwo] on this connection, also when the call then failed: a card that left

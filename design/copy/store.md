@@ -8,7 +8,7 @@
 - 字數照 Google 的上限：簡短說明 80 字、完整說明 4,000 字，全形和半形一樣算一個字（[Add preview assets](https://support.google.com/googleplay/android-developer/answer/9859152)：「Character limits apply to both full-width and half-width characters.」）。程式碼區塊裡的字就是要貼的字，空一行是分段
 - 不寫排名和使用者的推薦，不重複關鍵字（[Metadata](https://support.google.com/googleplay/android-developer/answer/9898842)）
 - 主詞照原則「文字的寫法」的「主詞」：經營的人做的事寫「我們」，連經營的人也做不到的事寫「維護者」
-- `{site}` 是 app 連的網站：上線前是 `test.iamreal.tw`，上線起是 `iamreal.tw`（ADR-0036）。貼的時候換掉；上線那天和商店頁的網址一起改（#491）
+- `{site}` 是 app 連的網站：正式 app 連正式網站，貼的時候換成 `iamreal.tw`（ADR-0036），和商店頁的網址一起（#491）
 
 ## 1. 名稱
 
@@ -40,7 +40,7 @@ Google Play 的「完整說明」、App Store 的「描述」。
 
 島民證明是一個公開的頁面。你可以把它的連結放上你的 Threads 個人檔案。看到你帳號的人點開連結，就看得到兩件事：有人用一張台灣國民的自然人憑證，表示這個帳號是台灣人；上次用自然人憑證簽署是幾天前。他們再依此自行判斷。
 
-島民證明上的這句話，是持卡人單方面的表示。簽署時用的是一張當時有效的自然人憑證，但島民證明不說明帳號主人是誰，也不代表這個帳號背後是真人。
+島民證明上的這句話，是持卡人單方面的表示。簽署時用的是一張當時有效的自然人憑證。從島民證明看不出這個帳號屬於誰。取得島民證明也不代表這個帳號背後是真人。
 
 需要準備
 · 本國國民的實體自然人憑證。行動自然人憑證、第一代的自然人憑證都不能使用
@@ -88,27 +88,17 @@ Google Play 的「完整說明」、App Store 的「描述」。
 - 島民證明是「公開的頁面」，不寫「網址」：`GLOSSARY.md`「島民證明」是證明和顯示它的頁面
 - 「需要準備」：本國國民的自然人憑證、行動自然人憑證不能用，和 `prepare.md` 第 2 段相同；第一代的卡片 app 不能用（`card-proof.md` 第 2 步的 app 停止原因）。「大約 3 分鐘」和過卡提醒的通知（`app.md`）相同
 - 「取得島民證明的步驟」是 app 的流程裡要持卡人做事的五步，做的事和順序照 `card-proof.md`「app 的來意和步數」。編號不對到 app 的第幾步，冒號前的小標也不是畫面的名稱：商店頁不是過卡的畫面。「伺服器驗證證明之後，寫入」照 `docs/api/card-proof.md` 送出那一步：驗證不過的不寫入證明紀錄
-- 「手機上的資料和送出的資料」前兩條和 `privacy/` 第 2、3 段說的是同一件事；PIN 那一句和島民編號那一句照 `privacy/` 第 2、3 段的寫法，「從證明紀錄」照 ADR-0022。家人那一句照 #154 的結論寫成一句事實，不當主打，也不另外警告在家人的手機上輸入 PIN：這和輸入在自己的手機上一樣，看那支手機可不可信。手機上存的五樣（廢止清冊的版本號、提醒、過卡裝置編號、島民證明公開的內容、換卡面的許可）裡，前三樣不是卡片的資料，後兩樣是（`privacy/` 第 3 段；許可是 #902 加的，它只能換卡面，ADR-0016「app 在手機上留下什麼」）；廢止清冊的版本號按發證金鑰的代別存，看得出用過的卡片是哪一代發證金鑰簽發的，這一項在「會公開的內容」本來就公開。後兩樣只存一張島民證明的，替家人取得會蓋掉原本存的那一張（#736 第 7 點），所以寫「打開 app 的人看得到」
-- 「會公開的內容」：公開的內容照 `privacy/` 第 4 段（底線 5）；證明和題目不寫，看的人看不懂，也不會因為它們改變要不要裝。「取得你的卡片和 PIN 碼的人……」是 `privacy/` 第 4 段「要知道的事」的第一條，app 的過卡畫面不另外寫（ADR-0004）。商店頁寫，是因為它會改變要不要裝。「原本的紀錄仍然保留」照 `privacy/` 第 10 段：只寫「可以停用」，會被讀成停用就是刪除。「停用」照 `GLOSSARY.md`「收回」的「對外：」
+- 「手機上的資料和送出的資料」前兩條和 `privacy/` 第 2（主文）、3、4 段說的是同一件事；PIN 那一句和島民編號那一句照 `privacy/` 第 3、4 段的寫法，「從證明紀錄」照 ADR-0022。家人那一句照 #154 的結論寫成一句事實，不當主打，也不另外警告在家人的手機上輸入 PIN：這和輸入在自己的手機上一樣，看那支手機可不可信。手機上存的五樣（廢止清冊的版本號、提醒、過卡裝置編號、島民證明公開的內容、換卡面的許可）裡，前三樣不是卡片的資料，後兩樣是（`privacy/` 第 3 段；許可是 #902 加的，它只能換卡面，ADR-0016「app 在手機上留下什麼」）；廢止清冊的版本號按發證金鑰的代別存，看得出用過的卡片是哪一代發證金鑰簽發的，這一項在「會公開的內容」本來就公開。後兩樣只存一張島民證明的，替家人取得會蓋掉原本存的那一張（#736 第 7 點），所以寫「打開 app 的人看得到」
+- 「會公開的內容」：公開的內容照 `privacy/` 第 4 段（底線 5）；證明和題目不寫，看的人看不懂，也不會因為它們改變要不要裝。「取得你的卡片和 PIN 碼的人……」是 `privacy/` 第 4 段「要知道的事」的第一條，app 的過卡畫面不另外寫（ADR-0004）。商店頁寫，是因為它會改變要不要裝。「原本的紀錄仍然保留」照 `privacy/` 第 10 段：只寫「可以停用島民證明」，讀者可能以為自己的紀錄也會刪除。用詞照 `GLOSSARY.md`「停用島民證明」
 - 「不用註冊，沒有廣告」：Android 不帶第三方的程式庫、拿掉 `AD_ID`（`android/README.md`「建置時的檢查」），iOS 沒有第三方的套件、不連結 `AdSupport`（`ios/README.md`）。商店自己收的安裝數和當機報告不是 app 裡的程式（`privacy/` 第 13 段）
-- 「我們收到的資料」：IP 位址那一條和 `privacy/`「重點摘要」的第四條相同，那一條會改變要不要過卡。使用統計用「例如」，完整的清單在 `privacy/` 第 7 段；「臨時裝置編號」是過卡裝置編號對外的叫法（`GLOSSARY.md`），內容照同一段。同一支手機連得起來那一句和 `privacy/` 第 7 段「用自己的手機替家人過卡……」說的是同一件事：家人那一句寫在前面，這裡不寫，就是說得比實際多
+- 「我們收到的資料」：IP 位址那一條和 `privacy/` 第 2 段（主文）的「簽署時會留下哪些連線紀錄？」相同，那一條會改變要不要過卡。使用統計用「例如」，完整的清單在 `privacy/` 第 7 段；「臨時裝置編號」是過卡裝置編號對外的叫法（`GLOSSARY.md`），內容照同一段。同一支手機連得起來那一句和 `privacy/` 第 7 段「用自己的手機替家人過卡……」說的是同一件事：家人那一句寫在前面，這裡不寫，就是說得比實際多
 - 這一份改了使用統計、保存期限、手機上存的東西時，和 `privacy/` 一起改
-- 字數：1,771 字（換行也算一個字）；加上下面「上線之前」那一段是 1,839 字
-
-### 上線之前
-
-上線之前，正式 app 也連測試網站（ADR-0036），完整說明的最前面多這一段，上線那天拿掉，和 #491 同一天：
-
-```
-本 app 目前連線到測試網站 test.iamreal.tw。這段期間換到的島民證明，都寫入測試的證明紀錄，這份紀錄會不定期清空。
-
-```
-
-「測試網站」「測試的證明紀錄」照 `GLOSSARY.md`，不寫「測試版」；「不定期清空」和 `test-site.md` 的標示相同。上線前「會公開的內容」那幾句說的不能刪除，對測試的證明紀錄不成立，所以要有這一段。
+- 字數：1,771 字（換行也算一個字）
+- 正式 app 連測試網站的那段期間，完整說明的最前面多一段說它連測試網站、證明紀錄會清空；改連正式網站的同一個 PR 拿掉了，商店後台的那一段和 #491 同一天拿掉
 
 ## 4. 給審查人員的說明
 
-Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 4,462 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路）。Android 的實機過卡影片在封閉測試送審前就附（#585，改掉 #154「被退回才補影片」的結論），連結只放在「Play 的摘要」。之後 Apple 的審查備註也寫在這一段。
+Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 4,361 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路）。Android 的實機過卡影片在封閉測試送審前就附（#585，改掉 #154「被退回才補影片」的結論），連結只放在「Play 的摘要」。之後 Apple 的審查備註也寫在這一段。
 
 ### Google Play
 
@@ -117,11 +107,11 @@ This app cannot be used without three things: a Taiwan Citizen Digital Certifica
 
 The app is not made by, and not affiliated with, the government of Taiwan or its Ministry of the Interior. It uses the Ministry's public list of revoked certificates.
 
-What the app does: a cardholder taps the card on the phone to declare one Threads account for that card. The phone makes a zero-knowledge proof, and the server adds it to a public, append-only log (the proof log). The result is a public web page, {site}/p/ followed by 10 characters, that the cardholder links from their Threads profile. The page shows that a citizen card, valid when it signed, declared this account; it does not say who the cardholder is. The card's certificate, the PIN, the cardholder's name and the card's signatures stay on the phone. Before launch, the app talks to the test site test.iamreal.tw, whose proof log is cleared from time to time.
+What the app does: a cardholder taps the card on the phone to declare one Threads account for that card. The phone makes a zero-knowledge proof, and the server adds it to a public, append-only log (the proof log). The result is a public web page, {site}/p/ followed by 10 characters, that the cardholder links from their Threads profile. The page shows that a citizen card, valid when it signed, declared this account; it does not say who the cardholder is. The card's certificate, the PIN, the cardholder's name and the card's signatures stay on the phone.
 
 Without a card, you can see:
-- The home screen: what an island proof is for, the button 取得我的島民證明 (Get my island proof), what is needed, and a picture of an example. Two questions expand. 為什麼一定要實體的卡片？ (Why a physical card?) explains why the mobile version of the certificate cannot be used. 還沒有自然人憑證，怎麼申辦？ (No card yet?) explains how to get one; 找附近的戶政事務所 (Find a nearby household registration office) opens the phone's map app with that search, and the second link opens the Ministry's certificate authority site. At the end of the screen, 常見問題 (FAQ) and 隱私權說明 (Privacy) open the website in the browser.
-- 設定 (Settings), at the top right of the home screen: the app's version, a feedback form, and links to the FAQ and the privacy page.
+- The home screen: what an island proof is for, the button 取得我的島民證明 (Get my island proof), what is needed, and a picture of an example. Two questions expand. 為什麼一定要實體的卡片？ (Why a physical card?) explains why the mobile version of the certificate cannot be used. 還沒有自然人憑證，怎麼申辦？ (No card yet?) explains how to get one; 找附近的戶政事務所 (Find a nearby household registration office) opens the phone's map app with that search, and the second link opens the Ministry's certificate authority site. At the end of the screen, 常見問題 (FAQ), 使用條款 (Terms) and 隱私權說明 (Privacy) open the website in the browser.
+- 設定 (Settings), at the top right of the home screen: the app's version, a feedback form, and links to the FAQ, the terms and the privacy page.
 - The first step, after 取得我的島民證明: 感應卡片 (Tap card), with an animation of where to hold the card. Its button 開始感應 (Start) opens a panel that waits for a card; 取消 (Cancel) closes it. The screens for the username and the PIN come only after a card was read.
 - On a phone without NFC, the home screen is replaced by 這支手機不能感應卡片 (This phone cannot read the card), which points to the website and a card reader instead.
 
@@ -129,21 +119,21 @@ With a card, the first time has six steps:
 1. 感應卡片 (Tap card): the cardholder holds the card to the phone; no PIN is needed. The app reads the certificate over NFC and checks it: issued by the Ministry of the Interior, a national's card, within its validity, and not on the Ministry's revocation list (it downloads the list). The screen then shows the name on the card, partly masked.
 2. 你的 Threads 帳號 (Your Threads account): the cardholder enters a Threads username.
 3. 用自然人憑證簽署 (Sign with the card): the screen shows what is signed. The cardholder enters the card's PIN and holds the same card to the phone again. The card signs twice, and the app asks the server which Threads account this card has declared. The PIN stays in the phone's memory until the card no longer needs it, and is cleared at once when the app is left or the phone is locked.
-4. 確認公開 (Confirm): the screen lists what will be published. Nothing is published until the button is pressed. On confirming, the phone computes the zero-knowledge proof (about 10 seconds), and the app sends it. The proof log records it.
+4. 確認公開 (Confirm): the screen lists what will be published. Nothing is published until the button is pressed. On confirming, the phone computes the zero-knowledge proof, and the app sends it. The proof log records it.
 5. 選一張卡面 (Choose a design): the picture of the card, and other designs to choose from.
 6. 放到 Threads 個人檔案 (Add to Threads profile): the link of the card's page, a button to copy it, a button to open the account's Threads profile, and how to add the link to it.
 
 The app then returns to the home screen, which now shows the card, with 分享到 Threads (Share to Threads), which opens the Threads composer with a line of text and the link of the card's page, and 更新島民證明 (Update), which takes one screen: it lists what will be published, the cardholder enters the PIN and holds the card to the phone once, and it is published as soon as the card has signed. The first time, it also asks once whether to set a reminder to update: 開啟提醒 (Turn on reminder) opens a screen to choose every one, three or six months; it is a local notification the phone schedules, and nothing goes to a server.
 
-Questions about the app: th33ts@gmail.com
+Questions about the app: contact@iamreal.tw
 ```
 
 - Google 要「specific instructions for accessing restricted areas of your app」，而且要英文（[Requirements for providing sign in details for review](https://support.google.com/googleplay/android-developer/answer/15748846)）。照票上的三件事寫：要什麼、沒有卡片時看得到哪些畫面、有卡片時每一步做什麼。只描述 app 做什麼，不說它安全、可信
 - 中文的畫面名稱和按鈕照 `card-proof.md`、`app.md` 原樣寫，括號裡是英文：審查人員在畫面上看到的是中文
 - 說到內政部，只寫一件事實：用的是內政部公開的廢止清冊（`privacy/` 第 13 段「內政部」）
-- 計算的秒數照 `card-proof.md` 第 5 步的 app 段，Android 寫 10
+- 進行中畫面的計時照 `card-proof.md` 第 5 步的 app 段
 - 信箱和 `privacy/` 第 1 段相同
-- 「Before launch……」那一句上線那天拿掉，和完整說明的「上線之前」一起；`{site}` 和完整說明的相同
+- `{site}` 和完整說明的相同
 
 ### Play 的摘要
 

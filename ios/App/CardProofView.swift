@@ -8,13 +8,14 @@ struct CardProofView: View {
 
     var body: some View {
         ScreenView(
-            screen: model.screen,
+            screen: model.displayScreen,
             copy: model.copy,
             pinText: $model.pinText,
             perform: model.perform,
             type: model.type,
             refresh: { await model.refreshKept() })
             .task { model.open() }
+            .task(id: model.displayTarget) { model.lookupOwnerDisplay() }
     }
 }
 
@@ -37,12 +38,15 @@ struct ScreenView: View {
     var refresh: (() async -> Void)?
     /// The whole screen, not scrolled: for pictures of it.
     var unscrolled = false
+    var onTestSite = AppEnvironment.onTestSite
     /// Told where the home screen's main button is, in the screen's content: for tests.
     var mainButtonFrame: ((CGRect) -> Void)?
     /// Drawn again when the phone's text size changes (Theme's sizes follow it).
     @Environment(\.sizeCategory) private var sizeCategory
     /// Which part the demonstration of hanging the link is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the steps, 5 the result.
     @State private var demoStep = 0
+    /// The height of the face picker's text, tabs and buttons.
+    @State private var faceControlsHeight: CGFloat = 0
     /// The sentence that VoiceOver is moved to: the reminder's note once its button is gone, the headline right after a card proof.
     @AccessibilityFocusState private var readOut: String?
     /// When the card of the home screen began to come down; nil when none does.
@@ -100,7 +104,19 @@ struct ScreenView: View {
             // Another page is another view, from its top: nothing of the page before (a button at the same
             // place, how far it was scrolled) carries over to it.
             if let faces = screen.faces {
-                facesPage(faces).id(screen.page)
+                GeometryReader { viewport in
+                    let minimumHeight = faceControlsHeight + minimumFaceCardHeight + Theme.minTarget.value + 2
+                    if keepsFacePreviewLegible && faceControlsHeight > 0 && minimumHeight > viewport.size.height {
+                        // On a very short screen, the controls (including a possible error) can need scrolling too.
+                        ScrollView {
+                            facesPage(faces, size: CGSize(width: viewport.size.width, height: minimumHeight))
+                                .frame(height: minimumHeight)
+                        }
+                    } else {
+                        facesPage(faces, size: viewport.size)
+                    }
+                }
+                .id(screen.page)
             } else if unscrolled {
                 content.id(screen.page)
                 Spacer(minLength: 0)
@@ -129,7 +145,7 @@ struct ScreenView: View {
     }
 
     private var header: some View {
-        AppHeader(name: copy("common.service_name"), link: screen.settings.map { button in (button.label, { perform(button.action) }) })
+        AppHeader(name: copy("common.service_name"), link: screen.settings.map { button in (button.label, { perform(button.action) }) }, onTestSite: onTestSite)
     }
 
     /// The content in a scroll view; the home screen with a kept island
@@ -162,6 +178,7 @@ struct ScreenView: View {
                 ForEach(Array(screen.blocks.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
                 buttonRows
                 small(intro.need, color: Theme.text, centred: true).padding(.top, 12)
+                small(intro.citizensOnly, centred: true).padding(.top, 10)
                 // Turned, the card is a little wider than the profile: it stays clear of the screen's edges.
                 IntroPictureView(picture: intro.picture)
                     .padding(.horizontal, 8)
@@ -222,8 +239,8 @@ struct ScreenView: View {
             ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
                 self.block(block, first: index == 0)
             }
-            if case .kept(let kept) = screen.home, let finished = kept.finished {
-                Text(finished.share).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+            if case .kept(let kept) = screen.home, let share = kept.finished?.share {
+                Text(share).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 20)
             }
@@ -237,26 +254,46 @@ struct ScreenView: View {
     /// enough that the faces have most of the page; the categories in one
     /// line; and at the bottom one line of buttons, with only what stops
     /// them above it. The page has no title: the card says what it is.
-    private func facesPage(_ faces: FacePicker) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private var keepsFacePreviewLegible: Bool { screen.place != nil && sizeCategory.isAccessibilityCategory }
+    private var minimumFaceCardHeight: CGFloat { 160 / FacesView.cardAspect }
+
+    private func facesPage(_ faces: FacePicker, size: CGSize) -> some View {
+        let keepPreviewLegible = keepsFacePreviewLegible
+        let preferredListHeight = FacesView.listHeight(width: size.width)
+        let available = max(0, size.height - faceControlsHeight - 2)
+        let minimumCardHeight = keepPreviewLegible && faceControlsHeight > 0
+            ? minimumFaceCardHeight : nil
+        let listHeight = minimumCardHeight.map { min(preferredListHeight, available - $0) } ?? preferredListHeight
+        return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                warningsAndNotice
-                // As a step of the card proof: which, and what to do.
-                if let place = screen.place {
-                    stepBars(place, title: faces.title).padding(.top, 12).padding(.bottom, 18)
+                VStack(alignment: .leading, spacing: 0) {
+                    warningsAndNotice
+                    if let place = screen.place {
+                        stepBars(place, title: faces.title)
+                            .padding(.top, 12)
+                            .padding(.bottom, faces.designerNotice == nil ? 18 : 6)
+                    }
                 }
-                FacesView.Card(faces: faces).frame(maxWidth: FacesView.pageCard).frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                .fixedSize(horizontal: false, vertical: keepPreviewLegible)
+                .background(faceControlsSpace(keepPreviewLegible))
+                FacesView.Card(faces: faces)
+                    .frame(maxWidth: FacesView.pageCard, minHeight: minimumCardHeight)
+                    .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
-                FacesView.Caption(faces: faces)
-                FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
+                VStack(alignment: .leading, spacing: 0) {
+                    FacesView.Caption(faces: faces)
+                    FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
+                }
+                .padding(.bottom, 4)
+                .fixedSize(horizontal: false, vertical: keepPreviewLegible)
+                .background(faceControlsSpace(keepPreviewLegible))
             }
             .padding(.horizontal, Theme.gutter.value)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
             // The card gets smaller only on a phone that would not leave the list its least height.
             .layoutPriority(1)
             Divider().overlay(Theme.line.color)
-            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: FacesView.listHeight(width: UIScreen.main.bounds.width))
+            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: listHeight)
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
                 if !faces.failed.isEmpty {
@@ -273,7 +310,24 @@ struct ScreenView: View {
             }
             .padding(.horizontal, Theme.gutter.value)
             .padding(.vertical, 8)
+            .fixedSize(horizontal: false, vertical: keepPreviewLegible)
+            .background(faceControlsSpace(keepPreviewLegible))
         }
+        .onPreferenceChange(FaceControlsSpace.self) { faceControlsHeight = $0.rounded(.up) }
+    }
+
+    @ViewBuilder
+    private func faceControlsSpace(_ enabled: Bool) -> some View {
+        if enabled {
+            GeometryReader { box in
+                Color.clear.preference(key: FaceControlsSpace.self, value: box.size.height)
+            }
+        }
+    }
+
+    private struct FaceControlsSpace: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value += nextValue() }
     }
 
     /// The buttons of the page of faces, in one line whatever their words: the way back as wide as its word, the way on the rest.
@@ -328,7 +382,13 @@ struct ScreenView: View {
     @ViewBuilder
     private var restOfContent: some View {
         Group {
-            ForEach(Array(screen.under.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
+            ForEach(Array(screen.under.enumerated()), id: \.offset) { index, block in
+                // Questions next to each other are one list, as the home screen's rows: a line over the first, one under each.
+                if Self.opensQuestions(screen.under, at: index) {
+                    Divider().overlay(Theme.line.color).padding(.top, 8)
+                }
+                self.block(block, first: false)
+            }
             if case .intro(let intro) = screen.home {
                 if let remind = intro.remind { HomeRowsView(rows: [remind], perform: perform) }
                 small(intro.notOfficial, centred: true).padding(.top, 24)
@@ -361,6 +421,10 @@ struct ScreenView: View {
     /// A box above the step: the note of the reminder the app was opened from, or a warning (why the last card proof stopped, on its own ground).
     private func notice(_ notice: Notice) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let title = notice.title {
+                Text(title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Text(notice.text).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
                 .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeKicker))
                 .fixedSize(horizontal: false, vertical: true)
@@ -451,6 +515,42 @@ struct ScreenView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private func agreement(_ before: String, terms: Button, between: String, privacy: Button, after: String) -> some View {
+        // These URLs identify local actions. The model opens the corresponding site for this build.
+        let termsAction = URL(string: "iamreal-agreement:terms")!
+        let privacyAction = URL(string: "iamreal-agreement:privacy")!
+        func linked(_ button: Button, to url: URL) -> AttributedString {
+            var text = AttributedString(button.label)
+            text.link = url
+            text.font = Theme.body(Theme.sizeSmall, Theme.weightHeading)
+            text.foregroundColor = Theme.you.color
+            text.underlineStyle = .single
+            return text
+        }
+        let text = AttributedString(before) + linked(terms, to: termsAction) + AttributedString(between)
+            + linked(privacy, to: privacyAction) + AttributedString(after)
+        return Text(text)
+            .font(Theme.body(Theme.sizeSmall))
+            .foregroundStyle(Theme.mute.color)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: Theme.minTarget.value, alignment: .leading)
+            .environment(\.openURL, OpenURLAction { url in
+                if url == termsAction { perform(terms.action) }
+                else if url == privacyAction { perform(privacy.action) }
+                else { return .discarded }
+                return .handled
+            })
+            .padding(.top, 12)
+    }
+
+    /// Whether the block at `index` is a question with none right before it: the first of a list of questions.
+    private static func opensQuestions(_ blocks: [Block], at index: Int) -> Bool {
+        guard case .question = blocks[index] else { return false }
+        guard index > 0, case .question = blocks[index - 1] else { return true }
+        return false
     }
 
     @ViewBuilder
@@ -553,6 +653,8 @@ struct ScreenView: View {
             // Its height to press is more than its words take: less room over them.
             Parts.linkedSentence(before, link.label, after, small: small) { perform(link.action) }
                 .padding(.top, 12)
+        case .agreement(let before, let terms, let between, let privacy, let after):
+            agreement(before, terms: terms, between: between, privacy: privacy, after: after)
         case .points(let points, let bold):
             VStack(alignment: .leading, spacing: Theme.spacing(Theme.leadingKicker, Theme.sizeBody) - 2.5 + 10) {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, point in
@@ -572,8 +674,8 @@ struct ScreenView: View {
             }
             .padding(.top, 20)
         case .question(let question, let answer):
+            // The line over it is the list's (`restOfContent`), or the one under the question before.
             VStack(spacing: 0) {
-                Divider().overlay(Theme.line.color)
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 8) {
                         // An answer holds a paragraph, a button or a link: drawn as on the screen itself.
@@ -582,12 +684,12 @@ struct ScreenView: View {
                     .padding(.bottom, 12)
                 } label: {
                     Text(question).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                        .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight.value, alignment: .leading)
                 }
                 .accentColor(Theme.ink.color)
                 Divider().overlay(Theme.line.color)
             }
-            .padding(.top, 8)
         case .items(let items):
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
@@ -597,6 +699,14 @@ struct ScreenView: View {
                 Divider().overlay(Theme.line.color)
             }
             .padding(.top, 24)
+        case .proofElapsed(let template, let time):
+            if time.startedAt != nil {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    small(time.text(template, at: HeldSince.sinceStart()))
+                }
+            } else {
+                small(time.text(template, at: 0))
+            }
         case .pinField(let label, let open):
             VStack(alignment: .leading, spacing: 10) {
                 Text(label).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
@@ -608,7 +718,7 @@ struct ScreenView: View {
                     .font(Theme.body(Theme.sizeBody))
                     .padding(.horizontal, 16)
                     .frame(height: Theme.buttonHeight.value)
-                    .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+                    .fieldFrame()
                     .accessibilityLabel(label)
                     .disabled(!open)
                     .opacity(open ? 1 : 0.5)
@@ -748,12 +858,9 @@ struct ScreenView: View {
                 Image(systemName: "play.fill").font(.system(size: 14)).accessibilityHidden(true)
                 configuration.label.font(Theme.body(Theme.sizeBody, Theme.weightHeading))
             }
-            .foregroundColor(Theme.ink.color)
             .padding(.horizontal, 24)
             .frame(minHeight: Theme.buttonHeight.value)
-            .background((configuration.isPressed ? Theme.soft : Theme.bg).color)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1.5))
+            .modifier(ButtonLook(main: false, pressed: configuration.isPressed))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.soft.color.opacity(0.8))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
@@ -762,12 +869,12 @@ struct ScreenView: View {
     }
 
     /// A button (design/DESIGN.md, the components): the main one red with
-    /// white words, the others framed in ink. As wide as it is given: the
+    /// white words, the others framed in grey (ButtonLook). As wide as it is given: the
     /// screen, or half of it beside another (ButtonRow).
     private func button(_ button: Button, main: Bool) -> some View {
         SwiftUI.Button { perform(button.action) } label: {
             Text(button.label)
-                .font(Theme.body(Theme.sizeBody, Theme.weightHeading))
+                .font(ButtonLook.words())
                 .multilineTextAlignment(.center)
                 // Words of several lines, with a long account, stay off its edges.
                 .padding(.horizontal, 12).padding(.vertical, 10)
@@ -789,21 +896,6 @@ struct ScreenView: View {
         }
         .buttonStyle(Framed(main: false))
         .accessibilityLabel(button.label)
-    }
-
-    /// The main button red with white words, darker while pressed; the
-    /// others framed in ink.
-    private struct Framed: ButtonStyle {
-        let main: Bool
-
-        func makeBody(configuration: Configuration) -> some View {
-            let fill = main ? (configuration.isPressed ? Theme.youHover : Theme.you) : Theme.bg
-            return configuration.label
-                .foregroundColor(main ? Theme.bg.color : Theme.ink.color)
-                .background(fill.color)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(main ? fill.color : Theme.ink.color, lineWidth: 1.5))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
-        }
     }
 
     /// One item of a progress list: done in ink with a tick, in progress
@@ -829,6 +921,11 @@ struct ScreenView: View {
                         .font(Theme.body(Theme.sizeKicker, item.state == .done ? Theme.weightBody : Theme.weightHeading))
                         .foregroundColor(item.state == .done ? Theme.mute.color : Theme.ink.color)
                 }
+            }
+            if let detail = item.workingDetail {
+                small(detail)
+                    .padding(.leading, 36)
+                    .onAppear { UIAccessibility.post(notification: .announcement, argument: detail) }
             }
             if !item.why.isEmpty || item.report != nil {
                 StopBox(lines: item.why, report: item.report, perform: perform).padding(.leading, 36)
@@ -856,16 +953,15 @@ struct ScreenView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: Theme.buttonHeight.value)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+                .fieldFrame()
                 if let preview = row.preview {
                     SwiftUI.Button { perform(preview.action) } label: {
                         Text(preview.label)
                             .font(Theme.body(Theme.sizeKicker, Theme.weightHeading))
-                            .foregroundColor(Theme.ink.color)
                             .padding(.horizontal, 14)
                             .frame(height: Theme.buttonHeight.value)
-                            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1.5))
                     }
+                    .buttonStyle(Framed(main: false))
                 }
             }
             ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in small(line) }
@@ -900,6 +996,51 @@ struct StopBox: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.stop.color)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
+    }
+}
+
+/// What a button looks like (design/DESIGN.md, the components: buttons):
+/// the main one red with white words, darker while pressed; the others
+/// white in a 1pt frame of the fields' grey (--mute), the soft grey while
+/// pressed. The buttons of a step are drawn with it, and so
+/// are the two in the first frame of the demonstration of hanging the link
+/// (HangDemoView), which look like the step's own.
+struct ButtonLook: ViewModifier {
+    let main: Bool
+    var pressed = false
+
+    /// A button's words. `scaled`: they follow the phone's text size; the
+    /// demonstration's, a picture, do not.
+    static func words(scaled: Bool = true) -> Font {
+        Theme.body(Theme.sizeBody, Theme.weightHeading, scaled: scaled)
+    }
+
+    func body(content: Content) -> some View {
+        let fill = main ? (pressed ? Theme.youHover : Theme.you) : (pressed ? Theme.soft : Theme.bg)
+        let shape = RoundedRectangle(cornerRadius: Theme.radius.value)
+        // The frame inside the edge (strokeBorder), so that the clip does not halve it.
+        return content
+            .foregroundColor(main ? Theme.bg.color : Theme.ink.color)
+            .background(fill.color)
+            .overlay(shape.strokeBorder(main ? fill.color : Theme.mute.color, lineWidth: 1))
+            .clipShape(shape)
+    }
+}
+
+/// A button drawn as ButtonLook, darker while pressed.
+struct Framed: ButtonStyle {
+    let main: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(ButtonLook(main: main, pressed: configuration.isPressed))
+    }
+}
+
+extension View {
+    /// A text field's frame (design/DESIGN.md, 無障礙): 1pt of --mute
+    /// inside the edge, the grey of a second button's (ButtonLook).
+    func fieldFrame() -> some View {
+        overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
     }
 }
 

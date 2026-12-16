@@ -26,13 +26,14 @@
 // a picture has grain, and one pixel in a stroke does not make a character
 // unreadable; a character half of which is on something as light as itself
 // comes out near the middle and fails.
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { parseDay } from "iamreal-protocol/date.ts";
-import { REVERSED_MARK, TOKENS, type WordBlock, drawCardImage } from "./pages/card-image.ts";
-import type { CardWords, PictureFace } from "./pages/proof-card.ts";
-import { type Outline, type Pixels, colour } from "./raster.ts";
+import { REVERSED_MARK, TOKENS, type WordBlock, drawCardWords, pictureBackgrounds } from "./pages/card-image.ts";
+import { type CardWords, type PictureFace, shadeUnderWords } from "./pages/proof-card.ts";
+import { type Canvas, type Outline, type Pixels, colour } from "./raster.ts";
 
 /** The least contrast between the card's words and the face: 3, under the 4.5 that WCAG's level AA asks of small text (above). */
-export const CONTRAST_LEAST = 3;
+export const CONTRAST_LEAST = contract.contrastMinimumRatio;
 
 /** The two accounts the words are measured with: the examples' short one, and one of 30 characters. */
 export const CHECK_ACCOUNTS = ["alice", "the.longest_threads.username30"] as const;
@@ -52,6 +53,13 @@ export interface BlockContrast {
   readonly contrast: number;
 }
 
+/** Both fixed accounts must have a reading for every block before taking minima. */
+export function completeCheck(results: readonly BlockContrast[] | undefined): results is readonly BlockContrast[] {
+  return Array.isArray(results) && results.length === CHECK_ACCOUNTS.length * WORD_BLOCKS.length &&
+    CHECK_ACCOUNTS.every(account => WORD_BLOCKS.every(block =>
+      results.some(c => c?.account === account && c.block === block && Number.isFinite(c.contrast) && c.contrast >= 1)));
+}
+
 /** The relative luminance of an sRGB colour (WCAG). */
 function luminance(r: number, g: number, b: number): number {
   const linear = (v: number): number => (v <= 0.04045 * 255 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
@@ -64,13 +72,13 @@ const ratio = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.
 /** The words a card of this account is measured with, and drawn with where the measure is shown (studio/src/picture.ts). */
 export const checkWords = (account: string): CardWords => ({ account, checkedOn: CHECK_DAY, ordinal: CHECK_ORDINAL });
 
-/** The least contrast of each block of the words of one account's card on `face`, whose picture is `picture`: one entry a block, in the order of WORD_BLOCKS. */
-function accountContrast(face: PictureFace, picture: Pixels, account: string): BlockContrast[] {
+/** The least contrast of each block of one account's card on its rendered background: one entry a block, in the order of WORD_BLOCKS. */
+function accountContrast(face: PictureFace, canvas: Canvas, account: string): BlockContrast[] {
   const ink = colour(face.ink === "dark" ? TOKENS["--ink"] : TOKENS["--bg"]);
   const island = face.ink === "dark" ? ink : colour(REVERSED_MARK.island);
   const least = new Map<WordBlock, BlockContrast>();
   const shapes: { block: WordBlock; outlines: readonly Outline[] }[] = [];
-  const canvas = drawCardImage({ words: checkWords(account), face, over: "none", picture }, { words: false, drawn: (block, outlines) => shapes.push({ block, outlines }) });
+  drawCardWords(checkWords(account), face, "none", undefined, (block, outlines) => shapes.push({ block, outlines }));
   for (const { block, outlines } of shapes) {
     let [sum, covered] = [0, 0];
     canvas.under(outlines, (r, g, b, cover) => {
@@ -90,17 +98,30 @@ function accountContrast(face: PictureFace, picture: Pixels, account: string): B
 /** Of the contrasts of several accounts' cards, the least of each block, in the order of WORD_BLOCKS; of two that are the same, the one that comes first. */
 export const leastOf = (contrasts: readonly BlockContrast[]): BlockContrast[] => WORD_BLOCKS.map((block) => contrasts.filter((c) => c.block === block).reduce((least, c) => (c.contrast < least.contrast ? c : least)));
 
-/** The contrasts of the words on `face`, whose picture is `picture`, with every account of CHECK_ACCOUNTS: what is measured of a face, one account after the other. */
-export const contrastsOf = (face: PictureFace, picture: Pixels): BlockContrast[] => CHECK_ACCOUNTS.flatMap((account) => accountContrast(face, picture, account));
+/** The contrast for each face, with each of the fixed accounts. Reuse an unshaded background for both ink colours. */
+export function contrastsForFaces(faces: readonly PictureFace[], picture: Pixels): BlockContrast[][] {
+  const background = pictureBackgrounds(picture, "none");
+  let unshaded: Canvas | undefined;
+  return faces.map((face) => {
+    const canvas = shadeUnderWords(face) === "none" ? (unshaded ??= background(face)) : background(face);
+    return CHECK_ACCOUNTS.flatMap((account) => accountContrast(face, canvas, account));
+  });
+}
+
+export const contrastsOf = (face: PictureFace, picture: Pixels): BlockContrast[] => contrastsForFaces([face], picture)[0]!;
 
 /**
  * The least contrast of each block of the card's words on `face`, whose
  * picture is `picture`: one entry a block, in the order of WORD_BLOCKS.
  */
-export const faceContrast = (face: PictureFace, picture: Pixels): BlockContrast[] => leastOf(contrastsOf(face, picture));
+export function faceContrast(face: PictureFace, picture: Pixels): BlockContrast[] {
+  const readings = contrastsOf(face, picture);
+  if (!completeCheck(readings)) throw new Error("incomplete contrast measurement");
+  return leastOf(readings);
+}
 
 /** The blocks of `contrasts` that do not come to CONTRAST_LEAST. */
-export const tooFaint = (contrasts: readonly BlockContrast[]): BlockContrast[] => contrasts.filter((c) => c.contrast < CONTRAST_LEAST);
+export const tooFaint = (contrasts: readonly BlockContrast[]): BlockContrast[] => contrasts.filter((c) => !Number.isFinite(c.contrast) || c.contrast < CONTRAST_LEAST);
 
 /** A measured contrast as a page writes it: two places, cut and not rounded, so that 2.996 is not written as the 3.00 it does not come to. */
 export const contrastShown = (contrast: number): string => (Math.floor(contrast * 100) / 100).toFixed(2);

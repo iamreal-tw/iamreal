@@ -1,5 +1,5 @@
 // The requests to the server (docs/api/card-proof.md). Every path is on the
-// page's own origin, except the CRL archive's, which is on the data domain
+// page's own origin, except the CRL archive and proving key on the data domain
 // (dataOriginFetch). Each response is read strictly, and what the device then
 // does with each value is in the README's table. Nothing here reports a
 // failure of the device's own checks to the server: what is told of one is
@@ -15,28 +15,27 @@
 //                    submission) after verifying one proof, well under a
 //                    second; 30 s leaves room for a slow network and stays
 //                    far inside the 5 minutes the PIN may wait (flow.ts).
-//   FILE_TIMEOUT_MS  the mirror's index and CRL, the circuits, the CRS. The
-//                    largest are G2's CRL (16.9 MB) and the CRS (8 MiB),
-//                    fetched together with a circuit (0.8 MB) when the card
-//                    is read: about 26 MB, which 5 minutes allow down to
-//                    about 0.7 Mbit/s. They are all fetched before the first
-//                    signature, so nothing secret waits on them.
-import type { Account } from "iamreal-protocol/declaration-code.ts";
+//   FILE_TIMEOUT_MS  the mirror's index, the CRL, the WASM modules and the
+//                    compressed proving key. These are fetched before the
+//                    first signature, so nothing secret waits on them.
+import { type Account, type SaltedAccount, validCommitment } from "iamreal-protocol/declaration-code.ts";
 import { type Day, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
-import { type CardState, type Kind, MAX_SWITCHES, type SlotState, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
+import { type CardState, type Kind, MAX_SWITCHES, type SlotState, isDeclaredValue, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
+import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "iamreal-protocol/username-format.ts";
 
 /** The time limit of a request with a small JSON answer (see above). */
 export const API_TIMEOUT_MS = 30_000;
-/** The time limit of a static file: the CRL, the circuits, the CRS (see above). */
+/** The time limit for fetching static files (see above). */
 export const FILE_TIMEOUT_MS = 5 * 60_000;
 
-/** `fetch` restricted to the page's own origin. Tests pass a fake. `signal` aborts the request (its time limit). */
-export type Fetch = (path: string, init?: { method: "GET" | "POST"; body?: string; signal?: AbortSignal; keepalive?: boolean }) => Promise<Response>;
+type FetchInit = { method: "GET" | "POST"; body?: string; signal?: AbortSignal; keepalive?: boolean };
+/** The page's restricted fetch. Tests pass a fake. `signal` aborts the request. */
+export type Fetch = (path: string, init?: FetchInit) => Promise<Response>;
 
 /** The page's fetch: same origin, no credentials, no cache, no redirects. */
-export function sameOriginFetch(path: string, init?: { method: "GET" | "POST"; body?: string; signal?: AbortSignal; keepalive?: boolean }): Promise<Response> {
+export function sameOriginFetch(path: string, init?: FetchInit): Promise<Response> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("not a same-origin path");
   return fetch(path, {
     method: init?.method ?? "GET",
@@ -52,13 +51,13 @@ export function sameOriginFetch(path: string, init?: { method: "GET" | "POST"; b
 }
 
 /**
- * The fetch of the data domain's files (the CRL archive, ADR-0027): `GET`
+ * The fetch of the data domain's files (ADR-0027): `GET`
  * of a path on `origin`, which the page's build fixes (src/target.ts); the
- * empty origin is the page's own. No credentials, no cache, no redirects,
- * like sameOriginFetch. The page's Content-Security-Policy allows this one
- * origin besides its own (README.md).
+ * empty origin is the page's own. No credentials or redirects. Only the
+ * content-addressed proving key uses the browser's HTTP cache. The page's
+ * Content-Security-Policy allows this one origin besides its own (README.md).
  */
-export function dataOriginFetch(origin: string, fetchFn: typeof fetch = fetch): Fetch {
+export function dataOriginFetch(origin: string, { fetch: fetchFn = fetch, cache = "no-store" }: { fetch?: typeof fetch; cache?: "default" | "reload" | "no-store" } = {}): Fetch {
   return (path, init) => {
     if (!path.startsWith("/") || path.startsWith("//")) throw new Error("not a path");
     if ((init?.method ?? "GET") !== "GET" || init?.body !== undefined) throw new Error("the data domain is only read");
@@ -66,7 +65,7 @@ export function dataOriginFetch(origin: string, fetchFn: typeof fetch = fetch): 
       method: "GET",
       mode: "cors",
       credentials: "omit",
-      cache: "no-store",
+      cache,
       redirect: "error",
       referrerPolicy: "no-referrer",
       signal: init?.signal,
@@ -75,13 +74,20 @@ export function dataOriginFetch(origin: string, fetchFn: typeof fetch = fetch): 
 }
 
 /**
- * Runs `f` with a signal that aborts after `ms`; then rejects with
- * ServerError `network` whether or not `f` heeds the signal.
+ * Runs `f` with a signal that aborts after `ms` or when the parent is
+ * aborted. Rejects even if `f` ignores cancellation.
  */
-async function withTimeout<T>(ms: number, f: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withTimeout<T>(ms: number, f: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal): Promise<T> {
+  parent?.throwIfAborted();
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel: (() => void) | undefined;
   const timedOut = new Promise<never>((_, reject) => {
+    cancel = () => {
+      reject(parent?.reason);
+      controller.abort(parent?.reason);
+    };
+    parent?.addEventListener("abort", cancel, { once: true });
     timer = setTimeout(() => {
       controller.abort();
       reject(new ServerError("network", 0));
@@ -91,6 +97,7 @@ async function withTimeout<T>(ms: number, f: (signal: AbortSignal) => Promise<T>
     return await Promise.race([f(controller.signal), timedOut]);
   } finally {
     clearTimeout(timer);
+    if (cancel) parent?.removeEventListener("abort", cancel);
   }
 }
 
@@ -152,14 +159,15 @@ function unreadable(body: Record<string, unknown>, status: number): ServerError 
   return new ServerError("malformed_response", status, ids.get(body) ?? null);
 }
 
-async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "POST"; body?: string; keepalive?: boolean }, okStatus: number): Promise<Record<string, unknown>> {
-  const { res, body } = await withTimeout(API_TIMEOUT_MS, async (signal) => {
+async function request(fetchFn: Fetch, path: string, init: FetchInit, okStatus: number, timeout = API_TIMEOUT_MS): Promise<Record<string, unknown>> {
+  const { res, body } = await withTimeout(timeout, async (signal) => {
     let res: Response;
     try {
       res = await fetchFn(path, { ...init, signal });
     } catch {
       throw new ServerError("network", 0);
     }
+    signal.throwIfAborted();
     let body: unknown = null;
     try {
       body = await res.json();
@@ -169,7 +177,7 @@ async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "PO
     // A body cut off by the time limit is no answer, not a malformed one.
     if (signal.aborted) throw new ServerError("network", 0);
     return { res, body };
-  });
+  }, init.signal);
   if (res.status !== okStatus) {
     const code = isObject(body) && typeof body.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? body.error : "http_" + res.status;
     const proofUntrusted = code === "paused" && isObject(body) && body.pause_reason === "proof_untrusted";
@@ -181,8 +189,8 @@ async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "PO
 }
 
 /** `POST /api/v1/challenges`: an empty request. The caller checks the challenge (spec/challenge.md). */
-export async function requestChallenge(fetchFn: Fetch): Promise<unknown> {
-  const body = await request(fetchFn, "/api/v1/challenges", { method: "POST" }, 200);
+export async function requestChallenge(fetchFn: Fetch, signal?: AbortSignal): Promise<unknown> {
+  const body = await request(fetchFn, "/api/v1/challenges", { method: "POST", signal }, 200);
   return body.challenge;
 }
 
@@ -236,9 +244,9 @@ function isDisplayName(x: unknown): x is string {
  *   - No row it can read: the table is not read (`malformed_response`); the
  *     device has nothing to offer and nothing to check an account against.
  */
-export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {}): Promise<Config> {
+export async function requestConfig(fetchFn: Fetch, o: { start?: boolean; signal?: AbortSignal } = {}): Promise<Config> {
   // `?start`: the one request of a card proof's start, which the server counts against its site-wide limit (ADR-0026).
-  const b = await request(fetchFn, o.start === true ? "/api/v1/config?start" : "/api/v1/config", { method: "GET" }, 200);
+  const b = await request(fetchFn, o.start === true ? "/api/v1/config?start" : "/api/v1/config", { method: "GET", signal: o.signal }, 200);
   const paused = b.paused ?? false;
   if (typeof paused !== "boolean") throw unreadable(b, 200);
   const reason = b.pause_reason;
@@ -260,7 +268,10 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {})
   return { paused, pauseReason, crlMaxAgeDays: n, platforms: Object.freeze(rows) };
 }
 
+export type ReadSlot = SlotState;
+
 export interface CardStateResponse extends CardState {
+  slots: ReadonlyMap<string, ReadSlot>;
   /**
    * The accounts of the card on platforms the device does not know (no row
    * of `config` it can read), as the server sent them, in ascending order of
@@ -268,6 +279,13 @@ export interface CardStateResponse extends CardState {
    * one would withdraw it.
    */
   kept: Account[];
+  /**
+   * The accounts redacted on platforms the device does not know, with the
+   * commitment the server sent, in ascending order of platform. No list can
+   * carry them: the device stops (spec/list-consequence.md, "Reading the
+   * card's state").
+   */
+  redactedUnknown: { platform: string; commitment: string }[];
   /**
    * The server's count of the card's valid records dated `lastCardProof`, 0
    * without one, and the most records of one card it writes with one date
@@ -290,11 +308,13 @@ export interface CardStateResponse extends CardState {
  *     read. `proofs_on_last_date` is 0 exactly when `last_card_proof` is
  *     null.
  *   - The entry of every platform of `table` that has one must be read:
- *     `current` and `last_declared` null or in the platform's format,
+ *     `current` and `last_declared` null or in the platform's format.
+ *     Only `last_declared` may be a commitment when planning a new list.
  *     `switch_count` an integer from 0 to 5. A platform of the table
  *     without an entry is not offered (it is not in `slots`).
  *   - An entry of a platform the device does not know: with `current` null,
- *     ignored; with `current` set, kept as it is if the platform ID and the
+ *     ignored; with `current` a commitment (and a last card proof), redacted
+ *     (`redactedUnknown`); with `current` set, kept as it is if the platform ID and the
  *     account pass the checks every platform satisfies
  *     (protocol/src/username-format.ts), otherwise the answer is not read.
  *     An entry that is not an object, or has no `current`, is not read.
@@ -304,7 +324,7 @@ export interface CardStateResponse extends CardState {
  *
  * Fields the device does not know are ignored.
  */
-export async function requestCardState(fetchFn: Fetch, scopeString: string, scopedId: string, table: readonly PlatformRow[], today: Day): Promise<CardStateResponse> {
+export async function requestCardState(fetchFn: Fetch, scopeString: string, scopedId: string, table: readonly PlatformRow[], today: Day, readRedacted = false): Promise<CardStateResponse> {
   const b = await request(fetchFn, "/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: scopeString, scoped_id: scopedId }) }, 200);
   const bad = (): never => {
     throw unreadable(b, 200);
@@ -326,8 +346,10 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
   if (!isObject(b.platforms)) bad();
   const entries = b.platforms as Record<string, unknown>;
 
+  // A known commitment can be shown as a choice when the caller handles redaction.
+  // An unknown platform needs a visible name to carry forward in the signed list.
   const known = new Set(table.map((r) => r.platform));
-  const slots = new Map<string, SlotState>();
+  const slots = new Map<string, ReadSlot>();
   for (const row of table) {
     if (!Object.prototype.hasOwnProperty.call(entries, row.platform)) continue;
     const e = entries[row.platform];
@@ -337,23 +359,31 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
     if (!("current" in entry) || !("last_declared" in entry)) bad();
     const switchCount = entry.switch_count;
     if (typeof switchCount !== "number" || !Number.isSafeInteger(switchCount) || switchCount < 0 || switchCount > MAX_SWITCHES) bad();
-    const slot: SlotState = { current: user(entry.current), lastDeclared: user(entry.last_declared), switchCount: switchCount as number };
+    const last = entry.last_declared;
+    const lastDeclared = isObject(last) && isDeclaredValue(last) ? last : user(last);
+    const current = entry.current;
+    const slot: ReadSlot = { current: readRedacted && isObject(current) && isDeclaredValue(current) ? current : user(current), lastDeclared, switchCount: switchCount as number };
     if (!possibleSlot(slot, lastCardProof)) bad();
     slots.set(row.platform, slot);
   }
   const kept: Account[] = [];
+  const redactedUnknown: CardStateResponse["redactedUnknown"] = [];
   for (const id of Object.keys(entries).sort()) {
     if (known.has(id)) continue;
     const e = entries[id];
     if (!isObject(e) || !("current" in e)) bad();
     const current = (e as Record<string, unknown>).current;
     if (current === null) continue;
+    if (isPlatformId(id) && isObject(current) && isDeclaredValue(current) && lastCardProof !== null) {
+      redactedUnknown.push(Object.freeze({ platform: id, commitment: current.commitment }));
+      continue;
+    }
     if (!isPlatformId(id) || !isAnyUsername(current)) bad();
     // An account means a valid record of the card.
     if (lastCardProof === null) bad();
     kept.push(Object.freeze({ platform: id, username: current as string }));
   }
-  return { lastCardProof, proofsOnLastDate, dailyLimit, slots, kept, count: b.count as number };
+  return { lastCardProof, proofsOnLastDate, dailyLimit, slots, kept, redactedUnknown, count: b.count as number };
 }
 
 /** The fields of a record except `seq` (spec/record.md). */
@@ -361,7 +391,7 @@ export interface Submission {
   scope_string: string;
   scoped_id: string;
   /** The whole list, in ascending order of platform, each platform at most once. */
-  accounts: Account[];
+  accounts: SaltedAccount[];
   challenge: string;
   issuer: "G2" | "G3";
   smt_root: string;
@@ -373,8 +403,8 @@ export interface Submission {
 export interface AcceptedKind {
   platform: string;
   kind: Kind;
-  /** The account: the list's for that platform, or for `withdraw` the one withdrawn. */
-  username: string;
+  /** The account: the list's for that platform, or for `withdraw` the one withdrawn. null when the name was redacted. */
+  username: string | null;
   /**
    * `account_cards`: the cards whose `current` on that platform is this
    * account once the record is applied. Only says whether other cards
@@ -441,10 +471,12 @@ function readKinds(x: unknown): AcceptedKind[] | null {
   if (!Array.isArray(x) || x.length === 0) return null;
   const out: AcceptedKind[] = [];
   for (const e of x as unknown[]) {
-    if (!isObject(e) || !isPlatformId(e.platform) || typeof e.kind !== "string" || !KINDS.includes(e.kind) || !isAnyUsername(e.username)) return null;
+    if (!isObject(e) || !isPlatformId(e.platform) || typeof e.kind !== "string" || !KINDS.includes(e.kind)) return null;
+    const hidden = e.kind === "withdraw" && !("username" in e) && validCommitment(e.commitment);
+    if (!hidden && ("commitment" in e || !isAnyUsername(e.username))) return null;
     if (out.length > 0 && !(out[out.length - 1]!.platform < e.platform)) return null;
     const n = e.account_cards;
-    out.push({ platform: e.platform, kind: e.kind as Kind, username: e.username, accountCards: Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null });
+    out.push({ platform: e.platform, kind: e.kind as Kind, username: typeof e.username === "string" ? e.username : null, accountCards: !hidden && Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null });
   }
   return out;
 }
@@ -459,7 +491,7 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
   const body = JSON.stringify({
     scope_string: s.scope_string,
     scoped_id: s.scoped_id,
-    accounts: s.accounts.map((a) => ({ platform: a.platform, username: a.username })),
+    accounts: s.accounts.map(({ platform, username, salt }) => ({ platform, username, salt })),
     challenge: s.challenge,
     issuer: s.issuer,
     smt_root: s.smt_root,
@@ -488,7 +520,7 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
 }
 
 /** A static file of the mirror, as bytes. */
-export async function getBytes(fetchFn: Fetch, path: string): Promise<Uint8Array> {
+export async function getBytes(fetchFn: Fetch, path: string, parent?: AbortSignal): Promise<Uint8Array> {
   return withTimeout(FILE_TIMEOUT_MS, async (signal) => {
     let res: Response;
     try {
@@ -496,13 +528,14 @@ export async function getBytes(fetchFn: Fetch, path: string): Promise<Uint8Array
     } catch {
       throw new ServerError("network", 0);
     }
+    signal.throwIfAborted();
     if (res.status !== 200) throw new ServerError("http_" + res.status, res.status);
     try {
       return new Uint8Array(await res.arrayBuffer());
     } catch {
       throw new ServerError("network", 0);
     }
-  });
+  }, parent);
 }
 
 // The faces of a card (docs/api/card-proof.md: faces, card-page,
@@ -517,10 +550,11 @@ export interface FaceItem {
   /** An https: address, or null for a credit with no link. */
   creditUrl: string | null;
   thumbnail: string;
+  designerSeesUse: boolean;
 }
 
-/** A face as `card-page` gives the one a card is drawn with: a FaceItem with no thumbnail. */
-export type CardFace = Omit<FaceItem, "thumbnail">;
+/** A face as `card-page` gives the one a card is drawn with. */
+export type CardFace = Omit<FaceItem, "thumbnail" | "designerSeesUse">;
 
 /** The list of faces as the screens show it: the faces, the categories in order, the row under 你的島民證明 in order. */
 export interface FaceList {
@@ -561,7 +595,7 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
   for (const x of b.faces) {
     const f = readCardFace(x);
     if (f === null || !isObject(x) || typeof x.thumbnail !== "string" || !SITE_PATH.test(x.thumbnail) || faces.some((g) => g.code === f.code)) continue;
-    faces.push({ ...f, thumbnail: x.thumbnail });
+    faces.push({ ...f, thumbnail: x.thumbnail, designerSeesUse: x.designer_sees_use === true });
   }
   const known = new Set(faces.map((f) => f.code));
   const codes = (x: unknown): string[] => (Array.isArray(x) ? [...new Set(x.filter((c): c is string => typeof c === "string" && known.has(c)))] : []);
@@ -575,8 +609,10 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
 
 /** What `card-page` tells the screens of faces: the face the card is drawn with now (null for the one the server draws itself), and its link preview's version. */
 export interface CardPage {
+  switchesLeft?: number;
   face: CardFace | null;
   cardImageVersion: string | null;
+  displayStop?: "account_owner" | "other" | "redacted";
 }
 
 /**
@@ -584,14 +620,35 @@ export interface CardPage {
  * certain to be one card's: the card is the one of `ordinal`, which is one
  * card's. With no ordinal (the submission's answer had none), the only card;
  * of several it cannot be told, which is `malformed_response`, as is an
- * answer without the card.
+ * answer without the card, and a redacted card whose `account` is not null
+ * (#1302).
  */
 export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: number | null): Promise<CardPage> {
   const b = await request(fetchFn, "/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: shortId }) }, 200);
   const cards = (Array.isArray(b.cards) ? b.cards : []).filter(isObject).filter((c) => ordinal === null || c.ordinal === ordinal);
   const card = cards.length === 1 ? cards[0] : undefined;
   if (card === undefined) throw unreadable(b, 200);
-  return { face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version) };
+  const displayStop = card.display_stop;
+  if (displayStop === "redacted" && card.account !== null) throw unreadable(b, 200);
+  if (displayStop === "account_owner" || displayStop === "other") return { displayStop, face: null, cardImageVersion: null };
+  return {
+    ...(displayStop === "redacted" && typeof card.switches_left === "number" && Number.isInteger(card.switches_left) && card.switches_left >= 0 && card.switches_left <= MAX_SWITCHES && { switchesLeft: card.switches_left }),
+    face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version),
+    ...(displayStop === "redacted" ? { displayStop } : {}),
+  };
+}
+
+export type AccountDisplay = { selection: null | "none" } | { selection: "only"; visibleCard: string | null };
+
+/** The account is the entire request. The device compares a publicly visible card locally. */
+export async function requestAccountDisplay(fetchFn: Fetch, account: string): Promise<AccountDisplay> {
+  const b = await request(fetchFn, "/api/v1/account-display", { method: "POST", body: JSON.stringify({ account }) }, 200, 3_000);
+  if (b.selection === null || b.selection === "none") return { selection: b.selection };
+  if (b.selection === "only" && (b.visible_card === null ||
+      (typeof b.visible_card === "string" && parseScopedId(b.visible_card) !== null))) {
+    return { selection: "only", visibleCard: b.visible_card };
+  }
+  throw unreadable(b, 200);
 }
 
 /**

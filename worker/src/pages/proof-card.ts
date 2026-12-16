@@ -10,8 +10,9 @@
 //
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
+import contract from "../../../design/face-contract.json" with { type: "json" };
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { type FacePart, FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
+import { type Face, type FacePart, FACE_IMAGE_DIR, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
 import type { Shade } from "../face-shade.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
@@ -22,7 +23,7 @@ import { ISLAND_PATH, LOGO } from "./layout.ts";
  * the size of a citizen digital certificate, `--card-ratio`), ten units a
  * millimetre; and the grid of the default face's dots and their radius.
  */
-export const CARD_VIEW = { width: 856, height: 540, pitch: 16, dot: 5.4 } as const;
+export const CARD_VIEW = { width: contract.card.widthUnits, height: contract.card.heightUnits, pitch: 16, dot: 5.4 } as const;
 
 /** What every face of the card says of itself (design/DESIGN.md, 島民證明卡, 卡面的規格). */
 interface FaceOfAnyKind {
@@ -43,16 +44,17 @@ export interface DrawnFace extends FaceOfAnyKind {
 
 /** A face that is a picture: one of the list of faces (src/faces.ts). */
 export interface PictureFace extends FaceOfAnyKind {
-  /** Its name, who made it and where that leads, as listed: never changed (src/faces.ts). The page of a card writes them under it (face-credit.ts). */
-  readonly listed: Pick<FaceFields, "name" | "credit" | "creditUrl">;
+  /** Its name, current attribution and designer number (src/faces.ts), shown under the card (face-credit.tsx). */
+  readonly listed: Pick<Face, "name" | "credit"> & { readonly designer: string | null };
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
+  readonly crop?: string;
   /** The face's own shade level, regardless of the colour of the words. */
   readonly shade: Shade;
 }
 
 /** A face of the list as a card is drawn with it. */
-export const pictureFaceOf = (f: Pick<FaceFields, "code" | "name" | "credit" | "creditUrl" | "ink" | "shade"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, creditUrl: f.creditUrl } });
+export const pictureFaceOf = (f: Pick<Face, "code" | "name" | "credit" | "designer" | "ink" | "shade" | "crop"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ...(f.crop && { crop: f.crop }), ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, designer: f.designer } });
 
 /** A face of the card. */
 export type CardFace = DrawnFace | PictureFace;
@@ -160,10 +162,24 @@ export const ACCOUNT_TRACKING = 0.005;
  * whole em).
  */
 export function accountWidth(account: string): number {
-  const { glyphs, unitsPerEm } = GLYPHS.display;
   let width = 0;
-  for (const ch of `@${account}`) width += (glyphs[ch]?.advance ?? unitsPerEm) / unitsPerEm + ACCOUNT_TRACKING;
+  for (const ch of `@${account}`) width += accountCharacterWidth(ch);
   return width;
+}
+
+/** One character's contribution to the account's width, including tracking. */
+export function accountCharacterWidth(ch: string): number {
+  const { glyphs, unitsPerEm } = GLYPHS.display;
+  return (glyphs[ch]?.advance ?? unitsPerEm) / unitsPerEm + ACCOUNT_TRACKING;
+}
+
+const ACCOUNT_SIZE_NAMES = Object.keys(ACCOUNT_SIZES) as AccountSize[];
+
+/** The sizes to try, largest first, for a given length without the @. */
+export function accountSizesForLength(length: number): readonly AccountSize[] {
+  const n = length + 1;
+  const first = n <= 10 ? 0 : n <= 16 ? 1 : n <= 24 ? 2 : 3;
+  return ACCOUNT_SIZE_NAMES.slice(first);
 }
 
 /**
@@ -174,12 +190,9 @@ export function accountWidth(account: string): number {
  * size that it fits in: thirty of the widest letter fit in the smallest.
  */
 export function accountSize(account: string): AccountSize {
-  const n = [...account].length + 1;
-  const sizes = Object.keys(ACCOUNT_SIZES) as AccountSize[];
-  let at = n <= 10 ? 0 : n <= 16 ? 1 : n <= 24 ? 2 : 3;
+  const sizes = accountSizesForLength([...account].length);
   const width = accountWidth(account);
-  while (at < sizes.length - 1 && width * ACCOUNT_SIZES[sizes[at]!] > ACCOUNT_LINE) at++;
-  return sizes[at]!;
+  return sizes.find((size) => width * ACCOUNT_SIZES[size] <= ACCOUNT_LINE) ?? sizes.at(-1)!;
 }
 
 /** The whole sentence of a card with its account (GLOSSARY.md, 有自然人憑證持卡人宣告): the tab's title, the link preview's title, the heading a screen reader reads. */
@@ -195,18 +208,20 @@ const faceDrawing = (face: DrawnFace, { x, y, width, height }: FacePart): Html =
   html`<svg class="face" viewBox="${x} ${y} ${width} ${height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
 
 /** The face, as the lowest layer of a card with words: a drawing, or a picture and over it its shade. */
-const faceLayer = (face: CardFace, lazy: boolean): Html => {
+const faceLayer = (face: CardFace, lazy: boolean, picturePath: string | undefined): Html => {
   if (!isPicture(face)) return faceDrawing(face, { x: 0, y: 0, ...CARD_VIEW });
   const shade = shadeUnderWords(face);
-  const picture = facePicture(facePicturePath(face.sha256), lazy);
+  const picture = facePicture(picturePath ?? facePicturePath(face.sha256), lazy);
   if (shade === "none") return picture;
   const css = shade === "standard" ? "shade" : `shade shade-${shade}`;
   return html`${picture}
 <div class="${css}"></div>`;
 };
 
+type FrameFace = DrawnFace | Pick<PictureFace, "ink">;
+
 /** The classes of a card of this face: a picture is `face-picture`, whichever it is, so that no code of the list is a class. */
-const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "picture" : face.name} ink-${face.ink}`;
+const faceClasses = (face: FrameFace): string => `face-${"art" in face ? face.name : "picture"} ink-${face.ink}`;
 
 /**
  * The card. With `heading`, the whole sentence (`claimSentence`) is a
@@ -216,12 +231,12 @@ const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "pictu
  * `lazy`, for a card far down a page, the face's picture is asked for when
  * the card is about to be seen.
  */
-export function proofCard(words: CardWords, { face = ISLAND_FACE, heading, lazy = false }: { face?: CardFace; heading?: "h1" | "h2"; lazy?: boolean } = {}): Html {
+export function proofCard(words: CardWords, { face = ISLAND_FACE, heading, lazy = false, picturePath }: { face?: CardFace; heading?: "h1" | "h2"; lazy?: boolean; picturePath?: string } = {}): Html {
   const { account, checkedOn, ordinal } = words;
   const hidden = heading === undefined ? new Html("") : new Html(' aria-hidden="true"');
   const title = heading === "h1" ? html`<h1 class="sr">${claimSentence(account)}</h1>\n` : heading === "h2" ? html`<h2 class="sr">${claimSentence(account)}</h2>\n` : new Html("");
   return html`<div class="proof-card ${faceClasses(face)}">
-${faceLayer(face, lazy)}
+${faceLayer(face, lazy, picturePath)}
 ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
 <div class="card-meta">
 <p class="card-ordinal">${ordinalWords(ordinal)}</p>
@@ -246,16 +261,21 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
  * when it is about to be seen. A drawing only, so a screen reader passes it.
  */
 export function cardFace(face: CardFace = ISLAND_FACE, { whole = false }: { whole?: boolean } = {}): Html {
-  const art = isPicture(face) ? facePicture(whole ? faceThumbnailPath(face.sha256) : faceSmallPath(face.sha256), true) : faceDrawing(face, whole ? { x: 0, y: 0, ...CARD_VIEW } : SMALL_PART);
-  return faceFrame(face, art);
+  if (isPicture(face)) return pictureFrame(whole ? faceThumbnailPath(face.sha256) : faceSmallPath(face.sha256, face.crop), face.ink, true);
+  return faceFrame(face, faceDrawing(face, whole ? { x: 0, y: 0, ...CARD_VIEW } : SMALL_PART));
 }
 
 /** The full-size picture in the same card frame as the small previews. */
 export function fullCardFace(face: PictureFace): Html {
-  return faceFrame(face, facePicture(facePicturePath(face.sha256), false));
+  return pictureFrame(facePicturePath(face.sha256), face.ink);
 }
 
-function faceFrame(face: CardFace, art: Html): Html {
+/** A wordless card from a picture on the site or embedded in the shared preview. */
+export function pictureFrame(path: string, ink: PictureFace["ink"], lazy = false): Html {
+  return faceFrame({ ink }, facePicture(path, lazy));
+}
+
+function faceFrame(face: FrameFace, art: Html): Html {
   return html`<div class="proof-card ${faceClasses(face)} face-only" aria-hidden="true">
 ${art}
 </div>`;

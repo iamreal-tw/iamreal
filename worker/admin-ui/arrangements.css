@@ -1,0 +1,110 @@
+#arrangement { min-width: 0; overflow-wrap: anywhere; margin-bottom: 32px; }
+/* The shared Button's quiet one (arrangements.tsx), in ink while it is the one shown. */
+#arrangement [data-slot=button] { padding-inline: 12px; }
+#arrangement [data-slot=button]:hover:not(:disabled) { background: var(--soft); }
+#arrangement [data-slot=button][aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+#arrangement .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+#arrangement .save-bar, #arrangement .list-title, #arrangement .batch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#arrangement .save-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+#arrangement .feedback, #arrangement .places li { scroll-margin: 90px 0 12px; }
+#arrangement .feedback:empty { display: none; }
+#arrangement .feedback { padding: 12px 0; border-bottom: 1px solid var(--line); }
+#arrangement .feedback p { margin: 4px 0; }
+/* What went wrong is in ink, as before, not in the shared Alert's grey. */
+#arrangement [data-slot=alert] { border-color: var(--ink); }
+#arrangement [data-slot=alert-description] { color: var(--ink); }
+#arrangement .decisions section { padding: 12px; background: var(--soft); margin-top: 8px; }
+#arrangement .decisions .buttons { margin-top: 12px; }
+#arrangement .workspace {
+  display: grid;
+  grid-template-columns: minmax(180px, 24%) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  margin: 20px 0;
+  border: none;
+  padding: 0;
+  min-inline-size: 0;
+}
+#arrangement h2 { font-size: 16px; margin: 0; }
+#arrangement .groups { display: grid; gap: 4px; position: sticky; top: 76px; max-height: calc(100dvh - 100px); overflow: auto; padding: 4px; }
+#arrangement .groups h2 { margin-bottom: 8px; }
+#arrangement .groups [data-slot=button] { text-align: start; justify-content: space-between; gap: 8px; border-color: transparent; padding: 10px 12px; }
+#arrangement .groups [data-slot=button][data-group=""] { margin-top: 10px; }
+#arrangement small { display: block; color: var(--mute); font-weight: normal; font-size: var(--tool-size-small); }
+#arrangement .groups [aria-pressed=true] small { color: inherit; }
+#arrangement .placements { min-width: 0; padding-left: 24px; border-left: 1px solid var(--line); }
+#arrangement .category-controls, #arrangement .category-edit { margin-top: 12px; }
+#arrangement .category-edit { display: grid; justify-items: start; gap: 8px; padding: 12px; background: var(--soft); scroll-margin-top: 120px; }
+#arrangement .category-edit label { display: grid; width: min(100%, 24rem); gap: 4px; }
+#arrangement .category-edit input { scroll-margin-top: 120px; }
+#arrangement .category-edit :is(p, ul) { margin-block: 0; }
+#arrangement .tabs { margin-block: 16px 12px; }
+#arrangement .batch { margin-top: 12px; }
+#arrangement .due { margin: 12px 0; }
+#arrangement .places { list-style: none; padding: 0; margin: 12px 0; border-top: 1px solid var(--line); }
+#arrangement .places li { display: flex; gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line); cursor: grab; }
+#arrangement .places li:has([role=checkbox][data-state=checked]) { background: var(--soft); }
+#arrangement .places label { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
+#arrangement .places code { display: block; font-size: var(--tool-size-small); }
+#arrangement .position { min-width: 2ch; text-align: end; color: var(--mute); }
+#arrangement .places img { display: block; flex: none; width: 112px; height: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+#other-settings { border-top: 1px solid var(--line); padding-top: 12px; }
+/* The settings confirmed apart from the draft (arrangement-settings.tsx): the check on the soft grey, as the category's form. */
+#arrangement .topic-switch { margin-top: 12px; }
+#arrangement .topic-switch > .buttons { align-items: center; }
+#arrangement .topic-switch p { margin: 0; }
+#arrangement .setting-check { display: grid; justify-items: start; gap: 8px; padding: 12px; margin-top: 8px; background: var(--soft); }
+#arrangement .setting-check p { margin: 0; }
+#arrangement .setting-told { margin-top: 8px; scroll-margin: 90px 0 12px; }
+#arrangement .setting-told p { margin: 0 0 8px; }
+#arrangement .setting-told p:last-child { margin: 0; }
+#arrangement .default-pick { border: none; padding: 0; margin: 0; min-inline-size: 0; display: grid; gap: 8px; justify-items: start; }
+#arrangement .default-pick .pick { width: 100%; max-height: 60dvh; overflow: auto; margin: 0; }
+/* The sections beside the draft lay out in a grid (admin.css, .arrange): a button keeps its own width there. */
+#other-settings .arrange > section > [data-slot=button] { justify-self: start; }
+@media (width < 760px) {
+  #arrangement .workspace { display: block; margin-top: 12px; }
+  #arrangement .groups { position: static; display: flex; flex-wrap: wrap; max-height: 30dvh; padding: 4px; margin-bottom: 16px; }
+  #arrangement .groups h2 { width: 100%; margin: 0; }
+  #arrangement .groups [data-slot=button] { border-color: var(--line); padding: 8px; }
+  #arrangement .groups [data-slot=button][data-group=""] { margin: 0; }
+  #arrangement .save-bar { padding: 8px 0; }
+  #arrangement .save-bar .buttons { width: 100%; }
+  #arrangement .save-bar [data-slot=button] { flex: 1; }
+  #arrangement [data-slot=button] { padding-inline: 8px; }
+  #arrangement .placements { padding: 0; border-left: none; }
+  #arrangement .feedback, #arrangement .places li { scroll-margin-top: 120px; }
+  #arrangement .places li { gap: 6px; }
+  #arrangement .places label { gap: 8px; }
+  #arrangement .places img { width: 72px; }
+  #arrangement .places .buttons { flex-direction: column; gap: 4px; }
+}
+#arrangement .grip {
+  flex: none;
+  width: 14px;
+  height: 21px;
+  background: radial-gradient(circle, currentColor 1.5px, transparent 2px) 0 0 / 7px 7px;
+}
+#arrangement .groups [draggable=true] { cursor: grab; }
+#arrangement .groups .grip + span { flex: 1; }
+#arrangement [data-dragging] { opacity: .55; }
+#arrangement [data-drop=before] { box-shadow: inset 0 2px var(--bg), inset 0 6px var(--ink), inset 0 8px var(--bg); }
+#arrangement [data-drop=after] { box-shadow: inset 0 -2px var(--bg), inset 0 -6px var(--ink), inset 0 -8px var(--bg); }
+#arrangement [data-drop=join] { outline: 2px dashed var(--ink); outline-offset: 1px; }
+#arrangement [data-drop=blocked] { cursor: not-allowed; }
+@media (width < 760px) {
+  #arrangement .grip { display: none; }
+}

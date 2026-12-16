@@ -3,6 +3,156 @@ import XCTest
 
 // The tests of a card that leaves and a panel that is closed.
 extension CardProofTests {
+    func testTheInterruptedProofNoticeClearsOnDismissalOrStartingAgain() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InterruptedProof(directory: directory)
+        let storage = directory.appendingPathComponent("proof-calculation", isDirectory: true)
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        let marker = storage.appendingPathComponent("proof-in-progress")
+        let markerData = Data("proving\n".utf8)
+        let title = Copy.bundled("app")("interrupted_proof.title")
+
+        try markerData.write(to: marker)
+        let firstLaunch = makeModel(opened: false, interruptedProof: store)
+        XCTAssertEqual(firstLaunch.screen.texts.first, title)
+        let close = try XCTUnwrap(firstLaunch.screen.warnings.first?.button)
+        firstLaunch.perform(close.action)
+        XCTAssertFalse(firstLaunch.screen.texts.contains(title))
+        XCTAssertFalse(makeModel(opened: false, interruptedProof: store).screen.texts.contains(title))
+
+        try markerData.write(to: marker)
+        let secondLaunch = makeModel(opened: false, interruptedProof: store)
+        XCTAssertEqual(secondLaunch.screen.texts.first, title)
+        try await press(Copy.bundled("app")("home.get"), in: secondLaunch)
+        XCTAssertEqual(secondLaunch.screen.step, .card)
+        try await press(try XCTUnwrap(secondLaunch.screen.cancel?.label), in: secondLaunch)
+        XCTAssertEqual(secondLaunch.screen.step, .home)
+        XCTAssertFalse(secondLaunch.screen.texts.contains(title))
+    }
+
+    func testAnOrdinaryCalculationFailureRemovesTheMarkerBeforeRestart() async throws {
+        try await onTheLastDay()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InterruptedProof(directory: directory)
+        let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
+        let model = makeModel(interruptedProof: store, beforeProof: { _ in
+            let text = try? String(contentsOf: marker, encoding: .utf8)
+            XCTAssertEqual(text, "proving\n")
+            throw DeviceCore.Failure(code: IDC_ERR_INTERNAL)
+        })
+        try await toConfirmation(model)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        try await press("公開島民證明", in: model)
+        XCTAssertEqual(model.screen.texts.first, Copy.bundled()("progress.title"))
+        XCTAssertTrue(asked.submitted.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertFalse(store.consume())
+    }
+
+    func testTheMarkerIsGoneAtSuccessfulSubmission() async throws {
+        try await onTheLastDay()
+        let shared = ProcessInfo.processInfo.environment["IAMREAL_INTERRUPTED_PROOF_TEST"]
+        let directory = shared.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { if shared == nil { try? FileManager.default.removeItem(at: directory) } }
+        let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
+        let store = InterruptedProof(directory: directory)
+        let model = makeModel(interruptedProof: store, beforeProof: { _ in
+            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        })
+        try await toConfirmation(model)
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"card_image_version":"0123456789ab","kinds":[{"platform":"threads","kind":"first","username":"bob","account_cards":1}]}"#.utf8)
+        asked.requestStarted = { what in
+            if what == "records" { XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path)) }
+        }
+        try await press("公開島民證明", in: model)
+        XCTAssertEqual(asked.submitted.count, 1)
+        let restarted = makeModel(opened: false, interruptedProof: InterruptedProof(directory: directory))
+        XCTAssertFalse(restarted.screen.texts.contains(Copy.bundled("app")("interrupted_proof.title")))
+    }
+
+    func testPersistentMarkerErrorsDoNotDelaySecretCleanupOrChangeTheResult() async throws {
+        try await onTheLastDay()
+        for proofFails in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
+            weak var observedModel: CardProofModel?
+            weak var nativeSession: DeviceCore.Session?
+            var operations: [String] = []
+            let store = InterruptedProof(directory: directory, remove: { _ in
+                XCTAssertEqual(observedModel?.holdsSignatures, false)
+                XCTAssertEqual(observedModel?.holdsPIN, false)
+                XCTAssertNil(nativeSession)
+                operations.append("delete")
+                return false
+            }, truncate: { _ in
+                operations.append("truncate")
+                return false
+            })
+            let model = makeModel(recordBody: Data("{}".utf8), interruptedProof: store, beforeProof: { session in
+                nativeSession = session
+                XCTAssertEqual(try? String(contentsOf: marker, encoding: .utf8), "proving\n")
+                if proofFails { throw DeviceCore.Failure(code: IDC_ERR_INTERNAL) }
+            })
+            observedModel = model
+            try await toConfirmation(model)
+            asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"card_image_version":"0123456789ab","kinds":[{"platform":"threads","kind":"first","username":"bob","account_cards":1}]}"#.utf8)
+            try await press("公開島民證明", in: model)
+            XCTAssertEqual(asked.submitted.count, proofFails ? 0 : 1)
+            if proofFails {
+                XCTAssertEqual(model.screen.texts.first, Copy.bundled()("progress.title"))
+            }
+            XCTAssertEqual(operations, ["delete", "truncate"])
+            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        }
+    }
+
+    // These two tests are run in separate app processes by test-proof-interruption.mjs.
+    func testHoldProofForProcessTermination() async throws {
+        let directory = try proofRendezvous()
+        try await onTheLastDay()
+        let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
+        let model = makeModel(interruptedProof: InterruptedProof(directory: directory), beforeProof: { _ in
+            let text = try String(contentsOf: marker, encoding: .utf8)
+            guard text == "proving\n" else { throw CardProofFlow.Stop.state }
+            try Data().write(to: directory.appendingPathComponent("held"), options: .atomic)
+            // The host should be terminated while this calculation is still held.
+            Thread.sleep(forTimeInterval: 90)
+            XCTFail("the test host was not terminated during calculation")
+            throw CardProofFlow.Stop.state
+        })
+        try await toConfirmation(model)
+        try await press("公開島民證明", in: model)
+    }
+
+    func testNoticeAfterAnInterruptedProcess() async throws {
+        let directory = try proofRendezvous()
+        let title = Copy.bundled("app")("interrupted_proof.title")
+        let model = makeModel(opened: false, interruptedProof: InterruptedProof(directory: directory))
+        XCTAssertEqual(model.screen.texts.first, title)
+        let close = try XCTUnwrap(model.screen.warnings.first?.button)
+        model.perform(close.action)
+        XCTAssertFalse(model.screen.texts.contains(title))
+    }
+
+    func testNoNoticeAfterACompletedOrConsumedProof() throws {
+        let directory = try proofRendezvous()
+        let model = makeModel(opened: false, interruptedProof: InterruptedProof(directory: directory))
+        XCTAssertFalse(model.screen.texts.contains(Copy.bundled("app")("interrupted_proof.title")))
+    }
+
+    private func proofRendezvous() throws -> URL {
+        guard let path = ProcessInfo.processInfo.environment["IAMREAL_INTERRUPTED_PROOF_TEST"] else {
+            throw XCTSkip("run with test-proof-interruption.mjs to terminate the simulator test host")
+        }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
     // The card leaves, the panel is closed (#172) -------------------------------------------------
 
     /// Whether 回報問題 is on `screen`.
@@ -263,12 +413,14 @@ extension CardProofTests {
         // Another card, and then the panel closed: shut, and shut it stays.
         card.nextTapsFail = [.otherCard]
         try await press("感應卡片，開始簽署", in: model)
-        XCTAssertTrue(model.screen.texts.contains("這不是一開始讀到的那張卡片，PIN 碼沒有送出。請換回那張卡片，再感應一次。"), "\(model.screen.texts)")
+        let otherCard = Copy.bundled()("app_stops.other_card_declare")
+        XCTAssertTrue(model.screen.texts.contains(otherCard), "\(model.screen.texts)")
         for again in [false, true] {
             if again {
                 card.nextTapsFail = [.cancelled]
                 try await press("再感應一次", in: model)
                 XCTAssertFalse(model.screen.texts.contains("已取消感應，沒有公開任何東西。"), "the panel closed is no reason to write")
+                XCTAssertFalse(model.screen.texts.contains(otherCard), "the previous stop is cleared as well")
             }
             XCTAssertFalse(model.screen.takesPIN)
             XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
@@ -299,6 +451,24 @@ extension CardProofTests {
         XCTAssertEqual(model.screen.step, .confirm)
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(card.signatures, signatures + 1)
+        XCTAssertEqual(asked.submitted, [])
+    }
+
+    func testAnUnknownAnswerAtAnotherTapEndsTheCardProof() async throws {
+        try await onTheLastDay()
+        values["apdu"] = "`X`"
+        let model = makeModel()
+        try await toConfirmation(model)
+        try await press("上一步", in: model)
+        model.type("carol.tw", on: "threads")
+        try await press("下一步", in: model)
+        card.nextSignsFail = [.failed(code: "apdu")]
+        try await signs(model)
+        XCTAssertEqual(model.screen.step, .pin)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertFalse(model.holdsSignatures)
+        XCTAssertFalse(model.screen.takesPIN)
+        XCTAssertEqual(model.screen.buttons.map(\.action), [.pinAgain])
         XCTAssertEqual(asked.submitted, [])
     }
 
@@ -378,7 +548,7 @@ extension CardProofTests {
     func testThePINAfterTheAccountsIsNotAStepBefore() async throws {
         try await onTheLastDay()
         let model = makeModel()
-        // 停用 of a card that has no account: the accounts are the second of five, and the step of the tap for another list is that one too.
+        // 停用島民證明 for a card that has no account: the accounts are the second of five, and the step of the tap for another list is that one too.
         try await tapCard(model, for: .withdraw)
         XCTAssertEqual(model.screen.step, .accounts)
         XCTAssertEqual(model.screen.place, Route.Place(step: 2, of: 5))

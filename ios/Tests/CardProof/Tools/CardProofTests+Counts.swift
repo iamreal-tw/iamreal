@@ -11,7 +11,8 @@ extension CardProofTests {
     func countsChecked() {
         let members: Set<String> = ["client", "event", "step", "reason", "action", "tap", "took", "device_id", "attempt_id", "os_version", "app_version", "model"]
         XCTAssertFalse(countsSent.isEmpty)
-        for count in countsSent {
+        let cardProofCounts = countsSent.filter { $0["action"] != "done_share_sheet" }
+        for count in cardProofCounts {
             XCTAssertEqual(count["client"], "ios")
             XCTAssertTrue(Set(count.keys).isSubset(of: members), "\(count)")
             XCTAssertNotNil(count["os_version"], "the system's version: \(count)")
@@ -22,7 +23,7 @@ extension CardProofTests {
         }
         var attempts: [String: [[String: String]]] = [:]
         var order: [String] = []
-        for count in countsSent {
+        for count in cardProofCounts {
             let id = count["attempt_id"] ?? ""
             if attempts[id] == nil { order.append(id) }
             attempts[id, default: []].append(count)
@@ -57,8 +58,8 @@ extension CardProofTests {
         }
         XCTAssertTrue(countsSent.contains { $0["event"] == "action" && $0["action"] == "resubmit" })
         // After the first card proof was done, 複製連結 of 放到 Threads 個人檔案: one, under its attempt ID, after its step
-        // done. Sharing is the home screen's, of no card proof: none (spec/counts.md, "Actions of a card proof").
-        let after = countsSent.filter { $0["event"] == "action" && $0["action"]?.hasPrefix("done_") == true }
+        // done. The home share sheet is counted separately.
+        let after = cardProofCounts.filter { $0["event"] == "action" && $0["action"]?.hasPrefix("done_") == true }
         XCTAssertEqual(after.map { $0["action"] }, ["done_copy_link"])
         let first = done.first { $0.contains { $0["attempt_id"] == after.first?["attempt_id"] } } ?? []
         let doneAt = first.firstIndex { $0["event"] == "step" && $0["step"] == "done" }

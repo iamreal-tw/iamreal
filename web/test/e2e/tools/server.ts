@@ -1,10 +1,11 @@
 // iamreal-verify, the fake component, the page's build, the Worker with it, the faces it lists, its mirror.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "vite";
 import { FakeComponent } from "../fake-component.ts";
+import { serveProvingKeys } from "../proving-key-files.ts";
+import { startNativeContainer } from "../../../../worker/test/native-container.ts";
 import { startWorkerSite } from "../worker-site.ts";
 import { darkPicture, lightPicture } from "../../../../worker/test/face-pictures.ts";
 import { out, HALF, repo, web, IDLE_MS } from "./run.ts";
@@ -14,16 +15,10 @@ import { issuers, crls, AHEAD } from "./cards.ts";
 
 // The first half alone has a proof log to re-verify.
 export const verifyBin = join(out, "iamreal-verify");
-if (HALF === "1") console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
-if (HALF === "1") execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
-export const crsDir = join(out, "crs");
-mkdirSync(crsDir);
-// bb verify reads only the first G1 point, (1, 2) (spec/proof-verification.md, "The CRS").
-const point = new Uint8Array(64);
-point[31] = 1;
-point[63] = 2;
-writeFileSync(join(crsDir, "bn254_g1.dat"), point);
-
+if (HALF === "1") {
+  console.log("building iamreal-verify with the iamrealtest tag for the test issuer keys");
+  execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+}
 // 3. The component, before the page: its address goes into the page's build.
 export const component = new FakeComponent();
 export const COMPONENT = await component.start();
@@ -44,29 +39,36 @@ await build({
 });
 
 console.log("starting the Worker (test build) with that page");
-export const site = await startWorkerSite({ proofFiles: dist, issuers });
+export const container = await startNativeContainer(out);
+export const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys, proofContainerUrl: container.origin }).catch(async (error: unknown) => {
+  await container.close();
+  throw error;
+});
 export const { worker } = site;
 /**
  * The list of faces the screens of faces show (docs/api/card-proof.md,
- * faces): two categories, three faces, a row of two; no default face, so a
+ * faces): three categories, five faces, a row of four; no default face, so a
  * card that chose none is the one the Worker draws itself.
  */
 const FACES = [
-  { code: "glass-white", name: "海棠花玻璃・白", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
-  { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, categories: ["glass"], light: false },
-  { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
+  { designer: "official", code: "glass-white", name: "海棠花玻璃・白", credit: "島民證明", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
+  { designer: "ds-7k2q9fm4", code: "glass-night", name: "海棠花玻璃・夜晚", credit: "測試設計師", creditUrl: "", ink: "light", shade: true, categories: ["glass"], light: false },
+  { designer: "ds-7k2q9fm4", code: "glass-day", name: "海棠花玻璃・白日", credit: "測試設計師", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
+  { designer: "official", code: "glass-red", name: "海棠花玻璃・紅", credit: "島民證明", creditUrl: "", ink: "dark", shade: false, categories: ["glass", "politics"], light: true },
+  { designer: "official", code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
 ] as const;
 export const CATEGORIES = [
   ["glass", "海棠花玻璃"],
   ["animals", "台灣的動物"],
+  ["politics", "政治"],
 ] as const;
-export const ROW = ["black-bear", "glass-white"];
+export const ROW = ["black-bear", "glass-white", "glass-day", "glass-red"];
 {
   for (const [i, [code, name]] of CATEGORIES.entries()) if ((await worker.faces.setCategory(code, name, i + 1, [])) !== "done") throw new Error(`category ${code}`);
-  const [dark, light] = [await darkPicture(), await lightPicture()];
   for (const f of FACES) {
     const { categories, light: isLight, ...fields } = f;
-    const listing = await worker.faces.list({ ...fields, licence: "repository", designer: "official", series: null }, categories, isLight ? light : dark);
+    // A picture of its own each: a new code cannot take another face's (#1688).
+    const listing = await worker.faces.list({ ...fields, licence: "repository" }, categories, await (isLight ? lightPicture() : darkPicture()));
     if (!listing.listed) throw new Error(`listing ${f.code}: ${JSON.stringify(listing)}`);
   }
   if ((await worker.faces.setRow(ROW)) !== "done") throw new Error("the row");

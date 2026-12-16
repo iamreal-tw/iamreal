@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iamreal-tw/iamreal/crl/poseidon2"
+	"github.com/consensys/gnark-crypto/ecc/secp256r1/fp"
 )
 
 // IndexFileName is the name of the index in an archive directory. Every
@@ -329,7 +329,7 @@ var indexKeys = []string{"issuer", "crl_number", "this_update", "next_update", "
 // the template, the format of each field, and the order of the lines. It
 // also checks what one line implies about itself: the CRL date is the date
 // of thisUpdate in Taiwan (or "-" with it), and a line with a root has an
-// issuer, a CRL number and a thisUpdate, and a root below the BN254 scalar
+// issuer, a CRL number and a thisUpdate, and a root below the Tom-256 scalar
 // field modulus p. It cannot check that the roots are those of the files,
 // the hashes or that the files exist; RebuildArchive does. The first
 // problem is an *IndexError.
@@ -450,8 +450,8 @@ func (l IndexLine) check() error {
 		if !isHex64(l.Root) {
 			return fmt.Errorf("root %q: want 64 lowercase hex digits, or - and a reason", l.Root)
 		}
-		if r, _ := new(big.Int).SetString(l.Root, 16); r.Cmp(poseidon2.Modulus) >= 0 {
-			return fmt.Errorf("root %s: not below the BN254 scalar field modulus p", l.Root)
+		if r, _ := new(big.Int).SetString(l.Root, 16); r.Cmp(fp.Modulus()) >= 0 {
+			return fmt.Errorf("root %s: not below the Tom-256 scalar field modulus p", l.Root)
 		}
 		if l.Issuer == none || l.CRLNumber == none || l.ThisUpdate == none {
 			return errors.New("a root without an issuer, a crl_number or a this_update")

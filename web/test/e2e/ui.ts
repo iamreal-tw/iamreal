@@ -5,13 +5,15 @@
 // is built or started; the one Go program here is iamreal-verify, which
 // re-verifies what the Worker published.
 //
-//   IAMREAL_BB=/path/to/bb node --experimental-strip-types test/e2e/ui.ts [1|2]
+//   node --experimental-strip-types test/e2e/ui.ts [1|2]
 //
 // In two halves, each with a back end, a component and a browser of its own,
 // so that the workflow can run them at the same time (#1034,
 // checks-browser.yml): the first is one card's days, to the proof log
-// published and re-verified; the second is what stops a card proof, the other
-// cards, and the two other builds. Without an argument, one after the other.
+// published and re-verified, then card proofs stopped and too many people,
+// each with cards of its own; the second is what else stops a card proof, the
+// other cards, and the two other builds. The two take about as long on
+// GitHub's runner (#1757). Without an argument, one after the other.
 // Every step is in one of them (`run.half`, tools/run.ts). Of 6., the headers are looked
 // at in the first; the connections, the windows and the storage in both, each
 // of its own run.
@@ -72,7 +74,7 @@
 //    (the sentence that says so), and an answer lost after the server appended the
 //    record (challenge_used, then the card's state shows the list); a
 //    platform table with Threads only (steps 5 and 7 name the one platform).
-// 6. Checks the response headers, that the page is cross-origin isolated,
+// 6. Checks the response headers, that the page runs without cross-origin isolation,
 //    that no Content-Security-Policy was violated, that the page and its
 //    workers connected to nothing but their own origin (the component's
 //    window aside), and that the browser's storage holds the CRL numbers
@@ -98,10 +100,62 @@
 //              before it left (the card's records, the day), and begins
 //              with the half and the day it is in when they change
 
-await import("./tools/run.ts");
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import type { Browser } from "./cdp.ts";
+import { HALF, check, checkpoint } from "./tools/run.ts";
+
+// CDP has its own deadlines. A stalled local Worker, synchronous fixture
+// build or shutdown can also stop the run, even blocking Node's event loop.
+// Give each phase of half 2 a hard deadline in a separate process.
+if (HALF === "2" && !process.send) {
+  const group = process.platform !== "win32";
+  const child = fork(new URL(import.meta.url), [HALF], { detached: group });
+  let phase = "starting the test runner";
+  const stop = () => {
+    if (!group || !child.pid) return child.kill("SIGKILL");
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  };
+  const timer = setTimeout(() => {
+    console.error(`test:ui:2 timed out after 300 s in ${phase} (pid ${child.pid})`);
+    stop();
+  }, 300_000);
+  child.on("message", message => {
+    if (typeof message === "string") {
+      phase = message;
+      timer.refresh();
+    }
+  });
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  const [status, signal] = await once(child, "exit");
+  clearTimeout(timer);
+  if (signal) console.error(`test:ui:2 stopped in ${phase} (${signal})`);
+  process.exit(status ?? 1);
+}
+
+/** Each half runs one build check. Neither needs a card or a proof. */
+async function checkBuild(browser: Browser): Promise<void> {
+  const build = HALF === "1" ? await import("./sections/production-build.ts") : await import("./sections/test-site-build.ts");
+  console.log(`\n== ${build.name}`);
+  checkpoint(build.name);
+  try {
+    await build.checkBuild(browser);
+  } catch (e) {
+    check(false, `${build.name}: ${e instanceof Error ? e.stack : String(e)}`);
+  }
+}
+
 await import("./tools/copy.ts");
+checkpoint("generating fake cards");
 await import("./tools/cards.ts");
+checkpoint("building and starting the local site");
 await import("./tools/server.ts");
+checkpoint("opening Chrome");
 await import("./tools/browser.ts");
 await import("./tools/days.ts");
 await import("./tools/counts.ts");
@@ -135,8 +189,8 @@ await import("./sections/storage.ts");
 await import("./sections/older-crl.ts");
 await import("./sections/connections.ts");
 await import("./sections/opened-by-another-site.ts");
-await import("./sections/production-build.ts");
-await import("./sections/test-site-build.ts");
+await checkBuild((await import("./tools/browser.ts")).browser);
+checkpoint("closing Chrome and local servers");
 await import("./sections/the-end.ts");
 
 export {};

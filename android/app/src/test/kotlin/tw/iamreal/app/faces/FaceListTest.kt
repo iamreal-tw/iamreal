@@ -10,7 +10,7 @@ import org.junit.Test
  */
 class FaceListTest {
     private fun face(code: String, name: String = code) =
-        """{"code":"$code","name":"$name","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/$code.360.png","votes":3}"""
+        """{"code":"$code","name":"$name","credit":"島民證明","credit_url":null,"thumbnail":"/face-img/$code.360.png","votes":3}"""
 
     @Test
     fun `the categories in the server's order, each face with its name and credit`() {
@@ -22,7 +22,7 @@ class FaceListTest {
         assertEquals(listOf("海棠花玻璃", "台灣的動物"), list.categories.map { it.name })
         assertEquals(listOf("blue-magpie", "black-bear"), list.categories[1].faces.map { it.code })
         val bear = list.categories[1].faces[1]
-        assertEquals(Face("black-bear", "台灣黑熊", "島民證明提供", null, "/face-img/black-bear.360.png"), bear)
+        assertEquals(Face("black-bear", "台灣黑熊", "島民證明", "/face-img/black-bear.360.png"), bear)
     }
 
     @Test
@@ -49,13 +49,14 @@ class FaceListTest {
     }
 
     @Test
-    fun `a credit_url that is not https is not a link`() {
+    fun `the designer page uses the public ID and older faces use the project page`() {
         val list = FaceList.read(
-            """{"faces":[{"code":"a","name":"x","credit":"y","credit_url":"javascript:alert(1)","thumbnail":"/face-img/a.png"},
-                         {"code":"b","name":"x","credit":"y","credit_url":"https://example.com/b","thumbnail":"/face-img/b.png"}],
+            """{"faces":[{"code":"a","name":"x","credit":"y","thumbnail":"/face-img/a.png"},
+                         {"code":"b","name":"x","credit":"@alice","designer":"ds-7k2q9fm4","thumbnail":"/face-img/b.png"},
+                         {"code":"c","name":"x","credit":"@alice","designer":"../bad","thumbnail":"/face-img/c.png"}],
                "categories":[]}""".toByteArray(),
         )!!
-        assertEquals(listOf(null, "https://example.com/b"), list.faces.map { it.creditUrl })
+        assertEquals(listOf("official", "ds-7k2q9fm4", null), list.faces.map { it.designer })
     }
 
     @Test

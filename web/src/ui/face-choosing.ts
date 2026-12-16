@@ -18,10 +18,25 @@
 //     not answered may have been carried out; not when the permit is over,
 //     as nothing was. While the server does not say either (`unsure`), the
 //     card is the last one known, nothing is shared, and `settle` asks again.
-import type { CardFace, CardPage } from "../api.ts";
+import type { CardFace, CardPage, FaceList } from "../api.ts";
 
 /** How long the presses must have stopped before the face is sent: one request in this long at most, of the 30 a minute `card-face` takes. */
 export const QUIET_MS = 2_000;
+
+/** The first category of a linked face, if it is still in the list. */
+export function categoryOfFace(list: FaceList, code: string): number | null {
+  const category = list.categories.findIndex((c) => c.faces.includes(code));
+  return category === -1 ? null : category;
+}
+
+/**
+ * Whether the card has a face the list leaves out: one no longer offered
+ * (#1690), which the card cannot choose back once it changes away. Not the
+ * face the server draws itself (`current` null), and not before the list.
+ */
+export function hasStoppedFace(list: FaceList | null | "unavailable", current: CardFace | null | undefined): boolean {
+  return list !== null && list !== "unavailable" && !!current && !list.faces.some((f) => f.code === current.code);
+}
 
 /** Why the face pressed is not the card's: the permit is over, or there was none; or the server's code and its request ID. */
 export type NotChosen = "expired" | { code: string; requestId: string | null };
@@ -35,6 +50,7 @@ export interface FaceChoosingOptions {
   choose: (permit: string, code: string) => Promise<string>;
   /** `card-page`: the card as the server has it. */
   cardPage: () => Promise<CardPage>;
+  onHidden?: (page: CardPage) => void;
   /** The face of a code of the list; null for one it does not have. */
   faceOf: (code: string) => CardFace | null;
   /** The server's code of a failure, and its request ID. */
@@ -62,6 +78,11 @@ export class FaceChoosing {
   /** Why the last request failed, while the server has not said which face it has since. */
   private unsure: NotChosen | null = null;
   private failures = 0;
+  private hidden = false;
+
+  get stopped(): boolean {
+    return this.hidden;
+  }
 
   constructor(o: FaceChoosingOptions) {
     this.o = o;
@@ -69,11 +90,28 @@ export class FaceChoosing {
     this.version = o.version;
   }
 
-  /** The card's face now, asked of the server once, as the screen comes up. */
-  async load(): Promise<void> {
+  /** A stop also applies when a failed choice prompts another lookup. */
+  private async readPage(): Promise<CardPage | null> {
     const page = await this.o.cardPage().catch(() => null);
+    if (page?.displayStop) {
+      this.hidden = true;
+      this.letGo();
+      this.previewed = null;
+      this.current = null;
+      this.version = null;
+      this.permit = null;
+      this.unsure = null;
+      this.o.onHidden?.(page);
+    }
+    return page;
+  }
+
+  /** The card's face now, asked of the server once, as the screen comes up. */
+  async load(): Promise<CardPage | null> {
+    const page = await this.readPage();
     // A face chosen meanwhile is newer than this answer.
     if (this.current === undefined) this.current = page?.face ?? null;
+    return page;
   }
 
   /** The code of the face to show: the one pressed, or the card's; null for the one the server draws itself. */
@@ -123,7 +161,7 @@ export class FaceChoosing {
   async settle(): Promise<boolean> {
     const before = this.failures;
     while (!this.settled && this.failures === before) await (this.sending ?? this.send());
-    return this.failures === before;
+    return !this.hidden && this.failures === before;
   }
 
   /** The page is being left: the face pressed is sent now. */
@@ -163,10 +201,13 @@ export class FaceChoosing {
 
   private async sendPicked(code: string): Promise<void> {
     try {
-      this.version = await this.o.choose(this.permit!, code);
+      const version = await this.o.choose(this.permit!, code);
+      if (this.hidden) return;
+      this.version = version;
       this.current = this.o.faceOf(code);
       this.unsure = null;
     } catch (e) {
+      if (this.hidden) return;
       const why = this.o.failureOf(e);
       if (why.code === "permit_expired" || why.code === "permit_unknown") {
         this.permit = null;
@@ -189,8 +230,8 @@ export class FaceChoosing {
 
   /** The face the server has, and its version, if it says. */
   private async askCard(): Promise<void> {
-    const page = await this.o.cardPage().catch(() => null);
-    if (page === null) return;
+    const page = await this.readPage();
+    if (page === null || this.hidden) return;
     this.current = page.face;
     this.version = page.cardImageVersion;
     this.unsure = null;

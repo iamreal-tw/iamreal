@@ -14,7 +14,7 @@ status: accepted
 
 會打到 Durable Object 的請求，由三層限流擋：Cloudflare 自動的 DDoS 防護、一條 WAF 的限流規則、Worker 裡的 Rate Limiting binding。請求多到撐不住時，先放掉過卡，留住訪客的頁面；全站的總量上限擋在「開始過卡」，持卡人在插卡之前就知道現在人太多。
 
-ADR-0023 讓讀取和寫入擠在同一個 Durable Object：題目、卡片現況、送出不能快取，訪客的頁面在網址每個都不同時快取幫不上。（2026-11-27 補，[#423](https://github.com/iamreal-tw/iamreal/issues/423)：訪客的頁面現在在 Cloudflare 上沒有快取。這個 Worker 沒有打開 Workers Cache，會跑到 Worker 的路徑回應沒有 `cf-cache-status`，每個頁面請求都跑一次 Worker。要不要打開見 [#472](https://github.com/iamreal-tw/iamreal/issues/472)。）一個 Durable Object 的軟上限是每秒 1,000 個請求，做的事越多越低（[limits](https://developers.cloudflare.com/durable-objects/platform/limits/)、[rules of Durable Objects](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/)）；用量估計的頁面尖峰也是每秒 1,000 個（[用量估計](https://github.com/iamreal-tw/iamreal/issues/2)）。
+ADR-0023 讓讀取和寫入擠在同一個 Durable Object。每個訪客頁面請求都先跑 Worker，命中該資料中心的 Cache API 才省下物件的讀取。網址各不相同或快取未填入時，物件仍要回答讀取。一個 Durable Object 的軟上限是每秒 1,000 個請求，做的事越多越低（[limits](https://developers.cloudflare.com/durable-objects/platform/limits/)、[rules of Durable Objects](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/)）；用量估計的頁面尖峰也是每秒 1,000 個（[用量估計](https://github.com/iamreal-tw/iamreal/issues/2)）。
 
 ## 誰先讓路
 
@@ -27,7 +27,7 @@ ADR-0023 讓讀取和寫入擠在同一個 Durable Object：題目、卡片現�
 1. **Cloudflare 自動的 DDoS 防護**：每個方案都開著，不用設定。
 2. **一條 WAF 的限流規則**，當外層：整個 zone 裡，Static Assets 直接送的檔和資料網域的目錄以外的路徑（也就是會跑到 Worker 的）合起來，只照 IP 算，上限訂在 Worker 裡各類合起來的上限附近。（2026-11-27 改，[#423](https://github.com/iamreal-tw/iamreal/issues/423)：Free 方案的限流規則只能比對路徑，沒有主機名稱，所以規則套在整個 zone，資料網域的目錄要另外排除；每次開新連線的來源只有這一層擋得住（[#466](https://github.com/iamreal-tw/iamreal/issues/466)），上限寬鬆就擋不了什麼，測試網站的起始值是每 10 秒 100 次。原本寫的是「會打到 Durable Object 的路徑合起來，只照 IP 算，上限寬鬆」。）被 WAF 擋下的請求不再往下處理，Worker 的請求數也不算它（[feature interoperability](https://developers.cloudflare.com/waf/feature-interoperability/)、[Workers metrics](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/)）。
 3. **Worker 裡的 Rate Limiting binding**（[文件](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)），做 WAF 在這個方案做不到的兩件事：
-   - **四種請求分開算**：題目、卡片現況、送出、頁面（每一個跑到 Worker 的；2026-11-27 改，[#423](https://github.com/iamreal-tw/iamreal/issues/423)：頁面現在沒有快取，見 [#472](https://github.com/iamreal-tw/iamreal/issues/472)；原本寫的是「只算沒命中快取、跑到 Worker 的」）。一次過卡只用約 4 個請求，看頁面的次數多得多，不放在同一個桶子裡。
+   - **四種請求分開算**：題目、卡片現況、送出、頁面。頁面在查 Cache API 前就算一次，命中也算。一次過卡只用約 4 個請求，看頁面的次數多得多，不放在同一個桶子裡。
    - **IPv4 照單一位址，IPv6 照 /64 前綴算。** 一台機器通常分到一整段 /64；WAF 的限流規則照完整的位址算（[`ip.src`](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/ip.src/)），等於沒有上限。
 
    計次的鍵由一個函式產生，現在是請求的種類加上 IP。之後的查詢介面發金鑰時，帶金鑰的請求改用金鑰當鍵。
@@ -55,7 +55,7 @@ Durable Object 回 `overloaded` 時（文件說這個錯誤不要重試，[error
 ## 不碰 Durable Object 就能回答的先回答
 
 - **格式不對的網址直接 `404`**：短編號照 ADR-0020 的讀法換算之後（不分大小寫，`O` 讀成 `0`，`I` 和 `L` 讀成 `1`）不是 10 個 Crockford base32 字元、帳號不合平台的格式，Worker 不問 Durable Object。
-- **查不到的頁面和查得到的一樣快取 60 秒。** 回應自己帶 `Cache-Control`；沒帶時，Workers 的快取把 `404` 放 3 分鐘（[Workers cache](https://developers.cloudflare.com/workers/cache/configuration/)）。（2026-11-27 補，[#423](https://github.com/iamreal-tw/iamreal/issues/423)：這個 Worker 沒有打開 Workers Cache，Cloudflare 上 Worker 的回應現在沒有快取，這個標頭只對瀏覽器和中間的代理有用；要不要打開見 [#472](https://github.com/iamreal-tw/iamreal/issues/472)。）
+- **公開頁面從開始讀取後最多 60 秒可用快取回應。** 首頁、島民證明、帳號查詢頁、沒有查詢字串的證明紀錄頁和帶短編號的掛上去示範，用正規網址存放。查不到短編號的 `404` 和示範轉回 `/hang` 的 `302` 也共用這個期限。期限從讀取前算，回應帶 `Age`，瀏覽器和中間的代理只用剩下的時間，過期後必須重新確認。格式錯誤的網址直接回答，帶搜尋或分頁參數的證明紀錄頁、會依請求而變的回應、過卡介面和限流或後端錯誤都不進這層快取。
 
 ## 被擋的人看到什麼
 
@@ -103,7 +103,7 @@ Durable Object 回 `overloaded` 時（文件說這個錯誤不要重試，[error
 - **過卡的頁面改請求的順序**：`GET /api/v1/config` 移到按下「開始」之後、讀卡之前；它的 `503` 在讀卡之前顯示「現在人太多」。`docs/api/card-proof.md` 在 `config`、`card-state` 加上 `429`、`503`，每個 `429` 附 `Retry-After`。
 - **通過開始那一關的人，之後仍可能遇到 Durable Object 撐不住。** 那時已經插過卡；畫面讓他重試，不必重新開始。
 - **隱私權說明加挑戰頁的那一段**，和平常不放 cookie 的說法放在一起。
-- **查過的和還沒量的**（2026-11-27 改，[#423](https://github.com/iamreal-tw/iamreal/issues/423)；文件是那天讀的）：WAF 的限流規則連快取命中的請求一起算：Free 方案沒有排除快取的選項（[availability](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability)、[parameters](https://developers.cloudflare.com/waf/rate-limiting-rules/parameters/#also-apply-rate-limiting-to-cached-assets)），而這個網站會跑到 Worker 的路徑前面本來就沒有快取。Workers 的快取，Workers Cache 和 Cache API，Free 和付費的方案都能用：Workers Cache 文件沒有列方案的限制，Cache API 每個請求能呼叫的次數 Free 50、付費 1,000；Workers Cache 命中的請求也照請求計價，連平常免費的 Static Assets 的請求也算（[Workers Cache](https://developers.cloudflare.com/workers/cache/)、[pricing](https://developers.cloudflare.com/workers/platform/pricing/)、[limits](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits)）。快取命中時 WAF 還跑不跑，文件沒有直接寫；這個網站沒有打開 Workers Cache（要不要打開見 [#472](https://github.com/iamreal-tw/iamreal/issues/472)），沒有量過。原本寫的是「還沒查到、要在測試網站上看的：WAF 的限流規則會不會連快取命中的請求一起算（所以外層的上限訂得比 Worker 寬很多）；Workers 的快取哪些方案能用、快取命中時 WAF 還跑不跑。（2026-11-27 改，[#466](https://github.com/iamreal-tw/iamreal/issues/466)：原本還列了『Rate Limiting binding 的計數器存在哪裡、留多久』，量到的是每台機器各一份，見上面的補充。）」
+- **快取和 WAF 的順序**：WAF 的限流規則照樣擋進入 Worker 的請求。Worker 內部先過照 IP 的頁面限流，再查 Cache API。Workers Cache 會在 Worker 執行前命中，因此命中會略過這層限流。Workers Cache 和 WAF 的先後並未在文件中明定（[WAF 的執行順序](https://developers.cloudflare.com/waf/feature-interoperability/)、[Workers Cache](https://developers.cloudflare.com/workers/cache/)）。本次比較和量測見 [訪客頁面的快取](../../worker/docs/pages-and-files.md#訪客頁面的快取)。
 - **每次開新連線的單一來源，只有 WAF 那一條規則擋得住**（2026-11-27 補，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）：那條規則上線前一定要設好，它的上限就是這種洪水能送多少（2026-11-27 改，[#423](https://github.com/iamreal-tw/iamreal/issues/423)：測試網站設好了，起始值見上面第 2 點；原本寫的是「上面寫的『上限寬鬆』也要重新定」）。它照完整的 IP 算，IPv6 換 /64 裡的位址又每次開新連線的來源，兩層都擋不住；被打時先看 Cloudflare 的分析，再決定要不要把照 IP 的上限也搬進 Durable Object。
 - **頁面真的被輪著打時**，先打開挑戰頁，再把頁面的資料搬出 Durable Object；搬到 KV 還是 D1（ADR-0023 寫的是 D1），到時候再定，資料都從紀錄重建得出來。讀取量量出來撐不到尖峰時也一樣。為了改得快，施工時頁面讀資料經過一個換得掉的介面。這一份的三層不變。
 - **挑戰頁開著的期間**，訪客要先過一次檢查；平台抓連結預覽的程式過不了，那段時間貼出去的島民證明連結可能沒有預覽。

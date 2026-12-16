@@ -16,6 +16,17 @@
 - app 只有手機
 - 連結預覽圖 1200×630：全站的一張，和每一張島民證明自己的預覽圖的兩個例子
 
+## 全站的連結預覽圖
+
+在 `worker/` 下執行。需要本機的 Chrome（可用 `CHROME` 指定執行檔）和 ImageMagick 7（`magick`）。字型和兩張卡面都從 `design/` 讀取。
+
+```sh
+node --experimental-strip-types scripts/og-image.ts
+node --experimental-strip-types scripts/site-files.ts
+```
+
+第一步重畫本目錄的 `og-image.png`，第二步複製到 `worker/site/` 並更新 `worker/src/pages/og-image-path.ts` 的雜湊。不同版本的 Chrome 和 ImageMagick 可能畫出些微差異。提交這三個檔案前，縮到 400 × 210 檢查，再看中央 210 × 210 的範圍是否保留所有文字。部署時直接使用提交的圖檔。
+
 ## 哪些圖在版控裡
 
 版本寫在下面每一張表的最後一欄：
@@ -30,15 +41,15 @@
 
 不在版控裡的圖，`.gitignore` 擋著，PR 不提交。畫面上的 PR 因此不會在截圖上衝突（#859）。要看它們：
 
-- **一個 PR 的**：GitHub Actions 在 PR 上拍，放成那次執行的 artifact，檢查通過後在 PR 上留一則留言連過去（從 fork 開的 PR 沒有留言，從檢查的頁面進去看）。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
-- **`main` 現在的**：合併之後同樣的兩個工作流程在 `main` 上再拍一次。合併的提交改到測試用到的檔才會觸發。最近一次成功的就是現在的樣子，除非它後面還有正在跑的或失敗的。artifact 過期了（GitHub 預設留 90 天），在 Actions 頁面手動跑一次
+- **一個 PR 的**：從 PR 說明裡的執行連結或 Checks 進入該次 GitHub Actions 執行，在 Artifacts 下載。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
+- **`main` 的截圖**　到 Actions 的 [Verify main](https://github.com/iamreal-tw/iamreal/actions/workflows/checks-verified-main.yml) 選擇對應提交的成功執行，兩份截圖都在該次執行的 Artifacts。將執行頁面網址中 `/runs/` 後的數字設為 `RUN_ID`，即可下載網站截圖。若檔案已過期，可在 `main` 手動執行 `checks-browser.yml` 或 `checks-ios.yml` 拍攝當前版本，改用那次執行的編號。
 
   ```
   gh run download --repo iamreal-tw/iamreal --name screens-web --dir design/screens \
-    "$(gh run list --repo iamreal-tw/iamreal --workflow checks-browser.yml --branch main --status success --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId')"
+    "$RUN_ID"
   ```
 
-  iPhone app 的換成 `screens-ios`、`checks-ios.yml`，`--dir` 指到別的目錄：它也有和 Android 同名的圖，會蓋掉版控裡的
+  下載 iPhone app 的截圖時，把 `--name` 換成 `screens-ios`，`--dir` 指到別的目錄，避免蓋掉版控裡同名的 Android 圖片
 - **自己電腦上的**：在 `web/` 跑 `pnpm screens`，寫到這個目錄
 
 Android 的圖，功能的 PR 不重拍、不提交；要換的時候另開一個只換圖的 PR。
@@ -50,21 +61,21 @@ Android 的圖，功能的 PR 不重拍、不提交；要換的時候另開一�
 ```
 pnpm screens          # 全部：網站，加上兩個 app（要 Mac、Xcode、開著的 Android 模擬器）
 pnpm screens web      # 網站的全部
-pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
+pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 ```
 
 | 組 | 拍什麼 | 另外要什麼 |
 |---|---|---|
 | `pages` | 訪客的頁面 | 無 |
-| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | `IAMREAL_BB`、`pnpm fetch-crs`（[怎麼單獨執行和測試](../../web/docs/run-and-test.md)） |
+| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | 依[瀏覽器測試的準備步驟](../../web/docs/run-and-test.md)重建電路產物，建置本機驗證器、建樹指令和 WASM |
 | `studio` | 設計師後台（跑 `test/worker-studio.ts`） | 無 |
 | `maintainer` | 維護者看數字的那一頁 | 無 |
 | `ios` | 實作版（iOS）的那幾張 | 先在 `ios/` 跑 `./build-core.sh simulator`；模擬器不是 iPhone 17 時設 `IAMREAL_IOS_DESTINATION` |
-| `android` | 實作版（Android）的那幾張 | `IAMREAL_BB`、一個開著的模擬器（[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)） |
+| `android` | 實作版（Android）的那幾張 | 依[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)準備電路產物、本機驗證器和建樹指令，並開啟模擬器 |
 
 網站的每一組都要 Chrome；不在 macOS 預設的位置時設 `CHROME`。`--out <目錄>` 寫到別的地方；`--last-run` 拿測試上一次拍的，不重跑測試。
 
-這裡的表就是清單：指令照表拍，少一張就失敗。訪客的頁面、網頁的過卡流程、兩個 app 的表和拍的程式對不上時，`web/test/screens.test.ts` 也失敗。加一個畫面：在表裡加一列，在 `web/test/screens.ts` 寫它怎麼拍。
+這裡的表和設計師後台的表合起來是完整清單。指令照表拍，少一張就失敗。訪客的頁面、網頁的過卡流程、兩個 app 的表和拍的程式對不上時，`web/test/screens.test.ts` 也失敗。加一個畫面：在表裡加一列，在 `web/test/screens.ts` 寫它怎麼拍。
 
 ### 訪客的頁面
 
@@ -77,9 +88,10 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `home-desktop.png`、`home-phone.png` | `/` | 實作版 |
 | `proof-desktop.png`、`proof-phone.png` | `/p/7K2Q9FM4XD`（島民證明頁） | 實作版 |
 | `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證簽署超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
-| `proof-face-desktop.png`、`proof-face-phone.png` | 同一頁，卡面是清單裡的一張：卡下面一行卡面的名稱和署名（`proof-page.md` 第 1 段「署名」）。卡面是測試自己的圖（`worker/test/face-pictures.ts`），名稱「台灣黑熊」、署名「島民證明提供」，署名有連結 | 實作版 |
-| `face-listed-desktop.png`、`face-listed-phone.png` | `/faces/black-bear`，上架中的單張卡面頁，列出同系列的「台灣梅花鹿」。桌機連到網頁過卡，手機以 iPhone 的 User-Agent 拍商店連結 | 實作版 |
-| `face-unlisted-phone.png` | 同一頁下架後，手機拍下架訊息和同系列卡面 | 實作版 |
+| `proof-face-desktop.png`、`proof-face-phone.png` | 同一頁，卡面是清單裡的一張：卡下面一行卡面的名稱和署名（`proof-page.md` 第 1 段「署名」）。卡面是測試自己的圖（`worker/test/face-pictures.ts`），名稱「台灣黑熊」、署名「島民證明」，署名有連結 | 實作版 |
+| `official-works-desktop.png`、`official-works-phone.png` | `/designers/official`，依代號排列的官方卡面，署名可從單張卡面頁連到這裡 | 實作版 |
+| `face-listed-desktop.png`、`face-listed-phone.png` | `/faces/black-bear`，上架中的單張卡面頁，署名連到官方頁。桌機連到網頁過卡，手機以 iPhone 的 User-Agent 拍商店連結 | 實作版 |
+| `face-unlisted-phone.png` | 同一頁下架後，手機拍下架訊息 | 實作版 |
 | `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，停用之後（`proof-page.md` 第 5 段） | 實作版 |
 | `proof-many-desktop.png`、`proof-many-phone.png` | 同一頁，短編號對到兩張（`proof-page.md` 第 6 段） | 實作版 |
 | `proof-missing-desktop.png`、`proof-missing-phone.png` | `/p/7K2Q9FM4XE`，找不到（`proof-page.md` 第 8 段） | 實作版 |
@@ -96,15 +108,18 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `check-desktop.png`、`check-phone.png` | `/check`（如何檢查島民證明） | 實作版 |
 | `faq-desktop.png`、`faq-phone.png` | `/faq`（「最多人問的」六題展開，其他題收著；最後是「取得我的島民證明」） | 實作版 |
 | `faq-question-desktop.png`、`faq-question-phone.png` | `/faq#threads-knows`（連到某一題：那一題展開） | 實作版 |
+| `faq-shutdown-desktop.png`、`faq-shutdown-phone.png` | `/faq#shutdown`（展開「這個服務倒了怎麼辦？」） | 實作版 |
 | `maintainer-page-desktop.png` | 維護者在自己電腦上看數字的那一頁（`worker/scripts/maintainer-page.ts`），用固定的假資料（`worker/test/maintainer-page-browser.ts` 產生）；只有維護者看，不是網站的頁面 | 實作版 |
 | `busy-desktop.png`、`busy-phone.png` | 要讀證明紀錄的頁面，證明紀錄撐不住時（`503`，「現在人太多」；這裡是 `/p/7K2Q9FM4XD`） | 實作版 |
 | `privacy-desktop.png`、`privacy-phone.png` | `/privacy`（隱私權說明） | 實作版 |
 | `prepare-desktop.png`、`prepare-phone.png` | `/prepare`（用電腦和讀卡機要準備什麼） | 實作版 |
-| `developers-desktop.png`、`developers-phone.png` | `/developers`（給開發者） | 實作版 |
+| `developers-desktop.png`、`developers-phone.png` | `/developers`（用島民證明開發服務） | 實作版 |
 | `why-desktop.png`、`why-phone.png` | `/why`（為什麼需要島民證明？） | 實作版 |
 | `how-desktop.png`、`how-phone.png` | `/how`（島民證明如何運作） | 實作版 |
-| `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），改這張圖時重跑那支腳本 | 定稿版 |
+| `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），重畫方式見[全站的連結預覽圖](#全站的連結預覽圖) | 定稿版 |
 | `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張，卡面是台灣百合，兩個 app 主畫面的圖裡也是這張卡；和上次用自然人憑證簽署超過三個月的（2026-08-01，卡面是程式畫的那一張）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
+| `designer-works-1024.png`、`designer-works-1440.png`、`designer-works-1920.png` | 公開設計師頁列出這位設計師的卡面 | 實作版 |
+| `designer-related-1024.png`、`designer-related-1440.png`、`designer-related-1920.png` | 公開作品頁的這位設計師的其他卡面 | 實作版 |
 
 ### 網頁的過卡流程（`/proof/`）
 
@@ -117,6 +132,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `card-proof-web-3-busy-desktop.png` | 第 3 步：卡片簽完、查現況時人太多，「再試一次」 | 實作版 |
 | `card-proof-web-5-busy-desktop.png` | 第 5 步：拿題目時人太多，「回到上一步」「再試一次」 | 實作版 |
 | `card-proof-web-2-read-desktop.png` | 第 2 步：讀取卡片 | 實作版 |
+| `card-proof-web-2-download-desktop.png` | 第 2 步：下載檔案的進度 | 實作版 |
 | `card-proof-web-2-read-revoked-desktop.png` | 第 2 步：憑證已經被廢止，停在這裡 | 實作版 |
 | `card-proof-web-3-pin-desktop.png` | 第 3 步：輸入 PIN 碼 | 實作版 |
 | `card-proof-web-4-accounts-first-desktop.png` | 第 4 步：你的帳號，還沒宣告過 | 實作版 |
@@ -127,6 +143,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `card-proof-web-5-confirm-switch-desktop.png` | 第 5 步：確認，更換 | 實作版 |
 | `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，停用 @帳號 的島民證明 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
+| `card-proof-web-5-submit-desktop.png` | 第 5 步：等待送出回應的時間 | 實作版 |
 | `card-proof-web-6-your-card-desktop.png` | 第 6 步：你的島民證明，這張卡片的第一筆紀錄，還沒選過卡面（清單裡沒有預設的卡面，放頁面自己排的小卡） | 實作版 |
 | `card-proof-web-6-your-card-picked-desktop.png` | 第 6 步，共 6 步：帳號沒變，沒有那一排卡面，也沒有「放到 Threads」；按「換一張卡面」換過一張，卡是那一張。卡面是測試自己的圖 | 實作版 |
 | `card-proof-web-6-faces-desktop.png` | 第 6 步：按「看全部」之後的卡面頁，點了另一張，還沒有換 | 實作版 |
@@ -135,28 +152,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 
 ### 設計師後台
 
-`web/test/worker-studio.ts` 拍的（`studio/README.md`「瀏覽器裡走一次」），頁面上方的網域因此是 `127.0.0.1`；手機寬 375px，兩欄寬 960px。設計師是測試編的。
-
-| 截圖 | 畫面 | 版本 |
-|---|---|---|
-| `studio-login-desktop.png`、`studio-login-phone.png` | 登入 | 實作版 |
-| `studio-signup-desktop.png`、`studio-signup-phone.png` | 註冊，填好了 | 實作版 |
-| `studio-code-desktop.png`、`studio-code-phone.png` | 輸入驗證碼 | 實作版 |
-| `studio-pending-desktop.png`、`studio-pending-phone.png` | 登入之後，帳號等待核准 | 實作版 |
-| `studio-approved-desktop.png`、`studio-approved-phone.png` | 登入之後，帳號核准了，還沒有作品 | 實作版 |
-| `studio-work-faint-desktop.png`、`studio-work-faint-phone.png` | 一件作品，剛上傳，有字讀不清楚。圖是官方卡面的百合 | 實作版 |
-| `studio-work-desktop.png`、`studio-work-two-columns.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
-| `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
-| `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
-| `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |
-| `studio-work-returned-desktop.png`、`studio-work-returned-phone.png` | 同一件作品，被退回 | 實作版 |
-| `studio-works-listed-desktop.png`、`studio-works-listed-phone.png` | 登入之後，有一件已上架的作品 | 實作版 |
-| `studio-work-listed-desktop.png`、`studio-work-listed-phone.png` | 一件作品，已上架 | 實作版 |
-| `studio-review-approved-desktop.png`、`studio-review-approved-phone.png` | 維護者的審核頁：有一件作品已通過、還沒上架 | 實作版 |
-| `studio-review-works-desktop.png`、`studio-review-works-phone.png` | 維護者的審核頁：待審的作品 | 實作版 |
-| `studio-review-work-desktop.png`、`studio-review-work-phone.png` | 維護者的審核頁：審一件作品 | 實作版 |
-| `studio-review-signups-desktop.png`、`studio-review-signups-phone.png` | 維護者的審核頁：待核准的註冊 | 實作版 |
-| `studio-review-designers-desktop.png`、`studio-review-designers-phone.png` | 維護者的審核頁：設計師 | 實作版 |
+[設計師後台截圖清單](studio.md)列出 `pnpm screens studio` 要收齊的圖片。新增畫面時在那份表加一列，檔名以 `studio-` 開頭，版本填「實作版」。
 
 ### app 的過卡流程
 

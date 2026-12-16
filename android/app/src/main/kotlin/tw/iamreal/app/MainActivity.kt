@@ -29,12 +29,17 @@ import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import androidx.activity.result.PickVisualMediaRequest
+import tw.iamreal.app.core.DeviceCore
+import tw.iamreal.app.core.androidProofBudget
+import tw.iamreal.app.core.androidProofFiles
 import tw.iamreal.app.backend.Backend
+import tw.iamreal.app.faces.linkedFace
 import tw.iamreal.app.feedback.Device
 import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.flow.InterruptedProof
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.home.StoredProof
 import tw.iamreal.app.ui.AccountsMode
@@ -142,6 +147,19 @@ class MainActivity : ComponentActivity() {
                     false
                 }
             },
+            openDesigner = { address ->
+                // A session extra, even null, asks the browser for a Custom Tab in this task.
+                // The browser owns any browsing storage. Request an isolated tab when it supports one.
+                val options = Bundle().apply {
+                    putBinder("android.support.customtabs.extra.SESSION", null)
+                    putBoolean("androidx.browser.customtabs.extra.ENABLE_EPHEMERAL_BROWSING", true)
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).putExtras(options))
+                } catch (_: ActivityNotFoundException) {
+                    // There is no browser to show the designer's page.
+                }
+            },
             copy = { text -> (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", text)) },
             share = { text ->
                 // The system's share sheet with the text the screen gives; which app it goes to is the cardholder's to pick.
@@ -186,7 +204,8 @@ class MainActivity : ComponentActivity() {
                             Screen.SETTINGS -> SettingsScreen(
                                 reminder, outside, version, model.site,
                                 KeptSettings(
-                                    model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
+                                    model.kept?.let { if (it.hiddenBy != null) "" else Platforms.handle(Platforms.THREADS.platform, it.account) },
+                                    withdrawCard = model.copy.say("confirm.button_withdraw_all"),
                                     // The card proof from the home screen, for what was pressed.
                                     start = { purpose -> reminder.closeSettings(); model.start(purpose) },
                                     newCard = { reminder.closeSettings(); model.showNewCard() },
@@ -215,7 +234,7 @@ class MainActivity : ComponentActivity() {
                         // The record is sent: no way back from what comes after it.
                         Step.RECORDED, Step.FACES, Step.HANG, Step.WITHDRAWN -> finish()
                         // The first screen of its card proof, or not one yet.
-                        Step.CARD, Step.NEW_CARD, Step.ANOTHER_CARD -> model.cancel()
+                        Step.CARD, Step.NEW_CARD, Step.ANOTHER_CARD, Step.REDACTED -> model.cancel()
                         Step.READ -> model.backFromRead()
                         Step.PIN -> model.backFromPin()
                         Step.CONFIRM -> model.backToAccounts()
@@ -283,13 +302,18 @@ class MainActivity : ComponentActivity() {
      * Opened from the reminder's notification: the home screen says so. A card proof under way is left as it is; from
      * the screens after the submission, and from step 6 or the page of faces opened on the home screen, back to the home screen. Another app could open the app the same way: all it gets is that sentence.
      *
-     * Opened by an address of the app domain (README.md, "app 網域"): nothing. The address is not read, so
-     * it is the same as opened from the home screen; a card proof under way stays where it was (issue #92).
+     * An app-domain face link opens the picker at that face (#1058). Other paths open as from the home screen.
      */
     private fun handle(intent: Intent?) {
-        if (intent?.getBooleanExtra(Phone.FROM_REMINDER, false) != true) return
+        if (intent == null) return
         // Opened again from the list of recent apps: the system hands back the intent the task began with.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (!intent.getBooleanExtra(Phone.FROM_REMINDER, false)) {
+            if (reminder(applicationContext).screen == Screen.CARD_PROOF) {
+                linkedFace(intent)?.let { model(applicationContext).openLinkedFace(it) }
+            }
+            return
+        }
         intent.removeExtra(Phone.FROM_REMINDER)
         val model = model(applicationContext)
         reminder(applicationContext).openedFromNotification()
@@ -324,7 +348,8 @@ class MainActivity : ComponentActivity() {
         /** The one card proof of this process. */
         private fun model(context: Context): Model = model ?: Model(
             wiring(context),
-            bundled = { name -> context.assets.open(name).use { it.readBytes() } },
+            proofFiles = { issuer -> androidProofFiles(context, issuer) },
+            proofBudget = { androidProofBudget(context) },
             crlNumbers = StoredCrlNumbers(context),
             copy = Copy(context.resources.openRawResource(R.raw.card_proof_copy).use { String(it.readBytes(), Charsets.UTF_8) }),
             hangMotion = { context.resources.openRawResource(R.raw.hang_motion).use { String(it.readBytes(), Charsets.UTF_8) } },
@@ -332,7 +357,11 @@ class MainActivity : ComponentActivity() {
             deviceIdStore = StoredDeviceId(context),
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",
             keptStorage = StoredProof(context),
-        ).also { model = it }
+            interruptedProof = InterruptedProof(context.noBackupFilesDir),
+        ).also {
+            DeviceCore.cleanProofCache(context.cacheDir)
+            model = it
+        }
 
         private var feedback: FeedbackModel? = null
 
@@ -373,8 +402,7 @@ class MainActivity : ComponentActivity() {
  * Per issuer key, the highest CRL number the phone has used
  * (spec/device-checks.md), in the app's own preferences. A CRL number is
  * public; no certificate, signature, PIN, scoped ID or account is ever
- * stored. The one other thing a card proof stores is the card proof device
- * ID ([StoredDeviceId]).
+ * stored.
  */
 private class StoredCrlNumbers(context: Context) : CardProof.CrlNumbers {
     private val preferences = context.getSharedPreferences("highest_crl_number", Context.MODE_PRIVATE)

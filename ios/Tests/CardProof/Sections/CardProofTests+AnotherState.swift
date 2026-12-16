@@ -73,9 +73,42 @@ extension CardProofTests {
         XCTAssertEqual(updating.screen.step, .accounts, "\(updating.screen.texts)")
         XCTAssertTrue(updating.screen.texts.contains { $0.contains("alice.e") }, "\(updating.screen.texts)")
         XCTAssertEqual(asked.submitted, [])
-        try await press("取消", in: updating)
-        XCTAssertEqual(asked.submitted, [])
-        XCTAssertEqual(keptStore.proof?.lastCardProof, "2026-11-06")
+        updating.perform(.refresh)
+        while let work = updating.work { await work.value }
+        XCTAssertEqual(updating.screen.step, .confirm)
+        asked.turnAway["records"] = [BackendFailure(code: "account_redacted", requestID: "3f9c2a7e5b1d4c80", status: 400)]
+        pass(1)
+        updating.perform(.declare)
+        while let work = updating.work { await work.value }
+        try await press(Copy.bundled()("accounts.switch"), in: updating)
+        checkRedactedRetry(updating.screen)
+        XCTAssertEqual(keptStore.proof?.account, "alice")
+    }
+
+    func testRedeclarationAfterWithdrawingARedactedAccountUsesASwitch() async throws {
+        try await onTheLastDay()
+        let deps = flowDependencies()
+        let flow = try CardProofFlow(deps, config: try await asked.config(start: false))
+        let prior = cardHas(nil)
+        asked.cardStateAnswer = { answer in
+            var state = try XCTUnwrap(JSONSerialization.jsonObject(with: try prior(answer)) as? [String: Any])
+            var platforms = try XCTUnwrap(state["platforms"] as? [String: Any])
+            platforms["threads"] = ["current": NSNull(), "last_declared": ["commitment": String(repeating: "ab", count: 32)], "switch_count": 0] as [String: Any]
+            state["platforms"] = platforms
+            return try JSONSerialization.data(withJSONObject: state)
+        }
+        flow.connect()
+        let signed = try await flow.signBoth(pin: PIN(backend.pin), entries: ["threads": "alice"]) { _ in }
+        let row = try XCTUnwrap(signed.consequence?.rows.first)
+        XCTAssertEqual(row.kind, "switch")
+        XCTAssertNil(row.previous)
+        XCTAssertEqual(row.switchesLeft, 4)
+        XCTAssertTrue(signed.sameList)
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kinds":[{"platform":"threads","kind":"switch","username":"alice","account_cards":1}]}"#.utf8)
+        try await flow.prove()
+        let done = try await flow.submit()
+        XCTAssertEqual(done.accounts.first?.username, "alice")
+        XCTAssertEqual(asked.submitted.count, 1)
     }
 
     /// 取得 with the account the card has: the confirmation, which says it is an update; no other tap.
@@ -243,5 +276,53 @@ extension CardProofTests {
             XCTAssertTrue(model.screen.texts.contains("沒有感應到卡片。請再感應一次，把卡片平貼在手機背面的上方。"), "\(model.screen.texts)")
         }
         XCTAssertEqual(asked.asked["card-state", default: 0], 0)
+    }
+
+    /// #1301: the receipt hidden on the phone says two changes are left, and a later tap finds none. The phone keeps that,
+    /// and from the home screen of the app opened again, without asking the server, only the withdrawal is offered.
+    func testAHiddenReceiptTakesTheSwitchesLeftOfALaterTap() async throws {
+        try await onTheLastDay()
+        try await keepsTheCardsProof()
+        var receipt = try XCTUnwrap(keptStore.proof)
+        receipt.account = ""
+        receipt.redacted = true
+        receipt.switchesLeft = 2
+        keptStore.proof = receipt
+        let copy = Copy.bundled()
+        let model = makeModel(keeping: true, expectNoProof: true)
+        while let work = model.work { await work.value }
+        model.perform(.start(.update))
+        while let work = model.work { await work.value }
+        XCTAssertEqual(model.screen.step, .redacted)
+        try await press(copy("accounts.switch"), in: model)
+        model.type("bob", on: "threads")
+        try await press(copy("common.next"), in: model)
+        asked.cardStateAnswer = { answer in
+            var state = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+            var platforms = try XCTUnwrap(state["platforms"] as? [String: Any])
+            let hidden = ["commitment": String(repeating: "ab", count: 32)]
+            platforms["threads"] = ["current": hidden, "last_declared": hidden, "switch_count": 5] as [String: Any]
+            state["platforms"] = platforms
+            state["last_card_proof"] = "2026-11-06"
+            state["proofs_on_last_date"] = 1
+            return try JSONSerialization.data(withJSONObject: state)
+        }
+        try await signs(model)
+        XCTAssertEqual(model.screen.step, .redacted)
+        XCTAssertEqual(asked.submitted, [])
+        XCTAssertEqual(keptStore.proof?.switchesLeft, 0)
+        XCTAssertEqual(keptStore.proof?.redacted, true)
+        XCTAssertEqual(keptStore.proof?.account, "")
+        XCTAssertNil(keptStore.proof?.cardImage)
+
+        let reopened = makeModel(keeping: true, expectNoProof: true)
+        while let work = reopened.work { await work.value }
+        let before = asked.asked
+        reopened.perform(.start(.update))
+        while let work = reopened.work { await work.value }
+        XCTAssertEqual(asked.asked, before)
+        XCTAssertEqual(reopened.screen.step, .redacted)
+        XCTAssertTrue(reopened.screen.texts.contains(copy("accounts.redacted_exhausted")))
+        XCTAssertEqual(reopened.screen.buttons.map(\.label), [copy("confirm.button_withdraw_all")])
     }
 }

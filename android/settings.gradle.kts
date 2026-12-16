@@ -1,20 +1,47 @@
-// The Android app (README.md). Plugins and libraries come from Google's
-// Maven repository and Maven Central only; what was downloaded is checked
-// against gradle/verification-metadata.xml.
+// The Android app (README.md). Google Maven serves Android groups. A build
+// uses one Maven Central endpoint for every other group, with the same
+// dependency verification whether it uses Central or its mirror.
 pluginManagement {
     repositories {
-        google()
-        mavenCentral()
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupAndSubgroups("com.android")
+                includeGroupAndSubgroups("androidx")
+                includeGroupAndSubgroups("com.google.android")
+            }
+        }
+        // JetBrains' plugins and Google's Guava, Gson and other Central
+        // libraries resolve here without a request to Google Maven.
+        if (providers.gradleProperty("iamreal.mavenCentralMirror").orNull == "true") {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        } else {
+            mavenCentral()
+        }
     }
 }
 
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
-        google()
-        mavenCentral()
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupAndSubgroups("com.android")
+                includeGroupAndSubgroups("androidx")
+                includeGroupAndSubgroups("com.google.android")
+            }
+        }
+        if (providers.gradleProperty("iamreal.mavenCentralMirror").orNull == "true") {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        } else {
+            mavenCentral()
+        }
     }
 }
 
 rootProject.name = "iamreal-android"
 include(":app")
+if (providers.gradleProperty("iamreal.measurement").orNull == "true") {
+    include(":measure")
+}

@@ -1,14 +1,17 @@
 # worker/：後端
 
-**這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，這裡只引用它，不引用這個程式庫的其他目錄。
+**這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，Container 使用 `verifier/spartan-verify` 驗證、`device-core/checks` 建樹。
 
 這份說明只保留總覽、單獨執行的方式和索引；其餘各節的內容在 [`docs/`](docs) 底下，每一節各有一份檔案，只寫程式裡讀不出來的事：維護者照著做的步驟、量到的數字、為什麼這樣做。後端現在做了什麼，看 `src/` 各檔開頭的說明和 `test/`；介面在 [`docs/api/`](../docs/api)。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡附上連到那份檔案的連結；`test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
 ## 單獨執行
 
-需要 Node 22 和 pnpm。不需要 Cloudflare 的帳號。有些測試另外要 Go：和原生 `bb` 逐案比對（`test/compare.test.ts`，另要 `IAMREAL_BB`，見[和原生的 `bb verify` 逐案比對](docs/proof-verification.md#和原生的-bb-verify-逐案比對)），`test/workflows.test.ts` 裡檢查 `web/` 瀏覽器測試的 `paths` 清單的那一項（`.github/docs/README.md`），紀錄規則跟 Go 的 `prooflog/` 逐筆比對（`test/sequence.test.ts`，見[紀錄規則和 Go 的 `prooflog/` 逐筆比對](docs/submit-record.md#紀錄規則和-go-的-prooflog-逐筆比對)），和 Go 的 `iamreal-verify` 讀 Worker 寫出來的紀錄目錄（`test/proof-log-files.test.ts`，見[寫滿的紀錄檔搬到 R2](docs/submit-record.md#寫滿的紀錄檔搬到-r2)）。第一項沒設 `IAMREAL_BB` 時跳過；後三項沒有 `go` 時跳過，但設了 `CI` 或 `IAMREAL_BB` 時沒有 `go` 是失敗（GitHub Actions 會設 `CI`），這樣 CI 上不會悄悄跳過。在程式庫的根目錄 `pnpm install`，然後在這個目錄：
+需要 Node 26、pnpm、Python 3 和 Rust 1.99.1。瀏覽器測試的路徑清單、紀錄規則和 Go 的逐筆比對，以及用 Go 讀取 Worker 寫出的紀錄，都需要 Go。Container 的向量及假卡寫入測試需要 Docker 和重建的驗證金鑰。在程式庫根目錄安裝套件並建好本機測試用的建樹指令，再到這個目錄執行。 [驗證證明的重跑步驟](docs/proof-verification.md#重跑)
 
 ```sh
+cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
+  -p iamreal-device-checks --bin iamreal-crl-root
+cd worker
 pnpm dev         # 在本機的 workerd 啟動 Worker
 pnpm test        # 測試
 pnpm typecheck   # 型別檢查
@@ -26,7 +29,7 @@ pnpm typecheck   # 型別檢查
 
 ## 題目、卡片現況、設定
 
-記錄證明紀錄和 Durable Object 的名稱為什麼要對得上、兩個版本號、拿掉了哪幾張表，以及定時的工作失敗後多久再試和理由。見 [`docs/challenge-card-state-settings.md`](docs/challenge-card-state-settings.md)。
+記錄證明紀錄和 Durable Object 的名稱為什麼要對得上、兩個版本號、已經存在的表怎麼改欄位、拿掉了哪幾張表，以及定時的工作失敗後多久再試和理由。見 [`docs/challenge-card-state-settings.md`](docs/challenge-card-state-settings.md)。
 
 ## 送出一筆
 
@@ -38,7 +41,7 @@ pnpm typecheck   # 型別檢查
 
 ## app 網域
 
-記錄 app 網域為什麼照主機分流、`APP_DOMAIN` 怎麼填，以及部署後和上線那天要確認的。見 [`docs/app-domain.md`](docs/app-domain.md)。
+記錄 app 網域為什麼照主機分流、`APP_DOMAIN` 怎麼填，以及部署後要確認的。見 [`docs/app-domain.md`](docs/app-domain.md)。
 
 ## 三樣不是設定值的東西
 
@@ -46,7 +49,7 @@ pnpm typecheck   # 型別檢查
 
 ## 驗證證明
 
-記錄 WASM 檔和驗證金鑰從哪裡來、怎麼和原生的 `bb verify` 逐案比對，以及量測的結果。見 [`docs/proof-verification.md`](docs/proof-verification.md)。
+記錄 Container 載入金鑰、驗證與混合送出的量測結果，以及怎麼重跑。 [驗證證明](docs/proof-verification.md)
 
 ## 設定檔
 
@@ -122,7 +125,7 @@ pnpm typecheck   # 型別檢查
 
 ## 管理後台
 
-記錄管理後台的登入和每個請求為什麼這樣檢查、AI 用 service token 進入的方式，以及在 Cloudflare 上設了什麼。見 [`docs/admin.md`](docs/admin.md)。
+記錄管理後台的登入和每個請求為什麼這樣檢查、AI 用 service token 進入的方式，以及在 Cloudflare 上設了什麼，以及如何檢查審核件數。見 [`docs/admin.md`](docs/admin.md)。
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 
@@ -131,3 +134,7 @@ pnpm typecheck   # 型別檢查
 ## 套件
 
 記錄幾個套件為什麼釘在現在的版本。見 [`docs/packages.md`](docs/packages.md)。
+
+## 副本的 AWS
+
+列出副本（ADR-0033）在 AWS 上建了什麼、怎麼照著重建和核對，以及抄副本的工作流程要照的。見 [`docs/offsite-copy.md`](docs/offsite-copy.md)。

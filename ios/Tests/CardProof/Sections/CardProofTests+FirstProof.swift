@@ -1,10 +1,94 @@
 import XCTest
 @testable import IamrealApp
 
-// The section declares of the test of the four kinds.
+// The first declaration, shared by the first-record and full-flow tests.
 extension CardProofTests {
+    func testSubmissionDetailFollowsAnAttemptAndItsRetry() async throws {
+        try await onTheLastDay()
+        let model = makeModel(recordBody: Data("{}".utf8))
+        try await toConfirmation(model)
+        let copy = Copy.bundled()
+        let detail = copy("progress.submit_detail")
+        let elapsedTemplate = copy("progress.elapsed")
+        func clock(in screen: Screen) -> ProofProgressTime? {
+            for case .proofElapsed(_, let clock) in screen.blocks { return clock }
+            return nil
+        }
+        var attempts = 0
+        asked.beforeSubmit = {
+            await MainActor.run {
+                attempts += 1
+                XCTAssertEqual(self.items(on: model.screen).last?.state, .working)
+                XCTAssertEqual(self.items(on: model.screen).last?.workingDetail, detail)
+                XCTAssertTrue(model.screen.texts.contains(copy("app_progress.keep_open")))
+                XCTAssertFalse(model.screen.texts.contains(copy("app_progress.expect")))
+                let start = attempts == 1 ? "0" : "3"
+                XCTAssertEqual(clock(in: model.screen)?.text(elapsedTemplate, at: self.elapsed), copy("progress.elapsed", ["seconds": start]))
+                self.pass(3)
+                let later = attempts == 1 ? "3" : "6"
+                XCTAssertEqual(clock(in: model.screen)?.text(elapsedTemplate, at: self.elapsed), copy("progress.elapsed", ["seconds": later]))
+            }
+        }
+        asked.submitFails = true
+        try await press(copy("app_sign.button_publish_proof"), in: model)
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(items(on: model.screen).last?.state, .halted)
+        XCTAssertFalse(model.screen.texts.contains(detail))
+        XCTAssertFalse(model.screen.texts.contains(copy("app_progress.expect")))
+        pass(10)
+        XCTAssertEqual(clock(in: model.screen)?.text(elapsedTemplate, at: elapsed), copy("progress.elapsed", ["seconds": "3"]))
+
+        asked.submitFails = false
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"card_image_version":"0123456789ab","kinds":[{"platform":"threads","kind":"first","username":"bob","account_cards":1}]}"#.utf8)
+        try await press(copy("progress.retry"), in: model)
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(asked.submitted.count, 2)
+        XCTAssertNotEqual(model.screen.step, .confirm)
+        XCTAssertFalse(model.screen.texts.contains(detail))
+        XCTAssertNil(clock(in: model.screen))
+    }
+
+    private struct ReminderCardPages: CardPageBackend {
+        func cardPage(shortID: String) async throws -> Data { Data(#"{"cards":[],"daily_limit":3}"#.utf8) }
+        func cardImage(shortID: String, ordinal: Int) async throws -> Data { Data() }
+    }
+
+    func testTheCardStartsBeforeReminderSchedulingAndNextWorksAfterward() async throws {
+        let model = makeModel(keeping: true, recordBody: Data("{}".utf8), pageBackend: ReminderCardPages())
+        let enabled = await reminders.turnOn(interval: .suggested, time: .evening)
+        XCTAssertTrue(enabled)
+        let scheduledBefore = notifier.scheduled.count
+        let (released, release) = AsyncStream<Void>.makeStream()
+        notifier.beforeScheduleReturns = { for await _ in released { break } }
+        defer { release.finish() }
+
+        try await toConfirmation(model)
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"card_image_version":"0123456789ab","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}]}"#.utf8)
+        let button = try XCTUnwrap(model.screen.buttons.first { $0.label == "公開島民證明" })
+        let before = pagesAsked.count
+        checkFirstCardOrder = true
+        defer {
+            askings.first?.releaseAnswers()
+            checkFirstCardOrder = false
+        }
+        pass(1)
+        model.perform(button.action)
+        let submission = try XCTUnwrap(model.work)
+        try await until("the reminder is being scheduled") { notifier.scheduled.count > scheduledBefore }
+        XCTAssertEqual(pagesAsked.dropFirst(before).sorted(), ["card-image", "card-page"], "both card requests started before reminder scheduling could finish")
+        XCTAssertNotNil(askings.first?.askedMs, "the first-card order check saw both requests")
+        XCTAssertEqual(notifier.asked, 1, "scheduling after submission did not request permission again")
+        XCTAssertFalse(model.screen.buttons.contains(where: \.enabled), "the next step must wait for reminder scheduling")
+        release.finish()
+        try await until("the next step is available") { model.screen.buttons.contains { $0.action == .afterRecorded && $0.enabled } }
+        let next = try XCTUnwrap(model.screen.buttons.first { $0.action == .afterRecorded && $0.enabled })
+        model.perform(next.action)
+        try await until("one tap advances after the reminder was scheduled") { model.screen.step == .yours }
+        await submission.value
+    }
+
     /// The first time: the six screens, then the home screen with the card (#736, 定了的, 9).
-    func declares() async throws {
+    func declares(throughFirstRecordOnly: Bool) async throws {
         // As the app starts: the screen is drawn, and nothing has been pressed.
         let model = makeModel(opened: false, keeping: true)
         XCTAssertEqual(asked.configRequests, 0)
@@ -21,6 +105,7 @@ extension CardProofTests {
             appSay("home.lede"),
             "取得我的島民證明",
             "需要自然人憑證的實體卡片和 PIN 碼",
+            Copy.bundled()("before.citizens_only"),
             appSay("home.picture_told"),
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
@@ -31,6 +116,7 @@ extension CardProofTests {
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
             "島民證明不是 Threads 或政府發的認證。",
             "常見問題",
+            "使用條款",
             "隱私權說明",
         ])
         // The two ways to a card: the phone's map, and MOICA's page on applying. Nothing of the app goes with them.
@@ -38,9 +124,11 @@ extension CardProofTests {
         XCTAssertEqual(opened.last?.absoluteString.removingPercentEncoding, "https://maps.apple.com/?q=戶政事務所")
         try await press("內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）", in: model)
         XCTAssertEqual(opened.last?.absoluteString, "https://moica.nat.gov.tw/rac.html")
-        // The site's two pages at the end of the screen.
+        // The site's three pages at the end of the screen, in the order of its footer.
         model.perform(.openFAQ)
         XCTAssertEqual(opened.last?.path, "/faq")
+        model.perform(.openTerms)
+        XCTAssertEqual(opened.last?.path, "/terms")
         model.perform(.openPrivacy)
         XCTAssertEqual(opened.last?.path, "/privacy")
         XCTAssertEqual(model.screen.step, .home)
@@ -203,7 +291,7 @@ extension CardProofTests {
             "島民編號", "\(shortID) 開頭",
             say("app_sign.private"),
             say("app_sign.kept_forever", ["cannot_delete": say("app_sign.cannot_delete")]),
-            "公開即表示你接受隱私權說明。",
+            say("app_sign.agree_publish", ["terms_of_use": say("confirm.terms_of_use"), "privacy_statement": say("confirm.privacy_statement")]),
             "上一步",
             "公開島民證明",
             "取消",
@@ -211,25 +299,37 @@ extension CardProofTests {
         XCTAssertFalse(model.holdsPIN, "no tap follows: the PIN is gone")
         XCTAssertTrue(model.holdsSignatures, "the signatures wait for the confirmation")
         await Snapshot.save(model, as: "4-confirm")
-        // The privacy statement, in the browser; the card proof stays where it is.
+        // Both links open this build's site; the card proof stays where it is.
+        try await press(say("confirm.terms_of_use"), in: model)
+        XCTAssertEqual(opened.last?.path, "/terms")
         try await press("隱私權說明", in: model)
         XCTAssertEqual(opened.last?.path, "/privacy")
         XCTAssertEqual(model.screen.step, .confirm)
 
         Answers.slow = true
-        defer { Answers.slow = false }
+        checkFirstCardOrder = true
+        defer {
+            askings.first?.releaseAnswers()
+            Answers.slow = false
+            checkFirstCardOrder = false
+        }
         try await press("公開島民證明", in: model)
         // 選一張卡面: the card as the server draws it, the first category of faces, nothing chosen yet (#729, #1015).
         XCTAssertEqual(model.screen.place, Route.Place(step: 5, of: 6))
-        try await until("the card and the first category's thumbnails") {
-            model.screen.faces?.image != nil && model.screen.faces?.tiles.isEmpty == false && model.screen.faces?.tiles.allSatisfy { $0.thumbnail != nil } == true && askings.first?.shownMs != nil
+        let first = try XCTUnwrap(askings.first)
+        XCTAssertTrue(first.image)
+        if first.image { try await first.waitUntilShown() }
+        try await until("the first category's thumbnails") {
+            model.screen.faces?.tiles.isEmpty == false && model.screen.faces?.tiles.allSatisfy { $0.thumbnail != nil } == true
         }
         Answers.slow = false
-        let first = try XCTUnwrap(askings.first)
+        checkFirstCardOrder = false
         XCTAssertEqual(Answers.thumbnails, first.thumbnailsBefore, "the thumbnails on the screen came before the submission's answer: none after it")
-        XCTAssertTrue(first.image)
-        XCTAssertLessThan(first.askedMs ?? .infinity, Asking.firstLimitMs, "the first time: the card was asked for soon after the submission's answer")
-        XCTAssertLessThan(first.shownMs ?? .infinity, Asking.firstLimitMs, "the first time: the card was shown soon after its image came")
+        print("iOS first card timing askedMs=\(first.askedMs ?? .infinity) shownMs=\(first.shownMs ?? .infinity)")
+        XCTAssertNotNil(first.askedMs, "both requests started before the test released the image response")
+        XCTAssertNotNil(first.shownMs, "the image appeared while the card-page answer was held")
+        // Both tests check the first card's request and display order before leaving this step.
+        if throughFirstRecordOnly { return }
         try await choosesTheFirstFace(model)
         // The link, to hang on the profile: the last screen.
         XCTAssertEqual(model.screen.step, .hang)

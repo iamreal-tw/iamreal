@@ -6,6 +6,9 @@ extension CardProofTests {
     // The PIN has no clock (#947); the signatures have five minutes (#949) ---------------------------------------------------
 
     static let notConfirmed = Notice(text: "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。", button: nil, stop: true)
+    static var expiredBeforeConfirmation: Notice {
+        Notice(text: Copy.bundled()("app_before.before_confirm_idle"), button: nil, stop: true)
+    }
 
     /// What happens clears the PIN, no clock does: long in its field and on 感應卡片, and the phone's clock set meanwhile, it goes
     /// to the card all the same.
@@ -25,6 +28,30 @@ extension CardProofTests {
         try await pressSign(model)
         XCTAssertEqual(model.screen.step, .confirm)
         XCTAssertEqual(card.pinsReceived, 1)
+    }
+
+    func testThePINFieldIsClearedAfterTheFirstTwoSignatures() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toPIN(model, typing: "alice")
+        let typed = backend.pin
+        var sawVERIFY = false
+        card.onceAccepted = {
+            await MainActor.run {
+                sawVERIFY = true
+                XCTAssertEqual(model.pinText, typed, "the card has not yet answered VERIFY")
+            }
+        }
+        var askedForState = false
+        asked.beforeCardState = { [unowned model] in
+            askedForState = true
+            XCTAssertTrue(model.pinText.isEmpty, "the PIN field must be empty before asking for the card's state")
+        }
+
+        try await signs(model)
+        XCTAssertTrue(sawVERIFY)
+        XCTAssertTrue(askedForState)
+        XCTAssertEqual(model.screen.step, .confirm)
     }
 
     /// The PIN kept on the accounts for another tap goes with the card's signatures, five minutes after the card signed, and the
@@ -49,7 +76,7 @@ extension CardProofTests {
             XCTAssertEqual(model.screen.step, .home)
             XCTAssertFalse(model.holdsPIN)
             XCTAssertFalse(model.holdsSignatures)
-            XCTAssertEqual(model.screen.warnings, [Self.notConfirmed])
+            XCTAssertEqual(model.screen.warnings, [Self.expiredBeforeConfirmation])
             checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
             XCTAssertEqual(asked.submitted, [])
             // Starting again: the note is gone.
@@ -164,7 +191,7 @@ extension CardProofTests {
             XCTAssertFalse(model.holdsPIN, place)
             XCTAssertFalse(model.holdsSignatures, place)
             XCTAssertNil(model.work, "\(place): nothing is under way")
-            XCTAssertEqual(model.screen.warnings, [Self.notConfirmed], place)
+            XCTAssertEqual(model.screen.warnings, [place == "the confirmation" ? Self.notConfirmed : Self.expiredBeforeConfirmation], place)
             XCTAssertEqual(card.pinsReceived, 1, place)
             XCTAssertEqual(asked.submitted, [], place)
             XCTAssertEqual(countsSent.last { $0["event"] == "stop" }?["reason"], "idle", place)
@@ -372,7 +399,7 @@ extension CardProofTests {
             XCTAssertEqual(model.screen.step, goes ? .confirm : .home, "\(after)")
             XCTAssertEqual(card.taps, goes ? 3 : 2, "\(after)")
             XCTAssertEqual(card.pinsReceived, goes ? 2 : 1, "\(after)")
-            if !goes { XCTAssertEqual(model.screen.warnings, [Self.notConfirmed]) }
+            if !goes { XCTAssertEqual(model.screen.warnings, [Self.expiredBeforeConfirmation]) }
         }
         asked.cardStateAnswer = nil
         card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
@@ -404,7 +431,30 @@ extension CardProofTests {
         try await press("更新島民證明", in: model)
         XCTAssertEqual(card.pinsReceived, pins, "the PIN went to the card again")
         XCTAssertEqual(model.screen.step, .home)
-        XCTAssertEqual(model.screen.warnings, [Self.notConfirmed])
+        XCTAssertEqual(model.screen.warnings, [Self.expiredBeforeConfirmation])
+    }
+
+    /// The card and its credentials are ready in time, but channel setup takes the tap past the deadline.
+    func testAnotherTapCrossesTheDeadlineAfterTheCertificatesWereChecked() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        asked.cardStateAnswer = cardHas("alice")
+        try await tapCard(model)
+        pass(4 * 60 + 20)
+        card.onceRead = { [unowned self] in await MainActor.run { self.pass(34) } }
+        var reachedChannel = false
+        card.onceHanded = { [unowned self] in
+            await MainActor.run {
+                reachedChannel = true
+                self.pass(6)
+            }
+        }
+        try await press("更新島民證明", in: model)
+        XCTAssertTrue(reachedChannel)
+        XCTAssertEqual(card.pinsReceived, 1)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertFalse(model.holdsSignatures)
+        XCTAssertEqual(model.screen.warnings, [Self.expiredBeforeConfirmation])
     }
 
     /// The card proof given up while a tap is being prepared, the server still to send the challenge: the PIN is gone at once,

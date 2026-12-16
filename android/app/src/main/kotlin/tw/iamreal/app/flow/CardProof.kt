@@ -9,9 +9,12 @@ import tw.iamreal.app.faces.CardKey
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
+import tw.iamreal.app.card.PinSource
 import tw.iamreal.app.card.TapCancel
 import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.core.DeviceCoreException
+import tw.iamreal.app.core.ProofBudget
+import tw.iamreal.app.core.ProofFiles
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.ExecutionException
@@ -55,8 +58,7 @@ import kotlin.concurrent.thread
  *   pinDone()          no tap will follow: the PIN is dropped
  *   declare()          no card: the proof from the two signatures; the
  *                      submission. Only for the list the card signed
- *   resubmit()         the same record again, after the server turned the
- *                      submission away as too many; nothing signed again
+ *   resubmit()         the same record again, after no answer or a rejection for load; nothing signed again
  *   giveUp()           drops everything, unless the record is on its way
  *   cancel()           drops everything
  *
@@ -103,6 +105,8 @@ class CardProof(
     started: ByteArray? = null,
 ) {
     interface Deps {
+        fun accountRandom(bytes: ByteArray) = systemAccountRandom(bytes)
+
         val backend: Backend
         val card: Card
 
@@ -115,11 +119,19 @@ class CardProof(
         /** Opens a session of the core: [DeviceCore.sessionOpen] in the app that goes out. */
         fun openSession(): Long
 
-        /** A file the installer carries (README.md, "內建的檔案"). */
-        fun bundled(name: String): ByteArray
+        fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray =
+            DeviceCore.sessionRecordsRequest(session, files, proofBudget(), accounts, challenge, scope, code)
+
+        /** The proof files for the certificate's issuer (ADR-0035). */
+        fun proofFiles(issuer: String): ProofFiles
+
+        /** Sampled immediately before giving the proof request to the core. */
+        fun proofBudget(): ProofBudget = ProofBudget()
 
         /** The phone's clock, in milliseconds since 1970. */
         fun now(): Long
+
+        val interruptedProof: InterruptedProof? get() = null
 
         /** The app's own build, the `versionCode` (spec/min-app.md). */
         val appBuild: Int
@@ -134,6 +146,10 @@ class CardProof(
 
         /** A clock that only goes forward, in milliseconds: how long a timed step took. */
         fun elapsed(): Long = System.nanoTime() / 1_000_000
+
+        /** Replace the deadline callback on the app's thread, or remove it when [look] is null. */
+        fun scheduleHeld(ms: Long, look: (() -> Unit)?) {}
+        fun heldExpired(f: CardProof) {}
     }
 
     /** The highest CRL number the phone has used, per issuer key (spec/device-checks.md): stored by the app, with the card proof device ID. */
@@ -177,6 +193,8 @@ class CardProof(
         val lastDeclared: String?,
         val switchCount: Int,
         val switchesLeft: Int,
+        val lastRedacted: Boolean = false,
+        val currentRedacted: Boolean = false,
     )
 
     class Status(
@@ -214,7 +232,7 @@ class CardProof(
         val platform: String,
         val kind: String,
         /** The account: the list's for that platform, or for `withdraw` the one withdrawn. */
-        val username: String,
+        val username: String?,
         /** The cards that declare this account once the record is applied; null when the answer has no such count. */
         val accountCards: Long?,
     )
@@ -277,7 +295,7 @@ class CardProof(
                     kinds?.let {
                         (0 until it.length()).map { i ->
                             val k = it.getJSONObject(i)
-                            Recorded(k.getString("platform"), k.getString("kind"), k.getString("username"), if (k.isNull("account_cards")) null else k.getLong("account_cards"))
+                            Recorded(k.getString("platform"), k.getString("kind"), if (k.isNull("username")) null else k.getString("username"), if (k.isNull("account_cards")) null else k.getLong("account_cards"))
                         }
                     },
                     (0 until mismatches.length()).map { mismatches.getString(it) },
@@ -326,16 +344,18 @@ class CardProof(
     @Volatile var maskedName = ""
         private set
 
-    @Volatile private var pin: TypedPin? = null
+    private val pins = PinHolder(IDLE_MS, ::moment)
     private var scopeSignature: ByteArray? = null
 
     /** The card's signature of the declaration code of [signedAccountsJson] with [signedChallenge]. */
     private var codeSignature: ByteArray? = null
     private var signedAccountsJson: ByteArray? = null
+    private var signedRecordAccounts: ByteArray? = null
     private var signedChallenge: String? = null
 
     /** The list [signBoth] was given: what the card's state is read against, at [retryCardState] too. */
     private var intended: Map<String, String>? = null
+    var recoveringCard: String? = null
     private var cardState: ByteArray? = null
     private var status: Status? = null
     private var chosen: Consequence? = null
@@ -344,7 +364,7 @@ class CardProof(
     /** The server turned the card's state away as too many: [retryCardState] asks again. */
     private var cardStateTurnedAway = false
 
-    /** The record the server turned away as too many, and what [Done] is made of: [resubmit] sends it again. */
+    /** The record the server did not answer or turned away as too many, and what [Done] is made of: [resubmit] sends it again. */
     private class Unsent(val record: ByteArray, val shown: Consequence, val challenge: String, val shortId: String, val recordsPerDay: Int, val card: CardKey?)
 
     private var unsent: Unsent? = null
@@ -356,8 +376,6 @@ class CardProof(
 
     /** The challenge [connect] asked for, which the first screen does not wait for. */
     private var asking: FutureTask<Held?>? = null
-
-    @Volatile private var firstSignedAt: Moment? = null
 
     /** This card proof's counts. */
     private val attempt = deps.attempt
@@ -455,7 +473,10 @@ class CardProof(
 
     /** Ends the card proof with [stop]: everything is dropped. But nothing is over for a card that was only read: the same one, or another, is read again. */
     private fun fail(stop: Stop): Nothing {
-        if (!reading) drop()
+        if (!reading) {
+            drop()
+            deps.interruptedProof?.finish(proofMarker)
+        }
         throw stop
     }
 
@@ -495,7 +516,24 @@ class CardProof(
     fun idleExpired(): Boolean = heldFor() == 0L
 
     /** How long the card's signatures may still wait for the confirmation, and a PIN kept with them; null before the tap and once it was pressed. */
-    fun heldFor(): Long? = firstSignedAt?.left(IDLE_MS, moment())
+    fun heldFor(): Long? = pins.remaining()
+
+    @Volatile private var waitingForCard = false
+    private val heldWatch = HeldWatch(::heldFor, { waitingForCard }, deps::scheduleHeld, ::expireIfHeldTooLong)
+
+    /** The flow cancels the tap and clears private data before it tells the screen. */
+    fun expireIfHeldTooLong(): Boolean {
+        val tap = synchronized(this) {
+            if (!over(heldFor(), waits = waitingForCard)) return false
+            val active = tapCancel
+            drop()
+            active
+        }
+        attempt.stop("idle")
+        tap?.cancel()
+        deps.heldExpired(this)
+        return true
+    }
 
     private fun checkIdle() {
         if (idleExpired()) fail(Stop("idle"))
@@ -652,8 +690,8 @@ class CardProof(
             live()
             attempt.took("tree", deps.elapsed() - treeFrom)
             attempt.step("tree")
-            val files = proofFiles()
-            DeviceCore.sessionCheckArtifacts(session, files.circuit, files.verificationKey, files.crsG1, files.crsG2)
+            val files = deps.proofFiles(issuer)
+            DeviceCore.sessionCheckArtifacts(session, files)
         } catch (e: DeviceCoreException) {
             live()
             // The files are not the ones written into the core, or the core failed.
@@ -665,14 +703,6 @@ class CardProof(
         attempt.step("engine")
         // Every check that needs no signature has passed.
         attempt.step("checked")
-    }
-
-    /** The four files of a proof for the certificate's issuer key, as the installer carries them (ADR-0035). */
-    private class ProofFiles(val circuit: ByteArray, val verificationKey: ByteArray, val crsG1: ByteArray, val crsG2: ByteArray)
-
-    private fun proofFiles(): ProofFiles {
-        val circuit = if (issuer == "G2") "card_proof_rs2048" else "card_proof_rs4096"
-        return ProofFiles(deps.bundled("$circuit.json"), deps.bundled("$circuit.vk"), deps.bundled(CRS_G1), deps.bundled(CRS_G2))
     }
 
     /** The certificate is still valid and the CRL not too old on today's date, or the card proof stops. */
@@ -694,9 +724,13 @@ class CardProof(
             tapCancel = null
             throw pinGone()
         }
+        waitingForCard = true
         events.tap(Tap.WAITING)
         try {
-            return deps.card.tap(cancel, use)
+            return deps.card.tap(cancel) { connection ->
+                waitingForCard = false
+                use(connection)
+            }
         } catch (e: CardException) {
             // A card that left is an action, not a reason (spec/counts.md, "Actions of a card proof").
             if (e.reason == CardException.Reason.DROPPED) attempt.tapDropped(number)
@@ -706,6 +740,7 @@ class CardProof(
             val accepted = if (pin != null && acceptedTyping == pin.typing) mapOf("pin_accepted" to "true") else emptyMap()
             throw Stop("card", mapOf("reason" to e.reason.name) + left + accepted)
         } finally {
+            waitingForCard = false
             tapCancel = null
             events.tap(null)
         }
@@ -715,12 +750,12 @@ class CardProof(
      * One tap that has the card sign, with the PIN sent once. [check] says whether the card the certificates were read from may have it: what
      * it throws is the tap's end, and no PIN was sent.
      */
-    private fun <T> withPin(events: Events, number: Int, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, ByteArray) -> T): T {
+    private fun <T> withPin(events: Events, number: Int, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, PinSource) -> T): T {
         if (over(heldFor(), waits = true)) fail(Stop("idle"))
         return tap(events, number, pin) { connection -> signWith(connection, events, pin, check, signing) }
     }
 
-    private fun <T> signWith(connection: CardConnection, events: Events, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, ByteArray) -> T): T {
+    private fun <T> signWith(connection: CardConnection, events: Events, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, PinSource) -> T): T {
         events.tap(Tap.READING)
         val read = connection.readCertificates()
         try {
@@ -729,20 +764,18 @@ class CardProof(
         } finally {
             for (c in read) c.fill(0)
         }
-        // The card gets a copy of this tap's own: cancel(), from another thread, overwrites the one kept here,
-        // and a card must never be handed a PIN that is half zeros.
-        val handed = pin.copy() ?: throw pinGone()
         return try {
             live()
             events.tap(Tap.SIGNING)
-            signing(connection, handed).also { events.tap(Tap.SIGNED) }
+            signing(connection, pins.source(pin)).also { events.tap(Tap.SIGNED) }
+        } catch (_: PinHolder.Expired) {
+            fail(Stop("idle"))
         } catch (e: CardException) {
             // Whether the card took this PIN before is looked at before this tap adds to it.
             val accepted = acceptedTyping == pin.typing
             throw if (e.reason == CardException.Reason.PIN_MAYBE_SENT && accepted) CardException(CardException.Reason.DROPPED) else e
         } finally {
             if (connection.pinAccepted) acceptedTyping = pin.typing
-            handed.fill(0)
         }
     }
 
@@ -845,8 +878,7 @@ class CardProof(
         } finally {
             // Not signed: the screen's field has it still, for the next tap.
             if (scopeSignature == null) {
-                if (this.pin === pin) this.pin = null
-                pin.wipe()
+                pins.clear(pin)
             }
         }
     }
@@ -855,12 +887,13 @@ class CardProof(
         val config = config
         if (config == null || scopeSignature != null || ended) throw Stop("state")
         // From now on whatever ends the card proof overwrites it, also while this waits for the network.
-        keep { this.pin = pin }
+        keep { pins.put(pin) }
         attempt.step("pin")
         checkMinApp(config)
         val accounts = accountsJson(entries.filterValues { it.isNotEmpty() })
         val challenge: String
         val code: ByteArray
+        val salted: ByteArray
         takeAsked()
         live()
         try {
@@ -877,7 +910,8 @@ class CardProof(
             }
             live()
             checkChallenge(challenge, null)
-            code = DeviceCore.declarationCode(accounts, challenge.toByteArray())
+            salted = saltAccounts(accounts)
+            code = DeviceCore.declarationCode(salted, challenge.toByteArray())
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
         }
@@ -897,9 +931,11 @@ class CardProof(
                 scopeSignature = signatures.first
                 codeSignature = signatures.second
                 signedAccountsJson = accounts
+                signedRecordAccounts = salted
                 intended = entries
                 // The wait for the confirmation starts now.
-                firstSignedAt = moment()
+                pins.signed()
+                heldWatch.start()
             }
         } catch (e: Stop) {
             signatures.first.fill(0)
@@ -923,6 +959,11 @@ class CardProof(
     /** The card's state, and what the list the card signed does by it. */
     private fun signedNow(): Signed {
         val status = cardStateNow()
+        if (status.dailyLimit) {
+            // No list can be signed or submitted today. Drop the PIN and both signatures before returning to the UI.
+            cancel()
+            return Signed(status, null, Blocked("daily_limit", null), false)
+        }
         val entries = intended ?: throw Stop("cancelled")
         return try {
             val consequence = consequenceOf(entries)
@@ -982,6 +1023,14 @@ class CardProof(
         } catch (e: DeviceCoreException) {
             fail(Stop("server", mapOf("code" to "malformed_response")))
         }
+        val hidden = status.slots.firstOrNull { it.currentRedacted && it.platform == Platforms.THREADS.platform }
+        if (status.slots.any { it.currentRedacted && it.platform != Platforms.THREADS.platform }) {
+            // No list can carry it. A redacted Threads the core read goes with the stop, for the receipt kept to be hidden.
+            fail(Stop("unknown_redacted_platform", hidden?.let { redactedValues(cardOf(request).scopedId, it) }.orEmpty()))
+        }
+        if (hidden != null && ((recoveringCard == null || recoveringCard != status.card?.scopedId && recoveringCard != status.shortId) || hidden.switchesLeft == 0 && !intended?.get(hidden.platform).isNullOrEmpty())) {
+            fail(Stop("redacted_current", redactedValues(cardOf(request).scopedId, hidden)))
+        }
         keep {
             cardState = answer
             this.status = status
@@ -990,6 +1039,9 @@ class CardProof(
         return status
     }
 
+    /** What a stop says of the redacted Threads [hidden] of [card]: the card's scoped ID and the switches left. */
+    private fun redactedValues(card: String, hidden: Slot) = mapOf("card" to card, "left" to hidden.switchesLeft.toString())
+
     /** The card's state as step 4 shows it, from the core's answer (`idc_card_status`). */
     private fun readStatus(answer: ByteArray, shortId: String, today: String, card: CardKey): Status {
         val status = answer(answer)
@@ -997,16 +1049,16 @@ class CardProof(
         val known = status.getJSONArray("known_platforms")
         val slots = (0 until rows.length()).map {
             val row = rows.getJSONObject(it)
-            val current = if (row.isNull("current")) null else row.getString("current")
+            val current = row.opt("current") as? String
             if (row.getBoolean("known")) {
                 Slot(
                     row.getString("platform"), true, current,
-                    if (row.isNull("last_declared")) null else row.getString("last_declared"),
-                    row.getInt("switch_count"), row.getInt("switches_left"),
+                    row.opt("last_declared") as? String,
+                    row.getInt("switch_count"), row.getInt("switches_left"), row.optJSONObject("last_declared") != null, row.optJSONObject("current") != null,
                 )
             } else {
-                // An account on a platform the app does not know: kept as it is.
-                Slot(row.getString("platform"), false, current, current, 0, 0)
+                // An account on a platform the app does not know: kept as it is; redacted, no list can carry it.
+                Slot(row.getString("platform"), false, current, current, 0, 0, currentRedacted = row.optJSONObject("current") != null)
             }
         }
         return Status(
@@ -1032,6 +1084,8 @@ class CardProof(
      */
     fun choose(entries: Map<String, String>): Consequence {
         if (status == null || ended) throw Stop("state")
+        val hidden = status?.slots?.firstOrNull { it.currentRedacted }
+        if (hidden != null && entries[hidden.platform].orEmpty() != intended?.get(hidden.platform).orEmpty()) throw Stop("state")
         val consequence = counting {
             checkIdle()
             try {
@@ -1119,6 +1173,12 @@ class CardProof(
         )
     }
 
+    private fun saltAccounts(accounts: ByteArray): ByteArray = try {
+        saltedAccounts(accounts, deps::accountRandom)
+    } catch (e: RuntimeException) {
+        fail(Stop("engine"))
+    }
+
     /** The cardholder's list as the core takes it: in ascending order of platform. */
     private fun accountsJson(list: Map<String, String>): ByteArray =
         JSONArray(list.toSortedMap().map { (platform, username) -> JSONObject().put("platform", platform).put("username", username) }).toString().toByteArray()
@@ -1138,8 +1198,7 @@ class CardProof(
         } finally {
             // Not signed: the screen's field has it still, for the next tap, and it can be corrected there.
             if (pin != null && !signed) {
-                if (this.pin === pin) this.pin = null
-                pin.wipe()
+                pins.clear(pin)
             }
         }
     }
@@ -1150,25 +1209,22 @@ class CardProof(
         config?.let(::checkMinApp)
         val accounts = chosenAccountsJson ?: throw Stop("cancelled")
         val challenge = signedChallenge ?: throw Stop("cancelled")
+        val salted: ByteArray
         val code = try {
             checkDate()
             checkChallenge(challenge, session)
-            DeviceCore.declarationCode(accounts, challenge.toByteArray())
+            salted = saltAccounts(accounts)
+            DeviceCore.declarationCode(salted, challenge.toByteArray())
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
         }
         if (typed != null) {
-            keep {
-                pin?.wipe()
-                pin = typed
-            }
+            keep { pins.put(typed) }
         }
         val signature = try {
-            withPin(events, 3, pin ?: throw Stop("state"), { if (!isChosen(it)) throw Stop("other_card") }) { connection, handed -> connection.sign(code, handed) }
+            withPin(events, 3, pins.pin ?: throw Stop("state"), { if (!isChosen(it)) throw Stop("other_card") }) { connection, handed -> connection.sign(code, handed) }
         } catch (e: Stop) {
-            // A card the secure channel cannot be made with ends it too: the sentence sends the cardholder to a card reader, and at
-            // this tap there is no 感應卡片 to press again (design/copy/card-proof.md, "5. 確認", app).
-            if (e.code == "card" && (e.values["reason"] in ENDS_AT_PIN_TAP || e.values["reason"] == CardException.Reason.CHANNEL.name)) fail(e)
+            if (e.code == "card" && e.values["reason"] in ENDS_AT_PIN_TAP) fail(e)
             throw e
         }
         try {
@@ -1176,6 +1232,8 @@ class CardProof(
                 codeSignature?.fill(0)
                 codeSignature = signature
                 signedAccountsJson = accounts
+                signedRecordAccounts = salted
+                pinDone()
             }
         } catch (e: Stop) {
             signature.fill(0)
@@ -1183,10 +1241,18 @@ class CardProof(
         }
     }
 
+    /** Takes ownership on the caller's thread, before the signing step is queued. */
+    internal fun <T> preparePinStep(pin: TypedPin?, sign: () -> T): () -> T {
+        if (pin != null) synchronized(this) {
+            if (ended) pin.wipe()
+            else pins.put(pin)
+        }
+        return sign
+    }
+
     /** No tap follows with this PIN: it is not needed again. The signatures stay until [declare], [cancel] or [IDLE_MS] after the tap. */
     fun pinDone() {
-        pin?.wipe()
-        pin = null
+        pins.clear()
     }
 
     /**
@@ -1194,15 +1260,15 @@ class CardProof(
      * ends as one cancelled on its panel, and the card proof goes on with a PIN typed again; what the card has signed stays.
      */
     fun forgetPin() {
-        pinDone()
         tapCancel?.cancel()
+        pinDone()
     }
 
     /** The card signed: what follows asks its state, or another signature, never both again. */
     val signed: Boolean get() = scopeSignature != null
 
     /** Whether a PIN is kept: [signAgain] needs one typed again when not. */
-    val pinKept: Boolean get() = pin != null
+    val pinKept: Boolean get() = pins.pin?.gone == false
 
     /** The confirmation: the proof of the two signatures the card made, and the submission. No card. */
     fun declare(events: Events): Done = counting { declareSteps(events) }
@@ -1213,14 +1279,15 @@ class CardProof(
         // Only the list the card signed is sent.
         if (needsTap) throw Stop("state")
         attempt.step("confirmed")
-        checkIdle()
-        config?.let(::checkMinApp)
-        pinDone()
-        // Confirmed in time: nothing waits for the cardholder from here on, and the proof has no 5 minutes ([heldFor]).
-        firstSignedAt = null
+        // Once confirmed, the proof has no five-minute deadline.
+        keep {
+            checkIdle()
+            config?.let(::checkMinApp)
+            releaseHeld()
+        }
         // What the list does is not worked out again after midnight: since version 3 of the record rules (ADR-0018)
         // no event rule reads the date, and a new day only lifts the day's limit.
-        val accounts = chosenAccountsJson ?: throw Stop("cancelled")
+        val accounts = signedRecordAccounts ?: throw Stop("cancelled")
         val challenge = signedChallenge ?: throw Stop("cancelled")
         try {
             // The certificate, the CRL and the challenge again, on today's date: the card may have signed before midnight.
@@ -1231,10 +1298,16 @@ class CardProof(
         }
 
         val provedFrom = deps.elapsed()
+        val files = try {
+            deps.proofFiles(issuer)
+        } catch (_: DeviceCoreException) {
+            fail(Stop("artifact"))
+        }
+        live()
+        deps.interruptedProof?.start(proofMarker) { !ended }
         val record = try {
-            val files = proofFiles()
-            DeviceCore.sessionRecordsRequest(
-                session, files.circuit, files.verificationKey, files.crsG1, files.crsG2,
+            deps.recordsRequest(
+                session, files,
                 accounts, challenge.toByteArray(), scopeSignature ?: throw Stop("cancelled"), codeSignature ?: throw Stop("cancelled"),
             )
         } catch (e: DeviceCoreException) {
@@ -1249,13 +1322,14 @@ class CardProof(
         val status = status!!
         dropSecrets()
         live()
+        deps.interruptedProof?.finish(proofMarker)
         attempt.took("proved", deps.elapsed() - provedFrom)
         attempt.step("proved")
         events.done(Item.PROVED)
         return submit(Unsent(record, shown, challenge, status.shortId, status.recordsPerDay, status.card))
     }
 
-    /** The record [declare] made, sent again after the server turned it away as too many: nothing signed or computed again. */
+    /** The record [declare] made, sent again without signing or computing anything again. */
     fun resubmit(): Done = counting {
         val kept = unsent
         if (kept == null || ended) throw Stop("state")
@@ -1264,8 +1338,8 @@ class CardProof(
     }
 
     /**
-     * The submission. Turned away as too many, the card proof does not end: the server did not record it, and [resubmit] sends
-     * the same record again (docs/api/card-proof.md, "Rules for every endpoint"). Any other failure ends it.
+     * The submission. With no answer or turned away as too many, [resubmit] sends the same record again.
+     * The challenge can be accepted only once (docs/api/card-proof/records.md).
      */
     private fun submit(record: Unsent): Done {
         // Given up a moment ago: nothing is sent. From here on it cannot be called back.
@@ -1278,7 +1352,7 @@ class CardProof(
             // Not at the limit when the card's state was asked, and at it now: the screen says the limit the state had.
             val limit = if (e.code == "daily_limit") arrayOf("records_per_day" to record.recordsPerDay.toString()) else emptyArray()
             val stop = Stop.server(e, "submitting" to "true", *limit)
-            if (!e.tooMany) fail(stop)
+            if (!stop.canResubmit) fail(stop)
             keep { unsent = record }
             throw stop
         }
@@ -1289,6 +1363,8 @@ class CardProof(
     }
 
     // The end --------------------------------------------------------------------------
+
+    private val proofMarker = Any()
 
     /** Drops everything, as [cancel], unless the record was handed over: then false, and the card proof goes on. */
     fun giveUp(): Boolean {
@@ -1305,6 +1381,7 @@ class CardProof(
         ended = true
         tapCancel?.cancel()
         drop()
+        deps.interruptedProof?.finish(proofMarker)
     }
 
     /** Gives up the tap that is waiting for a card (the panel's 取消): the step ends as one whose tap did not happen. */
@@ -1325,14 +1402,19 @@ class CardProof(
         unsent = null
     }
 
+    private fun releaseHeld() {
+        pins.reset()
+        deps.scheduleHeld(0, null)
+    }
+
     private fun dropSecrets() {
-        pinDone()
-        firstSignedAt = null
+        releaseHeld()
         scopeSignature?.fill(0)
         scopeSignature = null
         codeSignature?.fill(0)
         codeSignature = null
         signedAccountsJson = null
+        signedRecordAccounts = null
         signedChallenge = null
         intended = null
         certificate?.fill(0)
@@ -1380,10 +1462,12 @@ class CardProof(
 
         /**
          * Why the tap for another list than the one signed ends the card proof, the PIN and the signatures dropped with everything else: the
-         * card refused the PIN (#949: once is enough), its PIN is locked, or the phone has no NFC. Any other reason has the tap made
-         * again, or the PIN typed again (design/copy/card-proof.md, "5. 確認", app).
+         * card refused the PIN (#949), is locked, or could not be read safely. The phone having no NFC also ends it.
          */
-        val ENDS_AT_PIN_TAP: Set<String> = setOf(CardException.Reason.PIN_INCORRECT.name, CardException.Reason.LOCKED.name, CardException.Reason.NO_NFC.name)
+        private val ENDS_AT_PIN_TAP = setOf(
+            CardException.Reason.PIN_INCORRECT.name, CardException.Reason.LOCKED.name, CardException.Reason.NO_NFC.name,
+            CardException.Reason.CHANNEL.name, CardException.Reason.OTHER.name,
+        )
 
         /**
          * Why the first tap is made again on the same card proof, with the PIN, or with one typed again where the card may have got it;
@@ -1444,8 +1528,6 @@ class CardProof(
             }
         }
 
-        private const val CRS_G1 = "bn254_g1_compressed_2p18.dat"
-        private const val CRS_G2 = "bn254_g2.dat"
     }
 }
 
@@ -1479,6 +1561,9 @@ class CardProof(
 class Stop(val code: String, val values: Map<String, String> = emptyMap(), val requestId: String? = null) : Exception(code) {
     /** The server turned the request away as too many ([ServerException.tooMany]): the same request can be sent again. */
     val tooMany: Boolean get() = code == "server" && values["too_many"] == "true"
+
+    /** A submission can retry the same record after a missing answer or a rejection for load. */
+    val canResubmit: Boolean get() = code == "server" && values["submitting"] == "true" && (tooMany || values["code"] == Backend.NETWORK)
 
     companion object {
         fun server(e: ServerException, vararg more: Pair<String, String>): Stop {
@@ -1539,3 +1624,15 @@ sealed interface MinApp {
 
 /** A list that cannot be signed (spec/list-consequence.md): `username`, `empty`, `switch_limit`, `daily_limit`. The cardholder changes the list. */
 class Blocked(val reason: String, val platform: String?) : Exception(reason)
+
+
+internal fun systemAccountRandom(bytes: ByteArray) = java.security.SecureRandom().nextBytes(bytes)
+
+internal fun saltedAccounts(accounts: ByteArray, random: (ByteArray) -> Unit): ByteArray {
+    val rows = JSONArray(String(accounts, Charsets.UTF_8))
+    for (i in 0 until rows.length()) {
+        val bytes = ByteArray(16).also(random)
+        rows.getJSONObject(i).put("random", JSONArray(bytes.map { it.toInt() and 255 }))
+    }
+    return DeviceCore.saltAccounts(rows.toString().toByteArray())
+}

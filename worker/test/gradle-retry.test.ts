@@ -9,11 +9,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { WORKER_DIR } from "./build.ts";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = join(WORKER_DIR, "..", ".github", "workflows", "gradle-retry.sh");
+const SCRIPT = fileURLToPath(new URL("../../.github/workflows/gradle-retry.sh", import.meta.url));
 
-/** What Gradle 9 printed on GitHub's runner when Maven Central did not answer (run 46045709756, #573). */
+/** Gradle's plugin resolution failure on GitHub's runner (run 46045709756, #573). */
 const PLUGIN_NOT_FOUND = `FAILURE: Build failed with an exception.
 
 * Where:
@@ -155,7 +155,12 @@ test("gradle-retry.sh: the messages count only in Gradle's account of the failur
 test("gradle-retry.sh: four runs at most, waiting 60 seconds, then 120, then 180; the last failure ends it with Gradle's exit status", () => {
   const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, { stderr: COULD_NOT_RESOLVE, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 5 }]);
   assert.equal(r.status, 5);
-  assert.equal(r.args.length, 4);
+  assert.deepEqual(r.args, [
+    "2|--no-daemon|build",
+    "5|--no-daemon|build|-Piamreal.mavenCentralMirror=true|--info|--console=plain",
+    "4|--no-daemon|build|--info|--console=plain",
+    "5|--no-daemon|build|-Piamreal.mavenCentralMirror=true|--info|--console=plain",
+  ]);
   assert.deepEqual(r.slept, ["60", "120", "180"]);
   assert.match(r.stdout, /^::warning::gradle-retry: attempt 2 of 4 failed resolving a plugin or a library \(Gradle printed "Could not resolve"\); running it again in 120 seconds$/m);
   assert.match(r.stdout, /^::warning::gradle-retry: attempt 4 of 4 failed resolving a plugin or a library \(Gradle printed "was not found in any of the following sources"\); not running it again$/m);
@@ -188,12 +193,28 @@ test("gradle-retry.sh: without the cache restored, or with any other value, Grad
   }
 });
 
-test("gradle-retry.sh: what --offline did not find in the cache is fetched: Gradle is run again at once with the network, then retried as without a cache", () => {
+test("gradle-retry.sh: a cache filled by the mirror can be used without the network", () => {
+  const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.args, [
+    "3|--no-daemon|build|--offline",
+    "4|--no-daemon|build|--offline|-Piamreal.mavenCentralMirror=true",
+  ]);
+  assert.deepEqual(r.slept, []);
+  assert.doesNotMatch(r.stdout, /running it with the network/);
+});
+
+test("gradle-retry.sh: when neither endpoint's offline cache is complete, the network runs first with Central", () => {
   for (const missing of [NOT_IN_THE_CACHE, PLUGIN_NOT_FOUND]) {
-    const r = retry([{ stderr: missing, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
+    const r = retry([{ stderr: missing, status: 1 }, { stderr: missing, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
     assert.equal(r.status, 0);
-    assert.deepEqual(r.args, ["3|--no-daemon|build|--offline", "2|--no-daemon|build", "2|--no-daemon|build"]);
-    // No wait between the offline run and the first one with the network.
+    assert.deepEqual(r.args, [
+      "3|--no-daemon|build|--offline",
+      "4|--no-daemon|build|--offline|-Piamreal.mavenCentralMirror=true",
+      "2|--no-daemon|build",
+      "5|--no-daemon|build|-Piamreal.mavenCentralMirror=true|--info|--console=plain",
+    ]);
+    // Neither offline attempt waits before trying the next endpoint.
     assert.deepEqual(r.slept, ["60"]);
     assert.match(r.stdout, /^::warning::gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache \(Gradle printed "[^"]+"\); running it with the network$/m);
     assert.match(r.stdout, /^::warning::gradle-retry: attempt 1 of 4 failed resolving/m);
@@ -207,6 +228,16 @@ test("gradle-retry.sh: with --offline any other failure, and a failed dependency
     assert.deepEqual(r.args, ["3|--no-daemon|build|--offline"]);
     assert.doesNotMatch(r.stdout, /gradle-retry/);
   }
+});
+
+test("gradle-retry.sh: a dependency verification failure in the mirror's offline cache is terminal", () => {
+  const r = retry([{ stderr: NOT_IN_THE_CACHE, status: 1 }, { stderr: VERIFICATION_FAILED, status: 7 }, ok], ["--no-daemon", "build"], RESTORED);
+  assert.equal(r.status, 7);
+  assert.deepEqual(r.args, [
+    "3|--no-daemon|build|--offline",
+    "4|--no-daemon|build|--offline|-Piamreal.mavenCentralMirror=true",
+  ]);
+  assert.deepEqual(r.slept, []);
 });
 
 test("gradle-retry.sh: any other failure ends it at once, with Gradle's exit status, and prints no warning", () => {
@@ -226,14 +257,51 @@ test("gradle-retry.sh: a failed dependency verification is not retried, though G
   assert.deepEqual(r.slept, []);
 });
 
-test("gradle-retry.sh: Gradle is run with the arguments given, each run, and its output is shown as it was", () => {
+test("gradle-retry.sh: Gradle keeps its build arguments when the retry adds the mirror and diagnostic flags", () => {
   const args = ["--no-daemon", "bundleRelease", "-Piamreal.versionName=2026.11.28", "-Piamreal.versionCode=7", "a b"];
   const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], args);
   // The number of arguments, then each: "a b" stays one argument.
-  assert.deepEqual(r.args, ["5|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b", "5|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b"]);
+  assert.deepEqual(r.args, ["5|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b", "8|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b|-Piamreal.mavenCentralMirror=true|--info|--console=plain"]);
   assert.ok(r.stdout.includes(`> Task :app:preBuild (run 1)\n${PLUGIN_NOT_FOUND}`));
   assert.ok(r.stdout.includes("> Task :app:preBuild (run 2)\n"));
   assert.equal(r.stderr, "");
+});
+
+test("gradle-retry.sh: retries report the failed module's repository URLs and HTTP errors without dumping info output", () => {
+  const marker = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.4.21/org.jetbrains.kotlin.android.gradle.plugin-2.4.21.pom";
+  const google = `https://dl.google.com/dl/android/maven2/${marker}`;
+  const central = `https://repo.maven.apache.org/maven2/${marker}`;
+  const mirror = `https://maven-central.storage-download.googleapis.com/maven2/${marker}`;
+  const http = `Failed to get resource: GET. [HTTP 503: ${mirror})]`;
+  const connection = "I/O exception (java.net.SocketException) caught when processing request to {s}->https://repo.maven.apache.org:443: Connection reset by peer";
+  const missing = `Resource missing. [HTTP GET: ${google}]`;
+  const recovered = `Downloading ${central} to /tmp/gradle_download`;
+  const r = retry([
+    { stderr: PLUGIN_NOT_FOUND, status: 1 },
+    { stderr: `Starting process 'Gradle build daemon'\n${http}\n${http}\n${connection}\n${PLUGIN_NOT_FOUND}`, status: 1 },
+    { stderr: `Resource missing. [HTTP GET: https://dl.google.com/dl/android/maven2/unrelated.pom]\n${missing}\n${recovered}\nBUILD SUCCESSFUL in 8s\n`, status: 0 },
+  ]);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.split(http).length, 2);
+  assert.ok(r.stdout.includes(connection));
+  assert.ok(r.stdout.includes(missing));
+  assert.ok(r.stdout.includes(`Downloading ${central}`));
+  assert.ok(r.stdout.includes("BUILD SUCCESSFUL in 8s"));
+  assert.doesNotMatch(r.stdout, /Starting process|unrelated\.pom|\/tmp\/gradle_download/);
+});
+
+test("gradle-retry.sh: a non-resolution failure after recovery retains the build error and exit status", () => {
+  const compilerError = "Example.java:42: error: cannot find symbol";
+  const testError = "CardTest > rejectsFakeCard FAILED";
+  const r = retry([
+    { stderr: PLUGIN_NOT_FOUND, status: 1 },
+    { stderr: `Transforming dependency with an artifact transform\n${compilerError}\n${testError}\n${COMPILE_ERROR}`, status: 7 },
+  ]);
+  assert.equal(r.status, 7);
+  assert.ok(r.stdout.includes(compilerError));
+  assert.ok(r.stdout.includes(testError));
+  assert.doesNotMatch(r.stdout, /Transforming dependency/);
+  assert.deepEqual(r.slept, ["60"]);
 });
 
 test("gradle-retry.sh: with no command it says how to use it and runs nothing", () => {

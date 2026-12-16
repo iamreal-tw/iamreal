@@ -36,37 +36,47 @@ extension Screens {
         var goingOn = false
     }
 
-    /// The face shown: the one picked, or the card's.
-    private func shownFace(_ state: FaceState) -> (code: String?, name: String?, credit: String?, creditURL: URL?) {
-        if let picked = state.picked, let face = state.list?.face(picked) { return (picked, face.name, face.credit, face.creditURL) }
-        return (state.face?.code, state.face?.name, state.face?.credit, FaceList.creditURL(state.face?.creditURL))
-    }
-
     /// The parts both screens have: the card and its line, the faces with the one shown marked.
     private func picker(_ state: FaceState, codes: [String]) -> FacePicker {
-        let shown = shownFace(state)
-        let caption = shown.name.map { name in [name, shown.credit ?? ""].filter { !$0.isEmpty }.joined(separator: "\u{3000}") }
+        let picked = state.picked.flatMap { state.list?.face($0) }
+        let listed = picked ?? state.face.flatMap { state.list?.face($0.code) }
+        let shownCode = listed?.code ?? state.face?.code
+        let shownName = listed?.name ?? state.face?.name
+        let shownCredit = listed?.credit ?? state.face?.credit
+        let creditURL = listed.map(\.creditURL) ?? FaceList.creditURL(state.face?.creditURL)
+        let designerPage = listed?.designer.flatMap { URL(string: "https://\(host)/designers/\($0)") }
+        let caption = shownName.map { name in [name, shownCredit ?? ""].filter { !$0.isEmpty }.joined(separator: "\u{3000}") }
         let tiles: [FaceTile] = codes.compactMap { code in
             guard let face = state.list?.face(code) else { return nil }
             let inUse = code == state.face?.code
-            return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shown.code, action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil)
+            return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shownCode, action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil)
         }
         let image = state.picked == nil ? state.image : state.preview
         return FacePicker(
             title: copy("faces.page_title"),
             image: image,
-            interim: image == nil ? shown.code.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0) } : nil,
+            interim: image == nil ? shownCode.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0) } : nil,
             account: state.account,
             told: state.told,
             name: copy("common.service_name"),
             loading: state.picked != nil && state.preview == nil && !state.previewLost,
             caption: caption,
-            credit: shown.credit.flatMap { $0.isEmpty ? nil : $0 },
-            creditURL: shown.creditURL,
+            credit: shownCredit.flatMap { $0.isEmpty ? nil : $0 },
+            creditURL: designerPage ?? creditURL,
+            creditOpensInApp: designerPage != nil,
+            designerNotice: listed?.designerSeesUse == true ? copy("faces.designer_notice") : nil,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
+            currentStopped: Self.hasStoppedFace(state) ? copy("faces.current_stopped") : nil,
             categories: [],
             tiles: tiles,
             failed: state.failure.map { [$0.code] + ($0.requestID.map { [copy("stops.request_id", ["request_id": $0])] } ?? []) } ?? [])
+    }
+
+    /// Whether the card has a face the list leaves out: one no longer offered (#1690), which the card cannot choose back once
+    /// it changes away. Not the face the server draws itself (none), and not before the list came. As the web page's.
+    static func hasStoppedFace(_ state: FaceState) -> Bool {
+        guard let list = state.list, let face = state.face else { return false }
+        return list.face(face.code) == nil
     }
 
     /// 選一張卡面, after a record of a card that had no account before: the page of faces, with a title and one button. A face
@@ -100,6 +110,8 @@ extension Screens {
     /// again today (#900, 5).
     func facesPage(_ state: FaceState) -> Screen {
         var picker = facePage(state)
+        // The failure can arrive before choosing finishes. Show it when Back is available again.
+        if state.goingOn { picker.failed = [] }
         // Nothing other than the card's face picked: nothing to choose, nor to read the card for.
         let other = state.picked != nil && state.picked != state.face?.code && !state.goingOn
         let back = Button(label: copy("common.back"), action: .back, enabled: !state.goingOn)

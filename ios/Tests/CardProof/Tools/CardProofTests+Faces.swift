@@ -37,7 +37,7 @@ extension CardProofTests {
         try await press("第二類", in: model)
         try await press("測試卡面乙", in: model)
         try await until("the preview") { model.screen.faces?.loading == false }
-        XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供")
+        XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明")
         XCTAssertFalse(facesAsked.contains { $0.hasPrefix("card-face") }, "only previewed")
         choosingFails = true
         values["0123456789abcdef"] = "3f9c2a7e5b1d4c80"

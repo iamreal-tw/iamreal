@@ -17,7 +17,7 @@
 # (.github/full-flow/README.md).
 #
 # "build" has no key. It runs the repository's code: ios/build-core.sh
-# (device-core/ for an iPhone, Barretenberg's library and the CRS checked
+# (device-core/ for an iPhone, with the proving keys and witness data checked
 # against their SHA-256), then ios/archive.sh --test-app, which archives the
 # TestApp configuration unsigned, with the date in Taiwan as the version and
 # this workflow's run number and 1,000,000 as the build (ADR-0036, "Minimum

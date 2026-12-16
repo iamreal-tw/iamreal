@@ -83,7 +83,30 @@ final class OneTapTests: XCTestCase {
 
     /// The card of `certificate`, the server as `mirror` says, and a card proof that reads the card at the tap that signs, on
     /// 用自然人憑證簽署 with the PIN typed.
-    private func onSign(_ certificate: [String: Any], mirror: [String: Any] = [:]) async throws -> CardProofModel {
+    private func onSign(
+        _ certificate: [String: Any], mirror: [String: Any] = [:],
+        beginCRLDownload: (@MainActor () -> (@MainActor () -> Void))? = nil,
+        accountRandom: (() throws -> [UInt8])? = nil, kept: KeptProofs? = nil, accountDisplay: ((String) async -> OwnerDisplay)? = nil
+    ) async throws -> CardProofModel {
+        let flow = try flowDependencies(certificate, mirror: mirror, accountRandom: accountRandom, beginCRLDownload: beginCRLDownload)
+        let model = CardProofModel(CardProofModel.Dependencies(
+            flow: flow, copy: Copy.bundled(), appCopy: Copy.bundled("app"),
+            reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: Date.init, calendar: .current),
+            openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
+            open: { _ in }, copyText: { _ in }, share: { _ in }, kept: kept, accountDisplay: accountDisplay))
+        model.perform(.start(kept == nil ? .withdraw : .update))
+        while let work = model.work { await work.value }
+        XCTAssertEqual(model.screen.step, .pin)
+        // The start asks for the challenge on the side: what a test counts after this is the tap's.
+        for _ in 0..<500 where !backend.asked.contains("challenges") { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(backend.asked, ["config", "challenges"])
+        model.pinText = Self.pin
+        return model
+    }
+
+    private func flowDependencies(_ certificate: [String: Any], mirror: [String: Any] = [:],
+                                  accountRandom: (() throws -> [UInt8])? = nil,
+                                  beginCRLDownload: (@MainActor () -> (@MainActor () -> Void))? = nil) throws -> Flow.Dependencies {
         let today = try XCTUnwrap(certificate["today"] as? String)
         let noon = try XCTUnwrap(ISO8601DateFormatter().date(from: "\(today)T12:00:00+08:00"))
         let start = elapsed
@@ -100,33 +123,99 @@ final class OneTapTests: XCTestCase {
         let issuers = try JSONSerialization.data(withJSONObject: try XCTUnwrap(vectors["issuers"] as? [[String: Any]]).map { key in
             ["issuer": try XCTUnwrap(key["issuer"] as? String), "modulus": try XCTUnwrap(key["modulus"] as? String).replacingOccurrences(of: "0x", with: "")]
         })
-        let model = CardProofModel(CardProofModel.Dependencies(
-            flow: Flow.Dependencies(
-                proofLog: .test, backend: backend, card: card,
-                clock: { [unowned self] in noon.addingTimeInterval(self.elapsed - start) },
-                crlNumbers: MemoryCRLNumbers(),
-                openSession: {
-                    var handle: idc_session = 0
-                    let code = issuers.withUnsafeBytes {
-                        idc_testing_session_open(UInt32(IDC_PROOF_LOG_TEST), $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &handle)
-                    }
-                    guard code == IDC_OK else { throw DeviceCore.Failure(code: code) }
-                    return DeviceCore.Session(handle: handle)
-                },
-                proofFiles: BundledFile.proofFiles(for:),
-                elapsed: { [unowned self] in self.elapsed }),
-            copy: Copy.bundled(), appCopy: Copy.bundled("app"),
-            reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: Date.init, calendar: .current),
-            openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
-            open: { _ in }, copyText: { _ in }, share: { _ in }))
-        model.perform(.start(.withdraw))
-        while let work = model.work { await work.value }
-        XCTAssertEqual(model.screen.step, .pin)
-        // The start asks for the challenge on the side: what a test counts after this is the tap's.
-        for _ in 0..<500 where !backend.asked.contains("challenges") { try await Task.sleep(nanoseconds: 10_000_000) }
-        XCTAssertEqual(backend.asked, ["config", "challenges"])
-        model.pinText = Self.pin
-        return model
+        var flow = Flow.Dependencies(
+            proofLog: .test, backend: backend, card: card,
+            clock: { [unowned self] in noon.addingTimeInterval(self.elapsed - start) },
+            crlNumbers: MemoryCRLNumbers(),
+            openSession: {
+                var handle: idc_session = 0
+                let code = issuers.withUnsafeBytes {
+                    idc_testing_session_open(UInt32(IDC_PROOF_LOG_TEST), $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &handle)
+                }
+                guard code == IDC_OK else { throw DeviceCore.Failure(code: code) }
+                return DeviceCore.Session(handle: handle)
+            },
+            proofFiles: BundledFile.proofFiles(for:),
+            elapsed: { [unowned self] in self.elapsed })
+        if let accountRandom { flow.accountRandom = accountRandom }
+        if let beginCRLDownload { flow.beginCRLDownload = beginCRLDownload }
+        return flow
+    }
+
+    func testFreshRandomnessForEachAccountOfEachProof() async throws {
+        let certificate = try certificateCase("a citizen's primary-card signing certificate, issued with G3")
+        var draws: [[UInt8]] = []
+        let deps = try flowDependencies(certificate, accountRandom: {
+            let bytes = try Flow.systemAccountRandom()
+            draws.append(bytes)
+            return bytes
+        })
+        let list = [Flow.Account(platform: "test-example", username: "alice"), Flow.Account(platform: "threads", username: "alice")]
+        let config = try await backend.config(start: true)
+        let challenge = try await backend.challenge()
+        var salts = Set<[UInt8]>()
+        for attempt in 0..<2 {
+            draws.removeAll()
+            let flow = try Flow(deps, config: config)
+            flow.connect()
+            // The mirror has no CRL. Inspect the declaration already handed to the card.
+            _ = try? await flow.signBoth(pin: PIN(Self.pin), entries: ["test-example": "alice", "threads": "alice"]) { _ in }
+            XCTAssertEqual(draws.count, 2)
+            var samples = draws.makeIterator()
+            let accounts = try Flow.saltAccounts(list, random: { try XCTUnwrap(samples.next()) })
+            let expected = try DeviceCore.declarationCode(.test, accounts: accounts, challenge: Data(challenge.utf8))
+            XCTAssertEqual(card.declarationCodes.count, attempt + 1)
+            XCTAssertEqual(card.declarationCodes.last, expected)
+            for bytes in draws { XCTAssertTrue(salts.insert(bytes).inserted) }
+        }
+        XCTAssertEqual(salts.count, 4)
+    }
+
+    func testRandomFailureStopsBeforeSigningOrSending() async throws {
+        let certificate = try certificateCase("a citizen's primary-card signing certificate, issued with G3")
+        let proof = KeptProof(shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128,
+                              lastCardProof: "2026-11-16", face: nil)
+        let model = try await onSign(certificate, accountRandom: { throw Flow.Stop.core(Int32(IDC_ERR_SALT)) },
+                                     kept: KeptProofs(store: MemoryKeptProofStore(proof), backend: nil))
+        await tap(model)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertFalse(model.holdsSignatures)
+        XCTAssertFalse(backend.asked.contains("records"))
+        XCTAssertTrue(items(model.screen).contains { $0.state == .halted })
+    }
+
+    func testTheSigningScreenShowsTheOwnerSettingAndAllowsSigningAfterALookupFails() async throws {
+        let certificate = try certificateCase("a citizen's primary-card signing certificate, issued with G3")
+        let proof = KeptProof(shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128,
+                              lastCardProof: "2026-11-16", face: nil)
+        let kept = KeptProofs(store: MemoryKeptProofStore(proof), backend: nil)
+        var asked: [String] = []
+        let model = try await onSign(certificate, kept: kept, accountDisplay: { account in
+            asked.append(account)
+            return asked.count == 1 ? .unavailable : .none
+        })
+        let say = Copy.bundled()
+        XCTAssertEqual(model.displayScreen.buttons.last?.enabled, false)
+        model.lookupOwnerDisplay()
+        for _ in 0..<100 where !model.displayScreen.texts.contains(say("display_stop.before_unavailable")) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(model.displayScreen.texts.contains(say("display_stop.before_unavailable")))
+        XCTAssertEqual(model.displayScreen.buttons.last?.enabled, true)
+        model.perform(.retryOwnerDisplay)
+        for _ in 0..<100 where !model.displayScreen.texts.contains(say("display_stop.before_hidden")) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(model.displayScreen.texts.contains(say("display_stop.before_hidden")))
+        XCTAssertTrue(model.displayScreen.texts.contains(say("display_stop.replacement_card")))
+        XCTAssertEqual(model.displayScreen.buttons.last?.enabled, true)
+        XCTAssertEqual(asked, ["alice", "alice"])
+        XCTAssertFalse(backend.asked.contains("records"))
+        if #available(iOS 16.4, *) {
+            let view = ScreenView(screen: model.displayScreen, copy: say, pinText: .constant(Self.pin), perform: { _ in }, type: { _, _ in }, unscrolled: true)
+            let image = await ScreensTests.draw(view, height: nil)
+            try ScreensTests.save(try XCTUnwrap(image), as: "app-owner-display-before-signing-phone")
+        }
     }
 
     private func tap(_ model: CardProofModel) async {
@@ -213,6 +302,40 @@ final class OneTapTests: XCTestCase {
         }
     }
 
+    func testLeavingDuringTheCRLDownloadClearsPINAndFinishesChecking() async throws {
+        let (certificate, mirror) = try revoked()
+        for files in [mirror, mirror.filter { $0.key == "index.jsonl" }] {
+            var downloadActive = false
+            var ended = 0
+            let model = try await onSign(certificate, mirror: files, beginCRLDownload: {
+                XCTAssertFalse(downloadActive)
+                downloadActive = true
+                return {
+                    XCTAssertTrue(downloadActive)
+                    downloadActive = false
+                    ended += 1
+                }
+            })
+            backend.hold = { name in
+                XCTAssertTrue(downloadActive)
+                if name.hasSuffix(".crl") {
+                    XCTAssertTrue(model.holdsPIN)
+                    model.seen(.gone)
+                    XCTAssertFalse(model.holdsPIN)
+                    XCTAssertTrue(model.holdsSignatures)
+                }
+            }
+            await tap(model)
+            let copy = Copy.bundled()
+            let why = files.count == mirror.count ? copy("stops.revoked")
+                : copy("stops.crl_unavailable", ["code": "crl_unavailable"])
+            over(model, at: 2, why: why, "left during CRL download")
+            XCTAssertEqual(card.pinsReceived, 1)
+            XCTAssertEqual(ended, 1)
+            XCTAssertFalse(downloadActive)
+        }
+    }
+
     /// The signatures' five minutes run from the tap, also while the checks that follow it wait for the network, with nothing
     /// pressed: all of it is dropped, the home screen says so, and no request names the card.
     func testTheSignaturesTimeRunsWhileTheChecksDo() async throws {
@@ -226,7 +349,7 @@ final class OneTapTests: XCTestCase {
         model.perform(.toRead)
         for _ in 0..<500 where model.screen.step != .home { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(model.screen.step, .home)
-        XCTAssertEqual(model.screen.warnings.map(\.text), [Copy.bundled()("app_before.confirm_idle")])
+        XCTAssertEqual(model.screen.warnings.map(\.text), [Copy.bundled()("app_before.before_confirm_idle")])
         XCTAssertFalse(model.holdsPIN)
         XCTAssertFalse(model.holdsSignatures)
         XCTAssertEqual(card.signatures, 2)

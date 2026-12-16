@@ -71,7 +71,14 @@ in [`list-consequence.md`](list-consequence.md), "Input".
    - `username`, a string of 1 or more printable ASCII characters (U+0020
      to U+007E) without `"` and `\`,
 
-   and the platforms are in strictly ascending order (by byte value; a
+   A withdrawn redacted account has `commitment` (64 lowercase hex digits)
+   in place of `username`. The sender must include `"account_cards":null`.
+   The reader treats this count as unknown even if the field is missing or
+   non-null. It retains the withdrawal and the other kinds so the holder
+   sees that submission succeeded. Its name is unknown
+   and differs from any name on the confirmation screen.
+
+   The platforms must be in strictly ascending order (by byte value; a
    platform twice is not). Otherwise **the kinds are unknown**, all of
    them: an element the device cannot read is not passed over, because a
    list without it would say something else. `seq`, `record_hash`,

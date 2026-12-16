@@ -59,7 +59,7 @@ func TestCheck(t *testing.T) {
 	}
 	for _, want := range []string{
 		"issuer       G3\n", "crl_number   4660\n", "this_update  2026-11-15T16:30:00Z\n", "crl_date     2026-11-16\n",
-		"usable       yes\n", "root         12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\n",
+		"usable       yes\n", "root         596b44382f3a998640e22051efa57592517818c5c3ed8452969a705eeb7b6285\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in\n%s", want, out.String())
@@ -100,7 +100,7 @@ func TestCheck(t *testing.T) {
 
 func TestProve(t *testing.T) {
 	var out, errs bytes.Buffer
-	// spec/vectors/poseidon2.json, revocation_tree case 1, serial 0x4.
+	// spec/vectors/poseidon7.json, revocation_tree case 1, serial 0x4.
 	if err := prove(args("-serial", "04", filepath.Join(testdata, "one.crl")), &out, &errs); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestProve(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Root != "0x12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32" || len(p.Siblings) != crl.Depth ||
+	if p.Root != "0x596b44382f3a998640e22051efa57592517818c5c3ed8452969a705eeb7b6285" || len(p.Siblings) != crl.Depth ||
 		p.OldKey != "0x5" || p.OldValue != "0x1" || p.IsOld0 {
 		t.Errorf("proof %+v", p)
 	}

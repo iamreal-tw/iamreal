@@ -5,10 +5,18 @@ of the documentation here is in Chinese. This page is in English so that a
 reviewer can find where to start; it points to the detailed documents rather
 than repeating them.
 
+There are two circuits here. **The card proof circuit** is written in circom
+and proved with Spartan2 (Hyrax, over Tom-256): [`card-proof/`](card-proof/).
+**The reference** is the earlier card proof circuit, written in Noir and
+proved with Barretenberg's UltraHonk, frozen together with its `nargo` and
+`bb` ([`noir/`](noir/)). The switch to circom used the independently
+written Noir circuit for a comparison on fixed and random inputs (ADR-0012).
+
 **The circuits have not been audited by a person, and will not be before
-launch** (ADR-0012). They have had two rounds of AI-assisted review and a check
-of the fixes that followed ([`REVIEW.md`](REVIEW.md), in Chinese). The circuit
-is the foundation of the project, and a second pair of eyes is welcome.
+launch** (ADR-0012). The Noir reference had two rounds of AI-assisted review
+and a check of the fixes that followed ([`noir/REVIEW.md`](noir/REVIEW.md), in
+Chinese). The circuit is the foundation of the project, and a second pair of
+eyes is welcome.
 
 ## What the circuits are for
 
@@ -22,7 +30,7 @@ maintainer.
 The statement a verifying proof makes is written in English in
 [`spec/proof-verification.md`](../spec/proof-verification.md), "What a proof
 guarantees". The public inputs, how they are encoded and the checks a verifier
-makes around `bb verify` are in the same document; the private inputs the
+makes around `spartan-verify` are in the same document; the private inputs the
 device supplies are in [`spec/circuit-inputs.md`](../spec/circuit-inputs.md).
 
 ## What would break the project
@@ -31,14 +39,15 @@ In order of how much they would hurt:
 
 1. **Two scoped IDs for one card under one scope string.** One card would hold
    two slots. Uniqueness rests on the signature having exactly one accepted
-   encoding (`rsa.nr`, `canonical_signature`) and on the cardholder not being
-   able to choose the card's key ([`REVIEW.md`](REVIEW.md), item 11).
+   encoding (`CanonicalSignature` in `certificate.circom`; `canonical_signature`
+   in the reference's `rsa.nr`) and on the cardholder not being able to choose
+   the card's key ([`noir/REVIEW.md`](noir/REVIEW.md), item 11).
 2. **A proof for a certificate the circuit should reject**: not signed by the
    issuer key, outside its validity period, the encryption certificate instead
    of the signing one (ADR-0010), not a citizen's primary card (ADR-0011), or a
    revoked certificate under a tree root that the verifier has matched to the
-   issuer key and checked to be recent enough ([`REVIEW.md`](REVIEW.md),
-   item 19).
+   issuer key and checked to be recent enough
+   ([`noir/REVIEW.md`](noir/REVIEW.md), item 19).
 3. **Breaking the binding between the parts**: signatures checked under a key
    other than the certificate's, or the scope string and the declaration code
    swapped. The challenge and the account list are bound to the proof only
@@ -51,67 +60,38 @@ side.
 
 ## Where to start reading
 
-The circuit is about 500 lines of Noir in [`lib/src/`](lib/src/). The two entry
-points, [`card_proof_rs2048/`](card_proof_rs2048/) and
-[`card_proof_rs4096/`](card_proof_rs4096/), only differ in the issuer key size
-(MOICA's G2 and G3 issuer keys).
+The circom circuit is about 300 lines in [`card-proof/`](card-proof/), on top
+of components from PSE zkID's circom circuits, pinned at
+[`81b26d0`](https://github.com/ethereum/zkID/tree/81b26d0c899ceb5e2435714c1b6804e2bc5e0c50/wallet-unit-poc/circom/circuits).
+The two entry points, `card_proof_rs2048.circom` and
+`card_proof_rs4096.circom`, only differ in the issuer key size (MOICA's G2 and
+G3 issuer keys).
 
 | Order | File | What it does |
 |---|---|---|
-| 1 | `lib.nr` | Wires the parts together. Start here for the overall shape |
-| 2 | `signature.nr` | The card's two signatures: the first-byte kind check, verification, the scoped ID, packing |
-| 3 | `rsa.nr` | RSASSA-PKCS1-v1_5 SHA-256 verification; one accepted encoding per signature |
-| 4 | `certificate.nr` | The certificate part: the issuer's signature, the structural walk, the revocation check |
-| 5 | `der.nr` | The structural walk through the certificate from its first byte. Every offset comes from the structure; none is supplied by the prover |
-| 6 | `smt.nr` | Non-membership in the revocation tree |
-| 7 | `hash.nr` | Poseidon2 |
+| 1 | `card.circom` | `CardProof` wires the parts together; `SignedMessage` checks one of the card's two signatures and its first-byte kind; `ScopedId` computes the v2 scoped ID |
+| 2 | `certificate.circom` | `CardCertificate`: the issuer's signature, the DER checks, the card key; `CanonicalSignature`: one accepted encoding per signature; `PaddedTbs`: SHA-256 padding from the DER length |
+| 3 | `revocation.circom` | `TreeHash`: Poseidon with x^7 over Tom-256's scalar field; `Absence`: non-membership in the revocation tree |
 
-The table "電路檢查哪些事" in [`README.md`](README.md) maps each check to its
-file and ADR.
+[`README.md`](README.md), "circom 過卡電路", lists which parts come from PSE
+zkID and what was added here. The frozen Noir reference starts at
+[`noir/lib/src/lib.nr`](noir/lib/src/lib.nr); the table "電路檢查哪些事" in
+[`noir/README.md`](noir/README.md) maps each of its checks to its file and ADR.
 
-## How it relates to the PSE circom circuits
+## How the circom circuit relates to the Noir reference
 
-The PSE zkID circom circuits are kept as a reference. The same cases are fed to
-both, and they must accept and reject the same certificates and signatures,
-except for differences that each have an ADR (ADR-0012).
-
-- **The reference** is [`iamreal-tw/zkID`](https://github.com/iamreal-tw/zkID)
-  at the commit pinned in [`zkid-commit`](zkid-commit): `ethereum/zkID`'s
-  `RSA-X.509-Cert` branch at `97210ba`, plus 7 commits. Most of them add the
-  checks below; one connects `currentTime` to the input builder, the prover
-  and the web client ([`README.md`](README.md), "circom 的見證產生器").
-- **Checks added to the reference, and to the Noir circuit** (each is a change
-  in what the circuit accepts):
-
-  | ADR | Check |
-  |---|---|
-  | 0008 | The certificate is within its validity period at `current_time` |
-  | 0009 | The subject key's offset is derived from the structure |
-  | 0009 | The subject key is exactly 2048 bits (its first modulus byte is at least `0x80`) |
-  | 0010 | keyUsage is exactly digitalSignature |
-  | 0011 | A citizen's primary card only |
-
-  The validity period, the modulus offset and keyUsage were merged upstream on
-  2026-11-24, in [ethereum/zkID#117](https://github.com/ethereum/zkID/pull/117)
-  (validity period and modulus offset) and
-  [ethereum/zkID#118](https://github.com/ethereum/zkID/pull/118) (keyUsage).
-  The 2048-bit check was added to the fork after the AI review
-  ([`REVIEW.md`](REVIEW.md), item 2) and is not upstream. The primary-card
-  check was not proposed upstream: PSE's mobile examples use
-  the mobile certificate, which it rejects (ADR-0011).
-- **Differences between the Noir circuit and the reference**: one proof instead
-  of three, no challenge input, a check on the first byte of each signed
-  message (ADR-0013), Poseidon2 over BN254 for the scoped ID and the revocation
-  tree, so both differ from the reference's values (ADR-0012), and several
-  differences in input shape. The full list is in [`README.md`](README.md),
-  "和 circom 電路不同的地方".
-- **The comparison**: [`results/equivalence.md`](results/equivalence.md) (in
-  English). Its opening paragraph gives the number of cases and of differences; its
-  header explains how "same behaviour" is judged.
+At the switch, the two card proofs were compared on the same signed bytes.
+Each used its own scoped ID, revocation tree hash, and field (ADR-0012).
+The [case-by-case comparison](results/equivalence.md) records the verdicts
+from both circuits. The [migration record](results/circom-regression-migration.md)
+describes the conversion to circom's fixed standard answers, including the
+[randomly generated cases](fuzz/README.md). A case that feeds a different
+scoped ID checks that the circuit rejects an otherwise valid witness.
 
 ## Known, and left as is
 
-[`REVIEW.md`](REVIEW.md) items 7 to 11. In short:
+In the Noir reference, [`noir/REVIEW.md`](noir/REVIEW.md) items 7 to 11. The
+comparison holds the circom circuit to the same behaviour. In short:
 
 - Extensions after subjectDirectoryAttributes are not looked at, and the two
   length fields of the extensions are not read, so the circuit accepts more
@@ -131,9 +111,15 @@ the verifier, the revocation-tree builder, the backend), not on the circuit.
 
 ## What we are least sure about
 
-What [`REVIEW.md`](REVIEW.md) lists under "修正之後還沒重新檢查的部分" and
-"沒有檢查的範圍", plus one item from "找到的問題". The full wording is
-there.
+- **Witness coverage.** The archived comparison ran the Noir ACVM and the
+  circom witness generator. The current replay runs the circom witness
+  generator, which checks every `===` as it goes. This tests rejection by
+  the witness generator. Showing the constraint system is unsatisfiable for
+  every possible witness requires a separate argument.
+
+For the Noir reference, what [`noir/REVIEW.md`](noir/REVIEW.md) lists under
+"修正之後還沒重新檢查的部分" and "沒有檢查的範圍", plus one item from
+"找到的問題". The full wording is there.
 
 - **Method.** No review by a person. No solver or formal method; the bignum
   carry bounds were only worked out and estimated by hand; hint tampering was
@@ -146,7 +132,7 @@ there.
 - **Library lines.** Several guarantees rest on particular lines in the Noir
   libraries (`REVIEW.md` item 4). Each but one has a test that fails if the
   line disappears
-  ([`tests/library-guarantees.test.mjs`](tests/library-guarantees.test.mjs));
+  ([`tests/library-guarantees.test.mjs`](https://github.com/iamreal-tw/iamreal/blob/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/tests/library-guarantees.test.mjs));
   the exception is `noir_rsa`'s check that `sig^e` is canonical, for which no
   input exists that only that line rejects.
 - **The fixes** after the two rounds were checked by one AI session of the
@@ -155,9 +141,9 @@ there.
     the ACIR before and after, trusting that `nargo compile --print-acir`
     prints what is compiled into the circuit file;
   - only one honest RS2048 proof was taken to `bb verify` after the fix;
-  - the matching check added to the circom reference (`e95abdf`) was checked
-    only by its behaviour, not read as code, and circom's mocha tests were
-    not rerun;
+  - the matching check added to the PSE circom circuit it was then compared
+    with (`e95abdf`) was checked only by its behaviour, not read as code, and
+    circom's mocha tests were not rerun;
   - rejection at the `bb verify` level was not redone case by case on the
     fixed circuit (the fix only adds a constraint, so what was rejected before
     is still rejected);
@@ -177,18 +163,15 @@ there.
 
 ## Running it
 
-[`README.md`](README.md), "重建並比對" and "測試", has the commands, what
-each test covers, and the pinned tool and library versions ("工具和函式庫").
-In short, from this directory, on macOS on Apple silicon or Linux on x86-64:
+From the repository root, on macOS on Apple silicon or Linux on x86-64:
 
+```sh
+circuits/card-proof/rebuild.sh "$HOME/card-proof-build"
+(cd circuits && CARD_PROOF_BUILD="$HOME/card-proof-build" pnpm test)
+CARD_PROOF_BUILD="$HOME/card-proof-build" node circuits/fuzz/replay.mjs
 ```
-pnpm install
-./rebuild.sh                                  # rebuild; compare with web/circuits/ and verifier/vk/
-"$(./fetch-nargo.sh)" compile --workspace
-"$(./fetch-nargo.sh)" test --workspace
-./build-circom.sh                             # the circom column of the comparison; needs circom 2.2.3
-pnpm test                                     # all JavaScript tests, including the comparison
-```
+
+See [the circuit README](README.md#測試) for the standard answer format.
 
 The tests use self-made keys and certificates only; no card or card reader is
 needed.

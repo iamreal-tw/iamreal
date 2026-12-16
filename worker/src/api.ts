@@ -22,34 +22,43 @@
 // `500`.
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
-import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
+import { type Day, formatDay, taiwanDay } from "iamreal-protocol/date.ts";
+import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
+import { EMPTY_SLOT, MAX_SWITCHES } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
-import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
+import { POLITICS_CATEGORY } from "iamreal-protocol/face-categories.ts";
+import { cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
-import { facesOf } from "./faces.ts";
+import { facesOf, isSelectableFace } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
+import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
-import type { CardsOfShortId } from "./page-data.ts";
-import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
-import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
-import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
-import { cardImageOf } from "./pages/proof.ts";
+import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
+import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
+import { OFFICIAL } from "./generated-id.ts";
+import { cardImagePng, cardImageVersion } from "./pages/card-image.ts";
+import { isPicture } from "./pages/proof-card.ts";
+import { cardImageOf, currentRedacted, currentStop, visibleAccount } from "./pages/proof.ts";
 import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
-import type { ProofVerifier } from "./verify.ts";
+import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submit-timing.ts";
+import type { ContainerVerifier } from "./verify.ts";
+import { submitBand } from "./verifier-stats-data.ts";
+import { verifierStatsOf } from "./verifier-stats.ts";
 
-/** The largest request body read, in bytes: a longer one is `malformed`. */
+/** The default request body limit in bytes. A longer body is `malformed`. */
 export const MAX_BODY_BYTES = 64 * 1024;
+
+/** A record request has room for the base64 proof and its other fields. */
+const MAX_RECORD_BODY_BYTES = 163_840;
 
 /** The largest count read, in bytes: the longest the table allows is under a third of it. */
 export const MAX_COUNT_BYTES = 2048;
@@ -74,7 +83,16 @@ interface Reply {
  * was one. Only those requests get an entry of the connection log.
  */
 interface Notes {
+  later(work: Promise<unknown>): void;
   counted?: CountedSubmission;
+  timing?: {
+    readonly day: Day;
+    readonly started: number;
+    readonly verification: VerificationTiming;
+    issuer?: IssuerName;
+    beforeVerifyMs?: number;
+    acceptMs?: number;
+  };
   /**
    * Called by `postRecord` the moment the object counted the submission.
    * From then on the request is kept alive until its entry is written, also
@@ -106,6 +124,7 @@ const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal, number>
   empty: 400,
   switch_limit: 400,
   daily_limit: 400,
+  account_redacted: 400,
 };
 
 const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_STATUS[code], code);
@@ -221,12 +240,22 @@ async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promis
 }
 
 /** `POST /api/v1/challenges`: the proof log's object issues and stores it. The body is not read. */
-async function postChallenge(_request: Request, env: Env): Promise<Reply> {
+async function postChallenge(_request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
   // The maintainer stopped taking card proofs: no challenge, and the object is not asked.
   const reason = await cardProofPauseReason(env, settings(env).cardProofsPauseReason);
   if (reason !== null) return refusePaused(reason);
   const issued = await askProofLog(() => proofLogOf(env).issueChallenge());
-  return issued.challenge === null ? refuse("paused") : ok({ challenge: issued.challenge });
+  if (issued.challenge === null) return refuse("paused");
+  notes.later(warmVerifiers(env, parts.verifier));
+  return ok({ challenge: issued.challenge });
+}
+
+async function warmVerifiers(env: Env, verifier: ContainerVerifier): Promise<void> {
+  try {
+    if (await env.STARTS.getByName("verifier-warmup").takeWarmup()) await verifier.warm();
+  } catch {
+    // If the limit is unavailable, skip warming. Verification can always start on demand.
+  }
 }
 
 /**
@@ -254,7 +283,7 @@ async function postChallenge(_request: Request, env: Env): Promise<Reply> {
  */
 async function postRecord(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
   const { kind, cardProofsPauseReason } = settings(env);
-  const text = await readBody(request);
+  const text = await readBody(request, MAX_RECORD_BODY_BYTES);
   if (text === null) return MALFORMED;
   const submission = readSubmission(kind, text);
   if (typeof submission === "string") return fail(400, submission);
@@ -269,16 +298,27 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   if (begun !== "ok") return refuse(begun);
   notes.count({ deviceId, body: text });
 
+  const timing = notes.timing;
+  const { issuer } = fields;
+  if (timing !== undefined && (issuer === "G2" || issuer === "G3")) {
+    timing.issuer = issuer;
+    if (timing.verification.detailed) timing.beforeVerifyMs = elapsedMs(timing.started);
+  }
   let verifies: boolean;
   try {
-    verifies = await recordVerifies(fields, ISSUERS, parts.verifier);
+    verifies = await recordVerifies(fields, ISSUERS, parts.verifier, timing?.verification);
   } catch (e) {
     throw new Internal("verifier", e);
   }
   if (!verifies) return fail(400, "proof");
 
-  // The type is named: left to itself it is inferred from the first member of the union alone.
-  const answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
+  const acceptStarted = timing?.verification.detailed ? performance.now() : 0;
+  let answer: AcceptAnswer;
+  try {
+    answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
+  } finally {
+    if (timing?.verification.detailed) timing.acceptMs = elapsedMs(acceptStarted);
+  }
   if (answer.outcome === "refused") return refuse(answer.code);
   const { seq, recordHash, ordinal, kinds, page, facePermit, facePermitExpires } = answer.record;
   // The record is written: its answer is a `201` whatever comes of the version, which is then none (the device
@@ -292,7 +332,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   }
   return {
     status: 201,
-    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })), face_permit: facePermit, face_permit_expires: facePermitExpires },
+    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map(({ accountCards, ...row }) => ({ ...row, account_cards: accountCards })), face_permit: facePermit, face_permit_expires: facePermitExpires },
   };
 }
 
@@ -331,8 +371,8 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
   if (fields === null) return MALFORMED;
   if (named !== null && (!lookupScope(kind, named.scope_string) || parseScopedId(named.scoped_id) === null)) return MALFORMED;
   const card = named === null ? null : { scopeString: named.scope_string, scopedId: named.scoped_id };
-  const inList = await askFaces(() => facesOf(env).inList(fields.face));
-  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, inList));
+  const availability = await askFaces(() => facesOf(env).choosable(fields.face));
+  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, availability));
   if (!choice.chosen) return fail(400, choice.why);
   return ok({ card_image_version: await previewVersion(env, choice.page) });
 }
@@ -392,7 +432,12 @@ async function getConfig(_request: Request, env: Env): Promise<Reply> {
 async function getFingerprint(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const line = await askProofLog(() => proofLogOf(env).lastPublished());
-  return ok(line === null ? { date: null, count: 0, fingerprint: EMPTY_FINGERPRINT } : { date: formatDay(line.date), count: line.count, fingerprint: line.fingerprint });
+  if (line === null) return ok({ date: null, count: 0, fingerprint: EMPTY_FINGERPRINT });
+  return ok({
+    date: formatDay(line.date), count: line.count, fingerprint: line.fingerprint,
+    redactions: line.redactions ?? EMPTY_REDACTIONS.redactions,
+    redactions_hash: line.redactions_hash ?? EMPTY_REDACTIONS.redactions_hash,
+  });
 }
 
 /**
@@ -406,7 +451,7 @@ async function getFingerprint(_request: Request, env: Env): Promise<Reply> {
 async function getRebuild(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const rebuild = await askProofLog(() => proofLogOf(env).rebuildStatus());
-  return ok(rebuild === null ? { name: null, status: null, records: 0, reason: null } : { name: rebuild.token, status: rebuild.status, records: rebuild.records, reason: rebuild.reason });
+  return ok(rebuild === null ? { name: null, status: null, records: 0, reason: null } : { name: rebuild.token, status: rebuild.status, records: rebuild.records, reason: rebuild.reason, ...(rebuild.unmatchedFiles && { unmatched_files: rebuild.unmatchedFiles }) });
 }
 
 /**
@@ -517,10 +562,7 @@ const NEW_LISTINGS_LIMIT = 30;
 
 /**
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
- * name, its credit, the path of its thumbnail on this site, and who made it and the series it is in, each as the
- * public list of faces writes it or null (face-list.ts, `designer`, `series`;
- * #919); the series that have a listed face, each with its code, its name
- * now and its designer; the categories, in the order they are shown, each with
+ * name, credit, thumbnail and designer; the categories in display order, each with
  * its faces in order, with the server's categories first; and the faces
  * of the row under "你的島民證明", in order (#736,
  * 定了的, 20). An unlisted face is
@@ -530,18 +572,22 @@ const NEW_LISTINGS_LIMIT = 30;
  * "熱門" is by the cards drawn with each face by their own choice as they
  * are at this moment (card-faces.ts, `uses`; #899); the numbers are in no
  * answer. "新上架" has up to 30 faces listed in the last 30 days, latest first.
+ * Both leave out faces in the maintainer's politics category (#1054).
  */
 async function getFaces(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const cardFaces = cardFacesOf(env);
   const [catalog, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
-  const listed = catalog.faces.filter((f) => f.unlistedAt === null);
+  // A face whose offering is stopped is chosen by no card that does not have it: it is in no list to choose from (#1690).
+  const stopped = new Set(catalog.stopped);
+  const listed = catalog.faces.filter((f) => isSelectableFace(f, stopped));
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
-  const inUse = new Set(listed.map((f) => f.series));
-  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
+  const politics = new Set(catalog.categories.find((c) => c.code === POLITICS_CATEGORY)?.faces);
+  const forServerCategories = listed.filter((f) => !politics.has(f.code));
+  const popular = { ...POPULAR, faces: byNumber(forServerCategories, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
   const at = now().getTime();
-  const recent = listed.filter((f) => {
+  const recent = forServerCategories.filter((f) => {
     const age = at - Date.parse(f.listedAt);
     return age >= 0 && age <= NEW_LISTINGS_WINDOW_MS;
   });
@@ -552,8 +598,12 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), designer: f.designer, series: f.series })),
-      series: catalog.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, designer: s.designer })),
+      faces: listed.map((f) => ({
+        ...faceJson(f),
+        thumbnail: faceThumbnailPath(f.sha256),
+        designer: f.designer,
+        designer_sees_use: f.designer !== OFFICIAL,
+      })),
       categories: [popular, newListings, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(catalog.row),
     },
@@ -575,22 +625,6 @@ async function readShortIdBody<K extends string>(request: Request, keys: readonl
 }
 
 /**
- * The card page of a short ID as the link preview draws it (pages/proof.ts,
- * `cardImageOf`), with the face it is drawn with now, and the card's scoped
- * ID and the date it was read on; null when the short ID resolves to no card
- * with an account on Threads (none, several, or one withdrawn from every
- * account), which is the page with no link preview of its own.
- */
-async function cardPageOf(env: Env, faces: CardFaces, short: string): Promise<{ image: CardImage; scopedId: string; today: Day } | null> {
-  const found = await askProofLog(() => proofLogOf(env).pageCards(short));
-  if (found.cards.length !== 1) return null;
-  const { scopedId } = found.cards[0]!;
-  const face = await askFaces(async () => (await faces.shown(await faces.chosen(scopedId))) ?? ISLAND_FACE);
-  const image = cardImageOf(found, new Map([[scopedId, face]]));
-  return image === null ? null : { image, scopedId, today: found.today };
-}
-
-/**
  * `POST /api/v1/face-preview`: the link preview's image of the card page of
  * a short ID as it would be with another face of the list (#687, 定了的, 5):
  * the account, the ordinal and the date are the card's, the face is the one
@@ -605,28 +639,11 @@ async function postFacePreview(request: Request, env: Env): Promise<Reply> {
   const faces = cardFacesOf(env);
   const face = await askFaces(() => faces.listed(fields.face));
   if (face === null) return fail(404, "face_unknown");
-  const card = await cardPageOf(env, faces, fields.short_id);
-  if (card === null) return fail(404, "proof_unknown");
-  const image = await askFaces(() => withPicture(faces, { ...card.image, face }));
+  const page = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id));
+  const preview = cardImageOf(page);
+  if (preview === null) return fail(404, "proof_unknown");
+  const image = await askFaces(() => withPicture(faces, { ...preview, face }));
   return { status: 200, body: undefined, image: await cardImagePng(image) };
-}
-
-/**
- * The cards a short ID resolves to that have an account on Threads, in
- * ascending order of scoped ID, each as the link preview of a page of that
- * card alone draws it (pages/proof.ts, `cardImageOf`), with the face it is
- * drawn with now; and the date of today. A card withdrawn from every
- * account is left out: there is no card to draw.
- */
-async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<{ cards: { image: CardImage; scopedId: string }[]; today: Day }> {
-  const found = await askProofLog(() => proofLogOf(env).pageCards(short));
-  const cards: { image: CardImage; scopedId: string }[] = [];
-  for (const card of found.cards) {
-    const face = await askFaces(async () => (await faces.shown(await faces.chosen(card.scopedId))) ?? ISLAND_FACE);
-    const image = cardImageOf({ ...found, cards: [card] }, new Map([[card.scopedId, face]]));
-    if (image !== null) cards.push({ image, scopedId: card.scopedId });
-  }
-  return { cards, today: found.today };
 }
 
 /**
@@ -645,24 +662,53 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
   const fields = await readShortIdBody(request, ["short_id"]);
   if (fields === null) return MALFORMED;
   const faces = cardFacesOf(env);
-  const { cards, today } = await drawnCardsOf(env, faces, fields.short_id);
-  if (cards.length === 0) return fail(404, "proof_unknown");
-  const list = cards.some((c) => isPicture(c.image.face)) ? (await askFaces(() => faces.now())).faces : [];
+  const { cards, today } = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id));
+  const visible = cards.filter((card) => visibleAccount(card) !== null);
+  const shown = await askFaces(() => facesOfCards(faces, visible));
+  const list = [...shown.values()].some(isPicture) ? (await askFaces(() => faces.now())).faces : [];
   const out = [];
-  for (const { image, scopedId } of cards) {
-    const { words, face } = image;
+  for (const card of cards) {
+    const image = cardImageOf({ cards: [card], today }, shown);
+    const stop = currentStop(card);
+    const redacted = currentRedacted(card);
+    if (image === null && !stop && !redacted) continue; // Withdrawn.
+    const { proofsOnLastDate, card: state } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
+    const common = {
+      ordinal: card.ordinal,
+      last_card_proof: formatDay(card.lastCardProof),
+      proofs_today: card.lastCardProof === today ? proofsOnLastDate : 0,
+    };
+    if (image === null) {
+      const slot = redacted && state?.slots.get("threads");
+      out.push({
+        ...common, account: null, face: null, card_image_version: null,
+        display_stop: redacted ? "redacted" : stop,
+        ...(redacted && { redacted_seq: card.redactedSeq }),
+        ...(slot && { switches_left: MAX_SWITCHES - slot.switchCount }),
+      });
+      continue;
+    }
+    const { face } = image;
     const listed = isPicture(face) ? list.find((f) => f.code === face.name) : undefined;
-    const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), scopedId));
     out.push({
-      account: words.account,
-      ordinal: words.ordinal,
-      last_card_proof: formatDay(words.checkedOn),
+      ...common, account: image.words.account,
       face: listed === undefined ? null : faceJson(listed),
       card_image_version: await cardImageVersion(image),
-      proofs_today: words.checkedOn === today ? proofsOnLastDate : 0,
     });
   }
+  if (!out.length) return fail(404, "proof_unknown");
   return ok({ cards: out, daily_limit: dailyLimit });
+}
+
+/** The public display setting of one Threads account, with no card details in the request. */
+async function postAccountDisplay(request: Request, env: Env): Promise<Reply> {
+  const text = await readBody(request);
+  const fields = text === null ? null : readStrings(text, ["account"]);
+  if (fields === null || !isThreadsUsername(fields.account)) return MALFORMED;
+  const { owner, cards } = await askProofLog(() => pageDataOfProofLog(env).account("threads", fields.account));
+  if (owner === undefined) return ok({ selection: null });
+  if (owner.only === null) return ok({ selection: "none" });
+  return ok({ selection: "only", visible_card: cards[0]?.scopedId ?? null });
 }
 
 /**
@@ -694,17 +740,20 @@ async function postCardImage(request: Request, env: Env): Promise<Reply> {
   const fields = await readCardImageBody(request);
   if (fields === null) return MALFORMED;
   const faces = cardFacesOf(env);
-  const { cards } = await drawnCardsOf(env, faces, fields.short_id);
-  const card = cards.find((c) => c.image.words.ordinal === fields.ordinal);
-  if (card === undefined) return fail(404, "proof_unknown");
-  const image = await askFaces(() => withPicture(faces, card.image));
+  const { cards, today } = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id));
+  const card = cards.find((c) => c.ordinal === fields.ordinal);
+  if (!card || visibleAccount(card) === null) return fail(404, "proof_unknown");
+  const shown = await askFaces(() => facesOfCards(faces, [card]));
+  const current = cardImageOf({ cards: [card], today }, shown);
+  if (!current) return fail(404, "proof_unknown");
+  const image = await askFaces(() => withPicture(faces, current));
   return { status: 200, body: undefined, image: await cardImagePng(image) };
 }
 
 /** What the API is given besides the environment: the pieces that are behind an interface, so that each can be replaced by itself. */
 export interface ApiParts {
-  /** Verifies the proof of a submitted record (verify.ts). */
-  readonly verifier: ProofVerifier;
+  /** Warms the verifier on a challenge and verifies each submitted proof (verify.ts). */
+  readonly verifier: ContainerVerifier;
 }
 
 interface Endpoint {
@@ -741,6 +790,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/faces", { method: "GET", rate: "public_reads", handle: getFaces }],
   ["/api/v1/face-preview", { method: "POST", rate: "face_previews", handle: postFacePreview }],
   ["/api/v1/card-page", { method: "POST", rate: "card_pages", handle: postCardPage }],
+  ["/api/v1/account-display", { method: "POST", rate: "public_reads", handle: postAccountDisplay }],
   ["/api/v1/card-image", { method: "POST", rate: "face_previews", handle: postCardImage }],
 ]);
 
@@ -756,20 +806,25 @@ function requestId(): string {
 
 /**
  * Answers a request under /api/. `later` takes work the answer does not
- * wait for (the request's `waitUntil`): the entry of the connection log.
+ * wait for (the request's `waitUntil`): warming the verifiers or writing the connection log.
  */
 export async function api(request: Request, env: Env, parts: ApiParts, later: (work: Promise<unknown>) => void): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  const timing: Notes["timing"] = pathname === "/api/v1/records" && request.method === "POST"
+    ? { started: performance.now(), day: taiwanDay(now().getTime()), verification: { detailed: submitTimingEnabled(env) } }
+    : undefined;
   const id = requestId();
   // The entry's write is promised to the runtime when the submission is counted, not when the answer is ready:
   // a request whose client left in between is still worked to its end, and its entry written.
   let written: () => void = () => {};
   const notes: Notes = {
+    later,
+    timing,
     count(submission) {
       this.counted = submission;
       later(new Promise<void>((resolve) => (written = resolve)));
     },
   };
-  const { pathname } = new URL(request.url);
   const endpoint = ENDPOINTS.get(pathname);
   let reply: Reply;
   if (endpoint === undefined) reply = fail(404, "not_found");
@@ -812,5 +867,37 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
   });
   if (reply.allow !== undefined) headers.set("Allow", reply.allow);
   if (reply.retryAfter !== undefined) headers.set("Retry-After", String(reply.retryAfter));
-  return new Response(reply.image ?? (reply.body === undefined ? null : JSON.stringify(reply.body)), { status: reply.status, headers });
+  const response = new Response(reply.image ?? (reply.body === undefined ? null : JSON.stringify(reply.body)), { status: reply.status, headers });
+  if (timing !== undefined && timing.issuer !== undefined) {
+    const { day, issuer, verification } = timing;
+    const band = submitBand(performance.now() - timing.started);
+    const cold = verification.cold === true;
+    later(Promise.resolve().then(() => verifierStatsOf(env).addSubmission(day, issuer, band, cold)).catch(() => {}));
+  }
+  if (timing?.issuer !== undefined && timing.verification.detailed) {
+    const verification = timing.verification;
+    console.log(JSON.stringify({
+      event: "submit_timing",
+      id,
+      issuer: timing.issuer,
+      before_verify_ms: timing.beforeVerifyMs ?? null,
+      cold_start: verification.coldStart ?? null,
+      ready_ms: verification.readyMs ?? null,
+      verifier_stage: verification.stage ?? null,
+      joined_start: verification.joinedStart ?? null,
+      joined_warm: verification.joinedWarm ?? null,
+      warm_wait_ms: verification.warmWaitMs ?? null,
+      retry_stage: verification.retryStage ?? null,
+      retryable: verification.retryable ?? false,
+      overloaded: verification.overloaded ?? false,
+      verifier_status: verification.status ?? null,
+      key_loaded: verification.keyLoaded ?? null,
+      key_load_ms: verification.keyLoadMs ?? null,
+      verify_ms: verification.verifyMs ?? null,
+      verifier_rtt_ms: verification.roundTripMs ?? null,
+      accept_ms: timing.acceptMs ?? null,
+      total_ms: elapsedMs(timing.started),
+    }));
+  }
+  return response;
 }

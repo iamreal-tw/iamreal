@@ -1,9 +1,6 @@
-//! The half of `device-core/` that never touches Barretenberg (ADR-0034):
-//! the algorithms of `spec/`, and later the checks made on the device.
+//! The algorithms of `spec/` and the checks made on the device (ADR-0034).
 //!
-//! Nothing here does I/O, and nothing here hashes by itself: SHA-256 and
-//! Poseidon2 come from the caller ([`hash`]), as in `protocol/`. The crate
-//! has no dependencies and no `unsafe`, so it can also be built for wasm.
+//! The tree uses the P-256 base field. SHA-256 comes from the caller.
 //!
 //! Errors are fixed names. They never carry a value read from a card, a
 //! certificate, a CRL or an account. An answer that stops the card proof
@@ -26,6 +23,7 @@ pub mod hex;
 pub mod issuers;
 pub mod key;
 pub mod list_consequence;
+pub mod poseidon7;
 pub mod record_rules;
 pub mod revocation;
 pub mod rsa;

@@ -1,69 +1,157 @@
 ## 驗證證明
 
-照 ADR-0023 和 [#16](https://github.com/iamreal-tw/iamreal/issues/16) 的結論，在 Worker 裡用 Barretenberg 的 WASM 驗（[`spec/proof-verification.md`](../../spec/proof-verification.md)）。
+Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公開輸入交給 Container。Container 執行獨立驗證也使用的 `spartan-verify`。Worker 讀到回應結尾後，逐位元組比對 `valid\n` 或 `invalid\n`，只保留最多 8 個位元組。驗證成立才進入紀錄寫入流程。證明驗不過回 `400 proof`，逾時、斷線及格式錯誤等驗證服務問題會阻止寫入。 [證明驗證規格](../../spec/proof-verification.md)
 
-### 介面
+### 分代驗證與提早載入金鑰
 
-[`src/verify.ts`](../src/verify.ts) 的 `ProofVerifier`，後端只經過它驗證；測試在 [`test/verify.test.ts`](../test/verify.test.ts) 和 [`test/engine.test.ts`](../test/engine.test.ts)。
+測試網站共用一個私有 Container application、一份映像和 `ProofContainer` 類別。三個固定名稱各對應一個實例，`proof-g2` 和 `proof-g3` 各只載入自己那一代的驗證金鑰，`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。`max_instances` 從 2 調到 3，同時運轉的記憶體上限由 6 GiB 增至 9 GiB。 [實例路由](https://developers.cloudflare.com/containers/configuration/scaling-and-routing/) · [測試環境設定](../wrangler.jsonc)
 
-- 在 Worker 裡驗的那一個是 [`src/in-worker.ts`](../src/in-worker.ts) 的 `proofVerifier`。之後改走 Containers 跑原生的 `bb`，換掉的是它，其他程式不動。
-- **跑不起來不是拒絕，也不是通過。** 驗證器自己跑不起來（WASM 實例化失敗、載入通用參數失敗）時 `verify` 丟例外（`EngineError`，`notStarted` 是 `true`），不回任何結果；那和證明無關，沒有任何輸入會造成它。呼叫的人不可以把它當成通過：送出一筆時這一筆不接受、不寫入，回 `500`，是後端自己的錯誤，不是 `proof` 這個拒絕代碼。
+成功[發題目](../../docs/api/card-proof/challenges.md)後，Worker 用 `waitUntil` 在背景並行叫醒兩代。題目請求沒有世代。內部各送一個空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。Python 等 `spartan-verify` 回覆 `ready`，後續驗證重用該行程。若送出時還在載入，同代的驗證會先等叫醒完成，避免在單執行緒的服務忙著載入時再開一條連線。叫醒失敗、持卡人停留到實例休眠或子行程退出，驗證仍可按需載入。 [背景工作的時限](https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil)
 
-### 呼叫 WASM 之前的檢查
+HTTP 就緒只表示可以接請求。啟動與探測共用 20 秒期限，之後等金鑰、讀取請求、驗證及必要的重新探測共用 35 秒。連線暫時中斷且還沒收到驗證回應時，Worker 最多用新連線重送一次同一份驗證，題目的送出次數與寫入流程各只執行一次。若連 Durable Object 的回應都沒收到，無法得知啟動耗時，重送的 35 秒從第一次呼叫物件起算。裝置可能先逾時，仍需實測從裝置送出到收到回應的耗時。
 
-和 Go 的 [`verifier/verify.go`](../../verifier/verify.go) 在呼叫 `bb` 之前做的相同，不通過就不問 WASM。在這幾種輸入上，WASM 和原生的 `bb` 出錯的方式不同（#16），所以兩邊都不問。
+題目沿用每來源限流。全站另用 `Starts` 的 `verifier-warmup` 物件，每個 UTC 分鐘最多放行一組，覆寫保存最後放行的分鐘，沒有請求或持卡人的欄位。這不占用 `config?start` 的額度。限流服務失敗就略過叫醒，發題目不等限流或容器回應。叫醒不寫連線紀錄。
 
-### 丟例外就換實例
+**費用差異。** 相對於只在送出時啟動一個驗證實例，兩代都冷時，兩個實例各自閒置 5 分鐘的記憶體與磁碟費用合計約為原來的兩倍（未扣內含額度）。多出的 5 分鐘用掉 900 GiB 秒記憶體、1,200 GB 秒磁碟。假設載入多用 15 vCPU 秒，千次合計約 250 GiB 小時、333 GB 小時、250 vCPU 分鐘，另計載入期間的記憶體和磁碟、提早啟動的時間及 Worker 和 Durable Object 的用量。依[計費表](https://developers.cloudflare.com/containers/platform/pricing/)扣掉剩餘內含額度後分項計算。密集發題目會共用實例，交替驗證可省去換代載入。只拿題目沒送出也會叫醒兩代，持續拿題目能讓兩代一直運轉。
 
-WASM 丟出任何例外都算拒絕，並丟掉那個實例，下一筆重新實例化（[`src/engine.ts`](../src/engine.ts)）。同一個實例一直吃例外會漏記憶體，到大約第 335 次之後連正確的證明都驗不過（#16）。
+iOS 的完整過卡測試在同一台 runner 跑模擬器和原生 HTTP 驗證服務。測試先送一份無效的 G3 封包載入金鑰，再啟動 App 的過卡測試。本機驗證程式用四條 Rayon 執行緒，判定期限為 20 秒。在 macOS arm64 以一份有效 G3 假卡證明量三次，載入金鑰後，一條執行緒花 0.76–0.80 秒，四條花 0.25–0.27 秒。Linux 映像容量測試使用一條執行緒、映像的 10 秒驗證時限與 Worker 的 35 秒請求期限。
 
-一個實例的記憶體上限設在 16 MiB（驗一筆用到 2.6 MiB）。Barretenberg 自己印的訊息不留：裡面可能帶著正在驗的內容。
+### 測試網站的送出耗時量測
 
-### WASM 檔和驗證金鑰從哪裡來
+量測期間在 `wrangler.jsonc` 的 `env.test.vars` 設 `SUBMIT_TIMING: "1"`，照[測試環境部署](deploy-test.md)部署。Worker 只在 `PROOF_LOG_KIND` 為 `test` 時接受這個開關。**量完改為 `"0"` 並重新部署。** 先請維護者在 Cloudflare 儀表板確認 Workers Logs 保存關閉，再開 Workers & Pages → `iamreal-test` → Logs → Live，篩選 `submit_timing`。 [Cloudflare 即時紀錄](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/)
 
-每一次建置（測試的、`pnpm dev` 的、部署的）都先跑 [`scripts/engine-files.ts`](../scripts/engine-files.ts)，核對下面三個檔的 SHA-256，寫進 `generated/`（不進版控）；任何一個不對，建置就停在這裡，不呼叫 wrangler。
-
-| 檔案 | 來源 | SHA-256 |
-|---|---|---|
-| `barretenberg.wasm`（18,278,515 個位元組） | `@aztec-foundation/bb.js` 6.0.0 的 `dest/browser/barretenberg_wasm/fetch_code/browser/barretenberg.js`：單執行緒的 WASM 以 gzip 加 base64 寫在這個檔裡，取出來解壓縮 | `88c435ec45998ad74b51b25659b37e59b4beea256073138415547f8153f9ead9` |
-| `card_proof_rs2048.vk.bin` | [`verifier/vk/card_proof_rs2048.vk`](../../verifier/vk)，Go 的驗證器編進去的同一個檔 | `816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8` |
-| `card_proof_rs4096.vk.bin` | [`verifier/vk/card_proof_rs4096.vk`](../../verifier/vk) | `bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2` |
-
-- 驗證金鑰在程式庫裡只有 `verifier/vk/` 那一份；`generated/` 裡的是每次建置時抄的，檔名加 `.bin` 是為了讓 wrangler 照預設的規則把它當成位元組載入，設定檔不用改。兩個 SHA-256 和 `spec/proof-verification.md` 的表相同（[`test/engine-files.test.ts`](../test/engine-files.test.ts) 核對）。
-- 自己核對 WASM 的 SHA-256：在這個目錄 `node --experimental-strip-types -e 'import("./scripts/engine-files.ts").then((m) => m.prepareEngineFiles())' && shasum -a 256 generated/barretenberg.wasm`。
-- bb.js 只用到這一個檔，它的程式沒有進 Worker。載入程式是自己寫的（[`src/barretenberg.ts`](../src/barretenberg.ts)）：bb.js 是抓位元組來編譯（`WebAssembly.compile`），Workers 不允許：Cloudflare 的文件把 `WebAssembly.compile`、`WebAssembly.compileStreaming`、收位元組的 `WebAssembly.instantiate`、`WebAssembly.instantiateStreaming` 和 `eval()`、`new Function` 列在一起，寫「For security reasons, the following are not allowed」（[JavaScript and web standards](https://developers.cloudflare.com/workers/runtime-apis/web-standards/)，2026-11-20 讀的）。這裡是把 WASM 當模組引用，執行環境給的是編好的模組（[WebAssembly in JavaScript](https://developers.cloudflare.com/workers/runtime-apis/webassembly/javascript/)）。
-- 通用參數不下載：G1 的第一個點 `(1, 2)` 和 G2 的那一個點寫在載入程式裡。G2 那 128 個位元組和 `https://crs.aztec-cdn.foundation/g2.dat` 相同（bb.js 6.0.0 的 `src/crs/net_crs.ts` 下載的網址；2026-11-20 抓下來逐位元組對過，SHA-256 `01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f`）。WASM 自己核對這兩個點，不對就中止（#16），所以寫錯的後果是什麼都驗不過，不是驗錯。
-- 直接跑 `wrangler deploy` 不會經過這個核對，用的是 `generated/` 裡現有的檔；部署一律用 `pnpm run deploy:test`。
-
-### Poseidon2
-
-[`src/in-worker.ts`](../src/in-worker.ts) 的 `poseidon2Hash` 用驗證證明的同一個 WASM 實例。清冊鏡像建樹用它（[`src/crl-tree.ts`](../src/crl-tree.ts)），Worker 裡沒有另一份 Poseidon2。測試在 [`test/poseidon2.test.ts`](../test/poseidon2.test.ts)，拿 `spec/vectors/poseidon2.json`（Go 的 `crl/poseidon2` 讀的同一份）核對。
-
-### 和原生的 `bb verify` 逐案比對
+也可在 `worker/` 使用已放入環境的測試部署權杖（`CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`），不用 `wrangler login`。
 
 ```sh
-IAMREAL_BB=/path/to/bb pnpm test                                                          # 全部的測試，包含比對
-IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.ts        # 只跑比對
+pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method POST --search submit_timing \
+  | jq --unbuffered -c '.logs[]?.message[]? | strings | fromjson? | select(.event == "submit_timing")'
 ```
 
-`IAMREAL_BB` 指到 `bb` 6.0.0（和 Go 的測試同一個變數），另外要有 `go`；沒設就跳過。約 80 秒。GitHub Actions 上，`typescript` 工作（`.github/workflows/checks.yml`；改到它的清單的 PR 和合併佇列都跑）設了兩樣，會跑到它；`web/` 的兩套瀏覽器測試在另一個工作流程，只在它們用到的檔改了才跑（`.github/docs/README.md`）。比對的程式在 [`test/compare.test.ts`](../test/compare.test.ts)：案例是 `go test ./verifier` 交給 `bb verify` 的每一組參數（Go 的測試裡有亂數的證明，所以每次跑的案例不完全相同），加上 Go 在呼叫 `bb` 之前就擋掉、每個電路 16 案的輸入。
+原始 tail 的請求標頭可能帶 IP，**不要保存原始輸出或貼到 issue、PR 或聊天**。只擷取 `submit_timing` 事件，回報時分享不含請求編號的彙整。這是 Worker 的即時輸出。原有連線紀錄及其保存期限見[連線紀錄](connection-log.md)。
 
-2026-11-20 跑的結果（原生 `bb` 6.0.0，macOS arm64；workerd 1.20261110.1）：Go 的測試呼叫 `bb verify` 1,109 次，內容不同的 1,096 案，加上 Go 在呼叫 `bb` 之前就擋掉的 32 案，共 1,128 案；原生通過 2 案、拒絕 1,126 案，**沒有一案不同**。
+驗收時，維護者先讓兩個驗證實例閒置超過 5 分鐘，期間不取題目。照正常流程過卡，先 G2 再 G3，另一輪閒置後反過來。每筆取新題目，也用 iPhone 不停在確認畫面的更新流程量一輪。從裝置送出 `records` 到讀完回應，逐筆核對是否在 10 秒內。另記發題目到送出的間隔，區分剛部署和閒置後的第一筆。
 
-比不到的：驗證金鑰本身被改過的情況（#16 試過少一個位元組的驗證金鑰）。這個介面不收驗證金鑰，金鑰是建置時核對過 SHA-256 的那兩把。
+`cold_start` 和 `key_loaded` 只描述送出這筆請求時的工作。兩者都是 false 也可能還在等先前叫醒的金鑰載入，對照 `joined_warm` 和 `warm_wait_ms`。若 `verifier_rtt_ms` 明顯高於驗證時間，需考慮這段排隊、轉送和同代併發的影響。
 
-### 量到的
+一筆已計入題目送出次數的請求，若 Worker 準備好回應，會輸出一行 JSON。用 `id` 對應回應的 `X-Request-Id`，`issuer` 是 G2 或 G3。各耗時都是毫秒：
 
-2026-11-20，Apple Silicon，本機的 workerd（1.20261110.1），從測試的程序經 HTTP 量，各 200 次的中位數。本機的 workerd 不限 CPU 和記憶體，這些數字只說明量級。
-
-| | 往返一次 |
+| 欄位 | 起訖 |
 |---|---|
-| 不存在的網址（只有 HTTP 的往返） | 2.6 ms |
-| 驗證的入口，在呼叫 WASM 之前就拒絕（往返加上讀請求） | 3.9 ms |
-| 驗一筆 `card_proof_rs2048` | 18.5 ms |
-| 驗一筆 `card_proof_rs4096` | 18.7 ms |
-| 前一筆丟了例外之後驗一筆（多一次實例化） | 20.3 ms |
+| `before_verify_ms` | API 進入至呼叫驗證流程，含收件、限流和首次題目檢查 |
+| `ready_ms` | 這筆在 Durable Object 等 HTTP 就緒的總時間，含重新探測 |
+| `joined_start`、`joined_warm` | 曾遇到同代啟動中、叫醒中，兩者可同時成立 |
+| `warm_wait_ms` | HTTP 就緒後等先前叫醒完成的總時間 |
+| `verifier_stage` | 最後一次呼叫停在哪一步。`stub` 表示沒有拿到物件回應，`start` 為啟動或探測，`warm` 為等叫醒，`body` 為讀請求，`port` 為轉送，`reply` 為已取得內部回應 |
+| `verifier_status` | 最後一次物件回應的 HTTP 狀態，物件內部轉送失敗可為 502。對外狀態另看 `records` |
+| `retry_stage` | 觸發重送的 `stub` 或 `port`，沒有觸發為 `null` |
+| `retryable`、`overloaded` | 是否曾遇到可重試的連線錯誤、最後一次是否過載 |
+| `key_load_ms` | Python 啟動驗證子行程至金鑰就緒，重用為 0 |
+| `verify_ms` | Python 從開始寫入驗證封包到收到判定 |
+| `verifier_rtt_ms` | Worker 送出私有請求至讀完判定，含轉送和排隊 |
+| `accept_ms` | Worker 等證明紀錄的 `accept` RPC，含紀錄規則與寫入 |
+| `total_ms` | API 進入到回應準備好，未含裝置往返或後續連線紀錄寫入 |
 
-- 扣掉往返，驗一筆約 15 ms，實例化約 2 ms。Worker 啟動後的第一筆（第一次實例化加驗證）往返 84 ms。
-- 在 Node 22 裡直接跑載入程式一次：實例化加載入通用參數 10 ms，第一筆驗證 26 ms，第二筆 13 ms；WASM 的記憶體實例化後是 2.5 MiB，驗完兩筆是 2.6 MiB。
-- 打包後的大小（部署的那一包，`wrangler deploy --dry-run` 印的）：17,999 KiB，gzip 後 4,034 KiB，幾乎都是 WASM。清冊鏡像做好之前，部署的那一包是 23 KiB（gzip 後 8.4 KiB）；**這個大小的一包還沒有上傳到 Cloudflare 過**。
+未執行或拿不到的段落為 `null`。若金鑰已就緒，驗證服務隨後以 HTTP 回報失敗或逾時，事件仍會記下 `key_loaded` 和 `key_load_ms`。雲端 Worker 及 Durable Object 的時鐘只在 I/O 後前進，純 CPU 工作可能反映在下一段或未計入。Python 的金鑰與驗證時間另以單調時鐘計。 [Cloudflare 計時](https://developers.cloudflare.com/workers/runtime-apis/performance/)
+
+### 重新評估驗證用量
+
+正式上線後第 2–4 週看第一次，之後每季看一次。從[維護者的本機指令](count-totals.md#驗證容器的每日加總)取正式網站的每日數字，選同一段完整的台灣日期，換算時區後對照 Cloudflare 帳單和容器用量。容器費用依帳單的記憶體、磁碟和 vCPU 用量分項看。測試網站的數字另查。 [Cloudflare 容器計費](https://developers.cloudflare.com/containers/platform/pricing/)
+
+- 已計入題目送出次數的請求按 Worker 收件日加總，含成功和失敗。將超過 10 秒與冷啟動的筆數各除以送出總筆數，並一起看 G2、G3 各自的送出量。耗時到 Worker 準備好回應為止。要評估持卡人的等待，再看既有客戶端用時區間或在測試網站重測裝置端。冷啟動數包含本筆驗證啟動金鑰載入，以及等候期間觀察到先前的叫醒或驗證載入金鑰。重試沿用已觀察到的冷啟動狀態。沒有取得金鑰載入狀態的送出只計入送出與用時。
+- 叫醒次數是後端從休眠要求啟動 G2 或 G3 的次數。後端在原有的叫醒和驗證請求中觀察容器，依五分鐘閒置期限更新各代的到期分鐘。在兩次更新之間逐分鐘估算哪一代醒著，兩代同一分鐘醒著就另算一分鐘重疊。用重疊分鐘除以至少一代醒著的分鐘（G2 加 G3，再減重疊），看兩代一起占用資源的程度。建樹容器不在這些數字裡。容器提前退出、Cloudflare 延後休眠或統計寫入失敗時，估計會偏離實際用量。用帳單和 Cloudflare 的容器用量交叉核對。 [Cloudflare 的閒置期限](https://developers.cloudflare.com/containers/api/durable-object-container/#setinactivitytimeout)
+- 每日加總看不出哪一個尖峰曾經排隊。要確認排隊，可比對容器用量是否到達實例上限，並在測試網站重現，核對轉送時間、載入時間和判定時間。
+
+| 看到的情況 | 調整 |
+|---|---|
+| 超過 10 秒的比例很低 | 維持 |
+| 冷啟動多、常超過 10 秒 | 拉長閒置休眠時間，或改成常熱 |
+| 兩代幾乎一直同時醒著 | 評估一個 4 GiB 容器放兩把金鑰。[雙金鑰的記憶體量測](../../docs/research/verifier-two-keys-memory-2026-12-12.md) |
+| 某一代很少用 | 那一代不預先叫醒 |
+| 尖峰時確認有排隊 | 評估提高容器數量上限，並確認請求路由能把流量分到增加的實例 |
+
+### 載入金鑰與驗一份證明
+
+2026-12-09 在 macOS 27.2.1（arm64）用釘住版本的 Rust CLI 量測。檔案快取已暖，Rayon 使用一個執行緒。每代啟動三個新行程，每個行程將同一份有效的假卡證明驗五次。載入時間從啟動行程計到 `ready`，含讀檔、核對金鑰 SHA-256、反序列化及計算 transcript 摘要。驗證時間從送出一筆計到收到判定，含 CLI 傳輸和公開輸入比對。峰值 RSS 以行程的最大值為準。
+
+| 發證者 | 載入金鑰 | 載入後驗一份 | 峰值 RSS |
+|---|---:|---:|---:|
+| G2 | 4.98–5.35 秒 | 0.71–1.03 秒 | 1.14 GiB |
+| G3 | 6.06–6.50 秒 | 0.81–1.25 秒 | 1.35 GiB |
+
+載入金鑰占了第一筆的大半時間，所以同一代的後續請求共用已載入的金鑰。以下交錯測試量的是分代前共用一個實例的情況，換代時先釋放舊金鑰再載入另一把。
+
+### 兩代同時送出
+
+在 macOS arm64 直接啟動與映像相同的 Python HTTP 服務，以假卡證明從 loopback 送出。每批啟動一個新的服務，檔案快取已暖。請求依表列順序每隔 50 毫秒啟動，並行等待回應。各筆時間從開始送出計到收到判定，客戶端的 socket 逾時設為 35 秒。
+
+| 啟動順序 | 最慢的有效判定 | 結果 |
+|---|---:|---|
+| G2、G3 | 11.35 秒 | 2 筆通過 |
+| G2、G2、G3、G3 | 12.26 秒 | 4 筆通過 |
+| G2、G3 交錯，共 4 筆 | 21.94 秒 | 4 筆通過 |
+| G2、G3 交錯，共 6 筆 | 32.98 秒 | 6 筆通過 |
+| G2、G3 交錯，共 8 筆 | 33.62 秒 | 6 筆通過，末兩筆分別約在 1 毫秒內重置連線及中斷寫入 |
+
+同樣四筆，按代別相鄰時只要換一次金鑰，交錯時要換三次。交錯六筆已接近 Durable Object 的 35 秒轉送時限。建議在真實綁定上重測之後，先試同時最多四筆（一筆驗證、三筆等待），超出時直接回現有的 `503 busy`。四筆交錯的原生樣本約 22 秒，還有餘裕留給環境差異。這是排隊上限的建議值。
+
+測試網站部署規格為 1 vCPU、3 GiB（`memory_mib: 3072`）。建置同一映像時，Linux CI 用 1 vCPU、2 GiB 的上限跑兩代向量和假卡寫入測試。原生驗證行程量到的峰值為 1.35 GiB。Cloudflare 在建立這個 Container application 時要求每個 vCPU 至少 3 GiB，演練時 1 vCPU、2 GiB 收到 `VALIDATE_INPUT`。 [Cloudflare 自訂 Container 規格](https://developers.cloudflare.com/changelog/post/2026-09-29-remove-disk-to-memory-ratio/)
+
+上述時間來自原生行程及本機 HTTP 往返。Cloudflare 的映像冷啟動、實際綁定及測試網站的端到端時間另由部署演練驗證。
+
+### 重跑
+
+從程式庫根目錄執行。先照電路工具鏈的說明準備建置環境，用新的輸出目錄重建假卡及金鑰。重建會核對金鑰摘要。 [電路的工具鏈與重建步驟](../../circuits/card-proof/README.md)
+
+```sh
+build=$(mktemp -d)
+verifier/spartan-verify/rebuild-keys.sh "$build/card-proof"
+cargo +1.99.1 build --locked --release \
+  --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$build/verifier"
+verifier="$build/verifier/release/spartan-verify"
+keys="$build/card-proof/vk"
+
+for bits in 2048 4096; do
+  fixture="$build/card-proof/$bits/empty"
+  key="$build/card-proof/$bits/verifying.key"
+  digest=$(shasum -a 256 "$key")
+  python3 worker/test/measure-verifier.py "$verifier" "$key" "${digest%% *}" "$fixture"
+done
+
+python3 worker/test/container-capacity.py "$build/card-proof" 2 4 6 8 --verifier "$verifier"
+```
+
+要用和 CI 一樣的 Docker 資源限制驗證向量、假卡寫入及與 Go 的清冊索引逐位元組比對，先建映像，再啟動測試。這兩步只用本機 Docker。 [Linux 映像測試](../test/check-container.sh)
+
+```sh
+node --experimental-strip-types worker/scripts/build-container.ts "$keys" iamreal-proof-verifier:check
+IAMREAL_SPARTAN_VERIFY="$verifier" IAMREAL_SPARTAN_KEY_DIR="$keys" \
+  worker/test/check-container.sh iamreal-proof-verifier:check "$build/card-proof/4096/empty"
+```
+
+### 建樹時送出證明
+
+測試金鑰簽出一份 340,000 筆、16,659,075 位元組的 G2 假清冊。鏡像用的讀取程式驗章、整理並打包成 6,800,000 位元組。每輪先驗一份 G3 假卡證明載入金鑰，再驗同一份證明。送完建樹輸入後等 200 毫秒，每隔 50 毫秒送出一筆證明，順序是三筆 G3 和一筆 G2。
+
+隔離前的 Linux Docker 對照用單一實例，限制 1 vCPU、2 GiB。兩輪建樹分別是 19.11 秒和 36.11 秒。第一輪四份證明都通過，最慢 25.84 秒。第二輪四筆都等到 35 秒逾時。共用單執行緒服務時，建樹的時間會加在每筆排隊的驗證前面。 [19.11 秒的對照](https://github.com/iamreal-tw/iamreal/actions/runs/48328454809/job/148395944313) · [36.11 秒的對照](https://github.com/iamreal-tw/iamreal/actions/runs/48331460372/job/148404893878)
+
+隔離後的 Linux CI 從同一映像啟動兩個 Docker 實例，各限 1 vCPU、2 GiB。測試要求樹根成功回傳，四筆證明都在建樹期間送出，而且全在 35 秒內取得有效判定。每個實例各記 cgroup 記憶體峰值，包含檔案快取。Cloudflare 映像啟動及實際綁定的時間另由部署環境量測。
+
+隔離後在 macOS arm64 以兩個原生 HTTP 服務量一輪，建樹耗時 24.43 秒。G3 首筆含載入金鑰是 6.22 秒，暖金鑰是 0.76 秒。四份併發證明各花 0.77、1.46、2.15、7.15 秒，都在樹根回傳前驗完。以 50 毫秒取樣服務與子行程的合計 RSS，驗證端峰值 1,211.6 MiB，建樹端峰值 52.6 MiB。
+
+重跑時先照上一節重建金鑰及建置映像，再產生假清冊的建樹輸入。下列命令只經本機 loopback。
+
+```sh
+node --experimental-strip-types worker/test/container-capacity-fixture.ts "$build/tree.bin"
+python3 worker/test/container-capacity.py "$build/card-proof" 4 \
+  --image iamreal-proof-verifier:check --tree-keys "$build/tree.bin"
+```
+
+用原生指令量測時，沿用上面的 `verifier`，另建本機的建樹指令。
+
+```sh
+cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
+  -p iamreal-device-checks --bin iamreal-crl-root
+python3 worker/test/container-capacity.py "$build/card-proof" 4 4 4 \
+  --verifier "$verifier" --tree-builder device-core/target/release/iamreal-crl-root \
+  --tree-keys "$build/tree.bin"
+```

@@ -1,6 +1,6 @@
 ## What an app keeps on the phone
 
-What the Android and iOS apps keep on the phone once a card proof is done:
+What the Android and iOS apps keep on the phone during or after a card proof:
 each thing, when it is stored, when it is replaced and when it is deleted.
 What the list has to hold to is ADR-0016, "app 在手機上留下什麼"; this is the
 list itself.
@@ -8,15 +8,35 @@ list itself.
 **Changing this list.** Adding, removing or changing an item here needs no
 change to ADR-0016 as long as every point of that section of it still holds
 afterwards: the first of them says what each group may hold. A change after
-which one of them no longer holds, a fourth group among them, changes
+which one of them no longer holds, a fifth group among them, changes
 ADR-0016 first.
 
-The phone keeps three groups of things. Two more are not defined here: the
+The phone keeps four groups of things. Two more are not defined here: the
 highest CRL number the device has used (ADR-0015) and the card proof device
 ID (ADR-0039).
 
 **Never kept**: the PIN, the certificate and any field of it, the public
 key, the signatures, the whole scoped ID.
+
+### The proof calculation marker
+
+Immediately before native proof calculation, the app stores only the fixed
+`proving` state. The app attempts to retire that attempt’s marker after
+clearing the calculation’s secrets on return, error or cancellation.
+The next launch consumes a valid marker and shows the notice once.
+Ownership is tracked in memory so a previous calculation cannot retire a
+later calculation’s marker.
+
+Marker storage is best effort. A write or cleanup failure never stops the
+card proof. When storage remains unavailable, the notice can be missed or
+shown an extra time on the next launch.
+
+The marker is written inside an app-private directory excluded from system
+backup and device transfer. Android uses its no-backup files directory.
+iOS verifies the backup exclusion of the dedicated directory before
+writing to it. The marker never holds the PIN, certificate, public key,
+signatures, scoped ID or account. It is excluded from requests, counts,
+feedback and logs. It stays on the device that created it.
 
 ### The reminder
 
@@ -52,6 +72,24 @@ the faces (#736, 定了的, 6 and 7).
   it keeps. What it keeps changes only after the cardholder did something
   and the server answered (`card-page`). The line that says more than three
   months have passed is computed by the phone, from the date it keeps.
+- When `card-page` reports an account owner setting or an individual display
+  stop for this card, the app removes the saved account, face, image and
+  version. It keeps the short ID, ordinal, date and reason for the notice
+  across restarts. A later refresh can restore the visible card.
+- A receipt may include its public record sequence. After a card-page refresh reports
+  redaction, the device removes the saved name and old card image, keeping the
+  proof, its public display state and the remaining switch count for Threads. Only a matching record sequence permits a
+  warning based on the remembered name, in memory until the app exits. Reopening
+  the app uses the server's refusal after proof verification.
+- When the phone cannot write that removal, the old name and image are not
+  shown again after a restart (#1305). The app reads the stored proof and
+  image back and counts the removal done only when they match; otherwise iOS
+  deletes the file, and Android deletes the preferences, or, when they can
+  be neither replaced nor deleted, writes the short ID and the reason alone
+  to another file (`island_proof_hide`), so that the app opened again offline
+  shows that card hidden. The next pull, today's count on the faces page, or card proof that
+  reads the same state writes the removal again; the first write that
+  succeeds deletes that file.
 - One island proof only: when a card proof is done the app keeps the newest
   one, without asking. When it becomes another one, everything of the old
   one is deleted. A card proof done for someone else on the same phone

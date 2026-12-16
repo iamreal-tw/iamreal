@@ -20,13 +20,13 @@ import java.io.File
 class FacesViewTest {
     private val card = Copy(File(File(System.getProperty("iamreal.copy")), "card-proof.json").readText())
     private val list = FaceList.read(
-        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"https://example.com/black-bear","thumbnail":"/face-img/b.png"},""" +
-            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/m.png"},""" +
-            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/g.png"}],""" +
+        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"@alice","credit_url":"https://www.threads.com/@alice","designer":"ds-7k2q9fm4","thumbnail":"/face-img/b.png","designer_sees_use":true},""" +
+            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明","credit_url":null,"designer":"official","thumbnail":"/face-img/m.png"},""" +
+            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明","credit_url":null,"thumbnail":"/face-img/g.png","designer_sees_use":false}],""" +
             """"categories":[{"code":"glass","name":"海棠花玻璃","faces":["glass-white"]},{"code":"animals","name":"台灣的動物","faces":["black-bear","blue-magpie"]}],""" +
             """"row":["glass-white","black-bear"]}""").toByteArray(),
     )
-    private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明提供")
+    private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明")
     private val now = 1_000_000L
 
     private fun state(picked: String? = null, permit: Boolean = true, limit: Int? = null, failed: Failed? = null, listed: Boolean = true, face: KeptFace? = glass) =
@@ -38,6 +38,16 @@ class FacesViewTest {
     private fun page(s: FacesState, at: Long = now, pauseReason: CardProof.PauseReason? = null) = facesPageView(card, s, at, pauseReason)
 
     @Test
+    fun `the face shown controls the designer notice on both screens`() {
+        val notice = card.say("faces.designer_notice")
+        assertEquals(notice, firstFaceView(card, state(picked = "black-bear")).designerNotice)
+        assertEquals(notice, page(state(picked = "black-bear", permit = false)).designerNotice)
+        assertNull(page(state()).designerNotice)
+        assertNull(page(state(picked = "blue-magpie")).designerNotice)
+        assertNull(firstFaceView(card, state(face = null)).designerNotice)
+    }
+
+    @Test
     fun `選一張卡面, the title, every category, one button that can be pressed as it is`() {
         val v = firstFaceView(card, state())
         assertEquals("選一張卡面", v.title)
@@ -46,8 +56,8 @@ class FacesViewTest {
         assertNull("the record is sent: no way back", v.back)
         assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
         assertEquals("the card's face is the one marked", "glass-white", v.marked)
-        assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
-        assertNull("no link for a credit without one", v.creditUrl)
+        assertEquals("海棠花玻璃・白　島民證明", v.credit)
+        assertEquals("/designers/official", v.designerPath)
         assertNull(v.stops)
         assertNull(v.unavailable)
     }
@@ -55,15 +65,20 @@ class FacesViewTest {
     @Test
     fun `a face picked is named under the card and marked`() {
         val v = firstFaceView(card, state(picked = "black-bear"))
-        assertEquals("台灣黑熊　島民證明提供", v.credit)
+        assertEquals("台灣黑熊　@alice", v.credit)
         assertEquals("black-bear", v.marked)
-        assertEquals("the credit with a link is the link (proof-page.md, 署名)", "島民證明提供", v.creditLinked)
-        assertEquals("https://example.com/black-bear", v.creditUrl)
+        assertEquals("@alice", v.creditLinked)
+        assertEquals("/designers/ds-7k2q9fm4", v.designerPath)
     }
 
     @Test
     fun `the face the server draws itself has no line of name and credit`() {
         assertNull(firstFaceView(card, state(face = null)).credit)
+    }
+
+    @Test
+    fun `the official credit opens the project's designer page`() {
+        assertEquals("/designers/official", page(state(picked = "blue-magpie")).designerPath)
     }
 
     @Test
@@ -101,7 +116,7 @@ class FacesViewTest {
     fun `the page of faces, its categories in the server's order, the first one open`() {
         val v = facesPageView(card, state(), now, pauseReason = null)
         assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
-        assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
+        assertEquals("海棠花玻璃・白　島民證明", v.credit)
     }
 
     @Test
@@ -174,6 +189,23 @@ class FacesViewTest {
         val v = facesPageView(card, state(listed = false), now, pauseReason = null)
         assertEquals("現在無法載入卡面的清單。", v.unavailable)
         assertTrue(v.categories.isEmpty())
+    }
+
+    @Test
+    fun `a card whose face the list leaves out is told it cannot choose it back, on both screens, in the place of the list's failure`() {
+        val stopped = KeptFace("old-temple", "舊廟", "@alice")
+        val said = "你目前使用的卡面已停止提供。換成其他卡面後，就無法再選回這張卡面。"
+        assertEquals(said, page(state(face = stopped)).currentStopped)
+        assertEquals("while another is previewed too", said, page(state(face = stopped, picked = "black-bear")).currentStopped)
+        assertEquals(said, firstFaceView(card, state(face = stopped)).currentStopped)
+        // Its line of name and credit is the server's, as card-page named it.
+        assertEquals("舊廟　@alice", page(state(face = stopped)).credit)
+        assertNull("a face of the list", page(state()).currentStopped)
+        assertNull("the face the server draws itself", page(state(face = null)).currentStopped)
+        val failed = page(state(face = stopped, listed = false))
+        assertNull("without the list, it cannot be told", failed.currentStopped)
+        assertEquals("現在無法載入卡面的清單。", failed.unavailable)
+        assertNull("before the list came", facesPageView(card, state(face = stopped, listed = false).copy(listFailed = false), now, pauseReason = null).currentStopped)
     }
 
     @Test

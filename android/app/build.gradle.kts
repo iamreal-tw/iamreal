@@ -2,10 +2,22 @@
 // numbers, the one Android version the app is built for, how the native library and the bundled files get
 // into the installer, and the checks of what was built.
 import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.artifact.ScopedArtifact
+import com.android.build.api.variant.ScopedArtifacts
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.Handle
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.DigestInputStream
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import javax.inject.Inject
 import javax.xml.parsers.DocumentBuilderFactory
@@ -15,12 +27,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The lowest Android the app runs on: API 29 (Android 10). Barretenberg's
-// library for Android keeps its thread-local variables the way Android
-// supports from API 29 on (README.md, "minSdk").
+// The lowest Android the app runs on: API 29 (Android 10).
 val minApi = 29
-// The files every installer carries, each with its SHA-256: the circuits and their keys, and the parameter files.
-val bundledLists = files(rootProject.file("bundled.sha256"), rootProject.file("../device-core/crs.sha256"))
+val circuitManifest = rootProject.file("../circuits/card-proof/artifacts.sha256")
+val cardProofBuild = providers.environmentVariable("IAMREAL_CARD_PROOF_BUILD")
+    .map(rootProject::file).orElse(rootProject.layout.buildDirectory.dir("card-proof").map { it.asFile })
 // The build type of the emulator test (README.md, "模擬器上過一次卡"): a fake card, the library of the
 // tests, a server on this machine. It is installed next to the app under its own identifier and goes nowhere.
 val fakeBuild = "fake"
@@ -32,21 +43,20 @@ val testAppBuild = "trial"
 // build to it.
 val ids = mapOf("release" to "tw.iamreal.app", testAppBuild to "tw.iamreal.app.test", "debug" to "tw.iamreal.app.dev", fakeBuild to "tw.iamreal.app.dev.fake")
 // The build types that talk to the test site and sign for the test log, and name nothing of production
-// (ADR-0036; checkApk, BuildTest): the test app and the development build always, the production app until
-// launch. The PR of launch day takes "release" out of this set, with its Environment.kt; the others stay.
-val onTestSite = setOf("release", testAppBuild, "debug", fakeBuild)
+// (ADR-0036; checkApk, BuildTest): the test app and the development build, always. The production app
+// ("release") is not here: it talks to the production site and names nothing of the test site.
+val onTestSite = setOf(testAppBuild, "debug", fakeBuild)
 // The build numbers (versionCode) each build type may have (ADR-0036, "測試網站的最低版本"; README.md,
 // "build 號碼"): the production app's are below 1,000,000, the test app's from 1,000,000 to below 2,000,000,
 // the development build's is 2,000,000. On launch day the test site's minimum version goes to 1,000,000 and
 // stops only the production app's builds from before launch. checkManifest holds each build to its range.
 val buildNumbers = mapOf("release" to 1..999_999, testAppBuild to 1_000_000..1_999_999, "debug" to 2_000_000..2_000_000, fakeBuild to 2_000_000..2_000_000)
-// The app domain each build type opens for (ADR-0036, "三種 app"; README.md, "app 網域"): the
-// production app and the test app, on the test site, the test site's; the development build none, so no
-// debug key's fingerprint is published. The two that have one take src/app-domain/AndroidManifest.xml
-// (sourceSets, below), whole host, any path, https only, with this host; checkManifest holds every build
-// type's merged manifest to this map. The PR of launch day gives "release" app.iamreal.tw here.
-val testSiteAppDomain = "test-app.iamreal.tw"
-val appDomains = mapOf("release" to testSiteAppDomain, testAppBuild to testSiteAppDomain)
+// The app domain each build type opens for (ADR-0036, "三種 app"; README.md, "app 網域"): the site's
+// the app talks to, so the production app the production site's and the test app the test site's; the
+// development build none, so no debug key's fingerprint is published. The two that have one take
+// src/app-domain/AndroidManifest.xml (sourceSets, below), whole host, any path, https only, with this
+// host; checkManifest holds every build type's merged manifest to this map.
+val appDomains = mapOf("release" to "app.iamreal.tw", testAppBuild to "test-app.iamreal.tw")
 // The build types whose build number is fixed, the one of their range, and that take no Gradle property.
 val fixedBuildNumber = setOf("debug", fakeBuild)
 // The build number of a build: the two uploads give theirs (upload-android.yml, upload-android-test.yml:
@@ -214,8 +224,8 @@ android {
     }
 
     androidResources {
-        // The parameter file is random points: nothing to gain from compressing it.
-        noCompress += "dat"
+        // Both assets must be directly mappable. The asset packager unwraps files ending in .gz.
+        noCompress += listOf("dat", "gzip")
     }
 
     packaging {
@@ -267,6 +277,7 @@ abstract class BuildNative : DefaultTask() {
     @get:Input abstract val testing: Property<Boolean>
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val script: RegularFileProperty
+    @get:Internal abstract val circuitBuild: DirectoryProperty
     @get:OutputDirectory abstract val out: DirectoryProperty
     @get:Inject abstract val exec: ExecOperations
 
@@ -275,6 +286,7 @@ abstract class BuildNative : DefaultTask() {
         for (abi in abis.get()) {
             exec.exec {
                 environment("ANDROID_NDK_ROOT", ndk.get())
+                environment("IAMREAL_CARD_PROOF_BUILD", circuitBuild.get().asFile.path)
                 commandLine(listOf(script.get().asFile.path, abi, api.get().toString(), out.get().dir(abi).asFile.path) + if (testing.get()) listOf("test-issuers") else emptyList())
             }
         }
@@ -285,6 +297,7 @@ abstract class BuildNative : DefaultTask() {
 abstract class BuildNativeHost : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val script: RegularFileProperty
+    @get:Internal abstract val circuitBuild: DirectoryProperty
     @get:OutputDirectory abstract val out: DirectoryProperty
     @get:Inject abstract val exec: ExecOperations
 
@@ -292,22 +305,34 @@ abstract class BuildNativeHost : DefaultTask() {
     fun build() {
         exec.exec {
             environment("JAVA_HOME", System.getProperty("java.home"))
+            environment("IAMREAL_CARD_PROOF_BUILD", circuitBuild.get().asFile.path)
             commandLine(script.get().asFile.path, "host", out.get().asFile.path)
         }
     }
 }
 
-/** The SHA-256 of files, and `bundled.sha256` read. */
+/** The digests of the uncompressed files the installer carries. */
 object Hashes {
-    fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
-    /** Lists in the format of `sha256sum`, as name to SHA-256. */
-    fun readBundled(lists: Iterable<File>): Map<String, String> =
-        lists.flatMap { it.readLines() }.filter { it.isNotBlank() }.associate {
-            val (hash, name) = it.split("  ", limit = 2)
-            name to hash
+    fun sha256(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val block = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(block)
+            if (read < 0) break
+            digest.update(block, 0, read)
         }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun readBundled(lists: Iterable<File>): Map<String, String> =
+        lists.flatMap { it.readLines() }.map { it.split("  ", limit = 2) }
+            .mapNotNull { (hash, name) ->
+                when {
+                    name.endsWith(".dat") -> name to hash
+                    name.endsWith(".proving.key") -> "$name.gzip" to hash
+                    else -> null
+                }
+            }.toMap()
 }
 
 /** The methods a dex file calls or defines, each as the class's descriptor and the method's name: `Ljava/io/PrintStream;` to `println`. */
@@ -335,10 +360,11 @@ object Dex {
     }
 }
 
-/** Copies the bundled files into `out`, each only after its SHA-256 is the one in the lists. */
+/** Packages the witness data and gzip keys after checking the uncompressed hashes. */
 abstract class BundleFiles : DefaultTask() {
     @get:InputFiles abstract val lists: ConfigurableFileCollection
-    @get:InputFiles abstract val from: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val artifacts: ConfigurableFileCollection
+    @get:Internal abstract val circuitBuild: DirectoryProperty
     @get:OutputDirectory abstract val out: DirectoryProperty
 
     @TaskAction
@@ -346,11 +372,26 @@ abstract class BundleFiles : DefaultTask() {
         val dir = out.get().asFile
         dir.deleteRecursively()
         dir.mkdirs()
-        for ((name, hash) in Hashes.readBundled(lists.files)) {
-            val source = from.files.map { it.resolve(name) }.firstOrNull { it.isFile }
-                ?: throw GradleException("$name is in none of ${from.files} (the parameter files: device-core/fetch-crs.sh)")
-            if (Hashes.sha256(source.readBytes()) != hash) throw GradleException("the SHA-256 of $source is not the listed one")
-            source.copyTo(dir.resolve(name))
+        val sourceDir = circuitBuild.get().asFile
+        for ((asset, hash) in Hashes.readBundled(lists.files)) {
+            val name = asset.substringBefore('.')
+            val bits = name.substringAfterLast("rs")
+            val gzip = asset.endsWith(".gzip")
+            val source = sourceDir.resolve("$bits/" + if (gzip) "proving.key" else "${name}_cpp/$asset")
+            if (!source.isFile) throw GradleException("Missing $source. Run circuits/card-proof/rebuild.sh first.")
+            val dest = dir.resolve(asset)
+            source.inputStream().buffered().use { input ->
+                val output = dest.outputStream().buffered()
+                val digest = MessageDigest.getInstance("SHA-256")
+                DigestInputStream(input, digest).use { checked ->
+                    output.use {
+                        if (gzip) GZIPOutputStream(it).use { zipped -> checked.copyTo(zipped) }
+                        else checked.copyTo(it)
+                    }
+                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (actual != hash) throw GradleException("The SHA-256 of $source is not the listed one")
+            }
         }
     }
 }
@@ -460,6 +501,51 @@ abstract class CheckManifest : DefaultTask() {
     }
 }
 
+/** The one exception to #92 and #527 is FaceLink.kt: #1050 lets it read an app-domain face code for the picker. */
+abstract class CheckIncomingLinks : DefaultTask() {
+    @get:InputFiles abstract val jars: ListProperty<RegularFile>
+    @get:InputFiles abstract val classes: ListProperty<Directory>
+
+    @TaskAction
+    fun check() {
+        for (dir in classes.get()) {
+            for (file in dir.asFile.walkTopDown().filter { it.extension == "class" }) checkClass(file.readBytes())
+        }
+        for (jar in jars.get()) ZipFile(jar.asFile).use { zip ->
+            for (entry in zip.entries().asSequence().filter { it.name.endsWith(".class") }) {
+                zip.getInputStream(entry).use { checkClass(it.readBytes()) }
+            }
+        }
+    }
+
+    private fun checkClass(bytes: ByteArray) {
+        val reader = ClassReader(bytes)
+        val reads = setOf("getData", "getDataString", "getScheme", "toUri", "toURI", "toString")
+        reader.accept(object : ClassVisitor(Opcodes.ASM9) {
+            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?) =
+                object : MethodVisitor(Opcodes.ASM9) {
+                    override fun visitMethodInsn(opcode: Int, owner: String, method: String, descriptor: String, isInterface: Boolean) {
+                        checkRead(owner, method)
+                    }
+
+                    override fun visitLdcInsn(value: Any?) {
+                        if (value is Handle) checkRead(value.owner, value.name)
+                    }
+
+                    override fun visitInvokeDynamicInsn(name: String, descriptor: String, bootstrapMethodHandle: Handle, vararg bootstrapMethodArguments: Any) {
+                        for (handle in bootstrapMethodArguments.filterIsInstance<Handle>()) checkRead(handle.owner, handle.name)
+                    }
+
+                    private fun checkRead(owner: String, method: String) {
+                        if (owner != "android/content/Intent" || method !in reads) return
+                        if (reader.className == "tw/iamreal/app/faces/FaceLinkKt" && method == "getDataString") return
+                        throw GradleException("${reader.className}.$name reads an Intent address via $method; see FaceLink.kt (#1050)")
+                    }
+                }
+        }, ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
+    }
+}
+
 /** Fails when the app carries a library that is not on the list: an SDK of someone else, or anything that came with one. */
 abstract class CheckLibraries : DefaultTask() {
     @get:Input abstract val libraries: SetProperty<String>
@@ -490,7 +576,7 @@ abstract class CheckApk : DefaultTask() {
     @get:Input abstract val id: Property<String>
     @get:Input abstract val allowed: ListProperty<String>
     @get:Input abstract val testing: Property<Boolean>
-    /** The build type is on the test site (onTestSite): it names the test site and nothing of production. */
+    /** The build type is on the test site (onTestSite): it names the test site and nothing of production. One that is not is the production app: it names the production site and nothing of the test site. */
     @get:Input abstract val testSite: Property<Boolean>
     /** design/'s files the installer carries as they are (designResources). */
     @get:InputFiles abstract val design: ConfigurableFileCollection
@@ -533,7 +619,17 @@ abstract class CheckApk : DefaultTask() {
             val assets = names.filter { it.startsWith("assets/") }.map { it.removePrefix("assets/") }.sorted()
             if (assets != bundled.keys.sorted()) problems += "the bundled files are $assets, not ${bundled.keys.sorted()}"
             for (name in assets) {
-                if (bundled[name] != null && Hashes.sha256(read("assets/$name")) != bundled[name]) problems += "the SHA-256 of assets/$name is not the listed one"
+                val expected = bundled[name] ?: continue
+                val entry = zip.getEntry("${top}assets/$name")
+                if (top.isEmpty() && entry.method != ZipEntry.STORED) problems += "assets/$name is not directly mappable"
+                zip.getInputStream(entry).buffered().use { stream ->
+                    val actual = if (name.endsWith(".gzip")) {
+                        GZIPInputStream(stream).use(Hashes::sha256)
+                    } else {
+                        Hashes.sha256(stream)
+                    }
+                    if (actual != expected) problems += "the uncompressed SHA-256 of assets/$name is not the listed one"
+                }
             }
 
             // design/'s files are in the resources as they are in the repository, byte for byte. Found by their
@@ -553,19 +649,24 @@ abstract class CheckApk : DefaultTask() {
                 if (!testing.get() && text.contains("iamreal-device-core:testing-issuer-keys")) problems += "$lib is the library of the tests: it trusts issuer keys other than MOICA's"
             }
             // A class, a method or a text the Kotlin code refers to is in the dex file as text.
-            // A build type on the test site talks to it (onTestSite, ADR-0036, Environment.kt): its address is in a
+            // A build type talks to its site (onTestSite, ADR-0036, Environment.kt): the site's address is in a
             // dex (in a release build, as the start of the addresses R8 put together). The fake build talks to this
             // machine instead.
-            val testSiteAddress = "https://test.iamreal.tw"
-            var talksToTestSite = false
+            val siteAddress = if (testSite.get()) "https://test.iamreal.tw" else "https://iamreal.tw"
+            // What the other site's build has and this one must not: the addresses of the other site (the test
+            // site's app domain with them) and the scope string of its proof log.
+            val otherSite = if (testSite.get()) {
+                listOf("//iamreal.tw", "//data.iamreal.tw", "iamreal:public:")
+            } else {
+                listOf("test.iamreal.tw", "test-data.iamreal.tw", "test-app.iamreal.tw", "iamreal-test:public:")
+            }
+            val (thisKind, otherKind) = if (testSite.get()) "on the test site" to "production" else "of the production app" to "the test site"
+            var talksToSite = false
             for (dex in names.filter { it.endsWith(".dex") }) {
                 val text = String(read(dex), Charsets.ISO_8859_1)
-                if (text.contains(testSiteAddress)) talksToTestSite = true
-                // And it signs for the test log only.
-                if (testSite.get()) {
-                    for (production in listOf("//iamreal.tw", "//data.iamreal.tw", "iamreal:public:")) {
-                        if (text.contains(production)) problems += "$dex holds $production: a build on the test site names nothing of production"
-                    }
+                if (text.contains(siteAddress)) talksToSite = true
+                for (other in otherSite) {
+                    if (text.contains(other)) problems += "$dex holds $other: a build $thisKind names nothing of $otherKind"
                 }
                 // The fake card and the session that trusts test keys are in the emulator test's build alone.
                 for (fake in listOf("Ltw/iamreal/app/fake/", "TestingCore")) {
@@ -581,7 +682,7 @@ abstract class CheckApk : DefaultTask() {
                 }.map { (owner, method) -> "$owner.$method" }.toSet()
                 if (writes.isNotEmpty()) problems += "$dex calls $writes: a release build writes no log"
             }
-            if (testSite.get() && !testing.get() && !talksToTestSite) problems += "no dex holds $testSiteAddress: a build on the test site talks to it"
+            if (!testing.get() && !talksToSite) problems += "no dex holds $siteAddress: the build talks to its site"
         }
         if (problems.isNotEmpty()) throw GradleException("$file:\n" + problems.joinToString("\n"))
     }
@@ -604,19 +705,30 @@ val designResources = mapOf(
 )
 
 val core = rootProject.file("../device-core")
+val generations = listOf(2048, 4096)
+fun witnessPath(bits: Int) = "$bits/card_proof_rs${bits}_cpp"
+val proofAssets = layout.buildDirectory.dir("proof-assets")
+val bundleProofFiles = tasks.register<BundleFiles>("bundleProofFiles") {
+    lists.from(circuitManifest)
+    artifacts.from(cardProofBuild.map { dir ->
+        generations.flatMap { bits -> listOf(dir.resolve("$bits/proving.key"), dir.resolve("${witnessPath(bits)}/card_proof_rs$bits.dat")) }
+    })
+    circuitBuild.set(project.layout.dir(cardProofBuild))
+    out = proofAssets
+}
 val nativeSources = files(
     rootProject.file("build-native.sh"),
-    rootProject.file("fetch-zig.sh"),
-    rootProject.file("zig.sha256"),
     rootProject.file("jni"),
     core.resolve("Cargo.toml"),
     core.resolve("Cargo.lock"),
     core.resolve("rust-toolchain.toml"),
-    core.resolve("barretenberg.sha256"),
-    core.resolve("fetch-barretenberg.sh"),
     core.resolve(".cargo/config.toml"),
     core.resolve("include"),
+    core.resolve("prover/native"),
+    rootProject.file("../circuits/sha256.sh"),
+    cardProofBuild.map { dir -> generations.map { bits -> dir.resolve(witnessPath(bits)) } },
     fileTree(core.resolve("checks")) { include("Cargo.toml", "build.rs", "src/**") },
+    fileTree(core.resolve("vendor/spartan2")) { include("Cargo.toml", "src/**") },
     fileTree(core.resolve("prover")) { include("Cargo.toml", "build.rs", "src/**") },
 )
 
@@ -624,6 +736,7 @@ val buildNativeHost = tasks.register<BuildNativeHost>("buildNativeHost") {
     usesService(nativeBuilds)
     sources.from(nativeSources)
     script = rootProject.file("build-native.sh")
+    circuitBuild.set(project.layout.dir(cardProofBuild))
     out = layout.buildDirectory.dir("native/host")
 }
 
@@ -655,22 +768,23 @@ androidComponents {
             usesService(nativeBuilds)
             sources.from(nativeSources)
             script = rootProject.file("build-native.sh")
+            circuitBuild.set(project.layout.dir(cardProofBuild))
         }
         variant.sources.jniLibs!!.addGeneratedSourceDirectory(native, BuildNative::out)
 
-        val bundle = tasks.register<BundleFiles>("bundleFiles$name") {
-            lists.from(bundledLists)
-            // Where each file comes from: the circuits the page uses, the verifier's keys, the parameter files device-core/fetch-crs.sh checked.
-            from.from(rootProject.file("../web/circuits"), rootProject.file("../verifier/vk"), rootProject.file("../device-core/vendor/crs"))
-        }
-        variant.sources.assets!!.addGeneratedSourceDirectory(bundle, BundleFiles::out)
+        variant.sources.assets!!.addGeneratedSourceDirectory(bundleProofFiles, BundleFiles::out)
 
         val copyDesign = tasks.register<CopyDesign>("copyDesign$name") {
             resources = designResources
         }
         variant.sources.res!!.addGeneratedSourceDirectory(copyDesign, CopyDesign::out)
 
+        val checkIncomingLinks = tasks.register<CheckIncomingLinks>("checkIncomingLinks$name")
+        variant.artifacts.forScope(ScopedArtifacts.Scope.PROJECT).use(checkIncomingLinks)
+            .toGet(ScopedArtifact.CLASSES, CheckIncomingLinks::jars, CheckIncomingLinks::classes)
+
         val checkManifest = tasks.register<CheckManifest>("checkManifest$name") {
+            dependsOn(checkIncomingLinks)
             manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
             allowed = variantPermissions
             id = variantId
@@ -681,7 +795,7 @@ androidComponents {
         val checkApk = tasks.register<CheckApk>("checkApk$name") {
             design.from(designResources.values)
             apks = variant.artifacts.get(SingleArtifact.APK)
-            lists.from(bundledLists)
+            lists.from(circuitManifest)
             abis = variantAbis
             silent = toGooglePlay
             id = variantId
@@ -710,7 +824,7 @@ androidComponents {
         val checkBundle = tasks.register<CheckApk>("checkBundle$name") {
             design.from(designResources.values)
             aab = variant.artifacts.get(SingleArtifact.BUNDLE)
-            lists.from(bundledLists)
+            lists.from(circuitManifest)
             abis = variantAbis
             silent = toGooglePlay
             id = variantId
@@ -737,8 +851,8 @@ tasks.withType<Test>().configureEach {
     inputs.files(buildNativeHost)
     systemProperty("java.library.path", layout.buildDirectory.dir("native/host").get().asFile.path)
     systemProperty("iamreal.vectors", rootProject.file("../spec/vectors").path)
-    // The files an installer carries, where bundleFiles takes them from.
-    systemProperty("iamreal.bundled", listOf("../web/circuits", "../verifier/vk", "../device-core/vendor/crs").joinToString(File.pathSeparator) { rootProject.file(it).path })
+    inputs.files(bundleProofFiles)
+    systemProperty("iamreal.bundled", proofAssets.get().asFile.path)
     systemProperty("iamreal.copy", rootProject.file("../design/copy").path)
     // The name under the icon of each app (ADR-0036): the production app's in main/, the test app's in trial/, the development build's in debug/.
     systemProperty("iamreal.strings.production", file("src/main/res/values/strings.xml").path)

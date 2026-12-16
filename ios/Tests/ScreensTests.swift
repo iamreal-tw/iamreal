@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import XCTest
+import Vision
 @testable import IamrealApp
 
 /// The screens of design/screens/ (card-proof-app-*, app-splash), made from
@@ -88,6 +89,13 @@ final class ScreensTests: XCTestCase {
         return route
     }
 
+    private let proofTimeAtFiveSeconds: ProofProgressTime = {
+        var time = ProofProgressTime()
+        time.resume(at: 0)
+        time.pause(at: 5)
+        return time
+    }()
+
     /// The screens of a first island proof, by the name of their picture. 選一張卡面, the fifth, is FacesTests'.
     private func firstDeclaration() -> [(String, Screen)] {
         let (consequence, done) = declaration()
@@ -99,7 +107,7 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-3-pin-phone", screens.pin(state: .waiting([]), signs: .declares("@alice"))),
             ("card-proof-app-3-signing-phone", screens.read(.running(reached: 0), list: .signs)),
             ("card-proof-app-5-confirm-phone", screens.confirm(newCard, consequence)),
-            ("card-proof-app-5-progress-phone", screens.progress(reached: 0, stop: nil)),
+            ("card-proof-app-5-progress-phone", screens.progress(reached: 0, stop: nil, proofTime: proofTimeAtFiveSeconds)),
             ("card-proof-app-6-hang-phone", screens.hang(done, single: "Threads", copied: false)),
         ].map { ($0, placed($1, route(.get, nil, .changed))) }
     }
@@ -126,7 +134,7 @@ final class ScreensTests: XCTestCase {
         [
             ("card-proof-app-update-3-sign-phone", placed(screens.pin(state: .waiting([]), signs: published, first: true), route(.update, nil))),
             ("card-proof-app-update-3-dropped-phone", placed(screens.pin(state: .waiting(screens.message(.card(.dropped(.sent)), tap: 1)), signs: published, first: true), route(.update, nil))),
-            ("card-proof-app-update-5-progress-phone", placed(screens.read(.running(reached: 4), list: .publishes), route(.update, nil))),
+            ("card-proof-app-update-5-progress-phone", placed(screens.read(.running(reached: 4), list: .publishes, proofTime: proofTimeAtFiveSeconds), route(.update, nil))),
             ("card-proof-app-4-accounts-existing-phone", placed(screens.accounts(card(), typed: ["threads": "alice"], errors: [:], message: nil, taps: Screens.TapsAgain(refresh: true, withdraw: true)), route(.get, .declared))),
             ("card-proof-app-4-accounts-switch-phone", placed(screens.accountsBefore(switching: true, now: "@alice", typed: ["threads": "carol.tw"], errors: [:]), route(.switchAccount, nil))),
             ("card-proof-app-3-sign-switch-phone", placed(screens.pin(state: .waiting([]), signs: .declares("@carol.tw")), route(.switchAccount, nil))),
@@ -135,6 +143,7 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-3-sign-withdraw-phone", placed(screens.pin(state: .waiting([]), signs: .withdraws("@alice"), first: true), route(.withdraw, nil))),
             ("card-proof-app-5-confirm-withdraw-phone", placed(screens.confirm(card(), consequence("withdraw", "alice")), route(.withdraw, nil, .withdrawn))),
             ("card-proof-app-4-accounts-withdraw-phone", placed(screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil), route(.withdraw, .declared))),
+            ("card-proof-app-account-refused-phone", placed(screens.progress(reached: 1, stop: .server(BackendFailure(code: "account_redacted", requestID: nil, status: 400)), proofTime: proofTimeAtFiveSeconds), route(.get, nil, .changed))),
             // With a new card (#1017).
             ("app-new-card-phone", screens.newCard()),
             ("card-proof-app-another-card-phone", screens.anotherCard()),
@@ -205,6 +214,7 @@ final class ScreensTests: XCTestCase {
             appCopy("home.lede"),
             "取得我的島民證明",
             "需要自然人憑證的實體卡片和 PIN 碼",
+            copy("before.citizens_only"),
             appCopy("home.picture_told"),
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
@@ -215,6 +225,7 @@ final class ScreensTests: XCTestCase {
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
             "島民證明不是 Threads 或政府發的認證。",
             "常見問題",
+            "使用條款",
             "隱私權說明",
         ])
         // The way on above the picture and the questions, which can be skipped (card-proof.md, step 1).
@@ -364,10 +375,19 @@ final class ScreensTests: XCTestCase {
         ]
     }
 
-    /// The line above the buttons, whose link is the privacy statement.
+    /// The agreement line above the buttons and its link actions.
     private func agree(_ key: String) -> Block {
-        let (before, after) = Copy.around(copy(key), "privacy_statement")
-        return .linked(before, Button(label: copy("confirm.privacy_statement"), action: .openPrivacy), after, small: true)
+        let text = copy(key)
+        let (beforePrivacy, after) = Copy.around(text, "privacy_statement")
+        let privacy = Button(label: copy("confirm.privacy_statement"), action: .openPrivacy)
+        if key == "app_sign.agree_withdraw" {
+            XCTAssertFalse(text.contains("{terms_of_use}"))
+            return .linked(beforePrivacy, privacy, after, small: true)
+        }
+        XCTAssertTrue(text.contains("{terms_of_use}"))
+        let (before, between) = Copy.around(beforePrivacy, "terms_of_use")
+        let terms = Button(label: copy("confirm.terms_of_use"), action: .openTerms)
+        return .agreement(before, terms: terms, between: between, privacy: privacy, after: after)
     }
 
     /// 取得 and 改帳號: what is signed in its frame, the PIN's field, and what is never sent. No date and no island ID, which only the
@@ -390,7 +410,7 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// 停用, its first screen: no screen to go back to.
+    /// 停用島民證明, its first screen: no screen to go back to.
     func testSigningAWithdrawal() {
         let screen = screens.pin(state: .waiting([]), signs: .withdraws("@alice"), first: true)
         XCTAssertEqual(screen.blocks, [
@@ -429,7 +449,7 @@ final class ScreensTests: XCTestCase {
             copy("confirm.short_id_label"), copy("confirm.short_id", ["short_id": "7K2Q9FM4XD"]),
             copy("app_sign.private"), copy("app_sign.cannot_delete"),
             copy("app_sign.pin_label"), copy("app_sign.stays"),
-            copy("app_sign.agree_sign", ["privacy_statement": copy("confirm.privacy_statement")]),
+            copy("app_sign.agree_sign", ["terms_of_use": copy("confirm.terms_of_use"), "privacy_statement": copy("confirm.privacy_statement")]),
             copy("app_sign.button_publish"),
             copy("common.cancel"),
         ])
@@ -592,6 +612,46 @@ final class ScreensTests: XCTestCase {
 
     /// The number in the sentence is the server's limit of a day (card-state's `daily_limit`), not 3: on step 4, under
     /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經到了一天的上限).
+    func testRefusedAccountStartsOver() {
+        let stop = Flow.Stop.server(BackendFailure(code: "account_redacted", requestID: nil, status: 400))
+        let screen = screens.progress(reached: 1, stop: stop)
+        XCTAssertEqual(screen.buttons, [Button(label: copy("accounts.switch"), action: .start(.switchAccount))])
+        XCTAssertTrue(screen.texts.contains(copy("stops.account_redacted")))
+    }
+
+    func testSubmissionExplainsWhatTheServerIsDoingWhileWorking() throws {
+        let detail = copy("progress.submit_detail")
+        let stop = Flow.Stop.server(CountingBackend.busy)
+        let progress = screens.progress(reached: 1, stop: nil)
+        let update = screens.read(.running(reached: 5), list: .publishes)
+        for screen in [progress, update] {
+            let items = try list(of: screen)
+            XCTAssertEqual(items.last?.label, copy("progress.submit"))
+            XCTAssertEqual(items.compactMap(\.workingDetail), [detail])
+            XCTAssertEqual(items.last?.workingDetail, detail)
+            XCTAssertTrue(screen.texts.contains(detail))
+            XCTAssertTrue(screen.texts.contains(copy("app_progress.keep_open")))
+            XCTAssertFalse(screen.texts.contains(copy("app_progress.expect")))
+        }
+        for screen in [
+            screens.progress(reached: 0, stop: nil),
+            screens.progress(reached: 2, stop: nil),
+            screens.progress(reached: 1, stop: stop),
+            screens.read(.running(reached: 4), list: .publishes),
+            screens.read(.running(reached: 6), list: .publishes),
+            screens.read(.over(stop, reached: 5), list: .publishes),
+        ] {
+            XCTAssertFalse(screen.texts.contains(detail))
+        }
+    }
+
+    func testProofCoreFailureHasTheAppMessage() {
+        let screen = screens.progress(reached: 0, stop: .core(-1))
+        XCTAssertTrue(screen.texts.contains(copy("stops.engine")))
+        XCTAssertFalse(screen.texts.contains(copy("stops.web_engine")))
+        document.check(screen)
+    }
+
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
             let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再取得或更新島民證明。"
@@ -738,7 +798,7 @@ final class ScreensTests: XCTestCase {
         // Under the frame, not in it.
         XCTAssertEqual(Array(screen.texts.suffix(6)), [
             copy("app_sign.private"), copy("app_sign.kept_forever", ["cannot_delete": copy("app_sign.cannot_delete")]),
-            copy("app_sign.agree_publish", ["privacy_statement": copy("confirm.privacy_statement")]),
+            copy("app_sign.agree_publish", ["terms_of_use": copy("confirm.terms_of_use"), "privacy_statement": copy("confirm.privacy_statement")]),
             copy("common.back"), copy("app_sign.button_publish_proof"), copy("common.cancel"),
         ])
         document.check(screen)
@@ -818,7 +878,7 @@ final class ScreensTests: XCTestCase {
             "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
             copy("app_sign.private"), keptForever,
-            copy("app_sign.agree_publish", ["privacy_statement": copy("confirm.privacy_statement")]),
+            copy("app_sign.agree_publish", ["terms_of_use": copy("confirm.terms_of_use"), "privacy_statement": copy("confirm.privacy_statement")]),
             "上一步", "送出這份帳號清單",
             "取消",
         ])
@@ -890,7 +950,7 @@ final class ScreensTests: XCTestCase {
     func testTheSettingsSayWhatAppMDWrites() async throws {
         let (reminders, pages) = reminderPages()
         let texts = [
-            "返回", "設定", "關於", "版本", "dev", "提供回饋", "常見問題", "隱私權說明",
+            "返回", "設定", "關於", "版本", "dev", "提供回饋", "常見問題", "使用條款", "隱私權說明",
         ]
         XCTAssertEqual(pages.settings.texts, texts)
         await reminders.turnOn(interval: .weeks12, time: .evening)
@@ -904,9 +964,9 @@ final class ScreensTests: XCTestCase {
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier()), appCopy: appCopy, serviceName: "",
             site: URL(string: "https://test.iamreal.tw")!, version: "dev", open: { opened.append($0.absoluteString) }))
         // Each row as the settings list it: the feedback is the app's own (FeedbackTests), the rest the browser's.
-        XCTAssertEqual(pages.settings.links.map(\.opens), [.feedback, .faq, .privacy])
+        XCTAssertEqual(pages.settings.links.map(\.opens), [.feedback, .faq, .terms, .privacy])
         for link in pages.settings.links.dropFirst() { pages.open(link.opens) }
-        XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/privacy"])
+        XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/terms", "https://test.iamreal.tw/privacy"])
     }
 
     /// The home screen's state: nothing to say above it, unless given.
@@ -1050,8 +1110,18 @@ final class ScreensTests: XCTestCase {
         let (start, again) = ([Button(label: "回到開頭", action: .restart)], [Button(label: "重新輸入 PIN 碼", action: .pinAgain)])
         XCTAssertEqual(stopped(.card(.channel)).buttons, start)
         XCTAssertEqual(stopped(.server(BackendFailure(code: "paused", requestID: nil))).buttons, start)
+        XCTAssertEqual(stopped(.unknownRedactedPlatform(card: nil, switchesLeft: nil)).buttons, start)
         XCTAssertEqual(stopped(.card(.locked)).buttons, again)
         XCTAssertEqual(stopped(.challengeNotToday).buttons, again)
+    }
+
+    /// A redacted account on a platform the app does not know stays so until a newer app: from the PIN again would stop at the same,
+    /// so the tap that stopped there has only 回到開頭 (#1736).
+    func testARedactedAccountOnAPlatformTheAppDoesNotKnowOnlyGoesBackToTheStart() {
+        let screen = screens.read(.over(.unknownRedactedPlatform(card: nil, switchesLeft: nil), reached: nil))
+        document.check(screen)
+        XCTAssertTrue(screen.texts.contains(copy("accounts.redacted_unknown")))
+        XCTAssertEqual(screen.buttons, [Button(label: "回到開頭", action: .restart)])
     }
 
     /// Step 1 opened from the notification: the note on top, as app.md writes it.
@@ -1074,7 +1144,7 @@ final class ScreensTests: XCTestCase {
         switch list {
         case .signs: return [copy("app_sign.item_sign"), state]
         case .all: return firstItems + [state]
-        case .publishes: return firstItems + [state, copy("app_progress.compute", ["seconds": "5"]), copy("progress.submit")]
+        case .publishes: return firstItems + [state, copy("progress.prove"), copy("progress.submit")]
         }
     }
 
@@ -1090,7 +1160,8 @@ final class ScreensTests: XCTestCase {
                 XCTAssertEqual(screen.blocks.first, .title(copy(reached == 0 ? "app_sign.busy_title" : "app_sign.title")), "\(tap) \(reached)")
                 XCTAssertEqual(screen.texts.contains(copy("app_read.lift")), reached > 0, "\(tap) \(reached)")
                 // An update is given up when the app is left before it was sent: said while that can be.
-                XCTAssertEqual(screen.texts.contains(copy("app_progress.keep_open")), tap == .publishes && reached > 0, "\(tap) \(reached)")
+                XCTAssertEqual(screen.texts.contains(copy("app_progress.keep_open")), tap == .publishes && reached > 0 && reached != tap.known, "\(tap) \(reached)")
+                XCTAssertEqual(screen.texts.contains(copy("app_progress.expect")), tap == .publishes && reached == tap.known, "\(tap) \(reached)")
                 XCTAssertEqual(screen.buttons, [], "\(tap) \(reached)")
                 XCTAssertNil(screen.cancel, "\(tap) \(reached)")
                 document.check(screen)
@@ -1290,7 +1361,7 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The settings' rows of the island proof kept: shown while one is
-    /// kept; 改成別的帳號 and 停用 start a card proof, the settings closed;
+    /// kept; 改成別的帳號 and 停用島民證明 start a card proof, the settings closed;
     /// forgetting deletes it and the rows go.
     func testTheSettingsChangeOrForgetTheProofKept() throws {
         let store = MemoryKeptProofStore(try Self.keptAlice())
@@ -1304,7 +1375,6 @@ final class ScreensTests: XCTestCase {
         pages.openSettings()
         XCTAssertEqual(pages.settings.proof?.withdraw, "停用 @alice 的島民證明")
         XCTAssertEqual(pages.settings.proof?.newCard, appCopy("settings.new_card"))
-        XCTAssertEqual(pages.settings.proof?.newCardMeans, appCopy("settings.new_card_means"))
         pages.changeKeptProof(.switchAccount)
         XCTAssertEqual(pages.pages, [])
         pages.openSettings()
@@ -1326,6 +1396,29 @@ final class ScreensTests: XCTestCase {
         pages.newCard()
         XCTAssertEqual(started.count, 2, "nothing kept: nothing to change")
         XCTAssertEqual(shown, 1, "nor an old card")
+    }
+
+    /// #1299: forgetting that could not delete the file says so under its row, which stays to forget it again.
+    func testForgettingFromTheSettingsThatFailsSaysSoAndStaysToTryAgain() throws {
+        let store = FailingKeptProofStore(try Self.keptAlice())
+        store.deletesFail = true
+        let kept = KeptProofs(store: store, backend: nil)
+        let pages = ReminderPages(ReminderPages.Dependencies(
+            reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier()), appCopy: appCopy, serviceName: copy("common.service_name"),
+            site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
+        pages.openSettings()
+        XCTAssertNil(pages.settings.proof?.forgetFailed)
+        XCTAssertFalse(pages.forgetKeptProof())
+        XCTAssertEqual(pages.settings.proof?.forgetFailed, appCopy("settings.forget_failed"))
+        XCTAssertNotNil(store.proof)
+        // Opened again: asked anew.
+        pages.openSettings()
+        XCTAssertNil(pages.settings.proof?.forgetFailed)
+        XCTAssertFalse(pages.forgetKeptProof())
+        store.deletesFail = false
+        XCTAssertTrue(pages.forgetKeptProof())
+        XCTAssertNil(pages.settings.proof)
+        XCTAssertNil(store.proof)
     }
 
     // As drawn ---------------------------------------------------------------------------
@@ -1436,9 +1529,19 @@ final class ScreensTests: XCTestCase {
         return CGFloat(longest)
     }
 
+    static func finishedHome(_ screens: Screens) throws -> Screen {
+        var finished = Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true))
+        finished.finished = Screens.JustFinished(did: .got, on: Day(2026, 11, 6))
+        return screens.home(try keptAlice(), finished)
+    }
+
     func testTheScreensAsTheAppDrawsThem() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
-        for (name, screen) in firstDeclaration() + laterCardProofs() + [("card-proof-app-face-3-sign-phone", try anotherFace())] {
+        let submitting = placed(screens.progress(reached: 1, stop: nil, proofTime: proofTimeAtFiveSeconds), route(.get, nil, .changed))
+        for (name, screen) in firstDeclaration() + laterCardProofs() + [
+            ("card-proof-app-face-3-sign-phone", try anotherFace()),
+            ("card-proof-app-5-submit-phone", submitting),
+        ] {
             let view = ScreenView(screen: screen, copy: copy, pinText: .constant(screen.takesPIN ? "123456" : ""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
             let drawn = await Self.draw(view, height: nil)
             let image = try XCTUnwrap(drawn)
@@ -1449,8 +1552,6 @@ final class ScreensTests: XCTestCase {
         // screen with the reminder off and on; and the settings.
         var storeScreens: Screens = screens
         storeScreens.storePage = true
-        var finished = Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true))
-        finished.finished = Screens.JustFinished(did: .got, on: Day(2026, 11, 6))
         let reminderScreens: [(String, Screen)] = [
             ("app-reminder-4-from-notification-phone", screens.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil)))),
             // The lowest version, as the production app shows it: with the button to its page in the
@@ -1461,7 +1562,7 @@ final class ScreensTests: XCTestCase {
             // The first time back from a card proof: the reminder asked about, in the place of its row.
             ("app-home-ask-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true)))),
             // Right after a card proof, once the card is put down.
-            ("app-home-finished-phone", screens.home(try Self.keptAlice(), finished)),
+            ("app-home-finished-phone", try Self.finishedHome(screens)),
             ("app-home-stale-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2027, 2, 14)))),
             ("app-update-required-phone", storeScreens.tooOld(from: "2027-03-01")),
             ("app-no-nfc-phone", screens.noNFC()),
@@ -1512,9 +1613,31 @@ final class ScreensTests: XCTestCase {
         try Self.save(splash, as: "app-splash-phone")
     }
 
+    func testTheInterruptedProofNoticeSitsAboveBothHomeScreens() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        var state = Self.homeState()
+        state.interruptedProof = true
+        let title = appCopy("interrupted_proof.title")
+        let body = appCopy("interrupted_proof.body")
+        let close = appCopy("interrupted_proof.close")
+        let examples: [(String, KeptProof?)] = [
+            ("app-home-proof-interrupted-phone", nil),
+            ("app-home-kept-proof-interrupted-phone", try Self.keptAlice()),
+        ]
+        for (name, kept) in examples {
+            let screen = screens.home(kept, state)
+            XCTAssertEqual(Array(screen.texts.prefix(3)), [title, body, close])
+            XCTAssertEqual(screen.warnings.first?.button?.action, .dismissInterruptedProof)
+            for sentence in [title, body, close] { XCTAssertTrue(document.contains(sentence)) }
+            let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
+            let drawn = await Self.draw(view, height: nil)
+            try Self.save(try XCTUnwrap(drawn), as: name)
+        }
+    }
+
     /// The demonstration of hanging the link at moments of its timeline, drawn as the
     /// app draws it, 350 points wide (a phone's screen less the margins),
-    /// to web/test-output/app/screens-ios/demo/: what each of its five
+    /// to web/test-output/app/screens-ios/demo/: its first frame, what each of its five
     /// screens looks like, with the longest account there is. Every
     /// fifteenth of a second when IAMREAL_DEMO_FRAMES is set, for a film of it.
     func testTheDemonstrationAsTheAppDrawsIt() async throws {
@@ -1525,7 +1648,7 @@ final class ScreensTests: XCTestCase {
         var long = demo
         long.account = "@" + String(repeating: "abcdefghij", count: 3)
         var moments: [(String, HangDemo, Double)] = [
-            ("copy", demo, 1.7), ("profile", demo, 5.1), ("edit", demo, 7.3), ("links", demo, 9.5), ("paste", demo, 12.7),
+            ("own", demo, 0), ("copy", demo, 1.7), ("profile", demo, 5.1), ("edit", demo, 7.3), ("links", demo, 9.5), ("paste", demo, 12.7),
             ("pasted", demo, 14.4), ("listed", demo, 16.7), ("result", demo, timeline.duration),
             ("long-own", long, 0), ("long-profile", long, 4.0), ("long-result", long, timeline.duration),
         ]
@@ -1571,9 +1694,10 @@ final class ScreensTests: XCTestCase {
     /// `view` 390 points wide, as tall as it is (or `height`), one pixel a
     /// point, once what moves on it has come to rest. `look`: at what is drawn, before it is gone.
     @available(iOS 16.4, *)
-    static func draw<V: View>(_ view: V, width: CGFloat = 390, height: CGFloat?, settle: UInt64 = 1_500_000_000, look: (UIWindow) -> Void = { _ in }) async -> UIImage? {
+    static func draw<V: View>(_ view: V, width: CGFloat = 390, height: CGFloat?, settle: UInt64 = 1_500_000_000, textSize: UIContentSizeCategory? = nil, look: (UIWindow) -> Void = { _ in }) async -> UIImage? {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return nil }
         let host = UIHostingController(rootView: view)
+        if #available(iOS 17.0, *), let textSize { host.traitOverrides.preferredContentSizeCategory = textSize }
         host.safeAreaRegions = []
         let size = CGSize(width: width, height: height ?? host.sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height.rounded(.up))
         let window = UIWindow(windowScene: scene)
@@ -1583,14 +1707,67 @@ final class ScreensTests: XCTestCase {
         host.view.frame = window.bounds
         host.view.layoutIfNeeded()
         try? await Task.sleep(nanoseconds: settle)
+        look(window)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        look(window)
         window.isHidden = true
         return image
+    }
+
+    func testTheReminderShowsTheWholeDateAtAccessibilityLarge() async throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
+        let reminder = HomeReminder(on: true, day: Day(2027, 2, 8))
+        let screen = screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: reminder))
+        let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in })
+        let drawn = await Self.draw(view, height: 763, settle: 300_000_000, textSize: .accessibilityLarge) { window in
+            if let page = Self.scrollView(in: window, where: { $0.contentSize.height > $0.bounds.height }) {
+                page.contentOffset.y = page.contentSize.height - page.bounds.height
+                window.layoutIfNeeded()
+            }
+        }
+        let snapshot = try XCTUnwrap(drawn)
+        try Self.save(snapshot, as: "app-home-reminder-accessibility-phone")
+        let image = try XCTUnwrap(snapshot.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let rendered = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        XCTAssertTrue(rendered.contains { $0.contains("2027-02-08") }, "\(rendered)")
+    }
+
+    static func scrollView(in view: UIView, where matches: (UIScrollView) -> Bool) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, matches(scroll) { return scroll }
+        for child in view.subviews {
+            if let scroll = scrollView(in: child, where: matches) { return scroll }
+        }
+        return nil
+    }
+
+    func testTheWrappedIntroductionQuestionsStartBothLinesAtTheLeft() async throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
+        let intro = screens.home(nil, Self.homeState())
+        let width: CGFloat = 220
+        for block in intro.under {
+            guard case .question(let question, _) = block else { continue }
+            let screen = Screen(step: .home, blocks: [], under: [block])
+            let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
+            let drawn = await Self.draw(view, width: width, height: 290, settle: 300_000_000, textSize: .accessibilityLarge)
+            let image = try XCTUnwrap(drawn?.cgImage)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["zh-Hant"]
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            // The isolated question is below the header, with its chevron at the right edge.
+            let lines = (request.results ?? []).filter { line in
+                line.boundingBox.midY < 0.62 && line.boundingBox.minX < 0.75
+            }
+            XCTAssertGreaterThanOrEqual(lines.count, 2, question)
+            for line in lines {
+                XCTAssertEqual(line.boundingBox.minX * width, 20, accuracy: 4, "\(line.topCandidates(1).first?.string ?? "")")
+            }
+        }
     }
 
     static func save(_ image: UIImage, as name: String) throws {

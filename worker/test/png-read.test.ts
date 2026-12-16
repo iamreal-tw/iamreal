@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { PngRefused, pngSize, readPng } from "../src/png-read.ts";
 import { Canvas, circle, png } from "../src/raster.ts";
-import { encodePng, textChunk } from "./face-pictures.ts";
+import { chunk, encodePng, textChunk } from "./face-pictures.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 /** Rows of `width` pixels of `channels` samples, each sample a value that changes along and down the picture. */
 const rows = (width: number, height: number, channels: number, alpha = 255): Uint8Array[] =>
@@ -29,7 +30,7 @@ test("a PNG the Worker wrote is read back as the pixels it was written from", as
   assert.deepEqual(pngSize(file), { width: 64, height: 40 });
   const read = await readPng(file, 64, 40);
   assert.deepEqual([read.width, read.height], [64, 40]);
-  assert.ok(Buffer.from(read.rgb).equals(Buffer.from(canvas.rgb)));
+  assertSameBytes(read.rgb, canvas.rgb);
 });
 
 test("rows of each of the five filters, RGB and RGB with alpha, come out as they went in; chunks that say nothing of the pixels are passed over", async () => {
@@ -38,14 +39,25 @@ test("rows of each of the five filters, RGB and RGB with alpha, come out as they
     const file = encodePng({ width: 9, height: 7, colourType: channels === 4 ? 6 : 2, rows: written, filters: [0, 1, 2, 3, 4, 4, 3], extra: [textChunk()] });
     const read = await readPng(file, 9, 7);
     const want = Buffer.concat(written.map((row) => Buffer.from(channels === 3 ? row : row.filter((_, i) => i % 4 !== 3))));
-    assert.ok(Buffer.from(read.rgb).equals(want), `${channels} samples a pixel`);
+    assertSameBytes(read.rgb, want, `${channels} samples a pixel`);
   }
 });
 
 test("the data may be in any number of chunks, empty ones too", async () => {
   const one = await readPng(encodePng({ width: 4, height: 3, colourType: 2, rows: rows(4, 3, 3) }), 4, 3);
   const bytes = encodePng({ width: 4, height: 3, colourType: 2, rows: rows(4, 3, 3), idat: (data) => [new Uint8Array(), ...[...data].flatMap((b) => [Uint8Array.of(b), new Uint8Array()])] });
-  assert.deepEqual((await readPng(bytes, 4, 3)).rgb, one.rgb);
+  assertSameBytes((await readPng(bytes, 4, 3)).rgb, one.rgb);
+});
+
+test("an RGB PNG with a transparent colour is refused as transparent", async () => {
+  const file = encodePng({
+    width: 1,
+    height: 1,
+    colourType: 2,
+    rows: [Uint8Array.of(24, 40, 56)],
+    extra: [chunk("tRNS", Uint8Array.of(0, 24, 0, 40, 0, 56))],
+  });
+  assert.equal(await refusal(file, 1, 1), "transparent");
 });
 
 test("data that inflates to far more than the picture is damaged (inflate.test.ts has what it takes)", async () => {

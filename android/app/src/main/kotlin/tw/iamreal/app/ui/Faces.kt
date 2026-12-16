@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +90,9 @@ private fun account(m: Model): String = m.done?.accounts?.firstOrNull { it.first
  */
 @Composable
 private fun FacesCard(m: Model, s: FacesState) {
+    if (m.kept?.hiddenBy != null && m.kept?.shortId == m.facesShortId) {
+        return Body(m.copy.say("done.proof"))
+    }
     val handle = Platforms.handle(Platforms.THREADS.platform, account(m))
     // The card of this card proof, else the one the phone keeps: its ordinal and day are told with the sentence (#923).
     val (ordinal, date) = m.done?.let { it.answer.ordinal to it.date } ?: (m.kept?.ordinal to m.kept?.lastCardProof?.toString())
@@ -136,7 +141,10 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
     var page by remember { mutableIntStateOf(0) }
     var card by remember { mutableIntStateOf(0) }
     var list by remember { mutableIntStateOf(0) }
-    val cardWidth = with(LocalDensity.current) { if (list == 0 && card == 0) PAGE_CARD else pageCard((card + list).toDp(), listHeight(page.toDp(), NAME.toDp())) }
+    val cardWidth = with(LocalDensity.current) {
+        if (list == 0 && card == 0) PAGE_CARD
+        else pageCard((card + list).toDp(), listHeight(page.toDp(), NAME.toDp()), keepPreviewLegible = first && fontScale > 1f)
+    }
     Column(Modifier.onSizeChanged { page = it.width }.fillMaxSize().padding(top = 12.dp, bottom = 12.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Type.gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             top()
@@ -149,14 +157,27 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.width(cardWidth).onSizeChanged { card = it.height }) { FacesCard(m, s) }
-                Credit(v.credit, v.creditLinked, v.creditUrl, outside)
+                Credit(v.credit, v.creditLinked, v.designerPath) { path -> outside.openDesigner(m.site + path) }
+                v.designerNotice?.let { Small(it, Modifier.testTag("faces-designer-notice")) }
             }
             v.unavailable?.let { Body(it) }
+            v.currentStopped?.let { Small(it, Modifier.testTag("faces-current-stopped")) }
         }
         val categories = v.categories
         if (categories.isNotEmpty()) {
             val pages = rememberPagerState { categories.size }
             val tabs = rememberLazyListState()
+            val link = m.facesLink
+            val categoryOfLink = link?.let { target ->
+                categories.indexOfFirst { category -> category.faces.any { it.code == target.code } }
+            } ?: -1
+            var shownLink by rememberSaveable { mutableIntStateOf(0) }
+            LaunchedEffect(link, categoryOfLink) {
+                if (link != null && link.request != shownLink && categoryOfLink >= 0) {
+                    pages.scrollToPage(categoryOfLink)
+                    shownLink = link.request
+                }
+            }
             // Chosen by sliding the faces, it may be out of sight.
             LaunchedEffect(pages.currentPage) { tabs.animateScrollToItem(pages.currentPage) }
             LazyRow(Modifier.fillMaxWidth(), tabs, contentPadding = PaddingValues(horizontal = Type.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -182,9 +203,18 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 }
             }
             HorizontalPager(pages, Modifier.weight(1f).fillMaxWidth().onSizeChanged { list = it.height }, key = { categories[it].code }) { page ->
+                val grid = rememberLazyGridState()
+                var scrolledLink by rememberSaveable { mutableIntStateOf(0) }
+                LaunchedEffect(link, categoryOfLink, page) {
+                    if (link != null && link.request != scrolledLink && page == categoryOfLink) {
+                        grid.scrollToItem(categories[page].faces.indexOfFirst { it.code == link.code })
+                        scrolledLink = link.request
+                    }
+                }
                 LazyVerticalGrid(
                     GridCells.Fixed(2),
                     Modifier.fillMaxSize(),
+                    state = grid,
                     contentPadding = PaddingValues(start = Type.gutter, end = Type.gutter, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -224,14 +254,25 @@ internal fun listHeight(width: Dp, name: Dp): Dp {
     return tile + 6.dp + name + 10.dp + tile / 2
 }
 
-/** How wide the card is when it and the list have [room] together, and the list needs [least] of it. */
-internal fun pageCard(room: Dp, least: Dp): Dp = ((room - least) * (CARD_IN_IMAGE.width / CARD_IN_IMAGE.height)).coerceIn(80.dp, PAGE_CARD)
+/**
+ * How wide the card is when it and the list share [room]. With enlarged text on the first picker,
+ * the preview can use some of the list's preferred [least] height, leaving a touch target to scroll.
+ */
+internal fun pageCard(room: Dp, least: Dp, keepPreviewLegible: Boolean = false): Dp {
+    val aspect = CARD_IN_IMAGE.width / CARD_IN_IMAGE.height
+    val minimum = if (keepPreviewLegible) {
+        ((room - Type.minTarget) * aspect).coerceIn(80.dp, 160.dp)
+    } else {
+        80.dp
+    }
+    return ((room - least) * aspect).coerceIn(minimum, PAGE_CARD)
+}
 
-/** The line of name and credit under the card; the credit, when it has a link, is the link, opened in the browser (proof-page.md, 署名). */
+/** The line of name and credit under the card; the credit itself opens its link. */
 @Composable
-private fun Credit(text: String?, linked: String?, url: String?, outside: Outside) {
+private fun Credit(text: String?, linked: String?, url: String?, open: (String) -> Unit) {
     text ?: return
-    if (linked != null && url != null) LinkInSentence(text, linked, "faces-credit", small = true) { outside.open(url) }
+    if (linked != null && url != null) LinkInSentence(text, linked, "faces-credit", small = true) { open(url) }
     else Small(text, Modifier.testTag("faces-credit"))
 }
 

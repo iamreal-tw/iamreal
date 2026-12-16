@@ -51,6 +51,8 @@ final class ProofRandomnessTests: XCTestCase {
             files, accounts: utf8("accounts"), challenge: challenge,
             scopeSignature: bytes("scope_signature"), declarationCodeSignature: bytes("declaration_code_signature")
         ))
+        XCTAssertEqual(request["issuer"] as? String, try text("issuer"))
+        XCTAssertEqual(request["circuit"] as? String, try text("verificationKeyHash"))
         XCTAssertEqual(request["smt_root"] as? String, try text("root"))
         let proof = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(request["proof"] as? String)))
 

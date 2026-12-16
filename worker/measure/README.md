@@ -32,7 +32,7 @@
 
 | 門 | 做什麼 |
 |---|---|
-| `POST /__measure/log-file` | 在 Worker 裡做一個寫滿的紀錄檔（1,000 筆），寫進資料儲存桶。不碰物件：物件第一次啟動時就開始重建，檔要先在 |
+| `POST /__measure/log-file` | 在 Worker 裡做一個寫滿的紀錄檔（100 筆），寫進資料儲存桶。不碰物件：物件第一次啟動時就開始重建，檔要先在 |
 | `POST /__measure/fingerprints` | 寫一行的指紋檔 |
 | `GET /__measure/size` | 物件的 `databaseSize`、每張表的列數、每張表存的值加起來幾個位元組（不含 SQLite 的頁、索引和每一列的標頭：算這些的 `dbstat` 在本機的 workerd 讀不到）。整個物件多大以 `databaseSize` 為準 |
 | `GET /__measure/short-ids?n=` | 隨機的 n 個短編號 |

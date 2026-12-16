@@ -80,7 +80,7 @@ fn the_version_of_the_c_functions() {
 }
 
 #[test]
-fn the_linked_barretenberg_passes_the_self_check() {
+fn the_field_arithmetic_passes_the_self_check() {
     assert_eq!(idc_self_check(), IDC_OK);
 }
 
@@ -104,6 +104,39 @@ fn the_scope_string_of_each_proof_log() {
         unsafe { idc_scope_string(IDC_PROOF_LOG_TEST, std::ptr::null_mut()) },
         IDC_ERR_ARGUMENT
     );
+}
+
+#[test]
+fn caller_randomness_is_checked_and_encoded() {
+    use iamreal_device_core::{IDC_ERR_SALT, idc_salt_accounts};
+    let encode = |rows: serde_json::Value| {
+        let input = rows.to_string();
+        let mut out = empty();
+        match unsafe { idc_salt_accounts(input.as_ptr(), input.len(), &mut out) } {
+            IDC_OK => Ok(serde_json::from_slice::<serde_json::Value>(&take(out)).unwrap()),
+            code => Err(code),
+        }
+    };
+    let row = |platform: &str, bytes: Vec<u8>| serde_json::json!({"platform":platform,"username":"alice","random":bytes});
+    let bytes = (0..16).collect::<Vec<_>>();
+    assert_eq!(
+        encode(serde_json::json!([row("threads", bytes.clone())])).unwrap()[0]["salt"],
+        "000G40R40M30E209185GR38E1W"
+    );
+    let vectors = vectors("account-commitment.json");
+    for case in vectors["rejected_device_randomness"].as_array().unwrap() {
+        let rows: Vec<_> = ["test-example", "threads"]
+            .iter()
+            .zip(case["hex"].as_array().unwrap())
+            .map(|(platform, bytes)| row(platform, common::unhex(bytes.as_str().unwrap())))
+            .collect();
+        assert_eq!(
+            encode(serde_json::json!(rows)),
+            Err(IDC_ERR_SALT),
+            "{}",
+            case["what"]
+        );
+    }
 }
 
 #[test]
@@ -142,7 +175,7 @@ fn the_declaration_code_of_every_case() {
 
 #[test]
 fn a_declaration_code_is_not_computed_from_what_is_not_a_list_or_a_challenge() {
-    let one = br#"[{"platform":"threads","username":"alice"}]"#;
+    let one = br#"[{"platform":"threads","username":"alice","salt":"000G40R40M30E209185GR38E1W"}]"#;
     assert!(declaration_code(IDC_PROOF_LOG_TEST, one, CHALLENGE).is_ok());
     for (why, accounts) in [
         ("not JSON", &b"threads:alice"[..]),
@@ -178,7 +211,7 @@ fn a_declaration_code_is_not_computed_from_what_is_not_a_list_or_a_challenge() {
 
 #[test]
 fn null_pointers_are_refused() {
-    let one = br#"[{"platform":"threads","username":"alice"}]"#;
+    let one = br#"[{"platform":"threads","username":"alice","salt":"000G40R40M30E209185GR38E1W"}]"#;
     let mut out = empty();
     let null = std::ptr::null();
     unsafe {
@@ -254,4 +287,25 @@ fn an_error_leaves_the_output_empty_whatever_it_held() {
     };
     assert_eq!(unsafe { idc_scope_string(9, &mut out) }, IDC_ERR_ARGUMENT);
     assert!(out.ptr.is_null() && out.len == 0);
+}
+#[test]
+fn proof_thread_count_uses_the_local_memory_budget() {
+    use iamreal_device_core::{IdcProofBudget, idc_proof_threads};
+
+    let parallel_budget = 2560 * 1024 * 1024;
+    for (memory_available, available_cpus, expected) in [
+        (0, 4, 1),
+        (parallel_budget - 1, 32, 1),
+        (parallel_budget, 0, 1),
+        (parallel_budget, 4, 4),
+        (parallel_budget, u32::MAX, 6),
+    ] {
+        assert_eq!(
+            idc_proof_threads(IdcProofBudget {
+                memory_available,
+                available_cpus
+            }),
+            expected
+        );
+    }
 }

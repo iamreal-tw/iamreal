@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { CardError } from "../src/card/card.ts";
-import { CLOSE_AGAIN_MS, HipkiCard, certificatesOfReply, readerOfReply, replyError, signatureOfReply } from "../src/card/hipki.ts";
+import { HipkiCard, certificatesOfReply, readerOfReply, replyError, signatureOfReply } from "../src/card/hipki.ts";
 
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 const certA = Uint8Array.of(0x30, 0x03, 0x02, 0x01, 0x01);
@@ -80,6 +80,50 @@ describe("GetUserCert", () => {
 
 describe("MakeSignature", () => {
   const sig = new Uint8Array(256).fill(7);
+
+  test("takes the PIN only when the component is ready to receive it", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const origin = "http://127.0.0.1:12345";
+    const global = globalThis as { window?: unknown };
+    const before = global.window;
+    const events: string[] = [];
+    let receive!: (message: { origin: string; data: string }) => void;
+    let blocked = true;
+    let closed = false;
+    global.window = {
+      open: () => blocked ? null : {
+        get closed() { return closed; },
+        close: () => { closed = true; },
+        postMessage: (body: string, target: string) => {
+          assert.equal(target, origin);
+          assert.deepEqual(JSON.parse(body), { func: "MakeSignature", tbs: "A".repeat(31), hashAlgorithm: "SHA256", signatureType: "PKCS1", pin: "123456" });
+          events.push("posted");
+        },
+      },
+      addEventListener: (_: string, listener: typeof receive) => { receive = listener; },
+      removeEventListener: () => undefined,
+    };
+    try {
+      const card = new HipkiCard(origin);
+      const code = new TextEncoder().encode("A".repeat(31));
+      const signal = new AbortController().signal;
+      const takePin = () => { events.push("taken"); return "123456"; };
+      await assert.rejects(card.sign(code, takePin, signal), { code: "popup_blocked" });
+      assert.equal(events.length, 0);
+      blocked = false;
+      const reply = card.sign(code, takePin, signal).then(result => { events.push("reply"); return result; });
+      assert.equal(events.length, 0);
+      receive({ origin, data: '{"func":"getTbs"}' });
+      assert.deepEqual(events, ["taken", "posted"]);
+      receive({ origin, data: JSON.stringify({ ret_code: 0, signature: b64(sig), certb64: b64(certA) }) });
+      await reply;
+      assert.deepEqual(events, ["taken", "posted", "reply"]);
+      for (const delay of [100, 200, 700]) t.mock.timers.tick(delay);
+      await card.release();
+    } finally {
+      global.window = before;
+    }
+  });
 
   test("the signature and the certificate that made it", () => {
     const r = signatureOfReply(JSON.stringify({ func: "sign", ret_code: 0, last_error: 0, signature: b64(sig), certb64: b64(certA), cardSN: "X" }));
@@ -158,12 +202,17 @@ describe("the component's window", () => {
     return { opened, restore: () => (g.window = before) };
   }
 
-  test("a name of its own each time, not one another page could guess; the last one closed before the next opens", () => {
+  test("a name of its own each time, not one another page could guess; the last one closed before the next opens", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const w = fakeWindow();
     try {
       const card = new HipkiCard("http://localhost:61161");
-      for (let i = 0; i < 3; i++) assert.equal(card.open(), true);
-      card.release();
+      for (let i = 0; i < 3; i++) {
+        assert.equal(card.open(), true);
+        const released = card.release();
+        for (const delay of [100, 200, 700]) t.mock.timers.tick(delay);
+        await released;
+      }
       assert.equal(w.opened.length, 3);
       const names = w.opened.map((o) => o.name);
       assert.equal(new Set(names).size, 3, `three names: ${names.join(", ")}`);
@@ -187,7 +236,54 @@ describe("the component's window", () => {
   // milliseconds after it was opened (its first page still loading in
   // another process): `closed` turns true, then false again. The bridge looks
   // again and closes it again.
-  test("a window that did not close the first time is closed again", async () => {
+  test("a retry cannot open a window while a discarded window is still closing", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const g = globalThis as { window?: unknown };
+    const before = g.window;
+    let opened = 0;
+    let closed = false;
+    g.window = {
+      open: () => {
+        opened++;
+        return {
+          get closed() {
+            return closed;
+          },
+          close: () => (closed = true),
+        };
+      },
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    try {
+      const card = new HipkiCard("http://127.0.0.1:12345");
+      assert.equal(card.open(), true);
+      const released = card.release();
+      assert.equal(closed, true);
+      t.mock.timers.tick(100);
+      t.mock.timers.tick(50);
+      closed = false; // Chrome brings back the window while its first page loads.
+      t.mock.timers.tick(50);
+      assert.equal(card.open(), false);
+      assert.equal(opened, 1);
+      t.mock.timers.tick(100);
+      assert.equal(closed, true, "the bridge closed the old window again");
+      assert.equal(card.open(), false, "the final close check has not run yet");
+      t.mock.timers.tick(700);
+      await released;
+      assert.equal(closed, true);
+      assert.equal(card.open(), true);
+      assert.equal(opened, 2);
+      const retryReleased = card.release();
+      for (const delay of [100, 200, 700]) t.mock.timers.tick(delay);
+      await retryReleased;
+    } finally {
+      g.window = before;
+    }
+  });
+
+  test("a window that did not close the first time is closed again", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const g = globalThis as { window?: unknown };
     const before = g.window;
     let closes = 0;
@@ -210,13 +306,15 @@ describe("the component's window", () => {
     try {
       const card = new HipkiCard("http://localhost:61161");
       assert.equal(card.open(), true);
-      card.release();
+      const released = card.release();
       assert.equal(closes, 1);
       assert.equal(closed, false, "still open after the first close");
-      await new Promise((r) => setTimeout(r, CLOSE_AGAIN_MS[0]! + 50));
+      t.mock.timers.tick(100);
       assert.equal(closed, true, "closed when looked at again");
       assert.equal(closes, 2);
-      await new Promise((r) => setTimeout(r, CLOSE_AGAIN_MS.at(-1)! + 50));
+      t.mock.timers.tick(200);
+      t.mock.timers.tick(700);
+      await released;
       assert.equal(closes, 2, "a window that is closed is not closed again");
     } finally {
       g.window = before;

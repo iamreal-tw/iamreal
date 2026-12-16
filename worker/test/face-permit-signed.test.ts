@@ -42,10 +42,9 @@ before(async () => {
   proofLogName = await freshProofLog(worker, { clearedOn: CLEARED_ON, facePermitKey: KEY });
   root = await publishG3(worker);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
-  const fields = (code: string) => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light" as const, shade: true, licence: "repository", designer: "official", series: null });
+  const fields = (code: string) => ({ code, name: "測試的卡面", credit: "島民證明", creditUrl: "", ink: "light" as const, shade: true, licence: "repository", designer: "official" });
   assert.equal((await worker.faces.list(fields("black-bear"), ["animals"], await darkPicture())).listed, true);
   assert.equal((await worker.faces.list(fields("a-party"), ["animals"], await darkPicture())).listed, true);
-  await worker.faces.setLegacyPoliticalFlag("a-party");
 });
 after(() => worker.close());
 

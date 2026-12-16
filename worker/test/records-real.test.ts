@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { WORKER_DIR } from "./build.ts";
 import { CARD_PROOF_TESTDATA, cardProofIssuers } from "./crls.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -25,20 +26,28 @@ interface CardProof {
 }
 
 const cardProofs = JSON.parse(readFileSync(join(CARD_PROOF_TESTDATA, "card-proofs.json"), "utf8")) as CardProof[];
+const proofContainerUrl = process.env.IAMREAL_PROOF_CONTAINER_URL;
+const spartan = process.env.IAMREAL_SPARTAN_VERIFY;
+const keys = process.env.IAMREAL_SPARTAN_KEY_DIR;
 const crl = (name: string): Uint8Array => new Uint8Array(readFileSync(join(CARD_PROOF_TESTDATA, "crl", name)));
 
-describe("thirteen card proofs with real proofs, from the challenge to the proof log", () => {
+describe("thirteen card proofs with real proofs, from the challenge to the proof log", { skip: !proofContainerUrl && "requires the proof Container (test/check-container.sh)" }, () => {
   let worker: TestWorker;
   before(async () => {
+    assert.ok(spartan && keys, "set IAMREAL_SPARTAN_VERIFY and IAMREAL_SPARTAN_KEY_DIR");
+    const url = new URL(proofContainerUrl!);
+    assert.equal(url.protocol, "http:");
+    assert.equal(url.hostname, "127.0.0.1");
+    assert.notEqual(url.port, "61161");
     // card-proofs.json has a card proof refused with daily_limit: it was made with the limit of a day at 3, the production site's.
-    worker = await startWorker({ issuers: cardProofIssuers(), settings: { TEST_DAILY_LIMIT: "3" } });
+    worker = await startWorker({ issuers: cardProofIssuers(), proofContainerUrl: url.origin, settings: { TEST_DAILY_LIMIT: "3" } });
     // MOICA publishes A (G2) and B (G3) on 2026-11-20, C (G3) on 2026-11-21.
     worker.moica.serve("G2", crl("A-G2.crl"));
     worker.moica.serve("G3", crl("B-G3.crl"));
     await worker.setClock(new Date("2026-11-20T09:00:00+08:00"));
     assert.equal((await worker.runSchedule()).outcome, "ok");
   });
-  after(() => worker.close());
+  after(() => worker?.close());
 
   test("each is answered as card-proofs.json says, and a proof submitted with another list is `proof`", async () => {
     assert.equal(cardProofs.length, 13);
@@ -106,13 +115,9 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
     });
   });
 
-  // The proof log the test above wrote, published, and re-verified by the command as anyone runs it: built from
-  // cmd/iamreal-verify, with the native `bb` verifying every proof again. Its one option beyond the default reading is
-  // the test build's `-test-issuers`, for the throwaway keys the testdata's cards and CRLs are signed by.
-  const bb = process.env.IAMREAL_BB;
-  const hasGo = spawnSync("go", ["version"]).status === 0;
-  test("published at the next midnight, the proof log passes Go's iamreal-verify with the native bb: every proof, the CRL archive, the card state file", { skip: bb === undefined ? "IAMREAL_BB is not set" : false }, async () => {
-    assert.ok(hasGo, "IAMREAL_BB is set and go is not installed: this must run here");
+  // The command re-verifies the same published files an external reader
+  // sees. The test build's -test-issuers accepts the synthetic issuers.
+  test("published at the next midnight, every Spartan2 proof, rebuilt root and card state passes independent Go verification", async () => {
     await worker.setClock(new Date("2026-11-25T00:00:05+08:00"));
     await worker.proofLog.runAlarm();
     const files = await worker.files();
@@ -120,7 +125,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
     // it to ring: there is then a line and a card state file for that date too. The last line is today's either way.
     const names = files.map((f) => f.key);
     for (const name of ["proof-log/0000000000000000.jsonl", "proof-log/card-state/2026-11-25.jsonl", "proof-log/fingerprints.jsonl", "proof-log/hashes/0000000000000000.txt"]) assert.ok(names.includes(name), name);
-    assert.match(new TextDecoder().decode(files.find((f) => f.key === "proof-log/fingerprints.jsonl")!.bytes), /\{"date":"2026-11-25","count":11,"fingerprint":"[0-9a-f]{64}"\}\n$/);
+    assert.match(new TextDecoder().decode(files.find((f) => f.key === "proof-log/fingerprints.jsonl")!.bytes), /\{"date":"2026-11-25","count":11,"fingerprint":"[0-9a-f]{64}","redactions":0,"redactions_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"\}\n$/);
 
     mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
     const out = mkdtempSync(join(WORKER_DIR, "test-output", "published-real-"));
@@ -129,23 +134,55 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
         mkdirSync(dirname(join(out, "data", f.key)), { recursive: true });
         writeFileSync(join(out, "data", f.key), f.bytes);
       }
-      // bb verify reads only the first G1 point of the CRS, (1, 2) (spec/proof-verification.md, "The CRS").
-      mkdirSync(join(out, "crs"));
-      const point = Buffer.alloc(64);
-      point[31] = 1;
-      point[63] = 2;
-      writeFileSync(join(out, "crs", "bn254_g1.dat"), point);
       const command = join(out, "iamreal-verify");
       const build = spawnSync("go", ["build", "-tags", "iamrealtest", "-o", command, "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
       assert.equal(build.status, 0, build.stderr);
-      const run = spawnSync(command, ["-bb", bb!, "-crs", join(out, "crs"), "-proof-log", "test", "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
-      assert.equal(run.status, 0, `${run.stdout.slice(0, 2000)}\n${run.stderr}`);
-      const verified = JSON.parse(run.stdout) as { valid: boolean; results: { seq: number; valid: boolean }[] };
-      assert.equal(verified.valid, true);
-      assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 11 }, (_, i) => [i + 1, true]));
-      assert.match(run.stderr, /fingerprints\.jsonl: [1-5] line\(s\), every fingerprint is the proof log's/);
-      assert.match(run.stderr, /hashes\/: 1 list\(s\), every list is the proof log's/);
-      assert.ok(run.stderr.includes("card-state/2026-11-25.jsonl: count 11 of fingerprints.jsonl, 11 record(s) re-verified: 2 card(s) the same, 0 skipped\n"), run.stderr);
+      const verify = () => {
+        const run = spawnSync(command, ["-spartan-verify", spartan!, "-vk-dir", keys!, "-proof-log", "test",
+          "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
+        assert.equal(run.status, 0, `${run.stdout.slice(0, 2000)}\n${run.stderr}`);
+        const verified = JSON.parse(run.stdout) as { valid: boolean; results: { seq: number; valid: boolean }[] };
+        assert.equal(verified.valid, true);
+        assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 11 }, (_, i) => [i + 1, true]));
+        assert.match(run.stderr, /rebuilding the CRL archive.s index from its CRLs/);
+        assert.match(run.stderr, /fingerprints\.jsonl: [1-5] line\(s\), every fingerprint is the proof log's/);
+        assert.match(run.stderr, /hashes\/: 1 list\(s\), every list is the proof log's/);
+        assert.ok(run.stderr.includes("card-state/2026-11-25.jsonl: count 11 of fingerprints.jsonl, 11 record(s) re-verified: 2 card(s) the same, 0 skipped\n"), run.stderr);
+        return verified;
+      };
+      const original = verify();
+      const key = await signingKey("real-redaction");
+      await worker.setAccessCerts(certsOf(key));
+      const origin = "https://" + ADMIN.host;
+      const jwt = await accessJwt(key, maintainerClaims(new Date("2026-11-25T00:00:05+08:00")));
+      const target = cardProofs[0]!.body.scoped_id;
+      const openings = cardProofs.filter(p => p.status === 201).flatMap((p, i) => {
+        const account = p.body.accounts.find(a => a.platform === "threads" && a.username === "alice");
+        return p.body.scoped_id === target && account ? [{ seq: i + 1, history: 1, salt: account.salt }] : [];
+      });
+      const post = async (step: string, fields: Record<string, string>) => {
+        const response = await worker.fetch(origin + "/admin/redactions/" + step, {
+          method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ scoped_id: target, username: "alice", reason: "law", ...fields }).toString(),
+        });
+        const html = await response.text();
+        assert.equal(response.status, 200, html);
+        return html;
+      };
+      const saveFiles = async () => {
+        for (const f of await worker.files()) {
+          mkdirSync(dirname(join(out, "data", f.key)), { recursive: true });
+          writeFileSync(join(out, "data", f.key), f.bytes);
+        }
+      };
+      const preview = await post("preview", {});
+      const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview)![1]!;
+      await post("confirm", { confirmation });
+      await saveFiles();
+      verify();
+      await post("restore", { reason: "error", openings: JSON.stringify(openings) });
+      await saveFiles();
+      assert.deepEqual(verify(), original);
       rmSync(out, { recursive: true, force: true });
     } catch (e) {
       throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe copy of the bucket is kept in ${out}`, { cause: e });

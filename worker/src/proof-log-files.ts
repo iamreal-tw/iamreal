@@ -14,13 +14,10 @@ import { FINGERPRINT_FILE_NAME, LINES_PER_FILE, proofLogFileName } from "iamreal
 /** The log directory's place in the data bucket (spec/record.md, "Data domain layout"). */
 export const PROOF_LOG_DIRECTORY = "proof-log/";
 
-/**
- * The `Cache-Control` of a full log file and of its record hash list:
- * neither ever changes again (spec/record.md, "The published proof log"). The
- * data domain caches by the header the object carries and by nothing else
- * (README.md, "寫滿的紀錄檔搬到 R2").
- */
-export const CACHE_FULL_FILE = "public, max-age=31536000, immutable";
+/** Full log files can be rewritten when an account is redacted or restored. */
+export const CACHE_FULL_FILE = "public, max-age=3600";
+/** The hashes of those records remain fixed. */
+export const CACHE_FULL_HASH_LIST = "public, max-age=31536000, immutable";
 
 /**
  * The `Cache-Control` of what the proof log's object writes once a day and
@@ -32,6 +29,9 @@ export const CACHE_DAILY = "public, max-age=60";
 
 /** The fingerprint file's place in the data bucket. */
 export const FINGERPRINT_FILE = PROOF_LOG_DIRECTORY + FINGERPRINT_FILE_NAME;
+
+/** The redaction history's place in the data bucket (spec/record.md, "Redaction log"). */
+export const REDACTIONS_FILE = PROOF_LOG_DIRECTORY + "redactions.jsonl";
 
 /** Where the card state file of a date in Taiwan goes (spec/record.md, "Data domain layout"). */
 export function cardStateFileKey(date: Day): string {
@@ -63,7 +63,7 @@ export const SUMMARY_DAYS_KEPT = 7;
  * (`SUMMARY_LATEST`) and whatever else is there stay. Deleting what is
  * no longer there is not a failure.
  */
-export async function deleteOldSummaries(bucket: FileBucket, date: Day): Promise<void> {
+export async function deleteOldSummaries(bucket: FileBucket, date: Day, retained: ReadonlySet<string> = new Set()): Promise<void> {
   const earliestKept = date - (SUMMARY_DAYS_KEPT - 1);
   let cursor: string | undefined;
   do {
@@ -71,7 +71,7 @@ export async function deleteOldSummaries(bucket: FileBucket, date: Day): Promise
     for (const { key } of listed.objects) {
       // A date read from the name, and written back to the same name: only a summary of a date.
       const of = key.endsWith(".jsonl") ? parseDay(key.slice(SUMMARY_DIRECTORY.length, -".jsonl".length)) : null;
-      if (of !== null && key === summaryKey(of) && of < earliestKept) await bucket.delete(key);
+      if (of !== null && key === summaryKey(of) && of < earliestKept && !retained.has(key)) await bucket.delete(key);
     }
     cursor = listed.truncated ? listed.cursor : undefined;
   } while (cursor !== undefined);
@@ -170,12 +170,17 @@ export interface StreamToWrite {
  *
  * Writing the same bytes again leaves the same object, so a caller that
  * does not know how far an earlier try came simply calls this again.
+ *
+ * With `over`, as with `writeAndReadBack`, the object is written only over
+ * the one the caller read, or, with null, only where there is none.
  */
-export async function writeStreamAndReadBack(bucket: FileBucket, key: string, body: StreamToWrite, headers: FileHeaders): Promise<void> {
+export async function writeStreamAndReadBack(bucket: FileBucket, key: string, body: StreamToWrite, headers: FileHeaders, over?: { readonly etag: string | null }): Promise<void> {
   // The bucket takes a stream only of a known length.
   const sized = body.stream.pipeThrough(new FixedLengthStream(body.length));
+  const onlyIf = over === undefined ? undefined : over.etag === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: over.etag };
   try {
-    await bucket.put(key, sized, { httpMetadata: { cacheControl: headers.cacheControl, contentType: headers.contentType }, sha256: body.sha256 });
+    const written = await bucket.put(key, sized, { httpMetadata: { cacheControl: headers.cacheControl, contentType: headers.contentType }, sha256: body.sha256, ...(onlyIf !== undefined && { onlyIf }) });
+    if (written === null) throw new Error(`${key} is no longer the object that was read: it was not written over`);
   } catch (e) {
     // A write that failed without reading the stream to its end: the rest is not read.
     await sized.cancel().catch(() => undefined);
@@ -215,7 +220,7 @@ async function isBytes(stream: ReadableStream<Uint8Array>, bytes: Uint8Array): P
  * The lines of a full log file as the bucket has it, each with its LF:
  * the file that follows the first `before` records, whose bytes have this
  * SHA-256. Throws if the file is not there, is not those bytes, or is not
- * 1,000 lines.
+ * LINES_PER_FILE lines.
  */
 export async function readFullFile(bucket: FileBucket, before: number, sha256: string): Promise<string[]> {
   const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);

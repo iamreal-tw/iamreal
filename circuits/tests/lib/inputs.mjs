@@ -1,6 +1,7 @@
-// Turns one test case into the inputs of each circuit: the card proof circuit,
-// the Noir comparison circuits, and the circom circuit.
-import { serialOf, signWith } from "./cert.mjs";
+// Turns one test case into the inputs of the frozen Noir circuits: the card
+// proof circuit and the comparison circuits (noir/comparison/).
+// tests/lib/circom.mjs makes the circom card proof's inputs from these.
+import { signWith } from "./cert.mjs";
 
 export const MAX_TBS_LEN = 1536;
 export const SMT_DEPTH = 128;
@@ -41,17 +42,6 @@ const limbCount = (keyBits, limbBits) => Math.ceil(keyBits / limbBits);
 /** Barrett reduction parameter `bignum` expects next to a modulus. */
 const redc = (modulus, keyBits) => (1n << BigInt(2 * keyBits + 6)) / modulus;
 
-/** SHA-256 padding, then zero-fill to `maxLength`. Returns [bytes, paddedLength]. */
-export function sha256Pad(message, maxLength) {
-  const bitLength = BigInt(message.length) * 8n;
-  const paddedLength = Math.ceil((message.length + 9) / 64) * 64;
-  const out = Buffer.alloc(maxLength);
-  message.copy(out);
-  out[message.length] = 0x80;
-  out.writeBigUInt64BE(bitLength, paddedLength - 8);
-  return [out, paddedLength];
-}
-
 const emptyTreeProof = { root: 0n, siblings: Array(SMT_DEPTH).fill(0n), oldKey: 0n, oldValue: 0n, isOld0: true };
 
 /**
@@ -89,62 +79,15 @@ export function noirChainInputs(c) {
   return { ...noirCertificateInputs(c), pk_blind: hexOf(c.pkBlind) };
 }
 
-export function circomChainInputs(c) {
-  // The padded TBS must fit the circuit's buffer; a longer one has no inputs.
-  if (Math.ceil((c.tbs.length + 9) / 64) * 64 > MAX_TBS_LEN) return null;
-  const k = limbCount(c.ca.bits, 121);
-  const [padded, paddedLength] = sha256Pad(c.tbs, MAX_TBS_LEN);
-  return {
-    issuerTbs: Array.from(padded).map(String),
-    issuerTbsLength: String(paddedLength),
-    actualIssuerTbsLength: String(c.tbs.length),
-    issuerRsaModulus: limbs(c.ca.modulus, 121, k).map(String),
-    issuerRsaSignature: signatureLimbs(c.signature, c.ca.modulus, 121, k, c.shiftLimb).map(String),
-    smtRoot: String(c.smt.root),
-    serialNumber: String(c.serialNumber ?? serialOf(c.tbs)),
-    smtSiblings: c.smt.siblings.map(String),
-    smtOldKey: String(c.smt.oldKey),
-    smtOldValue: String(c.smt.oldValue),
-    smtIsOld0: c.smt.isOld0 ? "1" : "0",
-    currentTime: String(c.currentTime),
-    pkBlind: String(c.pkBlind),
-  };
-}
-
 /**
  * A signature case: `key` signs `message`. The circuits only accept a 31-byte
- * message; longer ones are here to show circom rejects them. `challenge` goes
- * to circom only: the Noir circuits have no challenge input. `shiftLimb`: give
- * the signature in a non-canonical limb encoding (`shiftedLimbs`).
+ * message; longer ones are cases neither card proof can take. `challenge` is
+ * an input of PSE's circuit, which these cases come from; neither card proof
+ * has one. `shiftLimb`: give the signature in a non-canonical limb encoding
+ * (`shiftedLimbs`).
  */
 export function sigCase({ key, message, pkBlind = 12345n, challenge = 42n, signature, shiftLimb = false }) {
   return { key, message, pkBlind, challenge, signature: signature ?? signWith(key, message), shiftLimb };
-}
-
-/**
- * Inputs of the comparison circuits `comparison/user_sig_*`. `messageName` is
- * the circuit's name for the signed bytes: `scope` or `declaration_code`.
- */
-export function noirSigInputs(c, messageName = "scope") {
-  if (c.message.length !== 31) return null; // not expressible: the input is 31 bytes
-  return {
-    [messageName]: Array.from(c.message),
-    user_modulus: limbs(c.key.modulus, 120, 18).map(hexOf),
-    user_redc: limbs(redc(c.key.modulus, 2048), 120, 18).map(hexOf),
-    user_signature: signatureLimbs(c.signature, c.key.modulus, 120, 18, c.shiftLimb).map(hexOf),
-    pk_blind: hexOf(c.pkBlind),
-  };
-}
-
-export function circomSigInputs(c) {
-  const [padded] = sha256Pad(c.message, MAX_TBS_LEN);
-  return {
-    tbs: Array.from(padded).map(String),
-    userPkLimbs: limbs(c.key.modulus, 121, 17).map(String),
-    userRsaSignature: signatureLimbs(c.signature, c.key.modulus, 121, 17, c.shiftLimb).map(String),
-    pkBlind: String(c.pkBlind),
-    challenge: String(c.challenge),
-  };
 }
 
 /**

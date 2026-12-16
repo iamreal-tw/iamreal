@@ -25,7 +25,7 @@ import (
 )
 
 // TestWorkerDirectory runs the command, with the fake verifier and archive
-// of main_test.go, on the log directory named by
+// of stand_in_test.go, on the log directory named by
 // IAMREAL_WORKER_DIRECTORY, as a test log, and writes its JSON output to
 // verify.json and what it printed for people to verify.txt, both next to
 // the directory. It is skipped without the variable. The records of the
@@ -37,11 +37,13 @@ func TestWorkerDirectory(t *testing.T) {
 	if dir == "" {
 		t.Skip("IAMREAL_WORKER_DIRECTORY is not set: worker/test/proof-log-files.test.ts sets it")
 	}
-	code, out, errOut := runDir(t, dir, "-proof-log", "test", "-json")
+	var out, errOut bytes.Buffer
+	args := []string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-crl-archive", "archive", "-proof-log", "test", "-json"}
+	code := run(append(args, dir), &out, &errOut, fakeDeps(allVerify{}, everyRoot{}))
 	if code == exitError {
-		t.Fatalf("the check could not be made: %s", errOut)
+		t.Fatalf("the check could not be made: %s", errOut.String())
 	}
-	for name, text := range map[string]string{"verify.json": out, "verify.txt": errOut} {
+	for name, text := range map[string]string{"verify.json": out.String(), "verify.txt": errOut.String(), "verify.code": strconv.Itoa(code)} {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(dir), name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -50,18 +52,13 @@ func TestWorkerDirectory(t *testing.T) {
 
 // TestWorkerData runs the command as it runs by default, on everything the
 // back end published (worker/test/publication-verify.test.ts): the directory
-// named by IAMREAL_WORKER_DATA holds data/, a copy of the data bucket with
-// the log directory under proof-log/ (log files, record hash lists,
-// fingerprint file, card state files) and the CRL archive under crl/ (with
-// the mirror's CRL patches in crl/patches/), and
-// issuers/, the two issuer keys the archive's CRLs are signed by
-// (issuer-G2.der, issuer-G3.der, SubjectPublicKeyInfo). The command is given
-// `-proof-log test -data <the URL of data/>` and nothing else: it reads the fingerprint
-// file, the log files up to the last line's count, their lists, the card
-// state file of the last line's date, and rebuilds the CRL archive from its
-// CRLs under those keys. It writes the command's JSON output to
-// verify.json, what it printed for people to verify.txt and its exit code
-// to verify.code, in that directory. It is skipped without the variable.
+// named by IAMREAL_WORKER_DATA holds data/ with the record and CRL files
+// and a saved fingerprint file. The command rebuilds the hash lists, then
+// the test adds the other derived files from derived/ (including the
+// rebuilt card states, the CRL index and patches) for full re-verification.
+// issuers/ holds the two keys that sign the archive's CRLs (issuer-G2.der,
+// issuer-G3.der, SubjectPublicKeyInfo). It verifies the records against
+// the roots rebuilt from those CRLs.
 //
 // data/ is served by a local HTTP server, as the data domain serves the
 // bucket, so that the command reads it as it reads a URL: each issuer
@@ -70,7 +67,7 @@ func TestWorkerDirectory(t *testing.T) {
 // whole.
 //
 // The records carry placeholder proofs, so the proof verifier is the fake
-// one of main_test.go, which accepts every record. Everything else is the
+// one of stand_in_test.go, which accepts every record. Everything else is the
 // command's own: the record rules, the fingerprints, the lists, the
 // comparison of the card state file, the CRL archive and its dates.
 func TestWorkerData(t *testing.T) {
@@ -78,15 +75,19 @@ func TestWorkerData(t *testing.T) {
 	if dir == "" {
 		t.Skip("IAMREAL_WORKER_DATA is not set: worker/test/publication-verify.test.ts sets it")
 	}
-	runOnWorkerData(t, dir, func(url string) []string { return []string{"-data", url} })
+	data := filepath.Join(dir, "data")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"rebuild-hash-lists", "-proof-log", "test", filepath.Join(data, "proof-log")}, &out, &errOut, deps{}); code != exitAllValid {
+		t.Fatalf("rebuilding hash lists: exit %d: %s", code, errOut.String())
+	}
+	if err := os.CopyFS(data, os.DirFS(filepath.Join(dir, "derived"))); err != nil {
+		t.Fatal(err)
+	}
+	runOnWorkerData(t, dir)
 }
 
-// runOnWorkerData serves dir's data/ from a local HTTP server and runs the
-// command as a test log's, with the arguments `args` gives for that server's
-// URL (which ends in a slash), the fake verifier that accepts every proof
-// and the issuer keys of dir's issuers/. It writes verify.json, verify.txt
-// and verify.code to dir.
-func runOnWorkerData(t *testing.T, dir string, args func(url string) []string) {
+// Serve the published files and keep the verifier output.
+func runOnWorkerData(t *testing.T, dir string) {
 	t.Helper()
 	var keys []crl.NamedKey
 	for _, name := range []string{"G2", "G3"} {
@@ -104,7 +105,7 @@ func runOnWorkerData(t *testing.T, dir string, args func(url string) []string) {
 	defer srv.Close()
 	var out, errOut bytes.Buffer
 	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
-	code := run(append([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-json"}, args(srv.URL+"/")...),
+	code := run([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-proof-log", "test", "-json", "-data", srv.URL + "/"},
 		&out, &errOut, deps{mk, openArchive(func() ([]crl.NamedKey, error) { return keys, nil })})
 	for name, text := range map[string]string{"verify.json": out.String(), "verify.txt": errOut.String(), "verify.code": strconv.Itoa(code)} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {

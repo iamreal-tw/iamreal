@@ -3,11 +3,15 @@
 // what the proof log's Durable Object then knows of the archive. The CRLs are
 // signed by the test's issuer keys (test/crls.ts).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
-import type { KnownCrl } from "../src/crl-index.ts";
+import { type KnownCrl, formatIndex, newestCrls, readIndex } from "../src/crl-index.ts";
+import { TOM256_SCALAR_MODULUS } from "iamreal-protocol/field.ts";
 import { makeCrl } from "./crls.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { sha256Hex } from "./proofs.ts";
+import { newCard, sub, submit } from "./records.ts";
 
 interface Line {
   readonly issuer: string;
@@ -42,7 +46,143 @@ async function round(worker: TestWorker): Promise<void> {
 // 2026-11-19 16:00 UTC is 2026-11-20 in Taiwan.
 const THURSDAY = new Date("2026-11-19T15:59:59Z");
 const FRIDAY = new Date("2026-11-19T16:00:00Z");
-const ROOT_OF_5 = "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32"; // spec/vectors/poseidon2.json, revocation_tree: the tree of the one serial 0x5
+const vectors = JSON.parse(readFileSync(new URL("../../spec/vectors/poseidon7.json", import.meta.url), "utf8")) as {
+  revocation_tree: { cases: { serials: string[]; root: string }[] };
+};
+const knownRoot = (...serials: string[]): string => vectors.revocation_tree.cases.find((c) => c.serials.join(",") === serials.join(","))!.root.slice(2);
+const ROOT_OF_5 = knownRoot("0x5");
+
+test("an unbuilt newer CRL stops record intake for its issuer until the next round succeeds", async (t) => {
+  let outage: "none" | "failed" | "disconnected" | "timeout" | "zero" | "short" | "long" | "bom" | "modulus" | "partial" = "none";
+  const nextRoot = knownRoot("0x2", "0x4", "0x5");
+  const container = createServer(async (req, res) => {
+    assert.equal(req.url, "/crl-tree");
+    let size = 0;
+    for await (const chunk of req) size += chunk.length;
+    if (size === 0) return res.end(Buffer.alloc(32));
+    if (size === 20) return res.end(Buffer.from(ROOT_OF_5, "hex"));
+    if (outage === "disconnected") return res.destroy();
+    if (outage === "failed") return res.writeHead(503).end();
+    if (outage === "timeout") return;
+    if (outage === "partial") return void res.write(Buffer.from(nextRoot.slice(0, 32), "hex"));
+    if (outage === "short") return res.end(Buffer.alloc(31));
+    if (outage === "long") return res.end(Buffer.alloc(33));
+    if (outage === "bom") return res.end(Buffer.from(`efbbbf${nextRoot}`, "hex"));
+    if (outage === "modulus") return res.end(Buffer.from(TOM256_SCALAR_MODULUS.toString(16), "hex"));
+    return res.end(outage === "zero" ? Buffer.alloc(32) : Buffer.from(nextRoot, "hex"));
+  });
+  await new Promise<void>((resolve) => container.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    container.closeAllConnections();
+    return new Promise<void>((resolve) => container.close(() => resolve()));
+  });
+  const address = container.address();
+  assert.ok(address && typeof address !== "string");
+  const worker = await startWorker({ proofContainerUrl: `http://127.0.0.1:${address.port}`, crlTreeTimeoutMs: 1000 });
+  t.after(() => worker.close());
+  await worker.setClock(FRIDAY);
+  await worker.setVerifier("stand-in");
+  const g3Old = makeCrl({ issuer: "G3", number: 1n, thisUpdate: THURSDAY, serials: [5n] });
+  const g3New = makeCrl({ issuer: "G3", number: 2n, thisUpdate: FRIDAY, serials: [2n, 4n, 5n] });
+  worker.moica.serve("G2", makeCrl({ issuer: "G2", number: 1n, thisUpdate: FRIDAY }));
+  worker.moica.serve("G3", g3Old);
+  await round(worker);
+  assert.equal(lineOf((await indexOf(worker)).lines, g3Old)?.root, ROOT_OF_5);
+  assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201);
+
+  const historical = makeCrl({ issuer: "G3", number: 0n, thisUpdate: THURSDAY, serials: [2n, 4n, 5n] });
+  await worker.putFile(nameOf(historical), historical);
+  outage = "failed";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await worker.runSchedule()).outcome, "exception");
+    assert.equal(lineOf((await indexOf(worker)).lines, historical), undefined);
+    assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201);
+  }
+  await worker.deleteFile(nameOf(historical));
+  await round(worker);
+  assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201);
+
+  worker.moica.serve("G3", g3New);
+  for (const failure of ["failed", "disconnected", "timeout", "zero", "short", "long", "bom", "modulus", "partial"] as const) {
+    outage = failure;
+    assert.equal((await worker.runSchedule()).outcome, "exception", failure);
+    if (failure === "timeout" || failure === "partial") {
+      assert.match(worker.logLines().join("\n"), /CRL tree build timed out/);
+      await worker.proofLog.restart();
+    }
+    assert.ok((await worker.files("crl/")).some((f) => f.key === nameOf(g3New)), failure);
+    assert.equal(lineOf((await indexOf(worker)).lines, g3New), undefined, failure);
+    for (const root of [ROOT_OF_5, "0".repeat(64)]) {
+      assert.deepEqual(await submit(worker, await sub(worker, newCard(), root, "threads:alice")), {
+        status: 503, body: { error: "crl_stale" },
+      }, failure);
+    }
+  }
+
+  outage = "none";
+  await round(worker);
+  assert.equal(lineOf((await indexOf(worker)).lines, g3New)?.root, nextRoot);
+  assert.equal((await submit(worker, await sub(worker, newCard(), nextRoot, "threads:alice"))).status, 201);
+});
+
+test("a delayed round cannot replace the newest root after a same-number CRL is published", async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await worker.setClock(FRIDAY);
+  await worker.setVerifier("stand-in");
+  const [older, newer] = [[5n], [2n, 4n, 5n]]
+    .map((serials) => makeCrl({ issuer: "G3", number: 2n, thisUpdate: FRIDAY, serials }))
+    .sort((a, b) => sha256Hex(a).localeCompare(sha256Hex(b)));
+  worker.moica.serve("G2", makeCrl({ issuer: "G2", number: 1n, thisUpdate: FRIDAY }));
+  worker.moica.serve("G3", older!);
+  await round(worker);
+  const oldRoot = lineOf((await indexOf(worker)).lines, older!)!.root;
+
+  await worker.fetch("/__test/crl-listing", { method: "PUT", body: "hold" });
+  const delayed = worker.runSchedule();
+  try {
+    const deadline = Date.now() + 10_000;
+    while (await (await worker.fetch("/__test/crl-listing")).json() !== "held") {
+      assert.ok(Date.now() < deadline, "the older round read its snapshot");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    worker.moica.serve("G3", newer!);
+    await round(worker);
+  } finally {
+    await worker.fetch("/__test/crl-listing", { method: "PUT", body: "release" });
+    assert.equal((await delayed).outcome, "ok");
+  }
+  const newRoot = lineOf((await indexOf(worker)).lines, newer!)!.root;
+  assert.notEqual(newRoot, oldRoot);
+  assert.deepEqual((await worker.newestCrls()).G3.map((crl) => crl.root), [newRoot, oldRoot]);
+  const conflict = worker.logLines().find((line) => line.includes('"event":"crl_number_conflict"'));
+  assert.ok(conflict);
+  assert.deepEqual(JSON.parse(conflict), {
+    event: "crl_number_conflict", issuer: "G3", crl_number: "2",
+    sha256: sha256Hex(newer!), conflicting_sha256: [sha256Hex(older!)],
+  });
+
+  await worker.proofLog.restart();
+  await worker.setClock(new Date(FRIDAY.getTime() + 3 * 60_000));
+  assert.deepEqual(await submit(worker, await sub(worker, newCard(), oldRoot, "threads:alice")), {
+    status: 400, body: { error: "root" },
+  });
+  assert.equal((await submit(worker, await sub(worker, newCard(), newRoot, "threads:alice"))).status, 201);
+});
+
+test("shared CRL order vectors select the same newest two roots as the Go index", () => {
+  const vector = JSON.parse(readFileSync(new URL("../../spec/vectors/crl-index-order.json", import.meta.url), "utf8")) as {
+    index_lines: string[];
+    sorted_sha256: string[];
+    newest_roots: Record<"G2" | "G3", string[]>;
+  };
+  const lines = readIndex(vector.index_lines.join("\n") + "\n");
+  assert.deepEqual(readIndex(formatIndex(lines)).map((line) => line.sha256), vector.sorted_sha256);
+  const newest = newestCrls(lines);
+  for (const issuer of ["G2", "G3"] as const) {
+    assert.deepEqual(newest[issuer].map((line) => line.root), vector.newest_roots[issuer], issuer);
+  }
+});
 
 describe("a round of the mirror writes the archive and its index", () => {
   let worker: TestWorker;
@@ -203,13 +343,13 @@ describe("the proof log's Durable Object keeps the two newest usable CRLs of eac
     assert.deepEqual(await worker.newestCrls(), { G2: [], G3: [] });
   });
 
-  test("after a round: each key's CRL, with its root, number and date", async () => {
+  test("after a round: each key's CRL, with its root, number, date and file digest", async () => {
     worker.moica.serve("G2", G2_3);
     worker.moica.serve("G3", G3_5);
     await round(worker);
     assert.deepEqual(await worker.newestCrls(), {
-      G2: [{ root: "0".repeat(64), crlNumber: "3", crlDate: "2026-11-20" }],
-      G3: [{ root: ROOT_OF_5, crlNumber: "5", crlDate: "2026-11-18" }],
+      G2: [{ root: "0".repeat(64), crlNumber: "3", crlDate: "2026-11-20", sha256: sha256Hex(G2_3) }],
+      G3: [{ root: ROOT_OF_5, crlNumber: "5", crlDate: "2026-11-18", sha256: sha256Hex(G3_5) }],
     });
   });
 
@@ -220,8 +360,8 @@ describe("the proof log's Durable Object keeps the two newest usable CRLs of eac
     }
     assert.equal(await rootOf(G3_99), "-not_usable_collision");
     const expected: KnownCrl[] = [
-      { root: await rootOf(G3_7), crlNumber: "7", crlDate: "2026-11-20" },
-      { root: await rootOf(G3_6), crlNumber: "6", crlDate: "2026-11-19" },
+      { root: await rootOf(G3_7), crlNumber: "7", crlDate: "2026-11-20", sha256: sha256Hex(G3_7) },
+      { root: await rootOf(G3_6), crlNumber: "6", crlDate: "2026-11-19", sha256: sha256Hex(G3_6) },
     ];
     assert.deepEqual((await worker.newestCrls()).G3, expected);
     assert.equal(new Set([ROOT_OF_5, ...expected.map((c) => c.root)]).size, 3);

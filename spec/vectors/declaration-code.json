@@ -10,14 +10,15 @@
       "accounts": [
         {
           "platform": "threads",
-          "username": "alice"
+          "username": "alice",
+          "salt": "000G40R40M30E209185GR38E1W"
         }
       ],
       "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage": "iamreal-declaration-v1\niamreal:public:0_______________\nthreads:alice\n2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage_sha256": "f606189d2a010d759f5fc0ddf11a107881fda579d64616d72cdc5797c9b95e7f",
-      "declaration_code": "DYR31H79A046QB7TZR3EZ26GGF20ZV9",
-      "declaration_code_packed": "0x0039565a303246474736325a4533525a54374251363430413937483133525944"
+      "preimage": "iamreal-declaration-v1\niamreal:public:0_______________\nthreads:347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\n2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage_sha256": "144c2052882755810dc4b8e4c6ec55d7bcea6f64cae9ddeb6f3720fc3e1e07f1",
+      "declaration_code": "D2H620MM84XAR23E4Q3JCDV2NTYYEMV",
+      "declaration_code_packed": "0x00564d455959544e325644434a33513445333252415834384d4d303236483244"
     },
     {
       "label": "the empty list (the example of declaration-code.md)",
@@ -35,18 +36,20 @@
       "accounts": [
         {
           "platform": "test-example",
-          "username": "a-b"
+          "username": "a-b",
+          "salt": "041061050R3GG28A1C60T3GF20"
         },
         {
           "platform": "threads",
-          "username": "alice"
+          "username": "alice",
+          "salt": "000G40R40M30E209185GR38E1W"
         }
       ],
       "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:a-b\nthreads:alice\n2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage_sha256": "d94a4e6f4ab05489f92c00a285cf24c1ba169aad8324351fb16cd1765a51d4d3",
-      "declaration_code": "DV554WVTAP1A8KY9C02H8BKS4R6X1D6",
-      "declaration_code_packed": "0x0036443158365234534b42384832304339594b38413150415456573435355644"
+      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:90739cab423b9bc69b29da3285cbaeab7a6b7459b29cdd9bc3b47ec1c88bf737\nthreads:347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\n2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage_sha256": "b32a2b1fd9125f0f45c8a7eef7eac071dbca932edefb97d5fe8f0ef7f679beeb",
+      "declaration_code": "DPCN2P7YS29FGYHE8MZQFFTP0E7DWN4",
+      "declaration_code_packed": "0x00344e574437453050544646515a4d384548594746393253593750324e435044"
     },
     {
       "label": "one account fewer: test-example left out",
@@ -54,14 +57,15 @@
       "accounts": [
         {
           "platform": "threads",
-          "username": "alice"
+          "username": "alice",
+          "salt": "000G40R40M30E209185GR38E1W"
         }
       ],
       "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\nthreads:alice\n2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage_sha256": "de6ad1fd15b8bbcec7a8ea3e6840a3edcd7eff4346420b8a89d5a63f07bf5433",
-      "declaration_code": "DVSND3Z8NQ2XWXHX8X8Z6GG53XQ6QXZ",
-      "declaration_code_packed": "0x005a585136515833354747365a385838584858575832514e385a33444e535644"
+      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\nthreads:347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\n2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage_sha256": "c9316e3cda8234903d5d1f8e300c7060aa0591aadf1c6a79f0411e5a065e72d8",
+      "declaration_code": "DS4RPWF6TG8T90FAX3Y73033GC2N0B4",
+      "declaration_code_packed": "0x003442304e324347333330333759335841463039543847543646575052345344"
     },
     {
       "label": "one account fewer: threads left out",
@@ -69,14 +73,15 @@
       "accounts": [
         {
           "platform": "test-example",
-          "username": "a-b"
+          "username": "a-b",
+          "salt": "041061050R3GG28A1C60T3GF20"
         }
       ],
       "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:a-b\n2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage_sha256": "31e96a035a3b3d3e175d2cb96c6c36252f680abbe8fe482135576248b6a9dcbf",
-      "declaration_code": "D67MPM0TT7CYKW5TX5JWPRV1P4MQPG2",
-      "declaration_code_packed": "0x00324750514d345031565250574a35585435574b5943375454304d504d373644"
+      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:90739cab423b9bc69b29da3285cbaeab7a6b7459b29cdd9bc3b47ec1c88bf737\n2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage_sha256": "1ff95bf401fd2f43b529da4b125565440eb8fcd49d46467a08e0a0470f78bf14",
+      "declaration_code": "D3ZWNQX01ZMQM7D99V95H4NB58G7BHZ",
+      "declaration_code_packed": "0x005a484237473835424e3448353956393944374d514d5a313058514e575a3344"
     },
     {
       "label": "one account more: test-example added",
@@ -84,18 +89,20 @@
       "accounts": [
         {
           "platform": "test-example",
-          "username": "alice"
+          "username": "alice",
+          "salt": "041061050R3GG28A1C60T3GF20"
         },
         {
           "platform": "threads",
-          "username": "alice"
+          "username": "alice",
+          "salt": "000G40R40M30E209185GR38E1W"
         }
       ],
       "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:alice\nthreads:alice\n2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage_sha256": "6713277d078c4ab2dbe1c89bb36ffedaf521acbc1ed58faa52aea60f5b1f3324",
-      "declaration_code": "DCW9JEZ87HH5B5PZ1S2DV6VZYVBTJ3B",
-      "declaration_code_packed": "0x0042334a544256595a563656443253315a50354235484837385a454a39574344"
+      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:8364d46043c478b087e29827b0ee9ef6b532a58d6fe5e602f396465f2d5c645b\nthreads:347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\n2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage_sha256": "96bec47ac334f9868ed3fa20b8307230a6259f5f0556156967523cc826396feb",
+      "declaration_code": "DJTZC8YP36KWRD3PKZ8GBGC3J62K2B7",
+      "declaration_code_packed": "0x003742324b32364a3343474247385a4b50334452574b3633505938435a544a44"
     },
     {
       "label": "the account moved to another platform",
@@ -103,14 +110,15 @@
       "accounts": [
         {
           "platform": "test-example",
-          "username": "alice"
+          "username": "alice",
+          "salt": "041061050R3GG28A1C60T3GF20"
         }
       ],
       "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:alice\n2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage_sha256": "036df519b902c0944ce43f66118e1763b83341cd228362370f0fc97840e489c0",
-      "declaration_code": "D0DPZA6DS0B098K747XK133GQCEW36G",
-      "declaration_code_packed": "0x0047363357454351473333314b583734374b3839304230534436415a50443044"
+      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:8364d46043c478b087e29827b0ee9ef6b532a58d6fe5e602f396465f2d5c645b\n2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage_sha256": "62e087844905b3ed57fa634f15d28706c9223fabea34d7f9a8e06beb5e40ca0d",
+      "declaration_code": "DCBG8F1290PSYTNZTCD7HBMM70V4J4F",
+      "declaration_code_packed": "0x0046344a345630374d4d4248374443545a4e5459535030393231463847424344"
     },
     {
       "label": "the empty list, test scope",
@@ -128,14 +136,15 @@
       "accounts": [
         {
           "platform": "threads",
-          "username": "bob_02"
+          "username": "bob_02",
+          "salt": "000G40R40M30E209185GR38E1W"
         }
       ],
       "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage": "iamreal-declaration-v1\niamreal:public:0_______________\nthreads:bob_02\n2026-11-16.000G40R40M30E209185GR38E1W",
-      "preimage_sha256": "2e50216d063e60504dc7b6cf24e8e4422d9ded8a1a42396ec32cd3bd3ee189cf",
-      "declaration_code": "D5S822V867SG50KE7PV7J9T7488PSVV",
-      "declaration_code_packed": "0x00565653503838343754394a37565037454b3035475337363856323238533544"
+      "preimage": "iamreal-declaration-v1\niamreal:public:0_______________\nthreads:15fd2e580a9b9b8e9de353f20225e1586fa70def2e7186b2a7b01474c2620460\n2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage_sha256": "9644fd2a961fe702c39e01e6dd1c098d46931ef36e1f79aa24361dbddd3f03ed",
+      "declaration_code": "DJS2FTAMP3ZKG5GWY07KDT709HN3967",
+      "declaration_code_packed": "0x00373639334e4839303754444b373059574735474b5a33504d41544632534a44"
     },
     {
       "label": "another challenge",
@@ -143,14 +152,15 @@
       "accounts": [
         {
           "platform": "threads",
-          "username": "alice"
+          "username": "alice",
+          "salt": "000G40R40M30E209185GR38E1W"
         }
       ],
       "challenge": "2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR",
-      "preimage": "iamreal-declaration-v1\niamreal:public:0_______________\nthreads:alice\n2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR",
-      "preimage_sha256": "bff482b1feff17996bf1a24acf3c685cbee2b4e306e1723ab786712a4cae297c",
-      "declaration_code": "DQZT85CFYZWBSJTZHM95CYF38BJZE5D",
-      "declaration_code_packed": "0x004435455a4a42383346594335394d485a544a5342575a5946433538545a5144"
+      "preimage": "iamreal-declaration-v1\niamreal:public:0_______________\nthreads:347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\n2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR",
+      "preimage_sha256": "dc8f9a63be4b89b6bacd511d77255822351e9313fc4d81a7a2d8917b8d6cc71d",
+      "declaration_code": "DVJ7SMRXY9E4VDEPDA4EQE9AR48THX4",
+      "declaration_code_packed": "0x00345848543834524139455145344144504544563445395958524d53374a5644"
     },
     {
       "label": "another challenge, two accounts",
@@ -158,18 +168,36 @@
       "accounts": [
         {
           "platform": "test-example",
-          "username": "a-b"
+          "username": "a-b",
+          "salt": "041061050R3GG28A1C60T3GF20"
         },
         {
           "platform": "threads",
-          "username": "alice"
+          "username": "alice",
+          "salt": "000G40R40M30E209185GR38E1W"
         }
       ],
       "challenge": "2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW",
-      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:a-b\nthreads:alice\n2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW",
-      "preimage_sha256": "3c20d855c5c62fd91e5eec3ae5506dc8ecea3d6aeca5f5c57e50fbfbf25f8ef8",
-      "declaration_code": "D7GGDGNE5RRQXJ7JYXGXEAM3DS3PEMF",
-      "declaration_code_packed": "0x00464d4550335344334d4145584758594a374a5851525235454e474447473744"
+      "preimage": "iamreal-declaration-v1\niamreal-test:public:0__________\ntest-example:90739cab423b9bc69b29da3285cbaeab7a6b7459b29cdd9bc3b47ec1c88bf737\nthreads:347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\n2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW",
+      "preimage_sha256": "e195a194fb20876ec48b4bd748d3172d0285a5e5bab5c516e1caf9684cef7730",
+      "declaration_code": "DW6AT357V423PXH4B9FBMHMRQ5M18B9",
+      "declaration_code_packed": "0x00394238314d3551524d484d4246394234485850333234563735335441365744"
+    },
+    {
+      "label": "only the salt changes",
+      "scope_string": "iamreal:public:0_______________",
+      "accounts": [
+        {
+          "platform": "threads",
+          "username": "alice",
+          "salt": "041061050R3GG28A1C60T3GF20"
+        }
+      ],
+      "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage": "iamreal-declaration-v1\niamreal:public:0_______________\nthreads:5d3729a367ea513432fb821a4c4a324909b41faa806b42544698565840637c23\n2026-11-16.000G40R40M30E209185GR38E1W",
+      "preimage_sha256": "87417e51a68c724fb70c083750c4a97187cc04dcb416b59a38e7602fde11fbd1",
+      "declaration_code": "DGX0QWMD6HHS4ZDRC10VN1H59E63WR1",
+      "declaration_code_packed": "0x00315257333645393548314e5630314352445a3453484836444d575130584744"
     }
   ]
 }

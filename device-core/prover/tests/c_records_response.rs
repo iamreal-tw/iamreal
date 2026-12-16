@@ -159,6 +159,12 @@ fn rows_that_are_not_the_confirmation_screens() {
         response(first().as_bytes(), b"not json"),
         Err(IDC_ERR_INPUT)
     );
+    let shown =
+        json!([{"platform":"threads","kind":"first","username":"alice","commitment":"ignored"}]);
+    assert_eq!(
+        response(first().as_bytes(), shown.to_string().as_bytes()).unwrap()["mismatches"],
+        json!([])
+    );
     // A list that withdrew nothing and declared nothing has no rows, and the
     // rules refuse it; the function does not: every kind of the answer differs.
     assert_eq!(

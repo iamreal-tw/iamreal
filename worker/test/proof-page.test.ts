@@ -14,6 +14,8 @@ import { WORKER_DIR } from "./build.ts";
 const CLEARED_ON = "2026-11-19";
 /** The test site's app domain (scripts/deploy-build-checks.ts, `APP_DOMAINS`). */
 const APP_HOST = "test-app.iamreal.tw";
+/** The production site's. */
+const PRODUCTION_APP_HOST = "app.iamreal.tw";
 const [G2, G3] = moduliInSpec();
 /** A build as the test site's is, as far as the checks look: its files, and what its scripts say. */
 const good: ProofPage = {
@@ -21,17 +23,13 @@ const good: ProofPage = {
     "index.html": 495,
     "assets/index-COXnmzfW.js": 234_741,
     "assets/test-proof-log-BGxzo_9J.css": 8364,
-    "assets/acvm_js_bg-D_Jg3KxI.wasm": 3_050_251,
     "assets/GenRyuMin2TW-B.001-BvbbYyad.woff2": 41_908,
     "assets/GenRyuMin2TW-B.002-B9xWc0Qe.woff2": 38_210,
-    "bb/barretenberg.wasm.gz": 4_067_387,
-    "bb/barretenberg-threads.wasm.gz": 4_071_596,
-    "circuits/card_proof_rs2048.json": 628_260,
-    "circuits/card_proof_rs4096.json": 804_766,
-    "crs/bn254_g1_compressed_2p18.dat": 8_388_608,
-    "crs/bn254_g2.dat": 128,
+    "spartan/browser_proof.wasm": 806_912,
+    "spartan/card_proof_rs2048.wasm": 7_109_326,
+    "spartan/card_proof_rs4096.wasm": 7_924_138,
   },
-  code: `const component="http://localhost:61161";const data="https://test-data.iamreal.tw";const keys=["${G2}","${G3}"];const scopes=["iamreal:public:0_______________","iamreal-test:public:0__________"];const site="test.iamreal.tw";const app="https://test-app.iamreal.tw/";const mark=JSON.parse('{"sentence":"測試的證明紀錄　不定期清空，上次清空：","clearedOn":"${CLEARED_ON}","scope":"iamreal-test:public:0__________"}');// see https://www.w3.org/TR/wasm/`,
+  code: `const component="http://localhost:61161";const data="https://test-data.iamreal.tw";const provingKeyOrigin="https://test-keys.iamreal.tw";const keys=["${G2}","${G3}"];const scopes=["iamreal:public:0_______________","iamreal-test:public:0__________"];const site="test.iamreal.tw";const app="https://test-app.iamreal.tw/";const mark=JSON.parse('{"sentence":"測試的證明紀錄　不定期清空，上次清空：","clearedOn":"${CLEARED_ON}","scope":"iamreal-test:public:0__________"}');// see https://www.w3.org/TR/wasm/`,
 };
 const withFiles = (change: (files: Record<string, number>) => void): ProofPage => {
   const files = { ...good.files };
@@ -47,21 +45,32 @@ test("a build as the test site's is passes for a test log's site with that date"
   checkProofPage(good, "test", CLEARED_ON, APP_HOST);
 });
 
+test("a production page uses the production domains and carries no test log mark", () => {
+  const page = {
+    ...good,
+    code: `const component="http://localhost:61161";const data="https://data.iamreal.tw";const provingKeyOrigin="https://keys.iamreal.tw";const keys=["${G2}","${G3}"];const site="iamreal.tw";const app="https://app.iamreal.tw/";`,
+  };
+  checkProofPage(page, "production", null, PRODUCTION_APP_HOST);
+  assert.throws(() => checkProofPage({ ...page, code: page.code.replace("keys.iamreal.tw", "test-keys.iamreal.tw") }, "production", null, PRODUCTION_APP_HOST), /test-keys\.iamreal\.tw/);
+  assert.throws(() => checkProofPage({ ...page, code: `${page.code}const mark="測試的證明紀錄";` }, "production", null, PRODUCTION_APP_HOST), /mark of a test log/);
+  // The choice of a way (ADR-0036): the production site's app domain, and not the test site's.
+  assert.throws(() => checkProofPage({ ...page, code: page.code.replace('const app="https://app.iamreal.tw/";', "") }, "production", null, PRODUCTION_APP_HOST), /links to its app domain/);
+  assert.throws(() => checkProofPage({ ...page, code: page.code.replace("https://app.iamreal.tw/", "https://test-app.iamreal.tw/") }, "production", null, PRODUCTION_APP_HOST), /test-app\.iamreal\.tw/);
+});
+
 test("a build with a file missing or empty, or a file that is no part of the page, is turned away", () => {
   const cases: [string, ProofPage | null, RegExp][] = [
     ["no build at all: /proof would be 404", null, /no build of web\//],
     ["no index.html", withFiles((f) => delete f["index.html"]), /index\.html/],
     ["the help page, which the page no longer has (its address goes to /prepare)", withFiles((f) => (f["help.html"] = 494)), /help\.html is not a file/],
-    ["no CRS: the build was made before `pnpm fetch-crs`", withFiles((f) => (delete f["crs/bn254_g1_compressed_2p18.dat"], delete f["crs/bn254_g2.dat"])), /crs\/bn254_g1_compressed_2p18\.dat/],
-    ["a circuit missing", withFiles((f) => delete f["circuits/card_proof_rs4096.json"]), /circuits\/card_proof_rs4096\.json/],
-    ["no single-thread module", withFiles((f) => delete f["bb/barretenberg.wasm.gz"]), /bb\/barretenberg\.wasm\.gz/],
+    ["a circuit missing", withFiles((f) => delete f["spartan/card_proof_rs4096.wasm"]), /spartan\/card_proof_rs4096\.wasm/],
+    ["no single-thread module", withFiles((f) => delete f["spartan/browser_proof.wasm"]), /spartan\/browser_proof\.wasm/],
     ["no script", withFiles((f) => delete f["assets/index-COXnmzfW.js"]), /a script under assets\//],
     ["rules of Static Assets among the page's files", withFiles((f) => (f["_headers"] = 10)), /_headers/],
     ["a file beside the page's", withFiles((f) => (f["notes.txt"] = 10)), /notes\.txt/],
     ["a directory that is not the build's", withFiles((f) => (f["local/proof-log.db"] = 10)), /local\/proof-log\.db/],
     ["a page under assets/", withFiles((f) => (f["assets/other.html"] = 10)), /assets\/other\.html/],
     ["another kind of font under assets/", withFiles((f) => (f["assets/other.ttf"] = 10)), /assets\/other\.ttf/],
-    ["an empty file where the CRS is", withFiles((f) => (f["crs/bn254_g2.dat"] = 0)), /crs\/bn254_g2\.dat of the card proof page is not empty/],
   ];
   for (const [name, page, message] of cases) assert.throws(() => checkProofPage(page, "test", CLEARED_ON, APP_HOST), message, name);
 });
@@ -77,6 +86,8 @@ test("a build of another target is turned away: the tests', the production log's
     ["the production log's data domain", withCode("https://test-data.iamreal.tw", "https://data.iamreal.tw"), /data\.iamreal\.tw/],
     ["both data domains", { ...good, code: `${good.code}"https://data.iamreal.tw"` }, /https:\/\/data\.iamreal\.tw/],
     ["no data domain: the build for a real card on this computer", withCode('"https://test-data.iamreal.tw"', '""'), /test-data\.iamreal\.tw/],
+    ["proving keys on the data domain", withCode("https://test-keys.iamreal.tw", "https://test-data.iamreal.tw"), /uses the proving key origin/],
+    ["the production proving key domain", withCode("https://test-keys.iamreal.tw", "https://keys.iamreal.tw"), /names https:\/\/keys\.iamreal\.tw/],
     ["another address of the project", { ...good, code: `${good.code}"https://iamreal.tw/api"` }, /https:\/\/iamreal\.tw/],
     ["no mark of a test log", withCode("測試的證明紀錄", ""), /mark of a test log/],
     ["the mark with another date than the Worker's setting", withCode(CLEARED_ON, "2026-11-18"), /2026-11-19/],
@@ -98,8 +109,7 @@ test("a build of another target is turned away: the tests', the production log's
   for (const [name, page, message] of cases) assert.throws(() => checkProofPage(page, "test", CLEARED_ON, APP_HOST), message, name);
   // The date the build must carry is the one it is checked against.
   assert.throws(() => checkProofPage(good, "test", "2026-11-20", APP_HOST), /2026-11-20/);
-  // No deploy of a production log's site is made here yet: its page is not this build.
-  assert.throws(() => checkProofPage(good, "production", null, null), /production/);
+  assert.throws(() => checkProofPage(good, "production", null, PRODUCTION_APP_HOST), /test-data\.iamreal\.tw/);
 });
 
 test("every environment's page is checked against its own kind of proof log and date; an environment without a page is turned away", () => {
@@ -113,24 +123,24 @@ test("every environment's page is checked against its own kind of proof log and 
   assert.throws(() => checkProofPages({}), /has an environment/);
 });
 
-test("the test site's build of web/ passes, with the date it was given; without the CRS it is turned away for that", () => {
+test("the test site's build of web/ passes, with the date it was given; and checks the WASM files", () => {
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "proof-page-"));
   try {
-    buildProofPage(dir, CLEARED_ON);
+    buildProofPage(dir, "test", CLEARED_ON);
     const page = readProofPage(dir);
     assert.ok(page !== null && page.code.length > 100_000 && page.files["index.html"]! > 0);
-    // web/crs/ is fetched by `pnpm fetch-crs` and is not in the repository: where a build is made without it (the
-    // checks of a pull request), the build has no CRS, and that is what the check finds; where it is there (a
-    // deploy's build job fetches it first), the build passes.
-    if (existsSync(join(WORKER_DIR, "..", "web", "crs", "bn254_g2.dat"))) checkProofPage(page, "test", CLEARED_ON, APP_HOST);
-    else assert.throws(() => checkProofPage(page, "test", CLEARED_ON, APP_HOST), /crs\/bn254_g1_compressed_2p18\.dat/);
-    // Whatever the CRS, everything else about it holds.
-    checkProofPage({ ...page, files: { ...page.files, "crs/bn254_g1_compressed_2p18.dat": 1, "crs/bn254_g2.dat": 1 } }, "test", CLEARED_ON, APP_HOST);
-    // The production build of web/ in its place is turned away: it has no mark, the public proof log's data domain and the public site's links.
-    // The checks of a pull request have no CRS: the date is looked at on the copy that has one in its place.
-    const whole = { ...page, files: { ...page.files, "crs/bn254_g1_compressed_2p18.dat": 1, "crs/bn254_g2.dat": 1 } };
+    const artifacts = Object.fromEntries(Object.entries(good.files).filter(([path]) => path.startsWith("spartan/")));
+    // The TypeScript job builds the page without compiling Rust and circom.
+    if (existsSync(join(WORKER_DIR, "..", "web", "spartan", "browser_proof.wasm"))) checkProofPage(page, "test", CLEARED_ON, APP_HOST);
+    else assert.throws(() => checkProofPage(page, "test", CLEARED_ON, APP_HOST), /spartan\/browser_proof\.wasm/);
+    const whole = { ...page, files: { ...artifacts, ...page.files } };
+    checkProofPage(whole, "test", CLEARED_ON, APP_HOST);
     assert.throws(() => checkProofPage(whole, "test", "2026-11-20", APP_HOST), /2026-11-20/);
+    buildProofPage(dir, "production", null);
+    const production = readProofPage(dir);
+    assert.ok(production !== null);
+    checkProofPage({ ...production, files: { ...artifacts, ...production.files } }, "production", null, PRODUCTION_APP_HOST);
     assert.equal(readProofPage(join(dir, "nothing-here")), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });

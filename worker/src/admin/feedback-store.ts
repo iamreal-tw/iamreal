@@ -20,6 +20,8 @@
 // the lifecycle rule deleted (`clearLeftOver`), before the oldest feedback's
 // date is published (index.ts), which would otherwise be held back by it.
 import { FEEDBACK_PREFIX, SCREENSHOT_OBJECT, SCREENSHOT_TYPES, type ScreenshotType, feedbackKeyOf, ownPrefixOf, screenshotKeyOf } from "../feedback.ts";
+import { isFaceCode } from "../face-list.ts";
+import { facePagePath } from "../pages/face-links.ts";
 import { visibleStrings, visibleText } from "../visible-text.ts";
 
 /** The four states (ADR-0041): 新的, 待處理, 不處理, 處理完. */
@@ -218,22 +220,77 @@ export async function glanceOf(bucket: R2Bucket, name: string, chars: number): P
   return { opening: cut.length > chars ? `${cut.slice(0, chars).join("")}…` : message, client: f.device.client, email: f.email !== null };
 }
 
+/** A pasted return link may include the fragment that focuses the report link. */
+const openingLink = (message: string): string => message.split("\n", 1)[0]!.trim().replace(/#report-problem$/, "");
+
+/** Only the canonical public link of this site's face, on the first line of the editable text. */
+export function reportedFaceCode(message: string, siteRoot: string): string | null {
+  const prefix = new URL(facePagePath(""), siteRoot).href;
+  const line = openingLink(message);
+  const code = line.slice(prefix.length);
+  return line.startsWith(prefix) && isFaceCode(code) ? code : null;
+}
+
+export interface RelatedReports {
+  readonly matches: readonly (Pick<Listed, "name" | "marks"> & { readonly sameMessage: boolean })[];
+  readonly before: string | null;
+}
+
+/**
+ * Search a bounded batch of retained feedback without adding an index or reading screenshots.
+ * `report` is the feedback the others are compared with, or null for every report of the face (the patrol page's).
+ */
+export async function relatedReports(bucket: R2Bucket, listed: readonly Listed[], href: string, report: { name: string; message: string } | null, before: string | null): Promise<RelatedReports> {
+  const batchSize = 20;
+  const candidates = listed.filter(({ name }) => name !== report?.name && (before === null || name < before)).slice(-(batchSize + 1)).reverse();
+  const batch = candidates.slice(0, batchSize);
+  const matches = await Promise.all(batch.map(async ({ name, marks }) => {
+    const object = await bucket.get(feedbackKeyOf(name));
+    if (object === null) return [];
+    const { message } = readStored(await object.text(), name);
+    return openingLink(message) === href ? [{ name, marks, sameMessage: report !== null && message.trim() === report.message.trim() }] : [];
+  }));
+  return { matches: matches.flat(), before: candidates.length > batchSize ? batch.at(-1)!.name : null };
+}
+
 /**
  * Writes the marks of the feedback of `name`: its state object, never the
  * feedback's. False if the feedback is not there, and nothing is written.
  */
 export async function markFeedback(bucket: R2Bucket, name: string, marks: Marks): Promise<boolean> {
   if ((await bucket.head(feedbackKeyOf(name))) === null) return false;
-  const customMetadata = { state: marks.state, issues: marks.issues.join(","), replied: marks.replied ? "yes" : "no" };
-  await bucket.put(stateKeyOf(name), `${JSON.stringify({ state: marks.state, issues: marks.issues, replied: marks.replied })}\n`, {
-    httpMetadata: { contentType: "application/json" },
-    customMetadata,
-  });
+  await writeMarks(bucket, name, marks);
   return true;
 }
 
+function writeMarks(bucket: R2Bucket, name: string, marks: Marks, onlyIf?: Headers | { etagMatches: string }) {
+  const customMetadata = { state: marks.state, issues: marks.issues.join(","), replied: marks.replied ? "yes" : "no" };
+  return bucket.put(stateKeyOf(name), `${JSON.stringify({ state: marks.state, issues: marks.issues, replied: marks.replied })}\n`, {
+    httpMetadata: { contentType: "application/json" },
+    customMetadata,
+    ...(onlyIf !== undefined && { onlyIf }),
+  });
+}
+
+/** Apply just the requested mark, retrying if another write changed the marks we read. */
+export async function changeMarks(bucket: R2Bucket, name: string, change: (marks: Marks) => Marks | null): Promise<"saved" | "missing" | "limit" | "conflict"> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const previous = await bucket.head(stateKeyOf(name));
+    if (await bucket.head(feedbackKeyOf(name)) === null) return "missing";
+    const marks = change(marksOf(previous?.customMetadata) ?? UNMARKED);
+    if (marks === null) return "limit";
+    const onlyIf = previous === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: previous.etag };
+    if (await writeMarks(bucket, name, marks, onlyIf) === null) continue;
+    // Early deletion or the lifecycle rule can remove the receipt during the write.
+    if (await bucket.head(feedbackKeyOf(name)) !== null) return "saved";
+    await bucket.delete(stateKeyOf(name));
+    return "missing";
+  }
+  return "conflict";
+}
+
 /** Marks the feedback of `name` as `state`, its issues and whether it was replied to as they are. False if it is not there, and nothing is written. */
-export const setState = async (bucket: R2Bucket, name: string, state: State): Promise<boolean> => markFeedback(bucket, name, { ...(await marksNow(bucket, name)), state });
+export const setState = (bucket: R2Bucket, name: string, state: State) => changeMarks(bucket, name, marks => ({ ...marks, state }));
 
 /** Every key under `prefix`. */
 async function keysUnder(bucket: R2Bucket, prefix: string): Promise<string[]> {

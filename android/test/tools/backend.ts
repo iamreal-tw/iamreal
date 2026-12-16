@@ -54,13 +54,11 @@ const dayAfter = (days: number): string => new Date(Date.parse(backend.now) + 8 
 export const today = dayAfter(0);
 export const tomorrow = dayAfter(1);
 /**
- * A request of the test's own to the back end (app-backend.ts), on a connection of its own. Not fetch: the test holds its
- * event loop in adb for seconds at a time, and fetch then takes a pooled connection the back end has already closed
- * ("other side closed", Node 25).
+ * A request of the test's own to the back end (app-backend.ts), on a connection of its own.
  */
-export function toBackend(method: string, path: string, body?: string): Promise<{ status: number; text: string }> {
+export function toBackend(method: string, path: string, body?: string, signal?: AbortSignal): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
-    const req = httpRequest(`${backend.origin}${path}`, { method, agent: false }, (res) => {
+    const req = httpRequest(`${backend.origin}${path}`, { method, agent: false, signal }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));
@@ -75,5 +73,5 @@ export function toBackend(method: string, path: string, body?: string): Promise<
 export async function setClocks(time: Date): Promise<void> {
   const res = await toBackend("PUT", "/__app-test/clock", time.toISOString());
   if (res.status !== 204) throw new Error(`setting the back end's clock: HTTP ${res.status}`);
-  emulator.shell(`date @${Math.floor(time.getTime() / 1000)}`);
+  await emulator.shell(`date @${Math.floor(time.getTime() / 1000)}`);
 }

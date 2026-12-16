@@ -2,6 +2,7 @@ package crl
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,53 @@ import (
 	"strings"
 	"testing"
 )
+
+// Reverse the independent archive order to check the two roots the
+// live server would select. Re-verification itself uses historical roots.
+func TestCrlIndexOrderVectors(t *testing.T) {
+	var vector struct {
+		IndexLines []string            `json:"index_lines"`
+		SortedSHA  []string            `json:"sorted_sha256"`
+		Newest     map[string][]string `json:"newest_roots"`
+	}
+	data, err := os.ReadFile("../spec/vectors/crl-index-order.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &vector); err != nil {
+		t.Fatal(err)
+	}
+	var lines []IndexLine
+	for _, text := range vector.IndexLines {
+		parsed, err := ParseIndex([]byte(text + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, parsed...)
+	}
+	SortIndex(lines)
+	var digests []string
+	for _, line := range lines {
+		digests = append(digests, line.SHA256)
+	}
+	if !slices.Equal(digests, vector.SortedSHA) {
+		t.Fatalf("order: got %v, want %v", digests, vector.SortedSHA)
+	}
+	for issuer, want := range vector.Newest {
+		var roots []string
+		for _, line := range slices.Backward(lines) {
+			if line.Issuer == issuer && line.Usable() {
+				roots = append(roots, line.Root)
+				if len(roots) == 2 {
+					break
+				}
+			}
+		}
+		if !slices.Equal(roots, want) {
+			t.Errorf("%s: got %v, want %v", issuer, roots, want)
+		}
+	}
+}
 
 func testKeys(t testing.TB) []NamedKey {
 	return []NamedKey{{"G3", testIssuerKey(t)}}
@@ -117,8 +165,8 @@ func TestParseIndexRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 	// p - 1 is the largest root; p and above are not field elements.
-	const p = "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"
-	pMinus1 := strings.Replace(good, strings.Repeat("0", 64), p[:63]+"0", 1)
+	const p = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+	pMinus1 := strings.Replace(good, strings.Repeat("0", 64), p[:63]+"e", 1)
 	if _, err := ParseIndex([]byte(pMinus1 + "\n")); err != nil {
 		t.Errorf("root p-1: %v", err)
 	}
@@ -325,7 +373,7 @@ func TestRebuildArchive(t *testing.T) {
 	if !strings.HasPrefix(ls[0], `{"issuer":"-"`) {
 		t.Fatalf("index starts with %s", ls[0])
 	}
-	const p = "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"
+	const p = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
 	rootP := regexp.MustCompile(`"root":"[^"]*"`).ReplaceAllString(ls[2], `"root":"`+p+`"`)
 	write([]byte(strings.Replace(ls[0], `":"`, `": "`, 1) + ls[4] + ls[1] + rootP + ls[3]))
 	a, diffs = rebuild()
@@ -348,7 +396,7 @@ func TestRebuildArchive(t *testing.T) {
 			t.Errorf("difference %d: %s", i, d)
 		}
 	}
-	if !strings.Contains(diffs[2].Problem, "not below the BN254 scalar field modulus p") {
+	if !strings.Contains(diffs[2].Problem, "not below the Tom-256 scalar field modulus p") {
 		t.Errorf("root p: %s", diffs[2])
 	}
 	countsOne(a)

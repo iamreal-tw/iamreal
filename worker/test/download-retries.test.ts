@@ -1,12 +1,4 @@
-// The two lines the workflows hold that try a download again (#825), run as
-// a step runs them (bash -e), with apt-get, curl, sudo, timeout and sleep
-// replaced by stand-ins: APT_INSTALL_LIBCXX, which installs libc++, and
-// WAIT_FOR_GITHUB, the first step of the iOS check. The lines are in the
-// steps, not in a script: the first runs in an upload on a commit that may
-// not have the script (test/workflows.ts), the second before the checkout.
-// APT_INSTALL_LIBCXX is the line of test/workflows.ts, which the uploads'
-// jobs hold exactly (test/workflows.test.ts); WAIT_FOR_GITHUB is read from
-// checks-ios.yml.
+// Checks the Android host package downloads and the iOS runner's wait for GitHub.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
-import { APT_INSTALL_LIBCXX, jobsIn } from "./workflows.ts";
+import { jobsIn } from "./workflows.ts";
 
 /** The first step of the jobs of the iOS check that run on a macOS machine, as checks-ios.yml has it. */
 const WAIT_FOR_GITHUB = ((): string => {
@@ -30,7 +22,7 @@ const WAIT_FOR_GITHUB = ((): string => {
  * that fails, `failures` how many of its first runs fail, and `only`, when
  * given, the word its arguments must hold for a run to count and fail.
  * Every stand-in writes its name and arguments to a file, one line a run;
- * sudo and timeout run what they are given (timeout after noting the seconds).
+ * sudo runs what it is given.
  */
 function runLine(line: string, failing: string, failures: number, only = "") {
   const dir = mkdtempSync(join(tmpdir(), "download-retries-"));
@@ -43,12 +35,16 @@ function runLine(line: string, failing: string, failures: number, only = "") {
     };
     const note = `echo "$(basename "$0") $*" >> "${dir}/calls"`;
     standIn("sudo", 'exec "$@"');
-    standIn("timeout", `echo "timeout $1" >> "${dir}/calls"\nshift\nexec "$@"`);
     standIn("sleep", note);
-    for (const name of ["apt-get", "curl"]) {
-      const fails = name === failing ? `case "$*" in *${only}*) n=$(( $(cat "${dir}/failed" 2>/dev/null || echo 0) + 1 )); if [ "$n" -le ${failures} ]; then echo "$n" > "${dir}/failed"; exit 100; fi ;; esac` : "";
-      standIn(name, `${note}\n${fails}`);
-    }
+    standIn("dpkg", note);
+    standIn("sha256sum", `${note}
+read -r digest name
+echo "digest $digest $name" >> "${dir}/calls"
+${failing === "sha256sum" ? "exit 1" : ""}`);
+    const curlFailure = failing === "curl" ? "exit 100" : failing === "timeout" ? "exit 28" :
+      failing === "http-502" ? "printf 502; exit 22" : "";
+    const fails = curlFailure ? `case "$*" in *${only}*) n=$(( $(cat "${dir}/failed" 2>/dev/null || echo 0) + 1 )); if [ "$n" -le ${failures} ]; then echo "$n" > "${dir}/failed"; ${curlFailure}; fi ;; esac` : "";
+    standIn("curl", `${note}\n${fails}`);
     const r = spawnSync("bash", ["-e", "-c", line], { cwd: dir, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH ?? ""}` } });
     let calls: string[] = [];
     try {
@@ -62,36 +58,50 @@ function runLine(line: string, failing: string, failures: number, only = "") {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-test("APT_INSTALL_LIBCXX: apt-get that works is run once, update then install, each stopped after two minutes", () => {
-  const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 0);
+const ANDROID_HOST_DEPS = `sh "${join(WORKER_DIR, "../android/install-ci-host-deps.sh")}"`;
+
+test("Android host packages are downloaded from Ubuntu, checked and then installed together", () => {
+  const r = runLine(ANDROID_HOST_DEPS, "", 0);
   assert.equal(r.status, 0);
-  assert.deepEqual(r.calls, ["timeout 120", "apt-get update", "timeout 120", "apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev"]);
-  assert.equal(r.stdout, "");
+  assert.equal(r.count("curl "), 3);
+  assert.equal(r.count("sha256sum --check --strict"), 3);
+  const names = r.calls.filter((call) => call.startsWith("digest ")).map((call) => {
+    const [, hash, name] = call.split(" ");
+    assert.match(hash!, /^[0-9a-f]{64}$/);
+    assert.match(name!, /_[^_]+_amd64\.deb$/);
+    assert.ok(r.calls.some((download) => download.startsWith("curl ") &&
+      download.includes("--connect-timeout 30 --speed-limit 1024 --speed-time 60") &&
+      download.includes("https://archive.ubuntu.com/ubuntu/pool/main/") && download.endsWith("/" + name)));
+    return name;
+  });
+  assert.equal(r.calls.at(-1), `dpkg --install ${names.join(" ")}`);
 });
 
-test("APT_INSTALL_LIBCXX: an install that fails once is run again, update too, after 30 seconds, and the step passes", () => {
-  const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 1, "install");
-  assert.equal(r.status, 0);
-  assert.equal(r.count("apt-get update"), 2);
-  assert.equal(r.count("apt-get install"), 2);
-  assert.deepEqual(r.slept, ["30"]);
-  assert.equal(r.stdout, "::warning::apt-get failed, attempt 1 of 4\n");
+test("Android does not install a package on a failed download or checksum", () => {
+  for (const failing of ["curl", "sha256sum"]) {
+    const r = runLine(ANDROID_HOST_DEPS, failing, 1);
+    assert.notEqual(r.status, 0);
+    assert.equal(r.count("dpkg"), 0);
+    assert.equal(r.count("curl "), 1);
+    assert.deepEqual(r.slept, []);
+  }
 });
 
-test("APT_INSTALL_LIBCXX: an update that fails is run again, and nothing is installed from the lists it left", () => {
-  const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 2);
-  assert.equal(r.status, 0);
-  assert.equal(r.count("apt-get update"), 3);
-  assert.equal(r.count("apt-get install"), 1);
-  assert.deepEqual(r.slept, ["30", "60"]);
-});
-
-test("APT_INSTALL_LIBCXX: four tries at most, waiting 30, 60 and 90 seconds; then the step fails", () => {
-  const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 99, "install");
-  assert.equal(r.status, 1);
-  assert.equal(r.count("apt-get install"), 4);
-  assert.deepEqual(r.slept, ["30", "60", "90"]);
-  assert.match(r.stdout, /^::warning::apt-get failed, attempt 4 of 4$/m);
+test("Android retries a timeout or a transient HTTP failure before verifying the packages", () => {
+  for (const failure of ["timeout", "http-502"]) {
+    const recovered = runLine(ANDROID_HOST_DEPS, failure, 2, "m4_");
+    assert.equal(recovered.status, 0);
+    assert.equal(recovered.count("curl "), 5);
+    assert.equal(recovered.count("sha256sum "), 3);
+    assert.equal(recovered.count("dpkg"), 1);
+    assert.deepEqual(recovered.slept, ["5", "10"]);
+  }
+  const exhausted = runLine(ANDROID_HOST_DEPS, "timeout", 3, "m4_");
+  assert.equal(exhausted.status, 28);
+  assert.equal(exhausted.count("curl "), 3);
+  assert.equal(exhausted.count("sha256sum "), 0);
+  assert.equal(exhausted.count("dpkg"), 0);
+  assert.deepEqual(exhausted.slept, ["5", "10"]);
 });
 
 test("WAIT_FOR_GITHUB: a runner that reaches github.com at once goes on, with no wait", () => {

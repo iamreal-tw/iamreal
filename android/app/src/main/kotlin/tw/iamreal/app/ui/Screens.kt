@@ -1,6 +1,7 @@
 package tw.iamreal.app.ui
 
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,20 +48,28 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import tw.iamreal.app.Environment
 import tw.iamreal.app.flow.CardProof
+import tw.iamreal.app.home.ProofDisplay
 import tw.iamreal.app.flow.MinApp
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.ui.demo.HangDemo
@@ -74,6 +83,7 @@ import tw.iamreal.app.ui.demo.SenseDemo
  */
 internal class Outside(
     val open: (String) -> Boolean,
+    val openDesigner: (String) -> Unit,
     val copy: (String) -> Unit,
     val share: (String) -> Unit,
     val nfcSettings: () -> Unit,
@@ -100,6 +110,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     }
     // What stands in the place of the home screen's card, over everything, while it comes down.
     val landing = rememberCardLanding(m)
+    val ownerDisplay = rememberOwnerDisplay(m)
     // The tags below are the names a test finds the fields by.
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }.onPlaced { landing.within = it }) {
         val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !m.facesPage
@@ -122,7 +133,12 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
             }
             // The home screen (design/copy/app.md, "主畫面"): it scrolls by itself.
             // From its top when the reminder's notification opens the app: what it says stands there, above where it was scrolled to; so when a start was stopped.
-            if (home) key(m.kept == null, r.openings, m.startsStopped) { Home(m, r, outside, landing, top) }
+            if (home) key(m.kept == null, r.openings, m.startsStopped) {
+                Home(m, r, outside, landing) {
+                    if (m.showInterruptedProof) InterruptedProofNotice(r.app, m::dismissInterruptedProof)
+                    top()
+                }
+            }
             if (facesPage) FacesPage(m, outside, if (m.step == Step.HOME) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
             if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
@@ -147,10 +163,19 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.NEW_CARD -> NewCard(m)
                         Step.CARD -> FirstCard(m, outside)
                         Step.READ -> Read(m, outside)
+                        Step.REDACTED -> {
+                            val c = m.copy
+                            Title(c.say("display_stop.redacted"))
+                            Body(c.say(if (m.switchesLeftAfterRedaction > 0) "accounts.redacted_current" else "accounts.redacted_exhausted"))
+                            Body(c.say("accounts.redacted_original"))
+                            if (m.switchesLeftAfterRedaction > 0) Button(c.say("accounts.switch"), Modifier.fillMaxWidth(), primary = true) { m.start(Purpose.Switch) }
+                            Button(c.say("confirm.button_withdraw_all"), Modifier.fillMaxWidth()) { m.start(Purpose.Withdraw) }
+                            Cancel(c.say("common.cancel")) { m.cancel() }
+                        }
                         Step.ANOTHER_CARD -> AnotherCard(m)
-                        Step.PIN -> Pin(m, outside)
+                        Step.PIN -> Pin(m, outside, ownerDisplay)
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
-                        Step.CONFIRM -> Confirm(m, outside)
+                        Step.CONFIRM -> Confirm(m, outside, ownerDisplay)
                         Step.PROGRESS -> Progress(m)
                         Step.RECORDED -> RecordedOtherwise(m)
                         Step.FACES -> {}
@@ -166,6 +191,18 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
 }
 
 /** Above the home screen: every account was withdrawn, and the link on the profile can be taken down; the frame of the reminder's note. */
+@Composable
+private fun InterruptedProofNotice(copy: Copy, close: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(Colours.stop, RoundedCornerShape(6.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Subhead(copy.say("interrupted_proof.title"), Modifier.semantics { heading() })
+        Body(copy.say("interrupted_proof.body"))
+        Button(copy.say("interrupted_proof.close"), Modifier.fillMaxWidth(), onClick = close)
+    }
+}
+
 @Composable
 private fun Withdrawn(lines: List<String>) = Column(
     Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("home-withdrawn"),
@@ -365,15 +402,25 @@ private fun Read(m: Model, outside: Outside) {
         TapList.ALL -> listOf(c.say("read.certificate"), c.say("read.check"), c.say("read.crl"), state)
         TapList.PUBLISHES -> listOf(
             c.say("read.certificate"), c.say("read.check"), c.say("read.crl"), state,
-            c.say("app_progress.compute", "seconds" to COMPUTE_SECONDS), c.say("progress.submit"),
+            c.say("progress.prove"), c.say("progress.submit"),
         )
     }
-    val list = @Composable { TaskList(c, labels, m.readItems, m.readMessage, "read-list") }
+    val list = @Composable {
+        val announcement = m.submissionAnnouncement.takeIf { m.tapList == TapList.PUBLISHES }
+        TaskList(c, labels, m.readItems, m.readMessage, "read-list", submissionAnnouncement = announcement)
+        if (m.tapList == TapList.PUBLISHES) m.proofTime?.let { ProofElapsed(c, it) }
+    }
     if (m.tapRuns) {
         Title(c.say(if (m.readSigned) "app_sign.title" else "app_sign.busy_title"))
         if (m.readSigned) Body(c.say("app_read.lift"), strong = true)
         // An update is given up when the app is left before it was sent.
-        if (m.readSigned && m.tapList == TapList.PUBLISHES) Body(c.say("app_progress.keep_open"))
+        if (m.readSigned && m.tapList == TapList.PUBLISHES) {
+            val time = m.proofTime
+            if (time == null || time.startedAt != null) {
+                val proving = m.readItems[m.tapList.known] == ItemState.NOW
+                Body(c.say(if (proving) "app_progress.expect" else "app_progress.keep_open"))
+            }
+        }
         return list()
     }
     Title(c.say("app_sign.title"))
@@ -403,19 +450,26 @@ private fun Read(m: Model, outside: Outside) {
  * button is the tap.
  */
 @Composable
-private fun Pin(m: Model, outside: Outside) {
+private fun Pin(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup) {
     val c = m.copy
     val busy = m.pinBusy
+    val displayPending = ownerDisplay.pending(m.displayAccount)
     val view = m.messages.signView(m.signs)
     Title(c.say("app_sign.title"))
     view.intro?.let { Body(it) }
     view.framed?.let { Frame(it) }
+    BeforeDisplayNotice(m, ownerDisplay)
     if (view.notes.isNotEmpty()) Notes(view.notes)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Subhead(c.say("app_sign.pin_label"))
         PinInput(m.pin, open = { m.step == Step.PIN && !m.pinBusy && m.pinEnded == null && !m.pinKept && !m.nfcOff }, tag = "pin", modifier = Modifier.fillMaxWidth())
     }
-    if (m.nfcOff) Problem(c.say("app_pin.nfc_off")) else m.pinNote?.let { Problem(it) }
+    if (m.nfcOff) {
+        Problem(c.say("app_pin.nfc_off"))
+    } else m.pinNote?.let { note ->
+        val announcement = if (m.pin.rejectedEdit) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+        Problem(note, announcement)
+    }
     m.pinStop?.let { StopNotes(m, it) }
     Small(c.say("app_sign.stays"))
     view.agree?.let { Agree(m, it, outside) }
@@ -429,8 +483,8 @@ private fun Pin(m: Model, outside: Outside) {
             else -> {
                 when {
                     m.nfcOff -> Button(c.say("app_read.nfc_settings"), wide, primary = true) { outside.nfcSettings() }
-                    m.pinKept -> Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy) { m.confirmCard() }
-                    else -> Button(view.button, wide.testTag("sign"), primary = true, enabled = !busy) { if (m.thirdTap) m.confirmCard() else m.sign() }
+                    m.pinKept -> Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy && !displayPending) { m.confirmCard() }
+                    else -> Button(view.button, wide.testTag("sign"), primary = true, enabled = !busy && !displayPending) { if (m.thirdTap) m.confirmCard() else m.sign() }
                 }
                 // Another tap stopped, with the PIN kept since the first: only 取消 is the way out (design/copy/card-proof.md, "5. 確認", app).
                 if (back && !(m.pinKept && m.pinFromFirstTap)) Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
@@ -440,21 +494,47 @@ private fun Pin(m: Model, outside: Outside) {
     if (m.pinEnded == null) Cancel(c.say("common.cancel"), enabled = !busy) { m.cancel() }
 }
 
-/** The line that leads to 隱私權說明, right above the buttons, in the browser; the card proof is still here on the way back. */
+/** The line above the buttons. The links open this build's site, and the card proof stays here. */
 @Composable
 private fun Agree(m: Model, sentence: String, outside: Outside) {
     val privacy = m.copy.say("confirm.privacy_statement")
-    LinkInSentence(sentence.replace("{privacy_statement}", privacy), privacy, "privacy", small = true) { outside.open("${m.site}/privacy") }
+    val (beforePrivacy, afterPrivacy) = sentence.split("{privacy_statement}", limit = 2)
+    if ("{terms_of_use}" !in beforePrivacy) {
+        LinkInSentence(beforePrivacy + privacy + afterPrivacy, privacy, "privacy", small = true) { outside.open("${m.site}/privacy") }
+        return
+    }
+    val (beforeTerms, between) = beforePrivacy.split("{terms_of_use}", limit = 2)
+    val style = TextLinkStyles(style = SpanStyle(
+        color = Colours.you,
+        fontWeight = Type.weightHeading,
+        textDecoration = TextDecoration.Underline,
+    ))
+    val words = buildAnnotatedString {
+        append(beforeTerms)
+        withLink(LinkAnnotation.Clickable("terms", style) { outside.open("${m.site}/terms") }) {
+            append(m.copy.say("confirm.terms_of_use"))
+        }
+        append(between)
+        withLink(LinkAnnotation.Clickable("privacy", style) { outside.open("${m.site}/privacy") }) {
+            append(privacy)
+        }
+        append(afterPrivacy)
+    }
+    BasicText(
+        words,
+        Modifier.defaultMinSize(minHeight = Type.minTarget).padding(vertical = 8.dp).testTag("agreement"),
+        style = TextStyle(color = Colours.mute, fontSize = Type.sizeSmall, lineHeight = Type.leadingSmall),
+    )
 }
 
 /** Step 4 (design/copy/card-proof.md, "4. 你的帳號"): the screen for what the card declares, and for what was pressed on it. Whichever, step 5 is next. */
 @Composable
 private fun Accounts(m: Model, outside: Outside) {
-    if (m.accountsMode == AccountsMode.BEFORE) return BeforeAccounts(m, m.messages.beforeView(m.switching, m.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) }), outside)
+    if (m.accountsMode == AccountsMode.BEFORE) return BeforeAccounts(m, m.beforeAccounts, outside)
     val status = m.status ?: return
     when (m.accountsMode) {
         AccountsMode.BEFORE -> {}
-        AccountsMode.SWITCH -> SwitchAccount(m, m.messages.switchView(status), outside)
+        AccountsMode.SWITCH -> SwitchAccount(m, m.messages.switchView(status, hideCurrent = m.retryingRedactedAccount), outside)
         AccountsMode.WITHDRAW -> m.messages.withdrawView(status)?.let { WithdrawAccount(m, it) }
         AccountsMode.EDIT -> FillAccounts(m, m.messages.editListView(status), outside)
         AccountsMode.OPEN -> when (val view = m.messages.accountsView(status)) {
@@ -542,8 +622,10 @@ private fun HangFromLimit(m: Model, outside: Outside) {
 private fun HangFromHome(m: Model, outside: Outside) {
     val c = m.copy
     val kept = m.kept ?: return
-    val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
-    HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
+    if (m.keptDisplay == null) {
+        val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
+        HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
+    } else KeptDisplayNotice(m, outside)
     HangDone(c) { m.backFromHangFromHome() }
 }
 
@@ -652,7 +734,7 @@ private fun FillAccounts(m: Model, view: Messages.FillView, outside: Outside) {
 private fun SwitchAccount(m: Model, view: Messages.SwitchView, outside: Outside) {
     val c = m.copy
     AccountsTitle(m, view.title)
-    Body(view.intro)
+    view.intro?.let { Body(it) }
     if (view.row != null) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             view.heading?.let { Stress(it, Modifier.padding(bottom = 10.dp)) }
@@ -715,10 +797,10 @@ private fun ShortId(sentence: String, shortId: String, size: androidx.compose.ui
 
 private fun rowName(platform: String, known: Boolean): String = (if (known) Platforms.of(platform)?.name else null) ?: platform
 
-private fun rowAccount(platform: String, known: Boolean, username: String): String = if (known) Platforms.handle(platform, username) else username
+private fun rowAccount(platform: String, known: Boolean, username: String): String = if (known && username.isNotEmpty()) Platforms.handle(platform, username) else username
 
 @Composable
-private fun Confirm(m: Model, outside: Outside) {
+private fun Confirm(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup) {
     val c = m.copy
     val q = m.consequence ?: return
     val status = m.status ?: return
@@ -741,9 +823,10 @@ private fun Confirm(m: Model, outside: Outside) {
     // Several platforms: as plain to see as the list, apart from the points. With one, the sentence printed says what is made public.
     view.listedTogether?.let { Stress(it, Modifier.padding(top = 12.dp)) }
     Notes(view.notes)
+    BeforeDisplayNotice(m, ownerDisplay)
     Agree(m, view.agree, outside)
     Actions {
-        Button(view.button, Modifier.fillMaxWidth().testTag("declare"), primary = true) { m.declare() }
+        Button(view.button, Modifier.fillMaxWidth().testTag("declare"), primary = true, enabled = !ownerDisplay.pending(m.displayAccount)) { m.declare() }
         Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backToAccounts() }
     }
     Cancel(c.say("common.cancel")) { m.cancel() }
@@ -752,24 +835,42 @@ private fun Confirm(m: Model, outside: Outside) {
 @Composable
 private fun Progress(m: Model) {
     val c = m.copy
+    val time = m.proofTime
     Title(c.say("progress.title"))
-    Body(c.say("app_progress.keep_open"))
+    if (time?.startedAt != null) {
+        Body(c.say(if (m.progressItems.first() == ItemState.NOW) "app_progress.expect" else "app_progress.keep_open"))
+    }
     // The card signed before the confirmation: the proof and the submission, nothing of the card.
     TaskList(
         c,
-        listOf(c.say("app_progress.compute", "seconds" to COMPUTE_SECONDS), c.say("progress.submit")),
-        m.progressItems, m.progressMessage, "progress-list",
+        listOf(c.say("progress.prove"), c.say("progress.submit")),
+        m.progressItems, m.progressMessage, "progress-list", submissionAnnouncement = m.submissionAnnouncement,
     )
+    time?.let { ProofElapsed(c, it) }
     m.progressStop?.let { StopNotes(m, it) }
     when (m.progressButton) {
+        ProgressButton.CHANGE_ACCOUNT -> Button(m.copy.say("accounts.switch"), Modifier.fillMaxWidth(), primary = true) { m.start(Purpose.Switch) }
         ProgressButton.NONE -> {}
-        // Too many people: the record sent again; the card is not read again.
+        // The same record is sent again without the card.
         ProgressButton.RETRY -> {
             Actions { Button(c.say("progress.retry"), Modifier.fillMaxWidth(), primary = true) { m.retryDeclare() } }
             Cancel(c.say("common.cancel")) { m.cancel() }
         }
         ProgressButton.RESTART -> Actions { Button(c.say("accounts.restart"), Modifier.fillMaxWidth(), primary = true) { m.cancel() } }
     }
+}
+
+@Composable
+private fun ProofElapsed(c: Copy, time: ProofProgressTime) {
+    var seconds by remember(time) { mutableStateOf(time.elapsedAt(SystemClock.elapsedRealtime()) / 1000) }
+    if (time.startedAt != null) LaunchedEffect(time) {
+        while (true) {
+            val elapsed = time.elapsedAt(SystemClock.elapsedRealtime())
+            seconds = elapsed / 1000
+            delay(1000 - elapsed % 1000)
+        }
+    }
+    Small(c.say("progress.elapsed", "seconds" to seconds), Modifier.testTag("proof-elapsed"))
 }
 
 /**
@@ -822,7 +923,7 @@ internal fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
         for (row in view.rows) {
             SummaryRow(
                 rowName(row.platform, row.known),
-                { SummaryValue(rowAccount(row.platform, row.known, row.username), strong = true) },
+                { row.username?.let { SummaryValue(rowAccount(row.platform, row.known, it), strong = true) } },
                 listOfNotNull(row.kind, row.expected, row.switchUsed),
                 "recorded-${row.platform}",
             )
@@ -840,6 +941,13 @@ internal fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
 private fun Hang(m: Model, outside: Outside) {
     val c = m.copy
     val d = m.done ?: return
+    if (m.keptDisplay == ProofDisplay.PENDING ||
+        (m.kept?.shortId == d.shortId && m.kept?.ordinal == d.answer.ordinal && m.keptDisplay != null)
+    ) {
+        KeptDisplayNotice(m, outside)
+        HangDone(c, waits = m.finishing) { m.finishHanging() }
+        return
+    }
     val view = m.messages.done(d, m.single)
     val account = d.accounts.firstOrNull { (platform, _) -> Platforms.of(platform) != null }?.let { Platforms.handle(it.first, it.second) }
     HangWhole(m, outside, view.hangTitle, view.why, view.profiles, view.demoLines, account, view.notes, d.shortId, replaces = m.newCard)
@@ -960,6 +1068,3 @@ private fun TapPanel(m: Model, tap: CardProof.Tap) {
         }
     }
 }
-
-/** The seconds step 5 says the proof takes on Android (design/copy/card-proof.md, "5. 確認", app). */
-private const val COMPUTE_SECONDS = 10

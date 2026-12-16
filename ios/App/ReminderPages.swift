@@ -18,7 +18,7 @@ final class ReminderPages: ObservableObject {
         var appCopy: Copy
         /// The service's name, for the header (card-proof.json's).
         var serviceName: String
-        /// The site of this build: the questions and the privacy notice are its pages.
+        /// The site of this build: the questions, the terms and the privacy notice are its pages.
         var site: URL
         /// This app's version, as the settings write it.
         var version: String
@@ -80,9 +80,17 @@ final class ReminderPages: ObservableObject {
     }
 
     /// 讓這支手機忘記這張島民證明, once its question was answered: nothing of the island proof is left on the phone.
-    func forgetKeptProof() {
-        deps.kept?.forget()
+    /// False when the file could not be deleted: the settings say so under its row, still there to press again (#1299).
+    @discardableResult
+    func forgetKeptProof() -> Bool {
+        let forgotten = deps.kept?.forget() ?? true
+        forgetFailed = !forgotten
+        drawSettings()
+        return forgotten
     }
+
+    /// The last forgetting could not delete the file.
+    private var forgetFailed = false
 
     var serviceName: String { deps.serviceName }
 
@@ -99,6 +107,8 @@ final class ReminderPages: ObservableObject {
     // The settings --------------------------------------------------------------------
 
     func openSettings() {
+        forgetFailed = false
+        drawSettings()
         pages = [.settings]
     }
 
@@ -115,15 +125,17 @@ final class ReminderPages: ObservableObject {
         switch page {
         case .feedback: openFeedback()
         case .faq: openFAQ()
+        case .terms: openTerms()
         case .privacy: openPrivacy()
         }
     }
 
     func openFAQ() { deps.open(deps.site.appendingPathComponent("faq")) }
+    func openTerms() { deps.open(deps.site.appendingPathComponent("terms")) }
     func openPrivacy() { deps.open(deps.site.appendingPathComponent("privacy")) }
 
     private func drawSettings() {
-        settings = screens.settings(version: deps.version, kept: deps.kept?.proof)
+        settings = screens.settings(version: deps.version, kept: deps.kept?.proof, forgetFailed: forgetFailed)
     }
 
     // The schedule screen -----------------------------------------------------------------

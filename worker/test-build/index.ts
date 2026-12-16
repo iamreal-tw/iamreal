@@ -10,18 +10,14 @@
 //   the object are given. wrangler.jsonc is not touched: the deployed
 //   settings are the ones the deploy build reads.
 // - Which proof verifier `records` asks. A test worker starts with the one
-//   the deployed Worker has (src/in-worker.ts), and the tests about proofs
+//   the deployed Worker has (src/proof-container.ts), and the tests about proofs
 //   keep it. A proof takes a real card's keys and seconds to make, so the
 //   tests about everything else (the challenge, the CRLs, the record rules,
 //   the write) switch to a stand-in that judges a proof by its first byte
 //   (and on one value of it moves the clock, as a verification that took time),
 //   as the Go backend's tests do (e159ab9:server/harness_test.go, fakeProofs). The
 //   stand-in is behind the same interface the deployed Worker names its
-//   verifier by (src/index.ts, `API_PARTS`).
-// - A door to the proof verifier itself, for inputs no record can carry
-//   (public inputs that are not a record's), and one to what the proof log's
-//   object knows of the CRL archive. Both call what the deployed Worker has;
-//   nothing of them is replaced here.
+//   verifier by (src/index.ts).
 // - Doors to the proof log's object, for what no request can do. The object of
 //   the test build is the deployed one (src/proof-log.ts) with methods added:
 //   run its alarm now and read when it is set for; give it a second piece
@@ -44,45 +40,56 @@
 //   becomes of a full log file that could not be moved there.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
-import { formatDay, parseDay } from "iamreal-protocol/date.ts";
+import { formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import type { ProofLogRecord } from "iamreal-protocol/record.ts";
 import { type CardState, type RecordResult, RULES_VERSION, type SlotState, applyRecord } from "iamreal-protocol/record-rules.ts";
 import { type ApiParts, api, isApiPath } from "../src/api.ts";
+import { DisplayStops as DeployedDisplayStops, displayStopsOf } from "../src/display-stops.ts";
 import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
-import type { FaceFields, Setting } from "../src/face-list.ts";
-import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
+import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
+import { BucketTimeout } from "../src/append-line.ts";
+import { FaceCatalog as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
-import { EngineError } from "../src/engine.ts";
+import { Canvas } from "../src/raster.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
-import { proofVerifier } from "../src/in-worker.ts";
+import { ProofContainer as DeployedProofContainer } from "../src/proof-container.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
 import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogOf } from "../src/proof-log.ts";
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
+import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
+import { verifierMinute } from "../src/verifier-stats-data.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "./card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "./card-door.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
 
 /** The environment with the settings the test replaced. */
-/** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), or every listing. */
-let connectionLogFails: false | "all" | "images" | "list" = false;
+/** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), every listing or every get. */
+let connectionLogFails: false | "all" | "images" | "list" | "get" | "feedback-list" = false;
 
-/** A bucket with every `put` failing, a bucket that cannot be written to, with a screenshot's failing only, or with every `list` failing. */
-const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" = "all"): R2Bucket =>
+/** A bucket with failures on all writes, just image or owner settings writes, all listings or all gets. */
+const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" | "get" | "feedback-list" | "owner-settings" = "all"): R2Bucket =>
   new Proxy(real, {
     get: (target, name) => {
+      if (name === "get" && which === "get") return () => Promise.reject(new Error("the test makes this read fail"));
       if (name === "list" && which === "list") return () => Promise.reject(new Error("the test makes this listing fail"));
+      if (name === "list" && which === "feedback-list") return (options?: R2ListOptions) => options?.prefix === "feedback/"
+        ? Promise.reject(new Error("the test makes the feedback listing fail")) : target.list(options);
       if (name === "put" && which !== "list")
         return (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
           const type = options?.httpMetadata instanceof Headers ? options.httpMetadata.get("Content-Type") : options?.httpMetadata?.contentType;
-          if (which === "all" || type?.startsWith("image/")) return Promise.reject(new Error("the test makes this write fail"));
+          if (which === "all" || (which === "images" && type?.startsWith("image/")) ||
+              (which === "owner-settings" && key === "account-owner-settings.jsonl")) {
+            return Promise.reject(new Error("the test makes this write fail"));
+          }
           return target.put(key, value, options);
         };
       const value = Reflect.get(target, name) as unknown;
@@ -135,10 +142,88 @@ const feedbackMail = {
   },
 } as unknown as Env["FEEDBACK_MAIL"];
 
+declare const __IAMREAL_TEST_PROOF_CONTAINER__: TestContainerUrl;
+
+declare const __IAMREAL_TEST_MOICA__: string;
+declare const __IAMREAL_TEST_REQUEST_TIMING__: boolean;
+
+function requestTiming(phase: string, details: Record<string, unknown> = {}): void {
+  console.log(`app-backend timing ${JSON.stringify({ phase, atMs: Date.now(), ...details })}`);
+}
+
+let containerRequest = 0;
+
+const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
+  getByName(name: string) {
+    return {
+      async fetch(request: Request): Promise<Response> {
+        const path = new URL(request.url).pathname;
+        const tree = path === "/crl-tree";
+        const row = Object.values(CIRCUITS).find((c) => path === `/verify/${c.verificationKeySha256}` || path === `/warm/${c.verificationKeySha256}`);
+        const expected = tree ? "crl-tree" : row && `proof-${row.issuer.toLowerCase()}`;
+        if (name !== expected) throw new Error(`Unexpected Container ${name} for ${path}`);
+        const local = __IAMREAL_TEST_PROOF_CONTAINER__;
+        // A single local process can hold only one key. Warming both would evict it.
+        if (typeof local === "string" && path.startsWith("/warm/")) return new Response(null, { status: 204 });
+        const origin = typeof local === "string" ? local || (tree ? __IAMREAL_TEST_MOICA__ : "")
+          : name === "proof-g2" || name === "proof-g3" ? local[name] : __IAMREAL_TEST_MOICA__;
+        if (!origin) return binding.getByName(name).fetch(request);
+        const body = await request.arrayBuffer();
+        let headers = request.headers;
+        const id = __IAMREAL_TEST_REQUEST_TIMING__ ? String(++containerRequest) : undefined;
+        if (id !== undefined) {
+          headers = new Headers(headers);
+          headers.set("x-iamreal-test-container-id", id);
+          headers.set("x-iamreal-test-dispatched-ms", String(Date.now()));
+          requestTiming("container_dispatch", { containerId: id, operation: tree ? "tree" : "proof" });
+        }
+        try {
+          const response = await fetch(new URL(path, origin), {
+            method: request.method,
+            headers,
+            body,
+            redirect: "manual",
+            signal: request.signal,
+          });
+          if (id !== undefined) requestTiming("container_answer", { containerId: id, status: response.status });
+          return response;
+        } catch (error) {
+          if (id !== undefined) requestTiming("container_error", { containerId: id });
+          throw error;
+        }
+      },
+    };
+  },
+}) as unknown as Env["PROOF_CONTAINER"];
+
+// Hold one CRL listing after its round has read the index.
+let crlListing: "armed" | "held" | "off" = "off";
+function mirrorBucket(bucket: R2Bucket): R2Bucket {
+  return new Proxy(bucket, {
+    get(target, property) {
+      if (property === "list") return async (options: R2ListOptions) => {
+        if (options.prefix === "crl/" && crlListing === "armed") {
+          crlListing = "held";
+          const deadline = Date.now() + 15_000;
+          while (crlListing === "held") {
+            if (Date.now() > deadline) throw new Error("the test kept the CRL listing held");
+            await scheduler.wait(10);
+          }
+        }
+        return target.list(options);
+      };
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 const testEnv = (env: Env): Env => ({
   ...env,
+  SUBMIT_TIMING: "0",
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
+  PROOF_CONTAINER: testProofContainer(env.PROOF_CONTAINER),
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
   FEEDBACK_MAIL: feedbackMail,
@@ -149,14 +234,15 @@ const testEnv = (env: Env): Env => ({
 /**
  * The stand-in verifier: it looks at nothing but the proof's first byte. 0
  * is accepted, 1 is rejected, and on 2 it cannot run, as the Worker's
- * verifier when Barretenberg does not start (src/engine.ts). 3 is accepted
+ * verifier when its Container does not start. 3 is accepted
  * after the test clock is moved one millisecond on: a verification that
  * took time, for the challenge that expires during it.
  */
 const STAND_IN: ApiParts = {
   verifier: {
+    async warm() {},
     async verify(_circuit, proof) {
-      if (proof[0] === 2) throw new EngineError("the stand-in verifier does not start on this proof", true);
+      if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
       if (proof[0] === 3) setTestClock(now().getTime() + 1);
       return proof[0] !== 1;
     },
@@ -191,12 +277,66 @@ type FailingWrite = keyof typeof FAILING_WRITES;
 export { ForStudio };
 export { Starts } from "../src/starts.ts";
 
+/** Exercise the deployed forwarding logic against a local process without launching a VM. */
+export class ProofContainer extends DeployedProofContainer {
+  protected override get container(): DurableObjectState["container"] {
+    const origin = __IAMREAL_TEST_PROOF_CONTAINER__;
+    if (typeof origin !== "string" || !origin) return super.container;
+    return {
+      running: true,
+      async setInactivityTimeout() {},
+      getTcpPort: () => ({
+        fetch: (url: string, init: RequestInit) => {
+          const { pathname } = new URL(url);
+          if (pathname === "/health") return Promise.resolve(new Response(null));
+          return fetch(new URL(pathname, origin), init);
+        },
+      }),
+    } as unknown as NonNullable<DurableObjectState["container"]>;
+  }
+}
+
+export class VerifierStats extends DeployedVerifierStats {
+  #time?: number;
+  #failExport = false;
+
+  testObserve(at: number, issuer: "G2" | "G3", expires: number, woke: boolean): Promise<void> {
+    this.#time = at;
+    return this.observe(issuer, verifierMinute(expires), woke ? taiwanDay(at) : undefined);
+  }
+
+  testFailExport(fail: boolean): void {
+    this.#failExport = fail;
+  }
+
+  protected override clock(): number {
+    return this.#time ?? super.clock();
+  }
+
+  protected override get bucket(): R2Bucket {
+    return this.#failExport ? writtenThenFailingBucket(super.bucket) : super.bucket;
+  }
+}
+
 /**
  * The object of the admin's switch that stops taking card proofs: the
  * deployed one, whose writes to the data bucket a test can make fail
  * (`PUT /__test/card-proofs-switch/fail-writes`). Kept in memory.
  */
 export class CardProofsSwitch extends DeployedCardProofsSwitch {
+  #legacyRead = false;
+
+  testLegacyRead(): void {
+    this.#legacyRead = true;
+  }
+
+  override state() {
+    const state = super.state();
+    if (!this.#legacyRead) return state;
+    this.#legacyRead = false;
+    return { ...state, reason: null };
+  }
+
   #failWrites: false | "before" | "after" = false;
 
   protected override get bucket(): R2Bucket {
@@ -208,6 +348,38 @@ export class CardProofsSwitch extends DeployedCardProofsSwitch {
 
   testFailWrites(fails: false | "before" | "after"): void {
     this.#failWrites = fails;
+  }
+}
+
+export class DisplayStops extends DeployedDisplayStops {
+  // Use the same currently selected proof log as the visitor pages.
+  protected override get logEnv(): Env {
+    return testEnv(this.env);
+  }
+
+  testLegacyDate() {
+    const sql = this.ctx.storage.sql;
+    const rows = () => sql.exec("SELECT * FROM owner_settings ORDER BY username").toArray();
+    const before = rows();
+    // Adding the legacy column must succeed on a newly created database.
+    sql.exec("ALTER TABLE owner_settings ADD COLUMN note_date TEXT");
+    sql.exec("UPDATE owner_settings SET note_date = '2026-11-20'");
+    this.removeNoteDate();
+    this.removeNoteDate();
+    return before.length > 0 && JSON.stringify(rows()) === JSON.stringify(before);
+  }
+
+  #failWrites: false | "before" | "after" | "owner-settings" = false;
+
+  protected override get bucket(): R2Bucket {
+    if (this.#failWrites === "before") return failingBucket(super.bucket);
+    if (this.#failWrites === "after") return writtenThenFailingBucket(super.bucket);
+    if (this.#failWrites === "owner-settings") return failingBucket(super.bucket, "owner-settings");
+    return super.bucket;
+  }
+
+  testFailWrites(failure: false | "before" | "after" | "owner-settings"): void {
+    this.#failWrites = failure;
   }
 }
 
@@ -230,30 +402,87 @@ const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
  * data bucket a test can make fail (`PUT /__test/faces/fail-writes`), as the
  * switch's above. Kept in memory.
  */
-export class Faces extends DeployedFaces {
-  #failWrites: false | "before" | "after" = false;
+export class FaceCatalog extends DeployedFaces {
+  #failWrites: false | "before" | "after" | "delete" | "unconfirmed" | "timeout" = false;
+
+  #loseConfirmation = false;
 
   protected override get bucket(): R2Bucket {
     const real = super.bucket;
     if (this.#failWrites === "before") return failingBucket(real);
     if (this.#failWrites === "after") return writtenThenFailingBucket(real);
+    if (this.#failWrites === "delete" || this.#failWrites === "unconfirmed" || this.#failWrites === "timeout") return new Proxy(real, {
+      get: (target, name) => {
+        if (this.#failWrites === "delete" && name === "delete") return async () => { throw new Error("the test makes this deletion fail"); };
+        if ((this.#failWrites === "unconfirmed" || this.#failWrites === "timeout") && name === "put") {
+          return async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+            if (key === FACES_KEY && this.#failWrites === "timeout") throw new BucketTimeout();
+            const result = await target.put(key, value, options);
+            if (key !== FACES_KEY) return result;
+            this.#loseConfirmation = true;
+            throw new Error("the public snapshot was written but the reply was lost");
+          };
+        }
+        if (name === "get" && this.#loseConfirmation) {
+          this.#loseConfirmation = false;
+          return async () => { throw new Error("the confirming read also failed"); };
+        }
+        const value = Reflect.get(target, name) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
     return real;
   }
 
-  testFailWrites(fails: false | "before" | "after"): void {
+  testFailWrites(fails: false | "before" | "after" | "delete" | "unconfirmed" | "timeout"): void {
     this.#failWrites = fails;
   }
 
-  /** Makes the table of faces what an object made before designers were written down (#919) has, then does what the object does to it when it starts. */
-  testBeforeDesigners(): void {
-    for (const column of ["designer", "series", "work"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
+  /** Lets new codes take a picture another face has, as codes listed before #1688 could, until `false`. Kept in storage, as the object may start again in between. */
+  testSharePictures(share: boolean): void {
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS test_share_pictures (id INTEGER PRIMARY KEY CHECK (id = 1))");
+    this.ctx.storage.sql.exec(share ? "INSERT OR IGNORE INTO test_share_pictures VALUES (1)" : "DELETE FROM test_share_pictures");
+  }
+
+  protected override pictureTaken(...args: Parameters<DeployedFaces["pictureTaken"]>): boolean {
+    const shared = this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'test_share_pictures'").toArray().length !== 0 &&
+      this.ctx.storage.sql.exec("SELECT 1 FROM test_share_pictures").toArray().length !== 0;
+    return !shared && super.pictureTaken(...args);
+  }
+
+  /** Makes the table of categories what an object made before topic descriptions (#1696) has, then does what the object does to it when it starts. */
+  testBeforeTopicDescriptions(): void {
+    this.ctx.storage.sql.exec("ALTER TABLE categories DROP COLUMN description");
     this.addColumns();
   }
 
-  /** Seeds the value that an earlier Worker could have written to this row. */
-  testSetLegacyPoliticalFlag(code: string): void {
-    const changed = this.ctx.storage.sql.exec("UPDATE faces SET political = 1 WHERE code = ?", code).rowsWritten;
-    if (changed !== 1) throw new Error(`no face of code ${code}`);
+  testForgetPublication(code: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM face_publications WHERE code = ?", code);
+  }
+
+  testTopicReceipt(code: string): string | null {
+    return this.ctx.storage.sql.exec<{ operation: string | null }>(
+      "SELECT operation FROM topic_versions WHERE code = ?", code).toArray()[0]?.operation ?? null;
+  }
+
+  /**
+   * Makes a ban of `code` what a maintainer's takedown before bans left: the
+   * same line and row, a private record of `reason` by a maintainer instead
+   * of the ban's.
+   */
+  testAsTakedown(code: string, reason: string): void {
+    const ban = this.ctx.storage.sql.exec<{ id: number; time: string }>("SELECT id, time FROM face_bans WHERE code = ? ORDER BY id DESC LIMIT 1", code).toArray()[0]!;
+    this.ctx.storage.sql.exec("DELETE FROM face_bans WHERE id = ?", ban.id);
+    this.ctx.storage.sql.exec("INSERT INTO face_unlistings (code, time, reason, actor) VALUES (?, ?, ?, 'maintainer')", code, ban.time, reason);
+  }
+
+  /** Seed legacy records without exposing a studio mutation. */
+  testBeforeReasons(code: string, actor: string | null): void {
+    if (actor === "unknown") {
+      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = NULL WHERE code = ?", code);
+      return;
+    }
+    this.ctx.storage.sql.exec("DELETE FROM face_unlistings WHERE code = ?", code);
   }
 
   /** Makes or changes a category, its place and its faces at once; the admin does it a step at a time. */
@@ -315,12 +544,27 @@ export class ProofLog extends DeployedProofLog {
   /** How long the object waits before it hashes a record, in milliseconds, and how many records it has hashed. */
   #hashDelayMs = 0;
   #hashes = 0;
+  /** How many log files a rollover may read to fix the redaction prefix, or null for as many as the deployed object. */
+  #shardReads: number | null = null;
   /** How the object's writes or reads of one object of the data bucket go wrong, if the test chose so. */
   #bucketFault: BucketFault = null;
   #writeWaits = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, testEnv(env));
+  }
+
+  #cardPageReads = 0;
+
+  override pageCards(shortId: string): ReturnType<DeployedProofLog["pageCards"]> {
+    this.#cardPageReads++;
+    return super.pageCards(shortId);
+  }
+
+  testTakeCardPageReads(): number {
+    const reads = this.#cardPageReads;
+    this.#cardPageReads = 0;
+    return reads;
   }
 
   protected override timedWork(): readonly TimedWork[] {
@@ -429,6 +673,15 @@ export class ProofLog extends DeployedProofLog {
   /** From now on the object waits this long before it hashes a record. */
   testSetHashDelay(ms: number): void {
     this.#hashDelayMs = ms;
+  }
+
+  /** From now on a rollover reads at most this many log files to fix the redaction prefix, or, with null, as many as the deployed object. Kept in memory. */
+  testSetShardReads(reads: number | null): void {
+    this.#shardReads = reads;
+  }
+
+  protected override shardReadsPerRollover(): number {
+    return this.#shardReads ?? super.shardReadsPerRollover();
   }
 
   /** How many times the object has hashed a record since it started. */
@@ -569,9 +822,13 @@ export class ProofLog extends DeployedProofLog {
     sql.exec("INSERT INTO ballots_counted VALUES (1, '2026-12-02')");
   }
 
-  /** Drops the table of when each CRL was first told: the object is then as one made by a build that did not have it yet. */
+  /** Restores the layout of a build that did not keep CRL arrivals or file digests. */
   testDropCrlArrivals(): void {
-    this.ctx.storage.sql.exec("DROP TABLE crl_arrivals");
+    this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      sql.exec("DROP TABLE crl_file_arrivals");
+      sql.exec("ALTER TABLE newest_crls DROP COLUMN sha256");
+    });
   }
 
   /**
@@ -650,12 +907,28 @@ export class ProofLog extends DeployedProofLog {
   }
 
   /** The rows of `records`, in the order of `seq`, and the count and the proof log fingerprint of the row of `proof_log`, as they are stored. */
-  testStored(): StoredProofLog {
+  testStored(): Response {
     const sql = this.ctx.storage.sql;
-    return {
-      records: sql.exec<{ seq: number; line: string; record_hash: string; fingerprint: string }>("SELECT seq, line, record_hash, fingerprint FROM records ORDER BY seq").toArray(),
-      proofLog: sql.exec<{ count: number; fingerprint: string }>("SELECT count, fingerprint FROM proof_log WHERE id = 1").one(),
-    };
+    const proofLog = sql.exec<{ count: number; fingerprint: string }>("SELECT count, fingerprint FROM proof_log WHERE id = 1").one();
+    const rows = sql.exec<StoredProofLog["records"][number]>("SELECT seq, line, record_hash, fingerprint FROM records ORDER BY seq");
+    const encoder = new TextEncoder();
+    let separator = "";
+    // A full shard exceeds the size of a serialized RPC value. Send the rows as a response body.
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(`{"proofLog":${JSON.stringify(proofLog)},"records":[`));
+      },
+      pull(controller) {
+        const row = rows.next();
+        if (row.done) {
+          controller.enqueue(encoder.encode("]}"));
+          controller.close();
+          return;
+        }
+        controller.enqueue(encoder.encode(separator + JSON.stringify(row.value)));
+        separator = ",";
+      },
+    }), { headers: { "Content-Type": "application/json" } });
   }
 
   /**
@@ -852,6 +1125,9 @@ export default {
    *   object waits that long before it hashes a record it is asked to
    *   write, and other requests run meanwhile; `GET` answers `{hashes}`,
    *   how many times it has hashed one.
+   * - `PUT /__test/proof-log/shard-reads` with a number, or `null`: from now
+   *   on a rollover reads at most that many log files to fix the redaction
+   *   prefix, or as many as the deployed object.
    * - `PUT /__test/proof-log/bucket-fault` with a BucketFault: from now on the
    *   object's writes or reads of one object of the data bucket go wrong
    *   in one way, or, with null, none does. `GET` answers `{waits}`: whether
@@ -861,10 +1137,10 @@ export default {
    * - `GET /__test/newest-crls` answers what the proof log's object knows of
    *   the CRL archive (src/proof-log.ts, `newestCrls`).
    *
-   * - `PUT /__test/connection-log-fault` with `true`, `images`, `list` or `false`:
+   * - `PUT /__test/connection-log-fault` with `true`, `images`, `list`, `get` or `false`:
    *   from now on every write to the connection log's bucket fails, every
    *   write of a screenshot (a type of `image/`) does, every listing of it
-   *   does, or nothing does.
+   *   does, every get does, or nothing does.
    * - `PUT /__test/card-proofs-switch-overloaded` with `true` or `false`:
    *   from now on every call to the admin switch's object is turned away as
    *   overloaded, or none is. `PUT /__test/card-proofs-switch/fail-writes`
@@ -882,16 +1158,21 @@ export default {
    *   came to. `POST /__test/faces/list-for-studio`, with the rest of the
    *   work in `X-Face`, lists a work of the designers' studio
    *   (src/for-studio.ts); `GET /__test/faces/for-studio` answers the names
-   *   of what that entrypoint has. `GET /__test/faces` answers everything the object of the list
+   *   of what that entrypoint has. `GET /__test/faces/terms` answers the terms each designer's face
+   *   was listed under. `GET /__test/faces` answers everything the object of the list
    *   keeps; `POST /__test/faces/setting` with `{category}`,
    *   `{remove_category}`, `{row}` or `{default}` changes a setting, and
-   *   `POST /__test/faces/unlist` and `/relist` with a code unlist a face and
-   *   list it again: what the admin's page of faces asks of the object.
+   *   `POST /__test/faces/ban` (`?reason=`, for a submission) and `/unban`
+   *   (`?category=`) with a code ban a face and lift it, and `/takedown`
+   *   (`?reason=`) with a code takes it down as a maintainer did before
+   *   bans: what the admin's page of faces asks of the object.
    *   `PUT /__test/faces/chosen` with `{scoped_id, face}`: from now on the
    *   card of that scoped ID, in the scope the pages show, chose that face,
    *   or with null none, written as `card-face` writes it but without a
    *   permit or a look at the list. `PUT /__test/faces/fail-writes` with
-   *   `before`, `after` or `false`, as the switch's.
+   *   `before`, `after` or `false`, as the switch's, or `delete` to fail image removal.
+   *   `PUT /__test/faces/share-pictures` with `true` or `false`: from now on a
+   *   new code may take a picture another face has, as before #1688, or not.
    *   `PUT /__test/faces-overloaded` with `true` or `false`: from now on
    *   every call to that object is turned away as overloaded, or none is.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
@@ -903,15 +1184,24 @@ export default {
    * - `GET /__test/seen` answers the method and path of every request that
    *   reached this code since it was last asked, the doors aside: what
    *   Static Assets answers by itself is not among them.
+   * - `GET /__test/proof-log/card-page-reads` takes the number of `pageCards` calls since the last count.
+   * - `POST /__test/log-mark` writes its body to the log as one line.
    *
    * Anything else is the Worker's.
    */
   async fetch(incoming, deployedEnv, ctx): Promise<Response> {
+    const id = __IAMREAL_TEST_REQUEST_TIMING__ ? incoming.headers.get("x-iamreal-test-request-id") : null;
+    const timed = id !== null && /^\d{1,12}$/.test(id);
+    if (timed) requestTiming("workerd_received", { id });
     const request = await withWholeBody(incoming);
     const { pathname } = new URL(request.url);
     const route = `${request.method} ${pathname}`;
     if (route === "GET /__test/seen") return json(seen.splice(0));
     if (!pathname.startsWith("/__test/")) seen.push(route);
+    if (route === "POST /__test/log-mark") {
+      console.log(await request.text());
+      return done();
+    }
     if (route === "PUT /__test/clock") {
       const ms = Number(await request.text());
       if (!Number.isSafeInteger(ms)) return new Response(null, { status: 400 });
@@ -920,6 +1210,22 @@ export default {
     }
     if (route === "PUT /__test/settings") {
       testSettings = (await request.json()) as TestSettings;
+      return done();
+    }
+    const containerDoor = "/__test/proof-container";
+    if (request.method === "POST" && pathname.startsWith(`${containerDoor}/`)) {
+      const forwarded = new Request(`http://container${pathname.slice(containerDoor.length)}`, request);
+      return deployedEnv.PROOF_CONTAINER.getByName("proof-g3").fetch(forwarded);
+    }
+    if (route === "POST /__test/verifier-stats" || route === "PUT /__test/verifier-stats") {
+      const stats = deployedEnv.VERIFIER_STATS.getByName("verifier-stats") as unknown as DurableObjectStub<VerifierStats>;
+      if (request.method === "PUT") await stats.testFailExport(await request.json<boolean>());
+      else {
+        const { at, issuer, expires, woke } = await request.json<{
+          at: number; issuer: "G2" | "G3"; expires: number; woke: boolean;
+        }>();
+        await stats.testObserve(at, issuer, expires, woke);
+      }
       return done();
     }
     if (route === "PUT /__test/verifier") {
@@ -935,7 +1241,7 @@ export default {
     if (route === "GET /__test/access-certs") return json(takeAccessCertsAsked());
     if (route === "PUT /__test/connection-log-fault") {
       const fails = await request.text();
-      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" ? fails : false;
+      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" || fails === "get" || fails === "feedback-list" ? fails : false;
       return done();
     }
     if (route === "PUT /__test/feedback-mail") {
@@ -955,6 +1261,10 @@ export default {
       facesOverloaded = (await request.text()) === "true";
       return done();
     }
+    if (route === "POST /__test/card-proofs-switch/legacy-read") {
+      await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testLegacyRead();
+      return done();
+    }
     if (route === "PUT /__test/card-proofs-switch/fail-writes") {
       const fails = await request.text();
       await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testFailWrites(fails === "before" || fails === "after" ? fails : false);
@@ -962,7 +1272,12 @@ export default {
     }
     if (route === "PUT /__test/faces/fail-writes") {
       const fails = await request.text();
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" ? fails : false);
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" || fails === "timeout" ? fails : false);
+      return done();
+    }
+    if (route === "PUT /__test/faces/fail-measurement") {
+      // Used in a dedicated worker, discarded after the test.
+      Canvas.prototype.under = () => { throw new Error("the test makes contrast measurement fail"); };
       return done();
     }
     if (route === "POST /__test/faces/list") {
@@ -971,15 +1286,68 @@ export default {
       return json(await listFace(deployedEnv, fields, categories, new Uint8Array(await request.arrayBuffer())));
     }
     // What another Worker can call of an entrypoint is what its class has, up to WorkerEntrypoint, which has nothing of its own.
+    if (route === "GET /__test/faces/topics") return json(await new ForStudio(ctx, deployedEnv).topics());
+    if (route === "POST /__test/faces/confirm-threads") {
+      return json(await new ForStudio(ctx, testEnv(deployedEnv)).hasValidThreadsProof(await request.json() as string));
+    }
+    if (route === "POST /__test/faces/change-designer-threads") {
+      const [designer, threads] = await request.json() as [string, string];
+      return json(await new ForStudio(ctx, deployedEnv).changeDesignerThreads(designer, threads));
+    }
     if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
+    if (route === "POST /__test/faces/while-listing") {
+      const query = await request.json() as { designer: string; id: string; code: null; sha256: string; at: null };
+      const studio = new ForStudio(ctx, deployedEnv);
+      let result;
+      await facesOf(deployedEnv).whileListing(query.designer, query.id, async () => {
+        result = await studio.listingStatus(query);
+        return { came: "not_written" };
+      });
+      return json(result);
+    }
+    if (route === "POST /__test/faces/designer-order") return json(await new ForStudio(ctx, deployedEnv).designerOrder(await request.json() as never));
+    if (route === "POST /__test/faces/change-order") return json(await new ForStudio(ctx, deployedEnv).changeOrder(await request.json() as never));
+    if (route === "POST /__test/faces/offering") return json(await new ForStudio(ctx, deployedEnv).offer(await request.json() as never));
+    if (route === "POST /__test/faces/close-designer") return json(await new ForStudio(ctx, deployedEnv).closeDesigner(await request.json() as never));
+    if (route === "POST /__test/faces/offering-status") return json(await new ForStudio(ctx, deployedEnv).offeringStatus(await request.json() as never));
+    if (route === "POST /__test/faces/maintainer-offering") {
+      const { code, action } = await request.json() as { code: string; action: "stop" | "resume" };
+      return json(await facesOf(deployedEnv).changeOffering(code, action));
+    }
+    if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
+    if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
+    if (route === "POST /__test/display-stops/legacy-date") {
+      return json(await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testLegacyDate());
+    }
+    if (route === "PUT /__test/display-stops/fail-writes") {
+      const fault = await request.text();
+      await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>)
+        .testFailWrites(fault === "before" || fault === "after" || fault === "owner-settings" ? fault : false);
+      return new Response(null, { status: 204 });
+    }
+    if (route === "POST /__test/studio/review-counts") {
+      return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
+    }
+    if (route === "POST /__test/faces/change-topics") return json(await new ForStudio(ctx, deployedEnv).changeTopics(await request.json() as never));
+    if (route === "PUT /__test/faces/share-pictures") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testSharePictures(await request.json<boolean>());
+      return new Response(null, { status: 204 });
+    }
+    if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
+    if (route === "POST /__test/faces/publish") {
+      const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? ""));
+      return json(await new ForStudio(ctx, deployedEnv).publish({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));
+    }
     if (route === "POST /__test/faces/list-for-studio") {
       const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as Omit<StudioWork, "picture">;
       return json(await new ForStudio(ctx, deployedEnv).list({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));
     }
+    if (route === "GET /__test/faces/patrol") return json(await facesOf(deployedEnv).patrolWorks());
     if (route === "GET /__test/faces") return json(await facesOf(deployedEnv).now());
+    if (route === "GET /__test/faces/terms") return json(await facesOf(deployedEnv).licensedTerms());
     if (route === "POST /__test/faces/setting") {
       const set = (await request.json()) as { category?: { code: string; name: string; position: number; faces: string[] }; step?: { method: FaceStep; args: never[] }; row?: string[]; default?: string | null };
-      const faces = facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>;
+      const faces = facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>;
       if (set.category !== undefined) return json(await faces.testSetCategory(set.category.code, set.category.name, set.category.position, set.category.faces));
       if (set.step !== undefined) {
         if (!FACE_STEPS.includes(set.step.method)) throw new Error(`no step ${set.step.method}`);
@@ -988,24 +1356,35 @@ export default {
       if (set.row !== undefined) return json(await faces.testSetRow(set.row));
       return json(await faces.setDefault(set.default ?? null));
     }
-    if (route === "POST /__test/faces/before-designers") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
+    if (route === "POST /__test/faces/before-topic-descriptions") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testBeforeTopicDescriptions();
       return new Response(null, { status: 204 });
     }
-    if (route === "PUT /__test/faces/legacy-political") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSetLegacyPoliticalFlag(await request.text());
+    if (route === "POST /__test/faces/topic-receipt") {
+      return json(await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testTopicReceipt(await request.json() as string));
+    }
+    if (route === "POST /__test/faces/forget-publication") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testForgetPublication(await request.text());
       return new Response(null, { status: 204 });
     }
-    if (route === "POST /__test/faces/series") {
-      // Makes a series (no `code`) or names one again, as the admin's route and the listing of a designer's face do.
-      const { code, designer, name } = (await request.json()) as { code?: string; designer?: string; name: string };
-      return json(await (code === undefined ? facesOf(deployedEnv).makeSeries(designer ?? "", name) : facesOf(deployedEnv).nameSeries(code, name)));
+    if (route === "POST /__test/faces/before-reasons") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testBeforeReasons(await request.text(), new URL(request.url).searchParams.get("actor"));
+      return new Response(null, { status: 204 });
     }
-    if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
+    if (route === "POST /__test/faces/ban" || route === "POST /__test/faces/takedown") {
       const code = await request.text();
-      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code) : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
+      const asked = route.endsWith("/ban") ? new URL(request.url).searchParams.get("reason") : null;
+      const banned = await facesOf(deployedEnv).ban(code, asked ?? "測試禁止使用的原因。");
+      if (banned === "done" && route.endsWith("takedown")) {
+        await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testAsTakedown(code, new URL(request.url).searchParams.get("reason") ?? "curation");
+      }
+      return json(banned);
+    }
+    if (route === "POST /__test/faces/unban") {
+      return json(await facesOf(deployedEnv).unban(await request.text(), new URL(request.url).searchParams.getAll("category")));
     }
     const env = testEnv(deployedEnv);
+    if (route === "POST /__test/faces/chosen") return json(await testProofLogOf(env).pageFace(await request.text()));
     if (route === "PUT /__test/faces/chosen") {
       const { scoped_id, face } = (await request.json()) as { scoped_id: string; face: string | null };
       await testProofLogOf(env).testChooseFace(scoped_id, face);
@@ -1110,7 +1489,8 @@ export default {
     }
     if (route === "POST /__test/proof-log/rebuild") return json({ begun: await testProofLogOf(env).testBeginRebuild(((await request.json()) as { token: string }).token) });
     if (route === "GET /__test/proof-log/rebuild") return json(await testProofLogOf(env).rebuildStatus());
-    if (route === "GET /__test/proof-log/stored") return json(await testProofLogOf(env).testStored());
+    if (route === "GET /__test/proof-log/card-page-reads") return json(await testProofLogOf(env).testTakeCardPageReads());
+    if (route === "GET /__test/proof-log/stored") return testProofLogOf(env).testStored();
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());
     if (route === "GET /__test/proof-log/face-permits") return json(await testProofLogOf(env).testFacePermits());
@@ -1133,22 +1513,38 @@ export default {
       await testProofLogOf(env).testSetHashDelay(ms);
       return done();
     }
+    if (route === "PUT /__test/proof-log/shard-reads") {
+      const body = await request.text();
+      const reads = body === "null" ? null : Number(body);
+      if (reads !== null && (!Number.isSafeInteger(reads) || reads < 0)) return new Response(null, { status: 400 });
+      await testProofLogOf(env).testSetShardReads(reads);
+      return done();
+    }
     if (route === "GET /__test/proof-log/hash-delay") return json({ hashes: await testProofLogOf(env).testHashes() });
     if (route === "GET /__test/proof-log/bucket-fault") return json({ waits: await testProofLogOf(env).testWriteWaits() });
     if (route === "PUT /__test/proof-log/bucket-fault") {
       await testProofLogOf(env).testSetBucketFault((await request.json()) as BucketFault);
       return done();
     }
-    if (route === "POST /__test/verify") {
-      const { circuit, proof, publicInputs } = (await request.json()) as { circuit: string; proof: string; publicInputs: string[] };
-      return json({ verified: await proofVerifier.verify(circuit, bytesOfHex(proof), publicInputs.map(bytesOfHex)) });
+    if (route === "GET /__test/crl-listing") return json(crlListing);
+    if (route === "PUT /__test/crl-listing") {
+      crlListing = await request.text() === "hold" ? "armed" : "off";
+      return done();
     }
     if (route === "GET /__test/newest-crls") return json(await proofLogOf(env).newestCrls());
     if (standIn && isApiPath(pathname)) return api(request, env, STAND_IN, (work) => ctx.waitUntil(work));
-    return worker.fetch(request, env, ctx);
+    if (!timed) return worker.fetch(request, env, ctx);
+    const response = await worker.fetch(request, env, ctx);
+    requestTiming("workerd_answer", { id, status: response.status });
+    return response;
   },
   /** The schedule, with the settings the test replaced. */
   async scheduled(controller, deployedEnv): Promise<void> {
-    return worker.scheduled(controller, testEnv(deployedEnv));
+    if (__IAMREAL_TEST_REQUEST_TIMING__) requestTiming("schedule_begin");
+    try {
+      await worker.scheduled(controller, testEnv({ ...deployedEnv, DATA: mirrorBucket(deployedEnv.DATA) }));
+    } finally {
+      if (__IAMREAL_TEST_REQUEST_TIMING__) requestTiming("schedule_end");
+    }
   },
 } satisfies ExportedHandler<Env>;

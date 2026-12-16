@@ -24,6 +24,19 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 
 export class Starts extends DurableObject<Env> {
+  /**
+   * A separate named object admits one pair of verifier starts per UTC minute.
+   * Keep just the last minute across restarts. A synchronous read and write
+   * leave no gap for another challenge to claim the same minute.
+   */
+  takeWarmup(): boolean {
+    const minute = Math.floor(now().getTime() / 60_000);
+    const { kv } = this.ctx.storage;
+    if (kv.get<number>("minute") === minute) return false;
+    kv.put("minute", minute);
+    return true;
+  }
+
   /** The minute the count is of, as minutes since the epoch, or null before the first start. */
   #minute: number | null = null;
   #started = 0;

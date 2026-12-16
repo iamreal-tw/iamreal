@@ -2,8 +2,7 @@
 # Checks the archive archive.sh made, before it is handed to the job that
 # signs it and uploads it to App Store Connect (.github/workflows/upload-ios.yml,
 # upload-ios-test.yml): that what goes to TestFlight is the production app
-# of ADR-0036 as it is until launch, or with --test-app the test app, and
-# nothing else.
+# of ADR-0036, or with --test-app the test app, and nothing else.
 #
 #   ./check-archive.sh [--test-app] <path to IamrealApp.xcarchive> <version> <build>
 #
@@ -19,20 +18,24 @@
 #   the fake card (PlugIns/), not a key or a card of the tests; the
 #   executable has no FakeCard in it;
 # - check-app.sh, as for a Release or a TestApp build: the build number is
-#   in that app's range, it talks to the test site and not
-#   the production one, it is not linked with the library of the tests (no
+#   in that app's range, it talks to its site (the production app to the
+#   production site, the test app to the test site) and not the other one,
+#   it is not linked with the library of the tests (no
 #   idc_testing_session_open, which trusts issuer keys a test gives it), the
 #   files it carries are the repository's, iPhone only, no AdSupport, and
-#   Config/IamrealApp.entitlements, which the upload workflows sign the
-#   archive with, has TAG and the app domain test-app.iamreal.tw (#532).
+#   the entitlements file the upload workflow signs the archive with has TAG
+#   and the app domain of its site (#532): Config/IamrealAppProduction.entitlements
+#   with app.iamreal.tw, Config/IamrealApp.entitlements with
+#   test-app.iamreal.tw.
 #
 # Which proof log the card signs for is not in the executable as anything it
 # can find: both scope strings are in the core. It follows from the site: in
 # App/AppEnvironment.swift the site and the proof log are set under the same
-# compilation condition, and the test site's addresses are in the executable
-# and the production site's are not, so the branch built is the test one;
-# Tests/BuildTests.swift checks that this branch signs the test log's
-# scope, iamreal-test:public:0.
+# compilation condition, and one site's addresses are in the executable
+# and the other's are not, so the branch built is that site's;
+# Tests/BuildTests.swift checks that the test branch signs the test log's
+# scope, iamreal-test:public:0, and that the source of the production branch
+# names the public proof log.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -89,9 +92,8 @@ if [ -d "$app" ]; then
   extra=$(cd "$app" && find . -mindepth 1 | sed 's|^\./||' | grep -v -x -F \
     -e IamrealApp -e Info.plist -e PkgInfo \
     -e Assets.car -e AppIcon60x60@2x.png -e AppIcon76x76@2x~ipad.png \
-    -e card_proof_rs2048.json -e card_proof_rs4096.json \
-    -e card_proof_rs2048.vk -e card_proof_rs4096.vk \
-    -e bn254_g1_compressed_2p18.dat -e bn254_g2.dat \
+    -e card_proof_rs2048.dat -e card_proof_rs4096.dat \
+    -e card_proof_rs2048.proving.key.gz -e card_proof_rs4096.proving.key.gz \
     -e card-proof.json -e app.json -e GenRyuMin2TW-B.otf -e hang.json -e sense.json -e proof-og-image.png \
     -e PrivacyInfo.xcprivacy || true)
   [ -z "$extra" ] || problem "the app holds what it should not: $(printf '%s\n' "$extra" | head -n 3 | tr '\n' ' ')"

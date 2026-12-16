@@ -2,6 +2,9 @@
 // test harness sends them (test/harness.ts): one definition for both.
 import type { SlotJson } from "../src/slot-json.ts";
 
+/** A single local server for vector tests, or separate verifier instances for warm-up tests. */
+export type TestContainerUrl = string | { "proof-g2": string; "proof-g3": string };
+
 /** What `PUT /__test/proof-log/card` takes: a card's state in the spelling of `card-state`'s answer, the card it is of, and the `seq` of its last valid record. */
 export interface CardToWrite {
   readonly scope_string: string;
@@ -46,6 +49,7 @@ export interface RuleStateAnswer {
 export interface TestSettings {
   readonly PROOF_LOG_KIND?: string;
   readonly PROOF_LOG_OBJECT_NAME?: string;
+  readonly SUBMIT_TIMING?: string;
   /** The maintainer stopped taking card proofs (src/settings.ts): "true" stops it. wrangler.jsonc sets "false". */
   readonly CARD_PROOFS_PAUSED?: string;
   /** The name of a rebuild from the proof log the maintainer asks for (src/settings.ts). wrangler.jsonc sets "". */
@@ -114,14 +118,7 @@ export type BucketFault = { readonly key: string; readonly how: "put fails" | "p
 /**
  * What `GET /__test/proof-log/kept` answers: how many records the proof log's
  * object keeps, and the first and the last `seq` among them (null without
- * one). For a proof log that keeps more than `GET /__test/proof-log/stored` can
- * answer with: that one sends every line, some 20 KB each. Cloudflare's
- * documentation gives a limit for a call of an object's method: "The
- * maximum serialized RPC limit is 32 MiB."
- * (https://developers.cloudflare.com/workers/runtime-apis/rpc/,
- * "Limitations"). It does not say whether that is of what is sent, of what
- * is answered, or both; in the local workerd an answer of 1,500 stored
- * records (30 MB) came back and one of 1,700 was a 500.
+ * one), without sending the record lines.
  */
 export interface KeptRecords {
   readonly count: number;

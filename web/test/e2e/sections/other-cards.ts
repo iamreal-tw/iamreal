@@ -49,13 +49,14 @@ await tryStep("a second card declares @zoe (account_cards 2): the sentence about
 });
 await tryStep("the card refuses the PIN at the second signature: back to step 2 with the same sentences, nothing submitted", async () => {
   component.card = other.spec();
-  await toAccounts();
-  await page.clickButton(A.refresh);
+  const accounts = await toAccounts();
+  if (accounts.state === "never") await typeRows({ [THREADS]: "alice" });
+  else await page.clickButton(A.refresh);
   await waitConfirm();
   const records = await recordCount();
   // The card in the reader now takes another PIN (as a card changed between the two signatures): it refuses the one the page kept.
   component.card = { ...other.spec(), pin: "999999" };
-  await page.clickButton(C.confirm.button_refresh);
+  await page.clickButton(accounts.state === "never" ? C.confirm.button_declare : C.confirm.button_refresh);
   await waitStep("read", "the second signature, wrong PIN: back to step 2");
   const m = await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText`, "the wrong PIN's message");
   check(m === [C.read.pin_incorrect, C.read.pin_tries_2, C.read.pin_check].join("\n"), `the second signature, wrong PIN: "${m}"`);
@@ -122,9 +123,18 @@ await tryStep("the answer to the submission lost, the record appended: 再試一
   // The first submission reaches the server; its answer is dropped on the way back.
   let dropped = false;
   const undo = await intercept(
-    "*/api/v1/records",
+    ["*/api/v1/records", "*/api/v1/card-state"],
     async (p) => {
-      if (!dropped) {
+      if (p.request.url.endsWith("/api/v1/card-state")) {
+        try {
+          check(await page.eval<boolean>(`(() => {
+            const detail = document.querySelector('[data-list="progress"] [data-item="submit"] .task-detail');
+            return !!detail && !detail.checkVisibility();
+          })()`), "challenge_used hides the submission detail while the card state request is pending");
+        } finally {
+          await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        }
+      } else if (!dropped) {
         dropped = true;
         await page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionReset" });
       } else await page.send("Fetch.continueRequest", { requestId: p.requestId });
@@ -136,6 +146,7 @@ await tryStep("the answer to the submission lost, the record appended: 再試一
     const d1 = await waitDoneOrMessage();
     check(d1.item === "submit" && d1.message === C.stops.submit_failed, `the answer lost: "${d1.message}" under ${d1.item}`);
     check((await recordCount()) === before + 1, "the server appended the record all the same");
+    await page.waitFor<boolean>(`!!document.querySelector('[data-progress-actions] button') || null`, "submission retry actions");
     await page.clickButton(C.progress.retry);
     const d = await waitDoneOrMessage();
     const challengeUsed = browser.responses.some((r) => r.url.endsWith("/api/v1/records") && r.status === 400) && refused("challenge_used");

@@ -2,7 +2,7 @@
 
 import { VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
 import { fill } from "../../../src/ui/copy.ts";
-import { sleep } from "../cdp.ts";
+import { sleep, withCleanup } from "../cdp.ts";
 import { type FakeCardSpec } from "../fake-component.ts";
 import { check, PIN, SCOPE, THREADS, results } from "./run.ts";
 import { C } from "./copy.ts";
@@ -12,13 +12,13 @@ import { page } from "./browser.ts";
 import { today } from "./days.ts";
 import { componentCount, cardStateCount, recordCount } from "./counts.ts";
 import { waitStep, step1Links, whereText, stepLine, buttonTexts, open, blockedClick, noLinkOut, buttons, messageText } from "./screen.ts";
-import { items, READ_KEYS, readListShown, readCard, listsSeen, listInOrder, confirmPin, pinGone, lastCardProofGone } from "./steps.ts";
+import { items, READ_KEYS, readListShown, readCard, listsSeen, listInOrder, confirmPin, pinGone, pinFieldEmpty, reactKept, lastCardProofGone } from "./steps.ts";
 import { type AccountsSeen, waitAccounts, type RowSeen, type ConfirmSeen, waitDoneOrMessage, AFTER_SUBMISSION } from "./accounts.ts";
 import { screenshot } from "./screenshots.ts";
 import { intercept } from "./intercept.ts";
 import { shown } from "./try-step.ts";
 import { checkReport } from "./turned-away.ts";
-import { type DoneExpected, type DoneOptions, type DoneSeen, storageNow, tally, previewsInAll, doneSeen, checkDone, cardFaceNow, lastTimings } from "./done.ts";
+import { type DoneExpected, type DoneOptions, type DoneSeen, storageNow, tally, previewsInAll, chosenInAll, doneSeen, checkDone, cardFaceNow, lastTimings } from "./done.ts";
 
 /** From step 1 (after a page load, 取消, 回到開頭 or the wait running out) to step 2. */
 export async function toRead(o: { screenshots?: string } = {}): Promise<void> {
@@ -70,13 +70,23 @@ export async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boo
   }
   const signsBefore = componentCount("MakeSignature");
   const cardStates = cardStateCount();
-  const r = await readCard();
+  const reading = readCard();
+  if (o.screenshots === "single") {
+    const detail = await page.waitFor<string>(`(() => {
+      const row = document.querySelector('[data-item="download"][data-state="now"]');
+      return row?.querySelector('.task-detail')?.textContent.match(/[1-9]/) ? row.querySelector('.task-detail').textContent : null;
+    })()`, "compressed download progress");
+    const received = detail.match(/\d+(?:\.\d+)?/)?.[0] ?? "";
+    check(received !== "" && detail === fill(C.read.downloaded, { received }), `the streamed key shows received MB with no invented total: ${detail}`);
+    await screenshot("single-2-download");
+  }
+  const r = await reading;
   check(r.done, `the card was read; every item done ${r.item} ${r.why} ${r.message}`);
   const list = await items("read");
   check(await readListShown(), "step 2: once 讀取卡片 is pressed, the list is on the screen");
   check(list.every((i) => i.state === "done" && i.st === C.common.done), `step 2: every item 完成 ${JSON.stringify(list.map((i) => i.st))}`);
   const seen = await listsSeen();
-  check(seen.length > 2 && listInOrder(seen), `step 2: top to bottom, one at a time ${JSON.stringify(seen)}`);
+  check(seen.length > 2 && listInOrder(seen), `step 2: read the card first, then prepare the files and check the CRL ${JSON.stringify(seen)}`);
   check(componentCount("MakeSignature") === signsBefore && cardStateCount() === cardStates, "nothing was signed or asked before the PIN");
   check(!(await page.text()).includes("測試用戶"), "step 2 does not show the name");
   await noLinkOut("step 2, read");
@@ -88,6 +98,8 @@ export async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boo
   check((await page.text("[data-card-read]")) === [C.pin.card_read, "測試用戶", C.pin.name_note].join("\n"), `step 3: the name, and that it stays here: ${JSON.stringify(await page.text("[data-card-read]"))}`);
   // The test build knows two platforms (test-example too): step 3 does not name one (pinView, ui.test.ts has the one platform).
   for (const s of [C.pin.purpose, C.app_sign.stays]) check(s3.includes(s), `step 3, next to the PIN field: "${s}"`);
+  // What React keeps is read (foundOnPage looks there for the PIN and the name): the name it draws on step 3 is in it.
+  check((await reactKept()).some((t) => t.includes("測試用戶")), "step 3: React's tree is read, and holds the name it draws");
   await noLinkOut("step 3");
   if (o.screenshots) await screenshot(`${o.screenshots}-3-pin`);
   if (o.wrongPinFirst) {
@@ -116,6 +128,7 @@ export async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boo
     await page.eval(`document.querySelector('#pin').focus()`);
     await page.send("Input.insertText", { text: PIN });
     await blockedClick(C.pin.confirm_card, "blocked window, confirming the card", { pinCleared: true });
+    check(await pinFieldEmpty(), "blocked window: the PIN field is empty, and so is React's note of what it holds");
     check(await pinGone(), "blocked window: the PIN field is empty, the PIN nowhere");
     check(await page.eval<boolean>(`document.querySelector('#pin') !== null`), "blocked window: still step 3");
   }
@@ -214,12 +227,14 @@ export function checkConfirm(label: string, c: ConfirmSeen, want: [platform: str
   const a = C.app_sign;
   const rows = c.rows.map((r) => [r.platform, r.name, r.account, r.kinds]);
   const empty = want.every((r) => r[3].includes(C.kinds.withdraw));
-  // Its one link (card-proof.md, step 5): the privacy statement, in a new tab.
-  check(c.agree === fill(empty ? a.agree_withdraw : a.agree_publish, { privacy_statement: f.privacy_statement }), `${label}: step 5, the line above the buttons "${c.agree}"`);
+  const agreementLinks = { terms_of_use: f.terms_of_use, privacy_statement: f.privacy_statement };
+  check(c.agree === fill(empty ? a.agree_withdraw : a.agree_publish, agreementLinks), `${label}: step 5, the line above the buttons "${c.agree}"`);
   check(c.title === (empty ? a.confirm_title_withdraw : a.confirm_title), `${label}: step 5's heading "${c.title}"`);
   // The order a screen reader has them in; 取消 is the last, in a row of its own.
   check(JSON.stringify(c.order) === JSON.stringify(["h1", "data-intro", "data-record", "data-points", "data-agree", "buttons", "buttons"]), `${label}: step 5, the heading, what is made public, the points, the privacy statement, the buttons ${JSON.stringify(c.order)}`);
-  check(JSON.stringify(c.links) === JSON.stringify([`${f.privacy_statement} /privacy _blank noopener noreferrer`]), `${label}: step 5 links to the privacy statement only, in a new tab ${JSON.stringify(c.links)}`);
+  const privacy = `${f.privacy_statement} /privacy _blank noopener noreferrer`;
+  const links = empty ? [privacy] : [`${f.terms_of_use} /terms _blank noopener noreferrer`, privacy];
+  check(JSON.stringify(c.links) === JSON.stringify(links), `${label}: step 5 agreement links open in new tabs ${JSON.stringify(c.links)}`);
   // Hang it is there only when an account is new or changed; with everything withdrawn step 5 is the last.
   const steps = empty ? 5 : want.every((r) => r[3].includes(C.kinds.unchanged)) ? 6 : 7;
   check(c.where.includes(stepLine(5, steps)), `${label}: 第 5 步，共 ${steps} 步 "${c.where}"`);
@@ -254,37 +269,136 @@ export function checkConfirm(label: string, c: ConfirmSeen, want: [platform: str
 }
 
 /** From step 5: the last click, in progress, the steps after the submission, to the card's page. */
-export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; blockClick?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
+export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
   let seen: DoneSeen | null = null;
   const stored = await storageNow();
-  if (o.blockClick) await blockedClick(o.button, "blocked window, the second signature");
   // The request bodies of the submission, as the page sent them.
-  const undoCapture = o.submissions
+  const captureProgress = o.screenshots === "single-switch";
+  const elapsedSelector = "[data-progress-elapsed]";
+  const submitRow = '[data-list="progress"] [data-item="submit"]';
+  const submissionDetailVisible = () => page.eval<boolean>(`document.querySelector(${JSON.stringify(`${submitRow} .task-detail`)})?.checkVisibility() ?? false`);
+  const showsSubmissionDetail = () => page.eval<boolean>(`(() => {
+    const detail = document.querySelector(${JSON.stringify(`${submitRow} .task-detail`)});
+    return !!detail?.checkVisibility() && detail.textContent === ${JSON.stringify(C.progress.submit_detail)};
+  })()`);
+  if (captureProgress || o.dropFirstSubmission) {
+    await page.eval(`(() => {
+      window.__submissionAnnouncements = 0;
+      window.__submissionHiddenWhenDone = false;
+      const expected = ${JSON.stringify(C.progress.submit_detail)};
+      let sawProgress = false;
+      // An announcement is a live region's words changing to new words: counted each time a region's text becomes one
+      // that has the detail on a line of its own, however the page changes it (a new text node, or the one there edited).
+      const said = new WeakMap();
+      const observer = new MutationObserver(() => {
+        for (const region of document.querySelectorAll('[role="status"]')) {
+          const text = region.textContent;
+          if (said.has(region) && said.get(region) === text) continue;
+          said.set(region, text);
+          if (text.split("\\n").includes(expected)) window.__submissionAnnouncements++;
+        }
+        const completedDetail = document.querySelector(${JSON.stringify(`${submitRow}[data-state="done"] .task-detail`)});
+        if (completedDetail) window.__submissionHiddenWhenDone = !completedDetail.checkVisibility();
+        if (document.querySelector('[data-step="progress"]')) sawProgress = true;
+        else if (sawProgress) observer.disconnect();
+      });
+      // Words edited in place and an item shown or hidden are changes too.
+      observer.observe(document.body, { childList: true, characterData: true, attributes: true, subtree: true });
+    })()`);
+  }
+  const undoCapture = o.submissions || captureProgress
     ? await intercept("*/api/v1/records", async (p) => {
-        o.submissions!.push(JSON.parse(p.request.postData));
-        await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        try {
+          o.submissions?.push(JSON.parse(p.request.postData));
+          if (captureProgress) {
+            const started = await page.text(elapsedSelector);
+            const seconds = Number(started.match(/\d+/)?.[0]);
+            const proofMs = await page.eval<number>(`performance.getEntriesByName("iamreal:proof").at(-1).duration`);
+            check(
+              started === fill(C.progress.elapsed, { seconds }) && seconds >= Math.floor(proofMs / 1000),
+              `submission continues the proof clock: ${started} after ${proofMs.toFixed(0)} ms of proving`,
+            );
+            const submissionStages = (await items("progress")).slice(2).map((i) => i.state);
+            check(JSON.stringify(submissionStages) === JSON.stringify(["done", "done", "now"]), `both computing stages finished before submission: ${submissionStages}`);
+            check(await page.eval<boolean>(`[...document.querySelectorAll('.proof-stages span')].map((n) => n.dataset.state).join() === 'done,done,now'`), "the three visual segments follow the stages");
+            check(await showsSubmissionDetail(), `under 送出 while working: ${C.progress.submit_detail}`);
+            await screenshot("single-switch-5-submit");
+
+            // Advance only the displayed clock while the server request is held.
+            const announcements = await page.eval<number>(`new Promise((resolve) => {
+              const screen = document.querySelector('[data-step="progress"]');
+              const expected = ${JSON.stringify(C.progress.longer)};
+              let announcements = 0;
+              const observer = new MutationObserver((records) => {
+                for (const record of records) {
+                  for (const node of record.addedNodes) {
+                    if (node.textContent === expected) announcements++;
+                  }
+                }
+              });
+              for (const region of screen.querySelectorAll('[role="status"]')) observer.observe(region, { childList: true, subtree: true });
+              const now = performance.now.bind(performance);
+              performance.now = () => {
+                if (screen.isConnected) return now() + 61_000;
+                delete performance.now;
+                return now();
+              };
+              setTimeout(() => {
+                observer.disconnect();
+                resolve(announcements);
+              }, 2_200);
+            })`);
+            check(
+              (await page.text("[data-progress-expectation]")) === C.progress.longer && announcements === 1,
+              `the longer wait message is shown and announced once across ticks: ${announcements}`,
+            );
+            check(JSON.stringify((await items("progress")).slice(2).map((i) => i.state)) === JSON.stringify(submissionStages), "a longer wait leaves submission in progress");
+            check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "the submission detail is announced once across timer ticks");
+          }
+        } catch (error) {
+          check(false, `checking progress while holding submission: ${error}`);
+        } finally {
+          await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        }
       })
     : null;
   const signs = componentCount("MakeSignature");
   const before = await recordCount();
   tally.previewsAtSubmission = previewsInAll();
+  tally.choicesAtSubmission = chosenInAll();
+  const readDone = () => doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last, linkedDesignerFace: o.linkedDesignerFace });
   if (o.dropFirstSubmission) {
     let dropped = false;
     const undo = await intercept("*/api/v1/records", async (p) => {
       if (!dropped) {
+        check(await showsSubmissionDetail(), "the first attempt shows the submission detail");
+        check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "the first attempt announces the submission detail once");
         dropped = true;
         await page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" });
-      } else await page.send("Fetch.continueRequest", { requestId: p.requestId });
+      } else {
+        try {
+          check(await showsSubmissionDetail(), "retrying shows the submission detail again");
+          check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "the retry announces the submission detail once");
+        } finally {
+          await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        }
+      }
     });
     try {
       await page.clickButton(o.button);
       const d1 = await waitDoneOrMessage();
       check(d1.item === "submit" && d1.message === C.stops.submit_failed, `a submission that did not get through, under 送出: "${d1.message}" (${d1.item})`);
+      check(!(await submissionDetailVisible()), "the submission detail is hidden after a failed submission");
+      check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "stopping the first attempt does not announce the detail again");
+      await page.waitFor<boolean>(`!!document.querySelector('[data-progress-actions] button') || null`, "submission retry actions");
       check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again, C.progress.retry]), `stopped at 送出 (the PIN dropped after the second signature): 再讀一次卡片 and 再試一次: ${JSON.stringify(await buttonTexts())}`);
       if (o.screenshots) await screenshot(`${o.screenshots}-5-submit-failed`);
+      await page.eval(`window.__submissionAnnouncements = 0`);
       await page.clickButton(C.progress.retry);
       const d = await waitDoneOrMessage();
-      seen = d.done ? await doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last }) : null;
+      check(await page.eval<boolean>(`window.__submissionHiddenWhenDone`), "the submission detail is hidden when the retried row reaches done");
+      check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "completing the retry does not announce the detail again");
+      seen = d.done ? await readDone() : null;
       checkDone(o, seen, d.message);
     } finally {
       await undo();
@@ -293,18 +407,32 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     const at5 = await whereText();
     await page.clickButton(o.button);
     await waitStep("progress", "in progress");
+    check(await page.eval<boolean>(`(() => {
+      const row = document.querySelector(${JSON.stringify(submitRow)});
+      const detail = row?.querySelector(".task-detail");
+      return !!detail && row.dataset.state === "" && !detail.checkVisibility();
+    })()`), "the submission row exists with its detail hidden before submission");
     check((await whereText()) === at5 && [5, 6, 7].some((n) => at5.includes(stepLine(5, n))), `in progress: still step 5, of as many "${at5}"`);
-    check((await page.text()).includes(C.progress.keep_open), "in progress: keep the page open");
+    check((await page.text("[data-progress-expectation]")) === C.progress.expect, "in progress: a waiting-time expectation");
     const labels = (await items("progress")).map((i) => i.label);
-    check(labels[2] === C.progress.compute, `in progress: computing, what it makes and how long "${labels[2]}"`);
-    await page.waitFor<boolean>(`document.querySelector('[data-item="compute"]')?.dataset.state === "now" || !!(${AFTER_SUBMISSION}) || null`, "computing", 120_000);
+    check(JSON.stringify(labels.slice(2)) === JSON.stringify([C.progress.witness, C.progress.prove, C.progress.submit]), `in progress: three proving and submission stages ${labels.slice(2)}`);
+    await page.waitFor<boolean>(`!!document.querySelector('[data-item="witness"]:is([data-state="now"], [data-state="done"])') || !!(${AFTER_SUBMISSION}) || null`, "witness preparation has started", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
-    check(threadsUsed > 1, `in progress: a multithreaded proof (${threadsUsed} threads)`);
+    check(threadsUsed === 1, `in progress: the prover uses ${threadsUsed} thread`);
+    if (captureProgress) {
+      const detail = await page.waitFor<string>(`(() => {
+        const text = document.querySelector(${JSON.stringify(elapsedSelector)})?.textContent;
+        return text && text !== ${JSON.stringify(fill(C.progress.elapsed, { seconds: 0 }))} ? text : null;
+      })()`, "elapsed proving time");
+      check(detail === fill(C.progress.elapsed, { seconds: Number(detail.match(/\d+/)?.[0]) }), `the proof shows elapsed time ${detail}`);
+    }
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
-    seen = d.done ? await doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last }) : null;
+    if (captureProgress) check(await page.eval<boolean>(`window.__submissionHiddenWhenDone`), "the submission detail is hidden when the row reaches done");
+    seen = d.done ? await readDone() : null;
     checkDone(o, seen, d.message);
+    check(!(await submissionDetailVisible()), "the submission detail is hidden after submission");
   }
   await undoCapture?.();
   if (o.chosenOnNext) {
@@ -347,33 +475,37 @@ export async function toPin(card: FakeCardSpec): Promise<void> {
 export async function stopsBeforePin(label: string, card: FakeCardSpec | null, expected: string, item: string, o: { setup?: () => Promise<() => Promise<void>>; silent?: boolean; screenshot?: string; requestId?: boolean; link?: string } = {}): Promise<void> {
   component.card = card;
   component.silent = o.silent ?? false;
-  await open();
-  await toRead();
-  const undo = o.setup ? await o.setup() : null;
-  const signs = componentCount("MakeSignature");
-  const cardStates = cardStateCount();
-  const r = await readCard();
-  // An answer of the server the page cannot read: its request ID on the next line.
-  const why = o.requestId ? r.why.split("\n")[0] : r.why;
-  const idLine = o.requestId ? (r.why.split("\n")[1] ?? "") : "";
-  check(!r.done && r.item === item && why === expected, `${label}: under "${item}": "${r.why}"`);
-  if (o.requestId) {
-    check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
-    await checkReport(label, await page.text("[data-request-id]"));
-  } else await checkReport(label, null);
-  const list = await items("read");
-  const at = READ_KEYS.indexOf(item);
-  check(list[at]?.st === C.common.halted && list.slice(at + 1).every((i) => i.state === ""), `${label}: 停在這裡, nothing after it ${JSON.stringify(list.map((i) => i.state))}`);
-  if (o.link) {
-    const links = await page.eval<string[]>(`[...document.querySelectorAll('main a:not([data-report])')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
-    check(links.length === 1 && links[0] === `${o.link} _blank noopener noreferrer`, `${label}: the one link goes to ${o.link}, in a new tab ${JSON.stringify(links)}`);
-  }
-  if (o.screenshot) await screenshot(o.screenshot);
-  await sleep(300);
-  check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), `${label}: no PIN field`);
-  check(componentCount("MakeSignature") === signs, `${label}: nothing signed`);
-  check(cardStateCount() === cardStates, `${label}: no card-state request`);
-  check((await buttons()).some((b) => b.text === C.read.read_again && !b.disabled), `${label}: 再讀一次卡片`);
-  if (undo) await undo();
-  component.silent = false;
+  let undo: (() => Promise<void>) | undefined;
+  await withCleanup(async () => {
+    await open();
+    await toRead();
+    undo = await o.setup?.();
+    const signs = componentCount("MakeSignature");
+    const cardStates = cardStateCount();
+    const r = await readCard();
+    // An answer of the server the page cannot read: its request ID on the next line.
+    const why = o.requestId ? r.why.split("\n")[0] : r.why;
+    const idLine = o.requestId ? (r.why.split("\n")[1] ?? "") : "";
+    check(!r.done && r.item === item && why === expected, `${label}: under "${item}": "${r.why}"`);
+    if (o.requestId) {
+      check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
+      await checkReport(label, await page.text("[data-request-id]"));
+    } else await checkReport(label, null);
+    const list = await items("read");
+    const at = READ_KEYS.indexOf(item);
+    check(list[at]?.st === C.common.halted && list.every((i, index) => index === at || i.state === "" || i.state === "done"), `${label}: only its row says 停在這裡, finished checks stay done ${JSON.stringify(list.map((i) => i.state))}`);
+    if (o.link) {
+      const links = await page.eval<string[]>(`[...document.querySelectorAll('main a:not([data-report])')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
+      check(links.length === 1 && links[0] === `${o.link} _blank noopener noreferrer`, `${label}: the one link goes to ${o.link}, in a new tab ${JSON.stringify(links)}`);
+    }
+    if (o.screenshot) await screenshot(o.screenshot);
+    await sleep(300);
+    check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), `${label}: no PIN field`);
+    check(componentCount("MakeSignature") === signs, `${label}: nothing signed`);
+    check(cardStateCount() === cardStates, `${label}: no card-state request`);
+    check((await buttons()).some((b) => b.text === C.read.read_again && !b.disabled), `${label}: 再讀一次卡片`);
+  }, () => {
+    component.silent = false;
+    return undo?.();
+  });
 }

@@ -17,7 +17,7 @@
     // in memory and stores nothing but its alarm.
     { "tag": "v3", "new_sqlite_classes": ["Counts"] },
     // v4 makes the class of the object that keeps the site-wide limit (src/starts.ts). It keeps its count
-    // in memory and stores nothing.
+    // in memory. A separate instance stores only the minute of the last verifier warm-up.
     { "tag": "v4", "new_sqlite_classes": ["Starts"] },
     // v5 makes the class of the object that keeps the admin's switch that stops taking card proofs
     // (src/card-proofs-switch.ts): whether it is stopped, which a deploy does not change.
@@ -25,7 +25,12 @@
     // v6 makes the class of the object that keeps the list of faces (src/faces.ts): the faces a card can have,
     // and the settings beside them. Another object than the proof log's, so that clearing the test log, which
     // gives that one a new name, leaves the list.
-    { "tag": "v6", "new_sqlite_classes": ["Faces"] }
+    { "tag": "v6", "new_sqlite_classes": ["Faces"] },
+    { "tag": "v7", "new_sqlite_classes": ["DisplayStops"] },
+    { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] },
+    { "tag": "v9", "new_sqlite_classes": ["VerifierStats"] },
+    // One-time pre-launch reset of the face catalog only (#1899).
+    { "tag": "v10", "deleted_classes": ["Faces"], "new_sqlite_classes": ["FaceCatalog"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -45,7 +50,7 @@
   // site/favicon.ico, the site's icon (scripts/favicon.ts),
   // site/fonts/, the headings' typeface (a copy of design/fonts/), and site/og-image.png, the
   // link preview's image (a copy of design/screens/og-image.png), are in the repository;
-  // site/proof/ is where the card proof page goes, the test site's build of web/: every
+  // site/proof/ is where the selected site's build of web/ goes: every
   // deploy builds it there first and checks what the directory then holds (scripts/deploy.ts,
   // `buildSite`; scripts/deploy-build-checks.ts, `checkProofPages`). It is not in the repository.
   // - "run_worker_first": the Worker runs first for every path but the files' own: /copy.js, /count.js, /deck.js, /demo.js, /favicon.ico, /feedback.js, /fonts/*, /more.js, /og-image.png, /pages.css, /proof
@@ -56,6 +61,7 @@
   //   file that is there it waits for the first deploy with one (README.md, "Static Assets").
   // - No "binding": the Worker cannot read the files, so whichever it is, none of its code can choose
   //   what a card holder is sent as a file of the card proof page.
+  // - The production build writes its own site/_headers in its separate checkout.
   // - Their headers are site/_headers and the one address of /proof is site/_redirects, both written
   //   by scripts/site-files.ts; a path is otherwise a file's own or 404 ("html_handling",
   //   "not_found_handling": no index.html found for a directory, no page for what is not there).
@@ -68,6 +74,16 @@
       // admin's domain test-admin.iamreal.tw (ADMIN below), which are set in the dashboard (ADR-0029).
       "workers_dev": false,
       "preview_urls": false,
+      // Use Live or wrangler tail for diagnostics without storing Workers Logs.
+      "observability": { "enabled": false },
+      // The proof-g2, proof-g3 and crl-tree objects use separate instances of this image.
+      "containers": [{
+        "class_name": "ProofContainer",
+        "image": "./container.Dockerfile",
+        "image_build_context": "..",
+        "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
+        "max_instances": 3
+      }],
       // The CRL mirror, every hour.
       "triggers": { "crons": ["0 * * * *"] },
       // PROOF_LOG: the proof log's object. COUNTS: the object that takes the counts (ADR-0032), which
@@ -80,10 +96,13 @@
       "durable_objects": {
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
+          { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "VERIFIER_STATS", "class_name": "VerifierStats" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
-          { "name": "FACES", "class_name": "Faces" }
+          { "name": "FACES", "class_name": "FaceCatalog" },
+          { "name": "DISPLAY_STOPS", "class_name": "DisplayStops" }
         ]
       },
       // The public files, downloaded from test-data.iamreal.tw (ADR-0027).
@@ -133,13 +152,15 @@
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
         // The name of a test log's object always starts with "test-"; keep that when changing it.
         // The production log's never does.
-        "PROOF_LOG_OBJECT_NAME": "test-4",
+        "PROOF_LOG_OBJECT_NAME": "test-6",
         // Which proof log this environment serves, "test" or "production". It selects the scope
         // string and the platform table, which are written in protocol/ (src/settings.ts).
         // It must fit the name above: "test" with a name that starts with "test-", "production"
         // with one that does not. Otherwise the API answers nothing but 500 (src/settings.ts),
         // and test/environments.test.ts fails before that.
         "PROOF_LOG_KIND": "test",
+        // Temporary live diagnostics for #1433. Set to "0" and redeploy after the measurement.
+        "SUBMIT_TIMING": "0",
         // "true" stops taking card proofs; "false" takes them, unless the admin's switch stops them (ADR-0033,
         // ADR-0041; README.md, "停止和恢復收過卡"). The maintainer stops them from the admin; this one is for
         // when the admin is down, changed on Cloudflare's dashboard. The next deploy writes this file's value
@@ -153,7 +174,7 @@
         // The date the test log was last cleared on, YYYY-MM-DD: every page says it beside the mark
         // of a test log (design/copy/test-site.md). Change it together with PROOF_LOG_OBJECT_NAME when
         // the proof log is cleared (README.md, "清空測試的證明紀錄").
-        "TEST_PROOF_LOG_CLEARED_ON": "2026-11-27",
+        "TEST_PROOF_LOG_CLEARED_ON": "2026-12-13",
         // The most records of one card the back end writes with one date (ADR-0018; README.md, "一天的上限"): a whole number,
         // 1 to 100; anything else and the API answers 500. The production site's is 3, written in src/settings.ts and no
         // setting. The maintainer changes this one on Cloudflare's dashboard, to "1" to try the screen of a card whose day
@@ -180,25 +201,23 @@
         // (scripts/deploy-build-checks.ts, `checkAppDomains`).
         // - "apple_team_id": the team of the Apple developer account, in front of each app's identifier in
         //   apple-app-site-association. Not a key: every signed app shows it.
-        // - "apps": the apps that open the domain. Before launch both connect to the test site, so both are
-        //   here; the development build never is. On launch day the production app goes (ADR-0036).
+        // - "apps": the apps that open the domain: the ones that connect to this site (ADR-0036). The test
+        //   app; the production app connects to the production site and is on its app domain (the production
+        //   environment, below); the development build never is.
         // - "android_sha256": the SHA-256 of the signing keys Google made for the app, as Play Console's App
-        //   signing page shows them, which assetlinks.json lists. The production app's: the key in use (the
-        //   classic one, not the post-quantum one) and the earlier one, both until a phone shows which one the
-        //   app is signed with (#534). The test app is not in Play Console yet (#479): none until it is, and
-        //   until then it is in apple-app-site-association only.
+        //   signing page shows them, which assetlinks.json lists: the key in use (the classic one, not the
+        //   post-quantum one) and the earlier one, both, as the production app's below (#534).
         "APP_DOMAIN": {
           "host": "test-app.iamreal.tw",
           "apple_team_id": "Z59T4S2753",
           "apps": [
             {
-              "id": "tw.iamreal.app",
+              "id": "tw.iamreal.app.test",
               "android_sha256": [
-                "22:D5:4D:E9:CB:EB:94:9C:B4:A1:E8:0D:B5:4D:4E:98:1D:B9:CF:5C:E2:43:C8:90:79:1F:AF:42:D9:B1:4A:7F",
-                "66:06:64:3B:B7:90:85:B0:CC:DD:42:1A:AF:51:E1:59:1B:A4:54:D0:30:8E:1D:DC:B9:BA:59:70:A9:44:94:9B"
+                "F4:93:42:D3:29:2F:31:B0:3F:B9:86:90:26:65:F8:9E:00:92:17:40:59:FF:DF:97:B2:BF:8E:99:5D:61:3B:42",
+                "FB:D4:77:BE:2F:05:07:01:43:78:8F:3D:DD:9F:B7:40:DD:51:1E:AD:D7:C5:CD:8F:C1:E4:21:28:05:43:B7:8C"
               ]
-            },
-            { "id": "tw.iamreal.app.test", "android_sha256": [] }
+            }
           ]
         },
         // The admin (ADR-0041; README.md, "管理後台"): a third custom domain of this Worker, set in the dashboard,
@@ -213,6 +232,85 @@
           "host": "test-admin.iamreal.tw",
           "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",
           "aud": "9cbff6d4482b96b8e3079763f4fd93e7c46b80a4301bd728c49239ab33c19dd7"
+        }
+      }
+    },
+    "production": {
+      "name": "iamreal",
+      "workers_dev": false,
+      "preview_urls": false,
+      // Use Live or wrangler tail for diagnostics without storing Workers Logs, as the test site.
+      "observability": { "enabled": false },
+      // The proof-g2, proof-g3 and crl-tree objects use separate instances of this image.
+      "containers": [{
+        "class_name": "ProofContainer",
+        "image": "./container.Dockerfile",
+        "image_build_context": "..",
+        "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
+        "max_instances": 3
+      }],
+      "triggers": { "crons": ["0 * * * *"] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "PROOF_LOG", "class_name": "ProofLog" },
+          { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "VERIFIER_STATS", "class_name": "VerifierStats" },
+          { "name": "COUNTS", "class_name": "Counts" },
+          { "name": "STARTS", "class_name": "Starts" },
+          { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
+          { "name": "FACES", "class_name": "FaceCatalog" },
+          { "name": "DISPLAY_STOPS", "class_name": "DisplayStops" }
+        ]
+      },
+      "r2_buckets": [
+        { "binding": "DATA", "bucket_name": "iamreal-data" },
+        { "binding": "CONNECTION_LOG", "bucket_name": "iamreal-logs" }
+      ],
+      "send_email": [
+        { "name": "FEEDBACK_MAIL", "destination_address": "th33ts@gmail.com", "allowed_sender_addresses": ["feedback@notify.iamreal.tw"] }
+      ],
+      "ratelimits": [
+        { "name": "RATE_CHALLENGES", "namespace_id": "3001", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_STATE", "namespace_id": "3002", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_RECORDS", "namespace_id": "3003", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_FACE", "namespace_id": "3011", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_PUBLIC_READS", "namespace_id": "3004", "simple": { "limit": 180, "period": 60 } },
+        { "name": "RATE_PAGES", "namespace_id": "3005", "simple": { "limit": 300, "period": 60 } },
+        { "name": "RATE_COUNTS", "namespace_id": "3006", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_FEEDBACK", "namespace_id": "3007", "simple": { "limit": 10, "period": 60 } },
+        { "name": "RATE_FACE_PREVIEWS", "namespace_id": "3009", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_PAGES", "namespace_id": "3010", "simple": { "limit": 30, "period": 60 } }
+      ],
+      "vars": {
+        "PROOF_LOG_OBJECT_NAME": "proof-log-1",
+        "PROOF_LOG_KIND": "production",
+        "CARD_PROOFS_PAUSED": "false",
+        "REBUILD_PROOF_LOG": "",
+        "COUNT_EVENTS_PER_MINUTE": "600",
+        "CARD_PROOF_STARTS_PER_MINUTE": "60",
+        "FEEDBACK_PER_DAY": "200",
+        "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
+        // The production site's app domain (ADR-0036; README.md, "app 網域"), as the test environment's above:
+        // a custom domain of this Worker, set in the dashboard. It opens the production app and no other. Its
+        // "android_sha256": the key in use (the classic one, not the post-quantum one) and the earlier one, both
+        // until a phone shows which one the app is signed with (#534).
+        "APP_DOMAIN": {
+          "host": "app.iamreal.tw",
+          "apple_team_id": "Z59T4S2753",
+          "apps": [
+            {
+              "id": "tw.iamreal.app",
+              "android_sha256": [
+                "22:D5:4D:E9:CB:EB:94:9C:B4:A1:E8:0D:B5:4D:4E:98:1D:B9:CF:5C:E2:43:C8:90:79:1F:AF:42:D9:B1:4A:7F",
+                "66:06:64:3B:B7:90:85:B0:CC:DD:42:1A:AF:51:E1:59:1B:A4:54:D0:30:8E:1D:DC:B9:BA:59:70:A9:44:94:9B"
+              ]
+            }
+          ]
+        },
+        "ADMIN": {
+          "host": "admin.iamreal.tw",
+          "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",
+          "aud": "072161ecc1cf05c58222d705f15ce3050acd1520e87cc46a2ea7c41ed9d049b4"
         }
       }
     }

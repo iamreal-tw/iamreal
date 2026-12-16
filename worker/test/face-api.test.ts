@@ -14,17 +14,16 @@ import { DARK, darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, cardVersion, pagesWorld, r } from "./pages.ts";
 import { readPng } from "./png.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 let worker: TestWorker;
 let dark: Uint8Array;
 let light: Uint8Array;
-/** The code of the series the two faces of glass are in; the one only the unlisted face is in and the one with no face are in no answer. */
-let glassSeries: string;
 /** A designer's account, as the list of faces says it (#919). */
 const DESIGNER = "ds-7k2q9fm4";
 
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-const fields = (code: string, name: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null, ...more });
+const fields = (code: string, name: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", ...more });
 /** The version of the link preview of a card drawn with the face `face` (worker/README.md, 每一張島民證明的預覽圖). */
 const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
 
@@ -40,24 +39,19 @@ before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
   [dark, light] = [await darkPicture(), await lightPicture()];
+  // Faces here share two pictures, as codes could before #1688: the list and its pictures are read by hash.
+  await worker.faces.sharePictures(true);
   await worker.setClock(new Date("2026-11-01T00:00:00Z"));
   assert.equal(await worker.faces.setCategory("glass", "海棠花玻璃", 1, []), "done");
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 2, []), "done");
-  const series: string[] = [];
-  for (const [designer, name] of [["official", "海棠花玻璃"], ["official", "只有下架的卡面"], [DESIGNER, "還沒有卡面"]] as const) {
-    const made = await worker.faces.makeSeries(designer, name);
-    assert.ok(made.made, name);
-    series.push(made.series.code);
-  }
-  glassSeries = series[0]!;
   for (const [f, categories, picture] of [
-    [fields("glass-night", "海棠花玻璃・夜晚", { series: glassSeries }), ["glass"], dark],
-    [fields("glass-white", "海棠花玻璃・白", { ink: "dark", shade: false, series: glassSeries }), ["glass"], light],
-    [fields("black-bear", "台灣黑熊", { credit: "島民證明提供", creditUrl: "https://example.com/bear", designer: DESIGNER }), ["animals", "glass"], dark],
-    [fields("gone", "下架的卡面", { series: series[1] }), ["animals"], dark],
+    [fields("glass-night", "海棠花玻璃・夜晚"), ["glass"], dark],
+    [fields("glass-white", "海棠花玻璃・白", { ink: "dark", shade: false }), ["glass"], light],
+    [fields("black-bear", "台灣黑熊", { credit: "島民證明", creditUrl: "https://example.com/bear", designer: DESIGNER }), ["animals", "glass"], dark],
+    [fields("gone", "下架的卡面"), ["animals"], dark],
   ] as const) assert.equal((await worker.faces.list(f, categories, picture)).listed, true, String(f.code));
   assert.equal(await worker.faces.setRow(["black-bear", "glass-white", "gone"]), "done");
-  assert.equal(await worker.faces.unlist("gone"), "done");
+  assert.equal(await worker.faces.ban("gone"), "done");
   await pagesWorld(worker, TODAY, [r("2026-11-06", SCOPED_A, "threads:alice"), r("2026-11-07", SCOPED_C, "threads:carol"), r("2026-11-08", SCOPED_C), r(TODAY, SCOPED_B, "threads:bob"), r(TODAY, SCOPED_B, "threads:bob")], { dailyLimit: "3" });
 });
 after(() => worker.close());
@@ -65,7 +59,7 @@ after(() => worker.close());
 const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
 
 describe("the list of faces", () => {
-  test("every listed face with its code, name, credit, thumbnail, designer and series; the series that have a listed face; the categories in order with their faces; the row; nothing unlisted; the category of the server first; kept by a cache", async () => {
+  test("every listed face with its code, name, credit, thumbnail, designer; the categories in order with their faces; the row; nothing unlisted; the category of the server first; kept by a cache", async () => {
     const res = await worker.fetch("/api/v1/faces");
     assert.equal(res.status, 200);
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
@@ -74,11 +68,10 @@ describe("the list of faces", () => {
     // Exactly these keys, of the answer and of each face: an app that was built while the answer had more reads it without them (#913).
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", series: glassSeries },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", series: glassSeries },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, designer_sees_use: true },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", designer_sees_use: false },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", designer_sees_use: false },
       ],
-      series: [{ code: glassSeries, name: "海棠花玻璃", designer: "official" }],
       categories: [
         { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
         { code: "new-listings", name: NEW_LISTINGS_NAME(), faces: ["black-bear", "glass-night", "glass-white"] },
@@ -91,14 +84,64 @@ describe("the list of faces", () => {
 
   test("no `likes`, of the answer or of a face: the back end keeps none (#913)", async () => {
     const list = (await (await worker.fetch("/api/v1/faces")).json()) as { faces: Record<string, unknown>[] };
-    assert.deepEqual(Object.keys(list), ["faces", "series", "categories", "row"]);
+    assert.deepEqual(Object.keys(list), ["faces", "categories", "row"]);
     assert.ok(list.faces.length > 0);
     for (const face of list.faces) assert.equal(Object.hasOwn(face, "likes"), false, String(face.code));
   });
 
-  test("a thumbnail is the face's picture, 360 wide, a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
+  test("a category appears only while it has a selectable face (#1865)", async () => {
+    const category = async () => {
+      const response = await worker.fetch("/api/v1/faces");
+      assert.equal(response.status, 200);
+      const { categories } = await response.json() as { categories: { code: string; faces: string[] }[] };
+      return categories.find(c => c.code === "plan");
+    };
+    assert.equal(await worker.faces.makeCategory("plan", "題材規劃"), "done");
+    try {
+      assert.equal(await category(), undefined);
+      assert.equal(await worker.faces.addFaces("plan", ["black-bear"]), "done");
+      assert.deepEqual((await category())?.faces, ["black-bear"]);
+      assert.equal(await worker.faces.changeOffering("black-bear", "stop"), "done");
+      assert.equal(await category(), undefined);
+      assert.equal(await worker.faces.changeOffering("black-bear", "resume"), "done");
+      assert.deepEqual((await category())?.faces, ["black-bear"]);
+      assert.equal(await worker.faces.dropFace("plan", "black-bear"), "done");
+      assert.equal(await category(), undefined);
+    } finally {
+      await worker.faces.changeOffering("black-bear", "resume");
+      await worker.faces.dropFace("plan", "black-bear");
+      await worker.faces.removeCategory("plan");
+    }
+  });
+
+  test("membership in politics takes a face out of both server categories until it is removed (#1054)", async () => {
+    const list = async (): Promise<{ categories: { code: string; name: string; faces: string[] }[]; row: string[] }> => {
+      const res = await worker.fetch("/api/v1/faces");
+      assert.equal(res.status, 200);
+      return await res.json();
+    };
+    const before = await list();
+    assert.equal(await worker.faces.makeCategory("politics", "政治"), "done");
+    assert.deepEqual(await list(), before, "an empty politics category is omitted");
+    assert.equal(await worker.faces.addFaces("politics", ["black-bear"]), "done");
+    try {
+      const after = await list();
+      assert.deepEqual(after.categories, [
+        { code: "popular", name: "熱門", faces: ["glass-night", "glass-white"] },
+        { code: "new-listings", name: NEW_LISTINGS_NAME(), faces: ["glass-night", "glass-white"] },
+        ...before.categories.slice(2),
+        { code: "politics", name: "政治", faces: ["black-bear"] },
+      ]);
+      assert.deepEqual(after.row, before.row);
+    } finally {
+      assert.equal(await worker.faces.dropFace("politics", "black-bear"), "done");
+    }
+    assert.deepEqual(await list(), before, "both server categories include the face again");
+  });
+
+  test("a thumbnail is the face's picture, 360 wide, a PNG cached for one day; one that is not there is the 404 page", async () => {
     const res = await worker.fetch(`/face-img/${sha256(dark)}.360.png`);
-    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
+    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=86400, must-revalidate"]);
     const image = readPng(new Uint8Array(await res.arrayBuffer()));
     assert.deepEqual([image.width, image.height], [360, 227]);
     assert.deepEqual([...image.rgb.subarray(0, 3)], [...DARK.field], "the picture's field at the top left");
@@ -120,7 +163,7 @@ describe("a preview of a card with a face", () => {
     const image = readPng(png);
     assert.deepEqual([image.width, image.height], [1200, 630]);
     // A second time, the same image.
-    assert.ok(Buffer.from(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer()).equals(Buffer.from(png)));
+    assertSameBytes(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer(), png);
     // Nothing changed: the page, and the address of its link preview.
     assert.equal(await (await worker.fetch(`/p/${CARD_A}`)).text(), page);
     const old = await worker.fetch(`/p/${CARD_A}/card.png?v=${usual}`);
@@ -130,7 +173,7 @@ describe("a preview of a card with a face", () => {
     try {
       const chosen = await worker.fetch(`/p/${CARD_A}/card.png?v=${versionOf("black-bear", "alice", "2026-11-06", 1)}`);
       assert.equal(chosen.status, 200);
-      assert.ok(readPng(new Uint8Array(await chosen.arrayBuffer())).rgb.equals(image.rgb), "the preview is the link preview with that face");
+      assertSameBytes(readPng(new Uint8Array(await chosen.arrayBuffer())).rgb, image.rgb, "the preview is the link preview with that face");
     } finally {
       await worker.faces.choose(SCOPED_A, null);
     }
@@ -179,7 +222,7 @@ describe("what a card page says now", () => {
     try {
       const res = await post("/api/v1/card-page", { short_id: CARD_A });
       const body = (await res.json()) as { cards: Record<string, unknown>[] };
-      assert.deepEqual(body.cards[0]!.face, { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear" });
+      assert.deepEqual(body.cards[0]!.face, { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear" });
       assert.equal(body.cards[0]!.card_image_version, versionOf("black-bear", "alice", "2026-11-06", 1));
     } finally {
       await worker.faces.choose(SCOPED_A, null);
@@ -212,14 +255,15 @@ describe("the image of a card", () => {
     const res = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 });
     assert.equal(res.status, 200, await res.clone().text());
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control")], ["image/png", "no-store"]);
+    const pixels = readPng(new Uint8Array(await res.arrayBuffer())).rgb;
     const link = await worker.fetch(`/p/${CARD_A}/card.png?v=${cardVersion("alice", "2026-11-06", 1)}`);
     assert.equal(link.status, 200);
-    assert.ok(readPng(new Uint8Array(await res.arrayBuffer())).rgb.equals(readPng(new Uint8Array(await link.arrayBuffer())).rgb));
+    assertSameBytes(readPng(new Uint8Array(await link.arrayBuffer())).rgb, pixels);
     await worker.faces.choose(SCOPED_A, "black-bear");
     try {
       const chosen = readPng(new Uint8Array(await (await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 })).arrayBuffer()));
       const preview = readPng(new Uint8Array(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer()));
-      assert.ok(chosen.rgb.equals(preview.rgb), "the face it chose");
+      assertSameBytes(chosen.rgb, preview.rgb, "the face it chose");
     } finally {
       await worker.faces.choose(SCOPED_A, null);
     }
@@ -275,9 +319,10 @@ describe("a short ID of two cards", () => {
     });
     // The page of the short ID has no link preview of its own; each card's image is drawn all the same.
     const alice = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 3 });
+    const aliceImage = Buffer.from(await alice.arrayBuffer());
     const bob = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 });
     assert.deepEqual([alice.status, bob.status], [200, 200]);
-    assert.ok(!Buffer.from(await alice.arrayBuffer()).equals(Buffer.from(await bob.arrayBuffer())));
+    assert.ok(!aliceImage.equals(Buffer.from(await bob.arrayBuffer())));
     assert.equal((await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 2 })).status, 404, "the withdrawn card");
   });
 });
@@ -305,8 +350,8 @@ describe("new listings", () => {
       assert.equal((await worker.faces.list(fields(code, code), ["animals"], dark)).listed, true, code);
     }
     await worker.setClock(new Date("2026-12-01T01:00:00Z"));
-    assert.equal(await worker.faces.relist("gone"), "done");
-    assert.equal(await worker.faces.unlist("face-30"), "done");
+    assert.equal(await worker.faces.unban("gone"), "done");
+    assert.equal(await worker.faces.ban("face-30"), "done");
     assert.deepEqual((await categories())[1]!.faces, ["gone", ...codes.slice(1, 30).reverse()]);
   });
 });

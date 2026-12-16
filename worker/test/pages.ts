@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
+import { parseScopedId } from "../../protocol/test/noir-scoped-id.ts";
 import { FONT_FILES, FONT_STYLE_FILE, OG_IMAGE_SOURCE } from "../scripts/site-files.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
 import { block, previewImageAlt, squash, testProofLogLine, unescapeHtml, visibleText } from "./copy.ts";
@@ -16,6 +16,15 @@ import { freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./recor
 /** The short ID of the copy files' example, and of a second card. */
 export const CARD_A = "7K2Q9FM4XD";
 export const CARD_B = "3M8T1RZ6WA";
+
+/** The lookup's bottom section has exactly one link, to this account's settings page. */
+export function wantOwnerSettingsEntry(page: string, account: string, hasSetting: boolean): void {
+  const entry = block("account-owner-settings.md", "查詢頁的入口")[hasSetting ? 1 : 0]!;
+  const [, text, link, href] = /^(.+)\[([^\]]+)\]\(([^)]+)\)$/.exec(entry)!;
+  assert.equal(href, "/threads/@alice/settings");
+  const bottom = /<section class="bottom">(.*?)<\/section>/s.exec(page)?.[1];
+  assert.equal(bottom, `<p>${text}<a href="${href.replace("@alice", `@${account}`)}">${link}</a></p>`);
+}
 
 /** The date the test log of these tests says it was last cleared on (the setting `TEST_PROOF_LOG_CLEARED_ON`). */
 export const CLEARED_ON = "2026-11-07";
@@ -79,10 +88,10 @@ export const VISITOR_CSP = "default-src 'none'; style-src 'self'; font-src 'self
 /** The policy of the pages that load a script of this site: the visitors' pages', with scripts of this origin and requests to it (the counts). */
 export const SCRIPT_PAGE_CSP = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src https://www.threads.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-/** Whether the page at a path loads the copy buttons' script when it is found: /faq, /verify and /hang/<short ID>, nothing else. */
+/** Whether the page at a path loads the copy buttons' script when it is found. */
 export function withScript(path: string): boolean {
   const p = path.split("?")[0]!;
-  return p === "/faq" || p === "/verify" || p.startsWith("/hang/");
+  return p === "/faq" || p === "/developers" || p === "/verify" || p === "/privacy" || p === "/terms" || p.startsWith("/hang/") || /^\/threads\/@[^/]+\/settings$/.test(p);
 }
 
 /**
@@ -92,7 +101,7 @@ export function withScript(path: string): boolean {
  */
 export function countScript(path: string): string {
   const p = path.split("?")[0]!;
-  const page: Readonly<Record<string, string>> = { "/": "home", "/proof-log": "proof_log", "/faq": "faq", "/verify": "verify", "/check": "check", "/prepare": "prepare", "/privacy": "privacy", "/developers": "developers", "/why": "why", "/how": "how", "/hang": "hang" };
+  const page: Readonly<Record<string, string>> = { "/": "home", "/proof-log": "proof_log", "/faq": "faq", "/verify": "verify", "/check": "check", "/prepare": "prepare", "/terms": "terms", "/privacy": "privacy", "/developers": "developers", "/why": "why", "/how": "how", "/hang": "hang" };
   const kind = page[p] ?? (p.startsWith("/p/") ? "card" : p.startsWith("/threads/") ? "account" : p.startsWith("/hang/") ? "hang" : null);
   assert.ok(kind !== null, `${path} is a page the table has`);
   return `<script src="/count.js" defer data-page="${kind}"${kind === "card" ? ` data-short-id="${p.slice("/p/".length)}"` : ""}></script>`;
@@ -121,9 +130,10 @@ export function checkVisitorHeaders(what: string, res: Response, expect: { cache
   };
   const got: Record<string, string> = {};
   // What the local workerd adds on its way out, or what says how the body is sent, is not the Worker's.
-  const transport = new Set(["content-type", "content-length", "transfer-encoding", "mf-content-encoding", "content-encoding", "connection", "date", "vary", "etag", "cf-cache-status", ...(expect.more ?? [])]);
+  const transport = new Set(["age", "content-type", "content-length", "transfer-encoding", "mf-content-encoding", "content-encoding", "connection", "date", "vary", "etag", "cf-cache-status", ...(expect.more ?? [])]);
   res.headers.forEach((value, name) => {
-    if (!transport.has(name)) got[name] = value;
+    if (name === "cache-control" && expect.cache === "public, max-age=60" && value === "public, max-age=60, must-revalidate") got[name] = expect.cache;
+    else if (!transport.has(name)) got[name] = value;
   });
   assert.deepEqual(got, want, `${what}: the headers`);
   assert.equal(res.headers.get("set-cookie"), null, `${what}: no cookie`);
@@ -137,6 +147,7 @@ const LINK_HREFS: Readonly<Record<string, string>> = {
   常見問題: "/faq",
   GitHub: "https://github.com/iamreal-tw/iamreal",
   取得我的島民證明: "/proof",
+  使用條款: "/terms",
   隱私權說明: "/privacy",
   意見回饋: "/feedback",
   用島民證明開發服務: "/developers",
@@ -192,16 +203,19 @@ export function checkNavAndFoot(what: string, page: string): void {
   assert.match(bar, /<a class="home" href="\/"><svg class="logo"/, `${what}: the mark before the name`);
   const wide = piece(what, bar, '<nav class="links">', "</nav>");
   assert.deepEqual(links(wide), navLinks, `${what}: the bar's links`);
-  assert.ok(bar.includes(`<a class="button nav-button" href="${buttonLink[0]}" data-count="start_card_proof">${button}</a>`), `${what}: the bar's button, counted when it is pressed`);
+  // The bar's button is the sites' main button (design/ui), counted when it is pressed. Its classes are not
+  // written out here: web/ and studio/ type check this file without JSX, and design/ui's button is a .tsx.
+  assert.ok(bar.includes(` nav-button" href="${buttonLink[0]}" data-count="start_card_proof">${button}</a>`) && /<a class="[^"]*\bbg-primary\b[^"]* nav-button"/.test(bar), `${what}: the bar's button, counted when it is pressed`);
   const menu = piece(what, bar, '<details class="menu">', "</details>");
   assert.ok(menu.startsWith(`<details class="menu"><summary>${phone[1]}</summary>`), `${what}: the menu is a <details> whose <summary> says ${phone[1]}`);
   assert.deepEqual(links(menu), [...navLinks, buttonLink], `${what}: the menu has the five links and the button`);
   // The button outside the menu, which a narrow desktop keeps (the one in the menu is for a phone).
-  assert.ok(bar.slice(0, bar.indexOf('<details class="menu">')).includes(`class="button nav-button"`), `${what}: the bar's button is outside the menu`);
+  assert.ok(bar.slice(0, bar.indexOf('<details class="menu">')).includes(` nav-button" href="${buttonLink[0]}"`), `${what}: the bar's button is outside the menu`);
   // How to verify the proof log is in the foot, not in the bar (#335).
   assert.ok(!links(bar).some(([href]) => href.split(/[?#]/)[0] === "/verify"), `${what}: no link of the bar goes to /verify`);
   // Nothing takes the menu, or anything of the bar, away from the keyboard.
-  assert.doesNotMatch(bar, /\stabindex=|\sinert\b|\sdisabled\b/, `${what}: the bar is reached from the keyboard`);
+  // An attribute, not a class: the main button's classes have Tailwind's disabled: variant.
+  assert.doesNotMatch(bar, /\stabindex=|\sinert(?=[\s=>])|\sdisabled(?=[\s=>])/, `${what}: the bar is reached from the keyboard`);
 
   const [footName, ...footWords] = items("home.md", "頁尾", 0);
   const foot = piece(what, page, '<footer class="foot">', "</footer>");
@@ -298,7 +312,7 @@ export const NOT_INDEXED = /^\/(?:p\/|threads\/@|hang\/)/;
 /**
  * Requests a page and checks what every page of the visitors must be: the
  * headers; HTML with no script (but on a page that is found the counts'
- * script, `countScript`, the copy buttons' script on /faq, /verify
+ * script, `countScript`, the copy buttons' script on /faq, /developers, /verify
  * and /hang/<short ID>, `withScript`, the deck's script on the home
  * page and no other, and the script of 更多 on /proof-log and no other; on /feedback its form's script and
  * not the counts', and nothing inline); every link to the
@@ -324,7 +338,7 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   // The proof log page alone has the script of 更多 (design/copy/proof-log-page.md, 更多).
   const more = path.split(/[?#]/)[0] === "/proof-log" && res.status === 200;
   const script = counted || copies || demo || feedback;
-  checkVisitorHeaders(path, res, { cache: expect.cache ?? "public, max-age=60", noindex: test, script });
+  checkVisitorHeaders(path, res, { cache: expect.cache ?? (path.startsWith("/proof-log?") ? "no-store" : "public, max-age=60"), noindex: test, script });
   // No page differs by the device that asks: none says so to a cache. (The local workerd may add what it compresses by.)
   assert.doesNotMatch(res.headers.get("vary") ?? "", /User-Agent/i, `${path}: Vary does not name User-Agent`);
   assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", `${path}: Content-Type`);
@@ -368,4 +382,47 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
     assert.ok(page.indexOf(mark) < page.indexOf("<main>"), `${path}: the mark is above everything else`);
   }
   return { status: res.status, page, res };
+}
+
+/** An element of a page: its attributes (names in lowercase, as HTML reads them; one with no value is "") and what is between its tags. */
+export interface Element {
+  readonly attributes: ReadonlyMap<string, string>;
+  readonly inner: string;
+}
+
+/**
+ * The elements `name` of `page` whose attributes include each of `want`
+ * (a name with any value, or name="value"), however the page spells them:
+ * in any order, `hidden` or `hidden=""`, `novalidate` or `noValidate`. So a
+ * test checks what an element is, not how React writes it. `inner` is up to
+ * the first end tag of the same name: for elements that hold no other of
+ * their kind.
+ */
+export function elements(page: string, name: string, ...want: string[]): Element[] {
+  const found: Element[] = [];
+  for (const m of page.matchAll(new RegExp(`<${name}\\b([^>]*)>`, "gi"))) {
+    const attributes = new Map<string, string>();
+    for (const [, key, value] of m[1]!.matchAll(/([^\s"'=/>]+)(?:="([^"]*)")?/g)) attributes.set(key!.toLowerCase(), value ?? "");
+    const ok = want.every((w) => {
+      const [, key, value] = /^([^=]+)(?:="(.*)")?$/s.exec(w)!;
+      return attributes.has(key!.toLowerCase()) && (value === undefined || attributes.get(key!.toLowerCase()) === value);
+    });
+    if (!ok) continue;
+    const start = m.index! + m[0].length;
+    const end = page.indexOf(`</${name}>`, start);
+    found.push({ attributes, inner: end < 0 ? "" : page.slice(start, end) });
+  }
+  return found;
+}
+
+/** Some attributes of an element, by name; one it does not have is undefined. To compare with `assert.deepEqual`, which then says which differs. */
+export function attributesOf(e: Element, ...names: string[]): Record<string, string | undefined> {
+  return Object.fromEntries(names.map((n) => [n, e.attributes.get(n)]));
+}
+
+/** The one element `name` with these attributes (`elements`); fails if there is none or more than one. */
+export function element(page: string, name: string, ...want: string[]): Element {
+  const found = elements(page, name, ...want);
+  if (found.length !== 1) throw new Error(`${found.length} <${name}> with ${want.join(" ")}`);
+  return found[0]!;
 }

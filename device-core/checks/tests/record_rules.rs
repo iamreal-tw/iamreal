@@ -204,3 +204,116 @@ fn every_case_record_by_record() {
         assert_eq!(state_out(&rules), c["state"], "{name}");
     }
 }
+
+#[test]
+fn redacted_slot_events() {
+    use iamreal_device_checks::record_rules::{
+        PublishedValue, RedactionKind, Slot, SlotOutcome, apply_published_entry,
+    };
+    fn value(v: &Value) -> PublishedValue {
+        if let Some(c) = v.get("commitment") {
+            PublishedValue::Commitment(c.as_str().unwrap().into())
+        } else {
+            PublishedValue::Username(
+                v.as_str()
+                    .or_else(|| v["username"].as_str())
+                    .unwrap()
+                    .into(),
+            )
+        }
+    }
+    fn assertion(s: &str) -> RedactionKind {
+        match s {
+            "first" => RedactionKind::First,
+            "refresh" => RedactionKind::Refresh,
+            "switch" => RedactionKind::Switch,
+            "blocked" => RedactionKind::Blocked,
+            _ => panic!("unrecognized kind {s}"),
+        }
+    }
+    fn expect(slot: &Slot<PublishedValue>, v: &Value) {
+        let opt = |k: &str| (!v[k].is_null()).then(|| value(&v[k]));
+        assert_eq!(slot.current, opt("current"));
+        assert_eq!(slot.last_declared, opt("last_declared"));
+        assert_eq!(
+            u64::from(slot.switch_count),
+            v["switch_count"].as_u64().unwrap()
+        );
+    }
+    let empty = || Slot {
+        current: None,
+        last_declared: None,
+        switch_count: 0,
+    };
+    let v = vectors("redactions.json");
+    let pair = &v["pair_refresh"];
+    for lists in ["redacted_lists", "full_lists"] {
+        let mut slot = empty();
+        for (i, list) in pair[lists].as_array().unwrap().iter().enumerate() {
+            let entry = list.as_array().unwrap().first().map(value);
+            let recorded = pair["redactions"]
+                .get(i)
+                .map(|r| assertion(text(r, "kind")));
+            let SlotOutcome::Kind(_, next) =
+                apply_published_entry(&slot, entry.as_ref(), recorded).unwrap()
+            else {
+                panic!("expected an event")
+            };
+            slot = next;
+            if lists == "redacted_lists" {
+                expect(&slot, &pair["redacted_slots"][i]);
+            } else if i == 1 {
+                expect(&slot, &pair["restored_refresh_slot"]);
+            } else if i == 2 {
+                expect(&slot, &pair["restored_withdraw_slot"]);
+            }
+        }
+    }
+    // The Rust published-entry interface checks one slot at a time.
+    let mixed = &v["blocked_with_contradiction"];
+    let mut prior = empty();
+    for name in mixed["prior_names"].as_array().unwrap() {
+        let SlotOutcome::Kind(_, next) =
+            apply_published_entry(&prior, Some(&value(name)), None).unwrap()
+        else {
+            panic!("expected the setup declaration to succeed")
+        };
+        prior = next;
+    }
+    let hidden = value(&mixed["entry"]);
+    assert_eq!(
+        apply_published_entry(&prior, Some(&hidden), Some(RedactionKind::Blocked)).unwrap(),
+        SlotOutcome::Blocked
+    );
+    assert!(
+        apply_published_entry(
+            &empty(),
+            Some(&hidden),
+            Some(assertion(text(mixed, "other_kind")))
+        )
+        .is_err()
+    );
+    for c in v["slot_cases"].as_array().unwrap() {
+        let mut slot = empty();
+        for (entry, k) in c["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(c["kinds"].as_array().unwrap())
+        {
+            let kind = k.as_str().unwrap();
+            let outcome =
+                apply_published_entry(&slot, Some(&value(entry)), Some(assertion(kind))).unwrap();
+            if kind == "blocked" {
+                assert_eq!(outcome, SlotOutcome::Blocked);
+                continue;
+            }
+            let SlotOutcome::Kind(actual, next) = outcome else {
+                panic!("expected an event")
+            };
+            assert_eq!(actual.name(), kind);
+            slot = next;
+        }
+        expect(&slot, &c["final_slot"]);
+    }
+}

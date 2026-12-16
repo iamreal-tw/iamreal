@@ -60,6 +60,10 @@ The card of a card page as it would be with another face of the list. See [`card
 
 What a card page says now, and the card's records of today; with the list of when a device sends a short ID. See [`card-proof/card-page.md`](card-proof/card-page.md).
 
+## `POST /api/v1/account-display`
+
+Reads an account owner's display setting before signing. See [`card-proof/account-display.md`](card-proof/account-display.md).
+
 ## `POST /api/v1/card-image`
 
 The image of one card of a short ID as it is drawn now. See [`card-proof/card-image.md`](card-proof/card-image.md).

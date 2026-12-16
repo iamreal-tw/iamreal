@@ -37,7 +37,7 @@ class AnswerTest {
             }
             val kinds = expected.getJSONArray("kinds")
             val written = (0 until kinds.length()).map { kinds.getJSONObject(it) }.map {
-                listOf(it.getString("platform"), it.getString("kind"), it.getString("username"), if (it.isNull("account_cards")) null else it.getLong("account_cards"))
+                listOf(it.getString("platform"), it.getString("kind"), if (it.isNull("username")) null else it.getString("username"), if (it.isNull("account_cards")) null else it.getLong("account_cards"))
             }
             assertEquals(name, written, answer.kinds!!.map { listOf(it.platform, it.kind, it.username, it.accountCards) })
         }

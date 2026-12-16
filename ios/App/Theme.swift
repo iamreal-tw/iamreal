@@ -15,7 +15,7 @@ enum Theme {
     static let text = RGB("--text", 0x1A1A1A)
     static let mute = RGB("--mute", 0x6B6B6B)
     static let line = RGB("--line", 0xE2E2E2)
-    /// The frame around what is signed or made public: told from a field's, which is in ink.
+    /// The frame around what is signed or made public: lighter than a field's, which is --mute.
     static let frame = RGB("--frame", 0xB9BFC4)
     static let soft = RGB("--soft", 0xF6F7F7)
     /// The buttons and links, and the cardholder's card where a picture draws it.
@@ -95,9 +95,10 @@ enum Theme {
         return .custom(displayFontName, size: size.value, relativeTo: .body)
     }
 
-    /// The system's typeface at `size` and `weight`.
-    static func body(_ size: Length, _ weight: Number = weightBody) -> Font {
-        .system(size: scaled(size), weight: Font.Weight(css: weight.value))
+    /// The system's typeface at `size` and `weight`. `scaled`: it follows the
+    /// phone's text size; a picture's words do not.
+    static func body(_ size: Length, _ weight: Number = weightBody, scaled: Bool = true) -> Font {
+        .system(size: scaled ? self.scaled(size) : size.value, weight: Font.Weight(css: weight.value))
     }
 
     /// The system's fixed-width typeface: short IDs and links.

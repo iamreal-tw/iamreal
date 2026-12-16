@@ -28,9 +28,9 @@
 //   is counted from the files still there: in a month of 31 days, its first
 //   day's file is gone by then, and the number is a little low.
 // - A source domain and the values of the monthly cells (a version, a card
-//   reader's name) are strings anyone can make up: each day keeps the 100
+//   reader's name, a phone model) are strings anyone can make up: each day keeps the 100
 //   that came most often of each, and the rest together as `other`.
-import { AFTER_DONE, BROWSERS, CARD_PROOF_ACTIONS, type CardProofAction, CLIENTS, type Client, type Count, DURATIONS, OSES, PAGES, REASONS, STEPS, TIMED_STEPS, VISITOR_ACTIONS } from "iamreal-protocol/counts.ts";
+import { AFTER_DONE, APP_ACTIONS, BROWSERS, CARD_PROOF_ACTIONS, type CardProofAction, CLIENTS, type Client, type Count, DURATIONS, OSES, PAGES, REASONS, STEPS, TIMED_STEPS, VISITOR_ACTIONS } from "iamreal-protocol/counts.ts";
 import { COUNT_EVENTS_PREFIX } from "./counts.ts";
 
 export const COUNT_TOTALS_PREFIX = "count-totals/";
@@ -98,7 +98,7 @@ type Numbers = Record<string, number>;
 const zeros = (codes: readonly string[]): Numbers => Object.fromEntries(codes.map((c) => [c, 0]));
 const codesFor = (table: Table, client: Client): string[] => Object.keys(table).filter((c) => table[c]!.includes(client));
 const byClient = (table: Table): Record<Client, Numbers> => Object.fromEntries(CLIENTS.map((client) => [client, zeros(codesFor(table, client))])) as Record<Client, Numbers>;
-const ACTIONS: Table = { ...VISITOR_ACTIONS, ...CARD_PROOF_ACTIONS };
+const ACTIONS: Table = { ...VISITOR_ACTIONS, ...CARD_PROOF_ACTIONS, ...APP_ACTIONS };
 const APPS: readonly Client[] = ["android", "ios"];
 
 /** Adds one to a code of a table, if the table has it. */
@@ -142,8 +142,12 @@ function addCell(to: Cell, from: Cell): void {
 }
 const cellOut = (c: Cell): Cell => ({ attempts: c.attempts, done: c.done, stops: sorted(new Map(Object.entries(c.stops))), retries: sorted(new Map(Object.entries(c.retries))) });
 
-/** The values a card proof is counted by each month, by client: a web browser and an operating system with their versions, a card reader; an app's system and app versions. */
-const DIMENSIONS: Readonly<Record<Client, readonly string[]>> = { web: ["browser", "os", "reader"], android: ["os_version", "app_version"], ios: ["os_version", "app_version"] };
+/** The independent dimensions a card proof is counted by each month, by client. */
+const DIMENSIONS: Readonly<Record<Client, readonly string[]>> = {
+  web: ["browser", "os", "reader"],
+  android: ["os_version", "app_version", "model"],
+  ios: ["os_version", "app_version", "model"],
+};
 
 /** The value of a dimension a count carries, or undefined. */
 function valueOf(count: Count, dimension: string): string | undefined {

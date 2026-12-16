@@ -27,12 +27,12 @@ export async function switchAccount(): Promise<void> {
     newImage: true,
     date: island.day,
   });
-  check(!server.dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
+  await check(!server.dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
   await hangStep({ name: "switch", at: step(4, 4), shortId: switched, account: HANDLE.bob });
-  press(say("common.done"));
+  await press(say("common.done"));
   await atHome("the home screen, after 完成", 10_000);
-  const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && cardTold(HANDLE.bob).test(n.description)), 20_000);
-  check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
+  const bobs = await waitUntil(async () => (await visible()).some((n) => n.id === "home-card" && cardTold(HANDLE.bob).test(n.description)), 20_000);
+  await check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
   await homeSaysDone(app("home.finished_switched", { account: HANDLE.bob }), "改成別的帳號");
   keeps(switched, HANDLE.bob);
 }

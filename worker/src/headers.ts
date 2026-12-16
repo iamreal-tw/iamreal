@@ -8,6 +8,7 @@
 // the Worker's code, with the headers of site/_headers, which
 // scripts/site-files.ts writes from the values here.
 import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
+import { PROVING_KEY_ORIGINS } from "iamreal-protocol/circuits.ts";
 
 /** Sent with every response. */
 export const EVERY_RESPONSE: Readonly<Record<string, string>> = {
@@ -56,7 +57,7 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Sent with everything the admin answers (src/admin/; ADR-0041, "後台本身的
+ * Defaults for everything the admin answers (src/admin/; ADR-0041, "後台本身的
  * 攻擊面"), besides EVERY_RESPONSE: what a stranger wrote is on its pages, so
  * they are as strict as the visitors' and stricter.
  *
@@ -82,6 +83,25 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "X-Robots-Tag": "noindex",
 };
+
+/**
+ * Each interactive page names just its own script and data path, including
+ * the local test port. The page that lists a face again runs the faces'
+ * script to draw its form, which posts it, and reads no data.
+ */
+export function workspaceHeaders(origin: string, page: "accounts" | "faces" | "face-settings" | "face-list" | "face-relist" | "feedback"): Record<string, string> {
+  const script = page === "face-list" || page === "face-relist" ? "faces" : page;
+  const data = page === "faces" ? "history" : page === "face-list" ? "list" : "data";
+  // The settings' page also sends each setting kept apart from its draft (admin-ui/arrangement-settings.tsx), and no other.
+  const connect = page === "feedback" ? `${origin}/admin/feedback ${origin}/admin/feedback/`
+    : page === "face-settings" ? ["data", "category/submissions", "default"].map((p) => `${origin}/admin/face-settings/${p}`).join(" ")
+    : `${origin}/admin/${script}/${data}`;
+  const policy = ADMIN_HEADERS["Content-Security-Policy"]!;
+  return {
+    ...ADMIN_HEADERS,
+    "Content-Security-Policy": `${page === "face-list" ? policy.replace("img-src 'self'", "img-src 'self' blob:") : policy}; script-src ${origin}/admin/${script}/app.js${page === "face-relist" ? "" : `; connect-src ${connect}`}`,
+  };
+}
 
 /**
  * The data domain of each kind of proof log (ADR-0027, ADR-0028): where its
@@ -114,17 +134,16 @@ export const ADMIN_SITE_FILE_HEADERS: Readonly<Record<string, string>> = {
 /**
  * Sent with every file of the card proof page (/proof and under /proof/) of
  * a site of that kind of proof log, besides EVERY_RESPONSE: the pages, their
- * scripts and workers, the circuits and the CRS. Static Assets sends them,
+ * scripts, workers and WASM. Static Assets sends them,
  * by site/_headers; nothing of the Worker's code does. The page may connect
- * to its own origin and to its proof log's data domain, so the two kinds
- * differ in that one address. web/README.md, "頁面需要的標頭", explains each
+ * to its own origin and to its data and proving key domains.
+ * web/docs/page-headers.md explains each
  * and quotes both policies; a test checks that what is sent is what it
  * quotes (test/proof-files.test.ts).
  */
 export function proofPageHeaders(kind: ProofLogKind): Readonly<Record<string, string>> {
   return {
-    "Content-Security-Policy": `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ${DATA_ORIGINS[kind]}; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-    "Document-Isolation-Policy": "isolate-and-credentialless",
+    "Content-Security-Policy": `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ${DATA_ORIGINS[kind]} ${PROVING_KEY_ORIGINS[kind]}; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
   };
 }
@@ -148,10 +167,11 @@ export const VISITOR_FILE_CACHE = "no-cache";
 
 /**
  * How long a page that shows the proof log may be kept by a cache: 60 seconds,
- * whether it found what was asked for or not (ADR-0026). Without it a
- * cache in front of the Worker would keep a `404` for longer than that.
+ * whether it found what was asked for or not (ADR-0026).
  */
-export const PROOF_LOG_PAGE_CACHE = "public, max-age=60";
+export const PROOF_LOG_PAGE_CACHE_SECONDS = 60;
+export const PROOF_LOG_PAGE_CACHE = `public, max-age=${PROOF_LOG_PAGE_CACHE_SECONDS}`;
+export const PROOF_LOG_PAGE_REVALIDATE = `${PROOF_LOG_PAGE_CACHE}, must-revalidate`;
 
 /**
  * The one answer of the admin that is kept, by the maintainer's own browser
@@ -163,9 +183,9 @@ export const PROOF_LOG_PAGE_CACHE = "public, max-age=60";
 export const ADMIN_THUMBNAIL_CACHE = "private, max-age=86400";
 
 /**
- * How long the link preview's image of a card, at the address with its
- * version, may be kept by a cache: as long as a cache will, as the version
- * changes with everything drawn on it (src/pages/card-image.ts,
- * `cardImageVersion`; README.md, "每一張島民證明的預覽圖").
+ * The admin's style sheets and scripts (src/admin/assets.ts), kept by the
+ * maintainer's own browser for as long as it likes: the address names the
+ * version, and a deploy that changes one changes its address. The code of the
+ * admin's pages is in the public repository; no case is in it.
  */
-export const CARD_IMAGE_CACHE = "public, max-age=31536000, immutable";
+export const ADMIN_ASSET_CACHE = "private, max-age=31536000, immutable";

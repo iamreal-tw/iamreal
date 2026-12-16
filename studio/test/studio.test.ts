@@ -5,15 +5,46 @@
 // Every route of the studio's table (src/routes.ts, STUDIO_ROUTES) is listed
 // here, ROUTES; a route added to the table and not here fails the first
 // test.
+import contract from "../../design/face-contract.json" with { type: "json" };
+import { substituteFaceContract } from "../scripts/face-contract-copy.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { checkWords, contrastsOf, tooFaint } from "../../worker/src/face-check.ts";
+import { readPng } from "../../worker/src/png-read.ts";
+import { cardImagePng } from "../../worker/src/pages/card-image.ts";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
+import { assertSameBytes } from "../../worker/test/same-bytes.ts";
+import { confirmRegistration, registrationCode } from "./registration.ts";
+import { ACCOUNT_PROBLEMS } from "../src/account-pages.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
+import { WORKS_MOST } from "../src/work.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
+/** The opening tag of the first element with all of `attributes`, in any order, or null. */
+function tagWith(page: string, attributes: readonly string[]): RegExpExecArray | null {
+  return new RegExp(`<[a-z]+${attributes.map((a) => `(?=[^>]*\\s${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`).join("")}[^>]*>`).exec(page);
+}
+
+/** The hidden fields of the first form with all of `attributes`, in order. */
+function hiddenFieldsOf(page: string, attributes: readonly string[]): [string, string][] {
+  const open = tagWith(page, attributes);
+  assert.ok(open, `a form with ${attributes.join(" ")}`);
+  const form = page.slice(open.index, page.indexOf("</form>", open.index));
+  return [...form.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]);
+}
+
+/** Whether the page says `problem` above its form, where the fields can point to it. */
+const saysEntryProblem = (page: string, problem: string): boolean => {
+  const open = tagWith(page, ['role="alert"', 'id="entry-problem"', 'tabindex="0"']);
+  return open !== null && page.slice(open.index).replace(/<[^>]*>/g, "").startsWith(problem);
+};
+
+
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /signup", "POST /signup", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /studio.css"];
+const ROUTES = ["GET /", "POST /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /desk.js", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
 /** The routes that change something. */
-const CHANGING = ["POST /signup", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/withdraw"];
+const CHANGING = ["POST /", "POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "POST /order"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";
@@ -65,7 +96,7 @@ const post = (path: string, fields: Record<string, string>, init: Init = {}): Pr
     body: new URLSearchParams(fields).toString(),
   });
 
-const ALICE = { email: "alice@example.com", name: "Alice", link: "@alice" };
+const ALICE = { email: "alice@example.com", threads: "alice" };
 
 /** The six digits of the one mail sent since the mails were last read. */
 async function mailedCode(): Promise<string> {
@@ -87,7 +118,7 @@ function tokenOf(res: Response): string {
 /** Signs up `who` and logs in with the mailed code; the session's token. */
 async function signUp(who = ALICE): Promise<string> {
   assert.equal((await post("/signup", who)).status, 200);
-  const res = await post("/login/code", { ...who, code: await mailedCode() });
+  const res = await post("/login/code", { contact_notice: "shown", ...who, code: await mailedCode() });
   assert.equal(res.status, 303, await res.text());
   return tokenOf(res);
 }
@@ -98,7 +129,91 @@ async function askCode(email = ALICE.email): Promise<string> {
   return mailedCode();
 }
 
+const review = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
+const key = await signingKey("studio-registration");
+
+async function confirm(token: string): Promise<void> {
+  await studio.setSettings({ REVIEW: review });
+  await studio.setAccessCerts(certsOf(key));
+  await confirmRegistration(studio, `${COOKIE}=${token}`, { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(time), aud: [review.aud] }) });
+  await mailedNotice();
+}
+
+async function mailedNotice(): Promise<void> {
+  const [notice] = await studio.mails();
+  assert.equal(notice?.subject, "島民證明設計師帳號已確認");
+}
+
+async function confirmedSignUp(who = ALICE): Promise<string> {
+  const token = await signUp(who);
+  await confirm(token);
+  return token;
+}
+
 const wrongCodeFor = (code: string): string => (code === "000000" ? "000001" : "000000");
+
+test("sign-up shows a Threads message and blocks work until confirmation", async () => {
+  const who = { email: ALICE.email, threads: "@alice" };
+  assert.equal((await post("/signup", who)).status, 200);
+  const session = await post("/login/code", { contact_notice: "shown", ...who, code: await mailedCode() });
+  assert.equal(session.status, 303);
+  const desk = await get("/", { cookie: tokenOf(session) });
+  const html = await desk.text();
+  assert.match(html, /我申請成為島民證明設計師，代碼：[A-HJ-NP-Z2-9]{6}/);
+  assert.doesNotMatch(html, /action="\/works"/);
+  const cookie = tokenOf(session);
+  const guidelines = await get("/guidelines", { cookie });
+  assert.equal(guidelines.status, 200);
+  const reading = await guidelines.text();
+  assert.doesNotMatch(reading, /id="desk-nav"/);
+  assert.match(reading, /id="template-downloads"/);
+  assert.match(reading, /href="\/trial#guidelines"/);
+  for (const path of ["/works", `/works/${"a".repeat(32)}`, `/works/${"a".repeat(32)}/submit`]) {
+    const blocked = await post(path, {}, { cookie });
+    assert.equal(blocked.status, 303);
+    assert.equal(blocked.headers.get("Location"), "/");
+  }
+});
+
+test("a designer present before the migration needs confirmation and retains their account", async () => {
+  const cookie = await confirmedSignUp();
+  const before = (await studio.stored()).accounts[0]!;
+  assert.match(await (await get("/", { cookie })).text(), /action="\/works"/);
+  await studio.beforeThreadsConfirmation();
+  const page = await (await get("/", { cookie })).text();
+  assert.match(page, /<h1>等待確認<\/h1>/);
+  registrationCode(page);
+  assert.equal((await studio.stored()).accounts[0]!.designer, before.designer);
+  assert.equal((await post("/works", {}, { cookie })).headers.get("Location"), "/");
+});
+
+test("a waiting designer can delete their own account", async () => {
+  const cookie = await signUp();
+  assert.equal((await get("/account/delete", { cookie })).status, 200);
+  assert.equal((await post("/account/delete", { confirm: "yes" }, { cookie })).headers.get("Location"), "/login");
+  assert.equal((await get("/", { cookie })).headers.get("Location"), "/login");
+});
+
+for (const pending of [true, false]) {
+  test(`a legacy ${pending ? "pending" : "approved"} account can request Threads confirmation after login`, async () => {
+    const token = await signUp();
+    const { designer } = (await studio.stored()).accounts[0]!;
+    await studio.asLegacyAccount(ALICE.email, pending);
+    await later(31 * 24 * 3_600_000);
+    await studio.sweep();
+    assert.equal((await get("/", { cookie: token })).status, 303);
+    const cookie = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
+    const page = await get("/", { cookie });
+    assert.match(await page.text(), /補填 Threads 帳號/);
+    assert.equal((await get("/threads/change", { cookie })).headers.get("Location"), "/");
+    const unavailable = await post("/threads", { threads: "no_proof" }, { cookie });
+    assert.equal(unavailable.status, 400);
+    assert.equal((await post("/threads", { threads: " @ALICE " }, { cookie })).status, 303);
+    registrationCode(await (await get("/", { cookie })).text());
+    assert.equal((await post("/threads", { threads: "bob" }, { cookie })).status, 303);
+    assert.deepEqual((await studio.stored()).accounts.map((account) => [account.designer, account.threads]), [[designer, "alice"]]);
+  });
+}
 
 describe("the routes", () => {
   test("are the ones listed here", () => {
@@ -107,7 +222,16 @@ describe("the routes", () => {
   });
 
   test("every answer has the studio's headers", async () => {
-    for (const res of [await get("/login"), await get("/"), await get("/nothing"), await get("/studio.css"), await post("/login", { email: "nobody" }), await get("/login", { host: "https://test.iamreal.tw" })]) {
+    const requests = [
+      () => get("/login"),
+      () => get("/"),
+      () => get("/nothing"),
+      () => get("/studio.css"),
+      () => post("/login", { email: "nobody" }),
+      () => get("/login", { host: "https://test.iamreal.tw" }),
+    ];
+    for (const request of requests) {
+      const res = await request();
       assert.equal(res.headers.get("Content-Security-Policy"), CSP);
       assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
       assert.equal(res.headers.get("Cache-Control"), "no-store");
@@ -138,13 +262,189 @@ describe("the routes", () => {
   });
 });
 
+test("the guidelines are public, with stable rule links and the source text", async () => {
+  const response = await get("/guidelines");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Security-Policy"), CSP);
+  const html = await response.text();
+  assert.doesNotMatch(html, /<script\b/);
+  assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)" data-rule-type="([a-z-]+)">/g)].map((m) => [m[1], m[2]]), Object.entries(contract.rules));
+  assert.match(html, /<strong>帳號中立<\/strong>是卡面審查的最高原則/);
+  assert.match(html, /<a href="https:\/\/github\.com\/iamreal-tw\/iamreal\/blob\/main\/design\/face-terms\.md"[^>]*>卡面投稿及授權條款<\/a>/);
+  for (const id of ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]) {
+    assert.ok(html.includes(`id="${id}"`) && html.includes(`href="#${id}"`), id);
+  }
+  const ruleLabels: Record<string, string> = { automatic: "自動檢查", manual: "人工審查", declaration: "投稿者聲明", recommendation: "建議" };
+  assert.deepEqual([...html.matchAll(/data-rule-type="[a-z-]+"><a[^>]+>[^<]+<\/a>〔([^〕]+)〕/g)].map(([, label]) => label),
+    Object.values(contract.rules).map((type) => ruleLabels[type]));
+  const { submission, contrastMinimumRatio } = contract;
+  assert.ok(html.includes(`寬 ${submission.widthPx}、高 ${submission.heightPx} 像素`));
+  assert.ok(html.includes(`檔案最大 ${submission.maxBytes / (1024 * 1024)} MiB`));
+  assert.ok(html.includes(`使用 ${submission.png.bitDepth} 位元`));
+  assert.ok(html.includes(`對比至少要 ${contrastMinimumRatio}:1`));
+  const source = substituteFaceContract(readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8"));
+  const visible = (html.match(/<main>([\s\S]+)<\/main>/)?.[1] ?? "")
+    .replace(/<nav[\s\S]*?<\/nav>/, "")
+    .replace(/<\/(?:p|h[1-3]|li|figcaption|th|td)>/g, "\n").replace(/<[^>]+>/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const original = source.split("\n").flatMap((line) => {
+    if (line === "|---|---|") return [];
+    return line.startsWith("|") ? line.slice(1, -1).split("|") : [line];
+  }).map((line) => line
+    .replace(/^(?:#+ (?:\{#[a-z-]+\} )?|- |\d+\. \{#[a-z-]+\} )/, "")
+    .replace(/^!\[([^\]]+)\]\([^)]+\)$/, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim()).filter(Boolean);
+  assert.deepEqual(visible, original);
+  assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]), [
+    "/guidelines/lily.png", "/guidelines/assurance.svg", "/guidelines/low-contrast.svg",
+    ...Object.entries(contract.shade.levels).sort(([, a], [, b]) => a.displayOrder - b.displayOrder).map(([level]) => `/guidelines/${level}.png`),
+    "/guidelines/lily.png?artwork=lily#comment-card", "/guidelines/lily.png?artwork=lily",
+  ]);
+  for (const name of ["low-contrast", "assurance"]) {
+    const illustration = await get(`/guidelines/${name}.svg`);
+    assert.equal(illustration.status, 200);
+    assert.equal(illustration.headers.get("Content-Type"), "image/svg+xml");
+    const svg = await illustration.text();
+    assert.match(svg, /^<svg\b/);
+    assert.doesNotMatch(svg, /<(?:image|use|script|foreignObject)\b/);
+    assert.ok([...svg.matchAll(/#[a-fA-F0-9]+/g)].every(([colour]) =>
+      ["#E2E2E2", "#F6F7F7", "#FFF", "#1A1A1A"].includes(colour)));
+  }
+  assert.equal((await get("/guidelines/unknown.png")).status, 404);
+  for (const path of ["/signup", "/login"]) {
+    const res = await get(path);
+    assert.equal(res.headers.get("X-Robots-Tag"), "noindex");
+    const body = await res.text();
+    assert.match(body, /<meta name="robots" content="noindex">/);
+    assert.match(body, /<header[^>]*>[^\n]*href="\/guidelines"/);
+  }
+});
+
+test("the guidelines outline links to keyboard-focusable headings for each topic", async () => {
+  const page = await (await get("/guidelines")).text();
+  const outline = page.match(/<nav[^>]*aria-label="章節目錄"[\s\S]*?<\/nav>/)?.[0] ?? "";
+  const items = [...outline.matchAll(/<a href="#([a-z-]+)">([^<]+)<\/a>/g)].map(([, id, label]) => [id, label]);
+  assert.deepEqual(items, [
+    ["quick-start", "快速開始"],
+    ["template-downloads", "依工具選用樣板"],
+    ["welcome", "歡迎的作品"],
+    ["content", "內容規範"],
+    ["legibility", "字和記號要看得清楚"],
+    ["contrast", "對比"],
+    ["appearance", "字色與漸層"],
+    ["review", "送審和審查"],
+    ["examples", "正反例"],
+    ["templates", "樣板和小卡"],
+    ["small-cards", "小卡的兩種顯示方式"],
+    ["technical", "技術規格"],
+    ["canvas-spec", "畫布"],
+    ["text-area", "文字範圍"],
+    ["output", "輸出格式"],
+  ]);
+  for (const [id, label] of items) assert.match(page, new RegExp(`<h[23] id="${id}" tabindex="-1">${label}</h[23]>`));
+  assert.match(page, /<table[^>]*>[\s\S]*<th scope="row">伺服器接收的圖檔<\/th><td>2022 × 1276 像素的 PNG，最大 12 MiB<\/td>/);
+  // The examples table has two equal columns, without row headers.
+  assert.match(page, /<tr><td>老街的招牌是街景的一部分<\/td><td>招牌寫著簡體字<\/td><\/tr>/);
+  // The guidelines state the same limit of unlisted works as the studio enforces.
+  assert.ok(page.includes(`最多有 ${WORKS_MOST} 件還沒上架的作品`));
+});
+
+test("quick start offers direct trial before the six optional template downloads", async () => {
+  const page = await (await get("/guidelines")).text();
+  const quickStart = page.match(/<h2 id="quick-start"[\s\S]*?<\/section>/)?.[0] ?? "";
+  const downloads = [...quickStart.matchAll(/href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/([^"]+)"/g)]
+    .map(([, file]) => file!);
+  assert.match(quickStart, /href="\/trial#guidelines"[\s\S]*id="template-downloads"/);
+  assert.deepEqual(downloads, [
+    "face-template.psd",
+    "face-template.svg",
+    "face-template-white-short.png",
+    "face-template-white-long.png",
+    "face-template-ink-short.png",
+    "face-template-ink-long.png",
+  ]);
+
+  const { widthPx, heightPx } = contract.submission;
+  for (const file of downloads) {
+    const bytes = readFileSync(new URL(`../../design/face-template/${file}`, import.meta.url));
+    if (file.endsWith(".psd")) {
+      assert.equal(bytes.toString("ascii", 0, 4), "8BPS");
+      assert.equal(bytes.readUInt32BE(14), heightPx);
+      assert.equal(bytes.readUInt32BE(18), widthPx);
+      // Skip the color-mode data and image resources to reach the layer and mask section.
+      const resources = 30 + bytes.readUInt32BE(26);
+      const layers = resources + 4 + bytes.readUInt32BE(resources);
+      assert.ok(bytes.readUInt32BE(layers) > 0 && bytes.readUInt32BE(layers + 4) > 0, "PSD has layer data");
+      assert.notEqual(bytes.readInt16BE(layers + 8), 0, "PSD has layers");
+    } else if (file.endsWith(".svg")) {
+      assert.match(bytes.toString(), new RegExp(`<svg [^>]*width="${widthPx}" height="${heightPx}"`));
+    } else {
+      assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      assert.equal(bytes.readUInt32BE(16), widthPx);
+      assert.equal(bytes.readUInt32BE(20), heightPx);
+    }
+  }
+});
+
+test("a confirmed designer can open the guidelines in the desk directly", async () => {
+  const cookie = await confirmedSignUp();
+  const host = "studio.iamreal.tw";
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host, site: "iamreal.tw", data: "data.iamreal.tw" } });
+  const response = await get("/guidelines", { cookie, host: `https://${host}` });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("X-Robots-Tag"), "noindex");
+  const body = await response.text();
+  assert.match(body, /<aside[^>]*id="desk-nav"/);
+  assert.ok(tagWith(body, ['href="/guidelines"', 'aria-current="page"']));
+  assert.ok(tagWith(body, ['id="trial-entry"', 'tabindex="-1"']));
+  assert.match(body, /id="text-contrast"/);
+  assert.match(body, /href="\/trial#guidelines"/);
+});
+
+test("the guidelines can only be indexed with the production settings", async () => {
+  const testPage = await get("/guidelines");
+  assert.equal(testPage.status, 200);
+  assert.equal(testPage.headers.get("X-Robots-Tag"), "noindex");
+  assert.match(await testPage.text(), /<meta name="robots" content="noindex">/);
+
+  const production = { ...VARS.STUDIO, host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw" };
+  await studio.setSettings({ STUDIO: production });
+  const host = `https://${production.host}`;
+  const productionPage = await get("/guidelines", { host });
+  assert.equal(productionPage.status, 200);
+  assert.equal(productionPage.headers.get("X-Robots-Tag"), null);
+  assert.doesNotMatch(await productionPage.text(), /<meta name="robots"/);
+});
+
+test("the public examples match the backend card renderer byte for byte", async () => {
+  const lily = readFileSync(new URL("../../design/faces/lily.png", import.meta.url));
+  const picture = await readPng(lily, 1200, 757);
+  const variants = [
+    ["none", "light", "none"],
+    ["light", "light", "light"],
+    ["standard", "light", "standard"],
+    ["deep", "light", "deep"],
+    ["lily", "dark", "none"],
+  ] as const;
+  for (const [name, ink, shade] of variants) {
+    const face = { name: "lily", sha256: "", listed: { name: "", credit: "", designer: null }, ink, shade };
+    // Render the reference first so Miniflare's response body can be read immediately.
+    const expected = await cardImagePng({ words: checkWords("alice"), face, over: "none", picture });
+    const response = await get(`/guidelines/${name}.png`);
+    assert.equal(response.status, 200, name);
+    assert.equal(response.headers.get("Content-Type"), "image/png");
+    assertSameBytes(await response.arrayBuffer(), expected, name);
+    if (name === "lily") assert.deepEqual(tooFaint(contrastsOf(face, picture)), []);
+  }
+});
+
 describe("signing up and logging in", () => {
-  test("sign up, get the code, log in, see the account waiting, log out", async () => {
+  test("sign up, get the email code, log in to the confirmation page, log out", async () => {
     const form = await get("/signup");
     assert.equal(form.status, 200);
-    assert.match(await form.text(), /<form method="post" action="\/signup">/);
+    assert.ok(tagWith(await form.text(), ['method="post"', 'action="/signup"']));
 
-    const sent = await post("/signup", { email: " Alice@Example.com ", name: " Alice ", link: "@alice" });
+    const sent = await post("/signup", { email: " Alice@Example.com ", threads: " @Alice " });
     assert.equal(sent.status, 200);
     assert.match(await sent.text(), /信已寄到 alice@example\.com。/);
     const mails = await studio.mails();
@@ -159,7 +459,7 @@ describe("signing up and logging in", () => {
     // No account before the code is entered.
     assert.deepEqual((await studio.stored()).accounts, []);
 
-    const login = await post("/login/code", { ...ALICE, code });
+    const login = await post("/login/code", { contact_notice: "shown", ...ALICE, code });
     assert.equal(login.status, 303);
     assert.equal(login.headers.get("Location"), "/");
     const token = tokenOf(login);
@@ -167,12 +467,11 @@ describe("signing up and logging in", () => {
     const home = await get("/", { cookie: token });
     assert.equal(home.status, 200);
     const page = await home.text();
-    assert.match(page, /<h1>等待核准<\/h1>/);
-    assert.match(page, /<dd>alice@example\.com<\/dd>/);
-    assert.match(page, /<dd>Alice<\/dd>/);
-    assert.match(page, /<dd>@alice<\/dd>/);
+    assert.match(page, /<h1>等待確認<\/h1>/);
+    assert.match(page, /Threads 帳號 @alice/);
+    registrationCode(page);
     const [{ designer, ...account }] = (await studio.stored()).accounts as [Record<string, unknown>];
-    assert.deepEqual(account, { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending", created: time.getTime(), told: 0 });
+    assert.deepEqual(account, { email: "alice@example.com", name: "", link: "", threads: "alice", pending_threads: null, threads_revision: 0, threads_confirmed: null, state: "approved", created: time.getTime(), told: 0, contact_notice_shown: 1 });
     // The designer number (#919): made at random with the account, and nothing of the email is in it.
     assert.match(String(designer), /^ds-[a-z0-9]{8}$/);
 
@@ -189,13 +488,13 @@ describe("signing up and logging in", () => {
     await signUp();
     const made = (await studio.stored()).accounts;
     const token = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
-    assert.match(await (await get("/", { cookie: token })).text(), /<dd>Alice<\/dd>/);
+    assert.match(await (await get("/", { cookie: token })).text(), /Threads 帳號 @alice/);
     assert.deepEqual((await studio.stored()).accounts, made, "the designer number with it");
   });
 
   test("each account has a designer number of its own; so do the accounts that were made before there were any", async () => {
     await signUp();
-    await signUp({ email: "bob@example.com", name: "Bob", link: "@bob" });
+    await signUp({ email: "bob@example.com", threads: "bob" });
     const designers = async (): Promise<string[]> => (await studio.stored()).accounts.map((a) => String(a.designer));
     assert.equal(new Set(await designers()).size, 2);
     await studio.beforeDesigners();
@@ -205,20 +504,31 @@ describe("signing up and logging in", () => {
 
   test("signing up again with a registered email changes nothing of the account, and logs in to it", async () => {
     await signUp();
-    assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
-    assert.ok(!JSON.stringify(await studio.stored()).includes("Mallory"), "what the form said is not kept, not even with the code");
+    assert.equal((await post("/signup", { email: ALICE.email, threads: "mallory" })).status, 200);
+    assert.ok(!JSON.stringify(await studio.stored()).includes("mallory"), "what the form said is not kept, not even with the code");
     const token = tokenOf(await post("/login/code", { email: ALICE.email, code: await mailedCode() }));
     const page = await (await get("/", { cookie: token })).text();
-    assert.match(page, /<dd>Alice<\/dd>/);
-    assert.ok(!page.includes("Mallory"));
+    assert.ok(!page.includes("mallory"));
     assert.equal((await studio.stored()).accounts.length, 1);
   });
 
-  test("what a designer typed is escaped on the pages", async () => {
-    const who = { email: "bob@example.com", name: '<b>"Bob"</b>', link: "<script>alert(1)</script>" };
-    const page = await (await get("/", { cookie: await signUp(who) })).text();
-    assert.ok(page.includes("<dd>&lt;b&gt;&#34;Bob&#34;&lt;/b&gt;</dd>"));
+  test("the invalid Threads field is escaped when shown again", async () => {
+    const page = await (await post("/signup", { ...ALICE, threads: '<script>"' })).text();
+    assert.match(page, /value="&lt;script&gt;(?:&#34;|&quot;)"/);
     assert.ok(!page.includes("<script"));
+  });
+
+  test("an account without a proof is refused before mail, but a normalized duplicate can wait", async () => {
+    const unqualified = await post("/signup", { ...ALICE, threads: "no_proof" });
+    assert.equal(unqualified.status, 400);
+    assert.match(await unqualified.text(), /請先辦一張列著這個 Threads 帳號的島民證明/);
+    assert.deepEqual(await studio.mails(), []);
+    await signUp();
+    const duplicate = { email: "bob@example.com", threads: " @ALICE " };
+    assert.equal((await post("/signup", duplicate)).status, 200);
+    const result = await post("/login/code", { contact_notice: "shown", ...duplicate, code: await mailedCode() });
+    assert.equal(result.status, 303);
+    assert.match(await (await get("/", { cookie: tokenOf(result) })).text(), /Threads 帳號 @alice/);
   });
 
   test("a form that is not filled in right is shown again with what is wrong, and nothing is mailed", async () => {
@@ -226,22 +536,19 @@ describe("signing up and logging in", () => {
       [{ ...ALICE, email: "alice" }, "請輸入有效的 Email。"],
       [{ ...ALICE, email: "alice@example" }, "請輸入有效的 Email。"],
       [{ ...ALICE, email: "alice@example.com\r\nBcc: bob@example.com" }, "請輸入有效的 Email。"],
-      [{ ...ALICE, name: " " }, "請填寫署名，最多 40 個字。"],
-      [{ ...ALICE, name: "字".repeat(41) }, "請填寫署名，最多 40 個字。"],
-      [{ ...ALICE, link: "" }, "請填寫 Threads 帳號或作品集的連結，最多 200 個字。"],
-      [{ ...ALICE, link: "x".repeat(201) }, "請填寫 Threads 帳號或作品集的連結，最多 200 個字。"],
-      [{ ...ALICE, link: "a\nb" }, "請填寫 Threads 帳號或作品集的連結，最多 200 個字。"],
+      ...["", "字", "x".repeat(31), "https://www.threads.com/@alice", "a\nb"].map((threads): [Record<string, string>, string] =>
+        [{ ...ALICE, threads }, "請輸入 Threads 帳號名稱，例如 @alice。"]),
     ];
     for (const [fields, problem] of cases) {
       const res = await post("/signup", fields);
       assert.equal(res.status, 400, JSON.stringify(fields));
-      assert.ok((await res.text()).includes(`<p class="problem" role="alert">${problem}</p>`), JSON.stringify(fields));
+      assert.ok(saysEntryProblem(await res.text(), problem), JSON.stringify(fields));
     }
     const res = await post("/login", { email: "not an email" });
     assert.equal(res.status, 400);
     assert.ok((await res.text()).includes("請輸入有效的 Email。"));
     assert.equal((await studio.fetch("/signup", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin", "Content-Type": "text/plain" }, body: "email=alice@example.com" })).status, 400);
-    assert.equal((await post("/signup", { ...ALICE, link: "x".repeat(5000) })).status, 400, "a form too large to read");
+    assert.equal((await post("/signup", { ...ALICE, threads: "x".repeat(5000) })).status, 400, "a form too large to read");
     assert.deepEqual(await studio.mails(), []);
     assert.deepEqual((await studio.stored()).codes, []);
   });
@@ -322,7 +629,7 @@ describe("a code", () => {
 
   test("a mail that fails takes away its own code and no other", async () => {
     await signUp();
-    await signUp({ email: "bob@example.com", name: "Bob", link: "@bob" });
+    await signUp({ email: "bob@example.com", threads: "bob" });
     const code = await askCode();
     await studio.failMail(true);
     assert.equal((await post("/login", { email: "bob@example.com" })).status, 503, "another email's mail of a code fails");
@@ -341,7 +648,7 @@ describe("a code", () => {
 
   test("one email's code logs in no other email", async () => {
     await signUp();
-    await signUp({ email: "bob@example.com", name: "Bob", link: "@bob" });
+    await signUp({ email: "bob@example.com", threads: "bob" });
     const code = await askCode(ALICE.email);
     assert.equal((await post("/login/code", { email: "bob@example.com", code })).status, 400);
   });
@@ -352,7 +659,7 @@ describe("a code", () => {
     const withCode = JSON.stringify(await studio.stored());
     assert.ok(!withCode.includes(code), "the code is not in what is stored");
     assert.match(String((await studio.stored()).codes[0]!.hash), /^[0-9a-f]{64}$/);
-    const token = tokenOf(await post("/login/code", { ...ALICE, code }));
+    const token = tokenOf(await post("/login/code", { contact_notice: "shown", ...ALICE, code }));
     const stored = await studio.stored();
     assert.ok(!JSON.stringify(stored).includes(token), "the token is not in what is stored");
     assert.equal(stored.sessions.length, 1);
@@ -384,7 +691,7 @@ describe("an email with an account and one without", () => {
 
   test("signing up answers the same, byte for byte", async () => {
     const fresh = await seen(await post("/signup", ALICE));
-    assert.equal((await post("/login/code", { ...ALICE, code: await mailedCode() })).status, 303);
+    assert.equal((await post("/login/code", { contact_notice: "shown", ...ALICE, code: await mailedCode() })).status, 303);
     const again = await seen(await post("/signup", ALICE));
     assert.equal(again, fresh);
     assert.equal((await studio.mails()).length, 1);
@@ -417,40 +724,40 @@ describe("an email with an account and one without", () => {
 
   test("重新寄送驗證碼 after the sign-up form sends the form again: a new code, and the account is what the form said", async () => {
     const first = await post("/signup", ALICE);
-    assert.match(await first.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="name" value="Alice">\n<input type="hidden" name="link" value="@alice">/);
+    assert.deepEqual(hiddenFieldsOf(await first.text(), ['action="/signup"', 'class="again"']).slice(0, 2), [["email", "alice@example.com"], ["threads", "alice"]]);
     const code = await mailedCode();
     assert.equal((await post("/signup", ALICE)).status, 200);
     const next = await mailedCode();
     if (code !== next) assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 400, "the earlier code is no good");
-    const token = tokenOf(await post("/login/code", { ...ALICE, code: next }));
-    assert.match(await (await get("/", { cookie: token })).text(), /<dd>Alice<\/dd>/);
+    const token = tokenOf(await post("/login/code", { contact_notice: "shown", ...ALICE, code: next }));
+    assert.match(await (await get("/", { cookie: token })).text(), /Threads 帳號 @alice/);
   });
 
   test("a wrong code after the sign-up form: the page still carries the form for 重新寄送驗證碼", async () => {
     await post("/signup", ALICE);
     const code = await mailedCode();
-    const wrong = await post("/login/code", { ...ALICE, code: wrongCodeFor(code) });
+    const wrong = await post("/login/code", { contact_notice: "shown", ...ALICE, code: wrongCodeFor(code) });
     assert.equal(wrong.status, 400);
-    assert.match(await wrong.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="name" value="Alice">/);
+    assert.deepEqual(hiddenFieldsOf(await wrong.text(), ['action="/signup"', 'class="again"']).slice(0, 2), [["email", "alice@example.com"], ["threads", "alice"]]);
   });
 
   test("a code of a sign-up another sent, typed on the page that came of the login form, makes no account", async () => {
     // The owner of the email asks to log in first, and has that page open; then another signs up with the email.
     assert.equal((await post("/login", { email: ALICE.email })).status, 200);
     await studio.mails();
-    assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
+    assert.equal((await post("/signup", { email: ALICE.email, threads: "mallory" })).status, 200);
     const res = await post("/login/code", { email: ALICE.email, code: await mailedCode() });
     assert.equal(res.status, 400);
     assert.equal(res.headers.get("Set-Cookie"), null);
     assert.deepEqual((await studio.stored()).accounts, []);
     // Nor from a page of another sign-up form: the account is of the form its page came of.
-    assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
-    assert.equal((await post("/login/code", { ...ALICE, code: await mailedCode() })).status, 400);
+    assert.equal((await post("/signup", { email: ALICE.email, threads: "mallory" })).status, 200);
+    assert.equal((await post("/login/code", { contact_notice: "shown", ...ALICE, code: await mailedCode() })).status, 400);
     assert.deepEqual((await studio.stored()).accounts, []);
   });
 
   test("a sign-up another sent with this email is gone when its owner asks to log in: nobody is signed up under what another typed", async () => {
-    assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
+    assert.equal((await post("/signup", { email: ALICE.email, threads: "mallory" })).status, 200);
     const mallorys = await mailedCode();
     assert.equal((await post("/login", { email: ALICE.email })).status, 200);
     const [mail] = await studio.mails();
@@ -458,7 +765,7 @@ describe("an email with an account and one without", () => {
     assert.equal((await post("/login/code", { email: ALICE.email, code: mallorys })).status, 400);
     const stored = await studio.stored();
     assert.deepEqual(stored.accounts, []);
-    assert.ok(!JSON.stringify(stored).includes("Mallory"));
+    assert.ok(!JSON.stringify(stored).includes("mallory"));
   });
 
   test("after its 10 minutes a sign-up that waited is gone: the login form mails that the email is not registered", async () => {
@@ -484,7 +791,7 @@ describe("a mail that cannot be sent", () => {
     const res = await post("/signup", ALICE);
     assert.equal(res.status, 503);
     const page = await res.text();
-    assert.ok(page.includes('<p class="problem" role="alert">現在寄不出驗證碼，請稍後再試。</p>'));
+    assert.ok(saysEntryProblem(page, "現在寄不出驗證碼，請稍後再試。"));
     assert.ok(page.includes('value="alice@example.com"'), "the form keeps what was typed");
     assert.deepEqual((await studio.stored()).codes, []);
     const line = studio.logLines().filter((l) => l.includes("mail_not_sent")).at(-1);
@@ -493,6 +800,72 @@ describe("a mail that cannot be sent", () => {
 });
 
 describe("a session", () => {
+  test("a designer changes email with a code sent to the new address", async () => {
+    const cookie = await confirmedSignUp();
+    const before = (await studio.stored()).accounts[0]!.designer;
+    const other = await confirmedSignUp({ email: "bob@example.com", threads: "bob" });
+    const email = "alice.new@example.com";
+    assert.match(await (await get("/", { cookie })).text(), /href="\/account"/);
+    const account = await get("/account", { cookie });
+    assert.equal(account.status, 200);
+    assert.match(await account.text(), /alice@example.com[\s\S]+@alice/);
+    const taken = await post("/account/email", { email: "bob@example.com" }, { cookie });
+    assert.equal(taken.status, 200);
+    const takenPage = (await taken.text()).replaceAll("bob@example.com", email);
+    assert.deepEqual(await studio.mails(), []);
+    const available = await post("/account/email", { email }, { cookie });
+    assert.equal(available.status, 200);
+    assert.equal(takenPage, await available.text());
+    const [sent] = await studio.mails();
+    assert.equal(sent?.to, email);
+    const code = /驗證碼是 ([0-9]{6})，/.exec(sent?.text ?? "")![1]!;
+    assert.equal((await post("/login/code", { email, code })).status, 400, "a change code cannot log in");
+    assert.equal((await post("/account/email/code", { email, code }, { cookie: other })).status, 400);
+    assert.equal((await post("/account/email/code", { email, code: wrongCodeFor(code) }, { cookie })).status, 400);
+    assert.match(await (await get("/account", { cookie })).text(), /alice@example.com/);
+    assert.equal((await post("/account/email/code", { email, code }, { cookie })).status, 303);
+    const [notice] = await studio.mails();
+    assert.equal(notice?.to, ALICE.email);
+    assert.ok(!(notice?.text ?? "").includes(email), "the previous address does not receive the new one");
+    const changed = (await studio.stored()).accounts.find((row) => row.email === email);
+    assert.equal(changed?.designer, before);
+    assert.equal(changed?.threads, "alice");
+    assert.equal((await post("/login/code", { email, code: await askCode(email) })).status, 303);
+    assert.equal((await post("/login", { email: ALICE.email })).status, 200);
+    assert.doesNotMatch((await studio.mails())[0]!.text, /驗證碼是/);
+  });
+
+  test("account deletion requires confirmation, ends all sessions, and blocks the email", async () => {
+    const other = await confirmedSignUp({ email: "bob@example.com", threads: "bob" });
+    assert.equal((await post("/account/email", { email: ALICE.email }, { cookie: other })).status, 200);
+    await studio.mails();
+    const cookie = await confirmedSignUp();
+    const second = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
+    assert.equal((await post("/account/delete", {}, { cookie })).status, 400);
+    await studio.setBackEnd("throws");
+    try {
+      const failed = await post("/account/delete", { confirm: "yes" }, { cookie });
+      assert.equal(failed.status, 503, "the back end could not stop the account's faces: nothing is deleted (#1691)");
+      assert.ok((await failed.text()).includes(ACCOUNT_PROBLEMS.unconfirmed));
+    } finally {
+      await studio.setBackEnd(null);
+    }
+    assert.ok((await studio.stored()).accounts.some(({ email }) => email === ALICE.email));
+    assert.equal((await post("/account/email", { email: "alice.new@example.com" }, { cookie })).status, 200);
+    await studio.mails();
+    assert.equal((await get("/account", { cookie })).status, 200);
+    assert.equal((await post("/account/delete", { confirm: "yes" }, { cookie })).status, 303);
+    assert.equal((await get("/account", { cookie })).headers.get("Location"), "/login");
+    assert.equal((await get("/account", { cookie: second })).headers.get("Location"), "/login");
+    const kept = await studio.stored();
+    assert.deepEqual(kept.accounts.map(({ email }) => email), ["bob@example.com"]);
+    assert.deepEqual(kept.sessions.map(({ email }) => email), ["bob@example.com"]);
+    assert.deepEqual([kept.codes, kept.email_changes], [[], []], "including other requests that held Alice's email");
+    assert.equal(kept.disabled.length, 1);
+    assert.equal((await post("/signup", ALICE)).status, 200);
+    assert.match((await studio.mails())[0]!.text, /無法再註冊/);
+  });
+
   test("without a cookie, with a made-up one, with one of a wrong form: to the login page", async () => {
     await signUp();
     for (const cookie of [null, "A".repeat(43), "x", "", `${"A".repeat(43)}; other=1`]) {
@@ -503,12 +876,12 @@ describe("a session", () => {
   });
 
   test("each cookie is its own account's: another's shows the other's account, and logging out ends one session only", async () => {
-    const alice = await signUp();
-    const bob = await signUp({ email: "bob@example.com", name: "Bob", link: "@bob" });
+    const alice = await confirmedSignUp();
+    const bob = await confirmedSignUp({ email: "bob@example.com", threads: "bob" });
     assert.notEqual(alice, bob);
-    const alicePage = await (await get("/", { cookie: alice })).text();
+    const alicePage = await (await get("/account", { cookie: alice })).text();
     assert.ok(alicePage.includes("alice@example.com") && !alicePage.includes("bob@example.com"));
-    const bobPage = await (await get("/", { cookie: bob })).text();
+    const bobPage = await (await get("/account", { cookie: bob })).text();
     assert.ok(bobPage.includes("bob@example.com") && !bobPage.includes("alice@example.com"));
     await post("/logout", {}, { cookie: alice });
     assert.equal((await get("/", { cookie: alice })).status, 303);
@@ -550,13 +923,15 @@ describe("a request another site sent", () => {
     });
 
   test("is refused on every route that changes something, and changes nothing", async () => {
-    const token = await signUp();
+    const token = await confirmedSignUp();
     const code = await askCode();
     for (const said of FROM_ELSEWHERE) {
       const name = JSON.stringify(said);
-      assert.equal((await send("/signup", { email: "bob@example.com", name: "Bob", link: "@bob" }, said)).status, 403, name);
+      assert.equal((await send("/signup", { email: "bob@example.com", threads: "bob" }, said)).status, 403, name);
       assert.equal((await send("/login", { email: ALICE.email }, said)).status, 403, name);
       assert.equal((await send("/login/code", { email: ALICE.email, code }, said)).status, 403, name);
+      assert.equal((await send("/threads", { threads: "bob" }, said, token)).status, 403, name);
+      assert.equal((await send("/threads/change", { threads: "bob" }, said, token)).status, 403, name);
       assert.equal((await send("/logout", {}, said, token)).status, 403, name);
     }
     assert.deepEqual(await studio.mails(), [], "no mail was sent");
@@ -568,4 +943,21 @@ describe("a request another site sent", () => {
     assert.equal((await send("/login", { email: ALICE.email }, { "Sec-Fetch-Site": "same-origin", Origin: undefined })).status, 200);
     assert.equal((await send("/login", { email: ALICE.email }, { "Sec-Fetch-Site": undefined, Origin: ORIGIN })).status, 200);
   });
+});
+
+test("the trial is public, with local pictures only, no forms or connections, and no session", async () => {
+  for (const path of ["/guidelines", "/login", "/signup"]) {
+    assert.match(await (await get(path)).text(), /href="\/trial#/, path);
+  }
+  const response = await get("/trial");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Set-Cookie"), null);
+  assert.equal(response.headers.get("Content-Security-Policy"),
+    "default-src 'none'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'none'; worker-src blob:");
+  const html = await response.text();
+  assert.doesNotMatch(html, /<form|<style|\sstyle=|\son[a-z]+=|通過/);
+  assert.deepEqual([...html.matchAll(/<script[^>]*>/g)].map(m => m[0]), ['<script src="/trial.js" defer>']);
+  for (const path of ["/trial.js", "/trial.css"]) assert.equal((await get(path)).status, 200);
+  assert.equal((await post("/trial", {})).status, 404);
+  assert.deepEqual((await studio.stored()).accounts, []);
 });

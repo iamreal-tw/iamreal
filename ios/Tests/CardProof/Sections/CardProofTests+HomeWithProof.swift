@@ -45,6 +45,7 @@ extension CardProofTests {
         let words = Copy(json: try Repository.data("design/copy/card-proof.json"))
         let address = backend.origin.appendingPathComponent("p").appendingPathComponent(shortID)
         let text = "\(words("done.share_text", ["ordinal": ordinal, "platform": "Threads", "account": "@alice"]))\n\(address.absoluteString)?v=\(version)"
+        let countsBeforeSharing = countsSent.count
         try await press("分享到 Threads", in: model)
         let composer = try XCTUnwrap(opened.last.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
         XCTAssertEqual("\(composer.scheme ?? "")://\(composer.host ?? "")\(composer.path)", "https://www.threads.com/intent/post")
@@ -52,6 +53,7 @@ extension CardProofTests {
         XCTAssertEqual(shared, [], "Threads's composer is not the share sheet")
         try await press("用其他 app 分享", in: model)
         XCTAssertEqual(shared, [text])
+        XCTAssertEqual(Array(countsSent.dropFirst(countsBeforeSharing)), [["client": "ios", "event": "action", "action": "done_share_sheet"]])
         try await press("@alice", in: model)
         XCTAssertEqual(opened.last?.lastPathComponent, shortID)
         // 放到 Threads 個人檔案上: the card proof's last screen again, none of its steps, with the same way back.

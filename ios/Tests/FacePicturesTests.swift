@@ -33,7 +33,7 @@ final class FacePicturesTests: XCTestCase {
         func faces() async throws -> Data {
             try await answer("faces")
             let faces = Self.codes.enumerated().map { i, code -> [String: Any] in
-                ["code": code, "name": code, "credit": "島民證明提供", "credit_url": NSNull(), "thumbnail": "/face-img/\(String(format: "%064x", i)).360.png"]
+                ["code": code, "name": code, "credit": "島民證明", "credit_url": NSNull(), "thumbnail": "/face-img/\(String(format: "%064x", i)).360.png"]
             }
             return try JSONSerialization.data(withJSONObject: ["faces": faces, "categories": [["code": "popular", "name": "熱門", "faces": Self.first], ["code": "animals", "name": "台灣的動物", "faces": Self.second]]])
         }

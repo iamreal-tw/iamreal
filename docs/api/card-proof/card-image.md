@@ -15,7 +15,7 @@ of its own.
 
   | Status | `error` | When |
   |---|---|---|
-  | `404` | `proof_unknown` | No card of the short ID with an account on Threads has this ordinal |
+  | `404` | `proof_unknown` | No card of the short ID with a visible account on Threads has this ordinal, including a card under a display stop |
   | `429` | `rate_limited` | Counted with `face-preview` ("Rules for every endpoint") |
   | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
 

@@ -1,49 +1,79 @@
 #!/bin/sh
-# Builds device-core/ for iOS: the static library the app links, and the
-# files the app carries that are not in version control.
-#
-#   ./build-core.sh simulator    for the iOS simulator on an Apple silicon Mac
-#   ./build-core.sh device       for an iPhone
-#
-# For the simulator it builds a second library too, the library of the
-# tests: device-core/ with its cargo feature `test-issuers`, which adds
-# idc_testing_session_open, a session that trusts the issuer keys a test
-# gives it (Tests/ runs a card proof with a card made of test keys). It is
-# built in a directory of its own, device-core/target/test-issuers/, so
-# that no build links it by mistake; only the Debug configuration for the
-# simulator links it (Config/Shared.xcconfig), and check-app.sh turns away
-# any other app that holds it. There is no such library for an iPhone.
-#
-# It downloads Barretenberg's static library for that platform and the CRS,
-# each checked against the SHA-256 in device-core/ before it is used
-# (device-core/fetch-barretenberg.sh, device-core/fetch-crs.sh), then runs
-# cargo. The library is left where cargo writes it:
-# device-core/target/<target>/release/libiamreal_device_core.a, which is
-# where the Xcode project looks for it (Config/Shared.xcconfig).
-#
-# Run it from a shell, not from an Xcode build phase: it downloads, and
-# Xcode's environment (SDKROOT and others) is for iOS, not for the build
-# scripts cargo runs on the Mac.
+# Builds the iOS static libraries and packages the public proving artifacts.
+# Run from a shell so cargo's host tools don't inherit Xcode's iOS SDKROOT.
 set -eu
 
 case ${1-} in
-  simulator) platform=arm64-ios-sim target=aarch64-apple-ios-sim ;;
-  device) platform=arm64-ios target=aarch64-apple-ios ;;
+  simulator) sdk=iphonesimulator target=aarch64-apple-ios-sim ;;
+  device) sdk=iphoneos target=aarch64-apple-ios ;;
   *) echo "usage: build-core.sh simulator|device" >&2; exit 1 ;;
 esac
 
 here=$(cd "$(dirname "$0")" && pwd)
-core=$here/../device-core
+repo=$(cd "$here/.." && pwd)
+core="$repo/device-core"
+circuit="$repo/circuits/card-proof"
+build="$here/build/core"
+mkdir -p "$build"
 
-# The lowest iOS the library runs on: the same number as
-# IPHONEOS_DEPLOYMENT_TARGET in Config/Shared.xcconfig (README.md).
-IPHONEOS_DEPLOYMENT_TARGET=$(sed -n 's/^IPHONEOS_DEPLOYMENT_TARGET = //p' "$here/Config/Shared.xcconfig")
-[ -n "$IPHONEOS_DEPLOYMENT_TARGET" ] || { echo "build-core: no IPHONEOS_DEPLOYMENT_TARGET in Config/Shared.xcconfig" >&2; exit 1; }
-export IPHONEOS_DEPLOYMENT_TARGET
+deployment_target=$(sed -n 's/^IPHONEOS_DEPLOYMENT_TARGET = //p' "$here/Config/Shared.xcconfig")
+[ -n "$deployment_target" ] || { echo "build-core: missing IPHONEOS_DEPLOYMENT_TARGET" >&2; exit 1; }
+# Apple clang also reads this environment variable for host compilations.
+unset IPHONEOS_DEPLOYMENT_TARGET
 
-"$core/fetch-crs.sh" >/dev/null
-BB_LIB_DIR=$("$core/fetch-barretenberg.sh" "$platform")
-export BB_LIB_DIR
+# Share the checked circuit artifacts between the simulator and device builds.
+# A caller can also supply an independent rebuild in the same layout.
+scratch=$(mktemp -d "$build/staging.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+artifacts=${IAMREAL_CARD_PROOF_BUILD:-"$build/circuit"}
+if [ ! -d "$artifacts" ] && [ -z "${IAMREAL_CARD_PROOF_BUILD:-}" ]; then
+  "$circuit/rebuild.sh" "$scratch/circuit" --artifacts-only
+  mv "$scratch/circuit" "$artifacts"
+fi
+artifacts=$(cd "$artifacts" && pwd)
+
+mkdir "$scratch/resources"
+for bits in 2048 4096; do
+  name=card_proof_rs$bits
+  key="$artifacts/$bits/proving.key"
+  witness="$artifacts/$bits/${name}_cpp/$name.dat"
+  for entry in "$name.proving.key:$key" "$name.dat:$witness"; do
+    file=${entry%%:*}
+    source=${entry#*:}
+    want=$(awk -v file="$file" '$2 == file { print $1 }' "$circuit/artifacts.sha256")
+    actual=$("$repo/circuits/sha256.sh" "$source")
+    [ -n "$want" ] && [ "$actual" = "$want" ] || { echo "build-core: unexpected SHA-256 for $file" >&2; exit 1; }
+  done
+  gzip -n -c "$key" > "$scratch/resources/$name.proving.key.gz"
+  cp "$witness" "$scratch/resources/$name.dat"
+done
+mkdir -p "$build/resources"
+mv "$scratch/resources/"* "$build/resources/"
+
+# Build the witness calculator and pinned GMP for the exact iOS SDK and
+# deployment target. Build scripts running on the Mac still use the host SDK.
+export IAMREAL_IOS_SDK="$sdk"
+export IAMREAL_IOS_CLANG_TARGET="arm64-apple-ios$deployment_target"
+if [ "$sdk" = iphonesimulator ]; then
+  IAMREAL_IOS_CLANG_TARGET="$IAMREAL_IOS_CLANG_TARGET-simulator"
+fi
+cat > "$scratch/clang" <<'COMPILER'
+#!/bin/sh
+exec xcrun --sdk "$IAMREAL_IOS_SDK" "${0##*/}" -target "$IAMREAL_IOS_CLANG_TARGET" "$@"
+COMPILER
+chmod +x "$scratch/clang"
+ln -s clang "$scratch/clang++"
+
+native="$build/native/$target"
+mkdir -p "$build/native"
+CC="$scratch/clang" CXX="$scratch/clang++" AR="$(xcrun --sdk "$sdk" --find ar)" \
+  CC_FOR_BUILD="xcrun --sdk macosx clang -target arm64-apple-macos" \
+  "$core/prover/native/build.sh" "$artifacts" "$scratch/native" \
+  --build=aarch64-apple-darwin --host=aarch64-apple-ios --disable-assembly
+rm -rf "$native"
+mv "$scratch/native" "$native"
+export IAMREAL_NATIVE_WITNESS_DIR="$native"
+export IPHONEOS_DEPLOYMENT_TARGET="$deployment_target"
 
 cd "$core"
 cargo build --locked --release --package iamreal-device-core --lib --target "$target"

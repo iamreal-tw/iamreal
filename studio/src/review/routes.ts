@@ -27,20 +27,24 @@ export interface ReviewRoute {
 
 /** Every route of the review pages. */
 export const REVIEW_ROUTES = [
-  { method: "GET", path: "/admin/", changes: false, who: ["maintainer"], what: "the sign-ups that wait: each one's email, name, link and when it is deleted, with the buttons that approve it and that do not" },
-  { method: "GET", path: "/admin/designers", changes: false, who: ["maintainer"], what: "the approved designers: each one's email, name and link, with the button that disables the account; and how many emails are disabled" },
-  { method: "POST", path: "/admin/signups/approve", changes: true, who: ["maintainer"], what: "approves a sign-up that waits: `email`; mails the designer; 303 to the sign-ups" },
-  { method: "POST", path: "/admin/signups/reject", changes: true, who: ["maintainer"], what: "does not approve a sign-up that waits: `email`; the account is deleted and no mail is sent; 303 to the sign-ups" },
-  { method: "POST", path: "/admin/designers/disable", changes: true, who: ["maintainer"], what: "disables an account: `email`, and `confirm` must be yes; the account is deleted and its email's hash kept; 303 to the designers" },
+  { method: "GET", path: "/admin/", changes: false, who: ["maintainer"], what: "redirects to the works in review" },
+  { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer"], what: "the stylesheet shared with the back end's admin" },
+  { method: "GET", path: "/admin/review.js", changes: false, who: ["maintainer"], what: "the studio’s confirmation dialogs and list refresh" },
+  { method: "GET", path: "/admin/designers", changes: false, who: ["maintainer"], what: "the designers: each one's email, Threads username and designer number, with the button that disables the account; and how many emails are disabled" },
+  { method: "POST", path: "/admin/designers/disable", changes: true, who: ["maintainer"], what: "disables the listed `designer` matching `email` and `threads`, and `confirm` must be yes; the account is deleted and its email's hash kept; 303 to the designers" },
+  { method: "GET", path: "/admin/registrations", changes: false, who: ["maintainer"], what: "the active Threads confirmation requests and their codes" },
+  { method: "POST", path: "/admin/registrations/confirm", changes: true, who: ["maintainer"], what: "confirms the matching current request, assigns the Threads name and mails the designer" },
+  { method: "POST", path: "/admin/registrations/reject", changes: true, who: ["maintainer"], what: "rejects the matching current request and invalidates its code" },
   { method: "GET", path: "/admin/works", changes: false, who: ["maintainer"], what: "the works in review, the ones submitted first first: each one's name, its designer's name and when it was submitted; and the ones that are approved and not listed yet, with the button that asks again" },
-  { method: "GET", path: "/admin/works/:work", changes: false, who: ["maintainer"], what: "a work in review: whose it is, its series, how well its words can be read, the card of two accounts on it, its picture, and the forms that approve it and return it" },
+  { method: "GET", path: "/admin/works/:work", changes: false, who: ["maintainer"], what: "a work in review: whose it is, how well its words can be read, the card of two accounts on it, its picture, and the forms that approve it and return it" },
   { method: "GET", path: "/admin/works/:work/picture.png", changes: false, who: ["maintainer"], what: "the picture of a work in review, whole" },
   { method: "GET", path: "/admin/works/:work/short.png", changes: false, who: ["maintainer"], what: "the card of a short account on it" },
   { method: "GET", path: "/admin/works/:work/long.png", changes: false, who: ["maintainer"], what: "the card of an account of 30 characters on it" },
   { method: "GET", path: "/admin/works/:work/thumbnail.png", changes: false, who: ["maintainer"], what: "it, small" },
+  { method: "GET", path: "/admin/works/:work/small.png", changes: false, who: ["maintainer"], what: "its comment card" },
   { method: "POST", path: "/admin/works/:work/approve", changes: true, who: ["maintainer"], what: "approves a work in review: `subject` (one or more), `code` (may be empty), `revision` the one the page showed; the back end lists it and the designer is mailed; 303 to the works, or the page again with what the back end refused" },
   { method: "POST", path: "/admin/works/:work/list", changes: true, who: ["maintainer"], what: "asks the back end again to list an approved work, with what was said when it was approved; mails the designer; 303 to the works" },
-  { method: "POST", path: "/admin/works/:work/return", changes: true, who: ["maintainer"], what: "returns a work in review: `reason`, `revision`; mails the designer; 303 to the works" },
+  { method: "POST", path: "/admin/works/:work/return", changes: true, who: ["maintainer"], what: "returns a work in review: `revision`, one or more `rule` IDs and/or `reason`; mails the designer; 303 to the works" },
 ] as const satisfies readonly ReviewRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */

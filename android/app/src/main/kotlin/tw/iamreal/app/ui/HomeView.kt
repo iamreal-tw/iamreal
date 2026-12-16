@@ -2,6 +2,7 @@ package tw.iamreal.app.ui
 
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.home.KeptProof
+import tw.iamreal.app.home.ProofDisplay
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -34,7 +35,7 @@ internal data class HomeAsk(val question: String, val yes: String, val no: Strin
 internal class HomeView(
     val checked: String,
     val stale: Boolean,
-    val main: HomeRow,
+    val main: HomeRow?,
     val rows: List<HomeRow>,
     val ask: HomeAsk?,
     val expires: String?,
@@ -71,8 +72,9 @@ internal fun homeView(
     site: String,
     paused: Boolean = false,
     finished: JustFinished? = null,
+    display: ProofDisplay? = kept.hiddenBy,
 ): HomeView {
-    val just = finished?.takeIf { it.on == today }
+    val just = finished?.takeIf { it.on == today && kept.hiddenBy == null }
     val did = just?.did
     val days = ChronoUnit.DAYS.between(kept.lastCardProof, today).coerceAtLeast(0)
     val stale = isStale(kept.lastCardProof, today)
@@ -84,7 +86,23 @@ internal fun homeView(
     val share = HomeRow(HomeAction.SHARE, app.say("home.share"))
     val update = HomeRow(HomeAction.UPDATE, app.say("home.update"))
     val faces = HomeRow(HomeAction.FACES, app.say("home.faces"))
-    val rest = listOfNotNull(HomeRow(HomeAction.HANG, app.say("home.hang")), if (reminder.ask) null else remindRow(app, reminder))
+    val rest = listOfNotNull(
+        if (display == null) HomeRow(HomeAction.HANG, app.say("home.hang")) else null,
+        if (reminder.ask) null else remindRow(app, reminder),
+    )
+    val main = when {
+        kept.hiddenBy != null && paused -> null
+        display != null && paused -> faces
+        display != null || (stale && !paused) -> update
+        else -> share
+    }
+    val actions = when {
+        kept.hiddenBy != null -> emptyList()
+        display != null -> listOf(faces).filter { it != main }
+        paused -> listOf(faces)
+        stale -> listOf(share, faces)
+        else -> listOf(faces, update)
+    }
     val threads = Platforms.THREADS
     val account = Platforms.handle(threads.platform, kept.account)
     val page = "$site/p/${kept.shortId}"
@@ -92,14 +110,15 @@ internal fun homeView(
         checked = checked,
         stale = stale,
         // Over three months, updating is what the cardholder should do: it is the main button, and sharing one of the rows.
-        main = if (stale && !paused) update else share,
+        main = main,
         // 換一張卡面 is the first of the rows, after sharing when sharing is one of them (design/copy/app.md, "有島民證明時").
-        rows = (if (paused) listOf(faces) else if (stale) listOf(share, faces) else listOf(faces, update)) + rest,
+        rows = actions + rest,
         ask = if (reminder.ask) HomeAsk(app.say("home.remind_ask"), yes = app.say("reminder.turn_on"), no = app.say("home.remind_no")) else null,
         expires = reminder.expires,
         // The link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
-        shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
-        cardTold = Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString()),
+        shared = if (kept.hiddenBy != null) "" else Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
+        cardTold = kept.hiddenBy?.noticeKey?.let { card.say(it) }
+            ?: Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString()),
         page = page,
         finishedTitle = when (did) {
             null -> null
@@ -107,7 +126,7 @@ internal fun homeView(
             Finished.UPDATED -> app.say("home.finished_updated")
             Finished.SWITCHED -> app.say("home.finished_switched", "account" to account)
         },
-        finishedShare = did?.let { app.say("home.finished_share") },
+        finishedShare = did?.takeIf { display == null }?.let { app.say("home.finished_share") },
         others = just?.others ?: emptyList(),
     )
 }

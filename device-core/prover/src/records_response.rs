@@ -3,6 +3,7 @@
 //! (spec/records-response.md). The record is in the proof log whatever the
 //! body is: what cannot be read is not known, never an error.
 
+use iamreal_device_checks::declaration_code::valid_commitment;
 use iamreal_device_checks::username_format::{is_any_username, is_platform_id};
 
 use crate::json::Json;
@@ -16,7 +17,7 @@ const KINDS: [&str; 4] = ["first", "refresh", "switch", "withdraw"];
 pub struct PlatformKind {
     pub platform: String,
     pub kind: String,
-    pub username: String,
+    pub username: Option<String>,
     /// The answer's `account_cards`; `None` when it is not a count.
     pub account_cards: Option<u64>,
 }
@@ -62,22 +63,40 @@ fn is_face_permit(s: &str) -> bool {
 /// A list with one entry per platform: every element has a platform ID, a
 /// kind and a username every format allows, and the platforms are in
 /// strictly ascending order. `None` for anything else.
-fn platform_kinds(list: &[Json]) -> Option<Vec<PlatformKind>> {
+fn platform_kinds(list: &[Json], allow_redacted: bool) -> Option<Vec<PlatformKind>> {
     let kinds: Vec<PlatformKind> = list
         .iter()
         .map(|element| {
             let element = element.as_object()?;
             let platform = element.get("platform")?.as_str()?;
             let kind = element.get("kind")?.as_str()?;
-            let username = element.get("username")?.as_str()?;
-            (is_platform_id(platform.as_bytes())
-                && KINDS.contains(&kind)
-                && is_any_username(username.as_bytes()))
-            .then(|| PlatformKind {
+            // The confirmation rows expose only platform, kind and username.
+            let commitment = if allow_redacted {
+                element.get("commitment")
+            } else {
+                None
+            };
+            let username = match (element.get("username"), commitment) {
+                (Some(Json::String(name)), None)
+                    if !allow_redacted && kind == "withdraw" && name.is_empty() =>
+                {
+                    None
+                }
+                (Some(name), None) => Some(
+                    name.as_str()
+                        .filter(|s| is_any_username(s.as_bytes()))?
+                        .to_owned(),
+                ),
+                (None, Some(c)) if kind == "withdraw" && valid_commitment(c.as_str()?) => None,
+                _ => return None,
+            };
+            (is_platform_id(platform.as_bytes()) && KINDS.contains(&kind)).then(|| PlatformKind {
                 platform: platform.to_owned(),
                 kind: kind.to_owned(),
-                username: username.to_owned(),
-                account_cards: element.get("account_cards").and_then(Json::as_count),
+                account_cards: username
+                    .as_ref()
+                    .and_then(|_| element.get("account_cards")?.as_count()),
+                username,
             })
         })
         .collect::<Option<_>>()?;
@@ -119,7 +138,7 @@ pub fn read_answer(body: &[u8]) -> Option<Answer> {
         .get("kinds")
         .and_then(Json::as_array)
         .filter(|list| !list.is_empty())
-        .and_then(platform_kinds);
+        .and_then(|list| platform_kinds(list, true));
     Some(Answer {
         seq,
         record_hash: record_hash.to_owned(),
@@ -135,7 +154,7 @@ pub fn read_answer(body: &[u8]) -> Option<Answer> {
 /// `rows` of `idc_list_consequence`. Only `platform`, `kind` and `username`
 /// are read. `None` when they are not that.
 pub fn read_shown_rows(json: &[u8]) -> Option<Vec<PlatformKind>> {
-    platform_kinds(Json::parse(json)?.as_array()?)
+    platform_kinds(Json::parse(json)?.as_array()?, false)
 }
 
 /// The platforms that differ ("Comparing with what the screen said"), in

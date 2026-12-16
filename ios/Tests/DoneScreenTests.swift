@@ -32,7 +32,7 @@ final class DoneScreenTests: XCTestCase {
             let kinds = (result["kinds"] as? [[String: Any]])?.map {
                 Flow.Recorded(
                     platform: $0["platform"] as? String ?? "", kind: $0["kind"] as? String ?? "",
-                    username: $0["username"] as? String ?? "", accountCards: $0["account_cards"] as? Int)
+                    username: $0["username"] as? String, accountCards: $0["account_cards"] as? Int)
             }
             let expected = Flow.Answer(
                 seq: result["seq"] as? Int, recordHash: result["record_hash"] as? String, ordinal: result["ordinal"] as? Int,
@@ -56,7 +56,7 @@ final class DoneScreenTests: XCTestCase {
         for (row, had) in [
             (row("threads", "refresh", "alice", current: "alice"), true),
             (row("threads", "switch", "carol.tw", current: "alice", previous: "alice"), true),
-            // After 停用: the same account again, and another.
+            // After 停用島民證明: the same account again, and another.
             (row("threads", "refresh", "alice"), false),
             (row("threads", "switch", "carol.tw", previous: "alice"), false),
             (row("threads", "first", "alice"), false),

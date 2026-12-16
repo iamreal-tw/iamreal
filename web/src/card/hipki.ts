@@ -82,14 +82,22 @@ const MESSAGE_CHARS = /^[A-Za-z0-9:_.-]{31}$/;
 /**
  * Chunghwa's library writes `+` as `%2B` in the request, which suggests the
  * component decodes the request like a URL; a PIN with `+` or `%` might
- * reach the card changed and use up a try. Such a PIN is not sent.
+ * reach the card changed and use up a try. Check character codes so the
+ * input never becomes part of the engine's legacy RegExp match state.
  */
-const PIN_CHARS = /^[\x21-\x7e]+$/;
-const PIN_UNSAFE = /[+%]/;
+function supportedPin(pin: string): boolean {
+  if (pin.length === 0) return false;
+  for (let i = 0; i < pin.length; i++) {
+    const ch = pin.charCodeAt(i);
+    if (ch < 0x21 || ch > 0x7e || ch === 0x2b || ch === 0x25) return false;
+  }
+  return true;
+}
 
 export class HipkiCard implements Card {
   private readonly origin: string;
   private next: Popup | null = null;
+  private busy: Promise<void> | null = null;
   /** The reader of the last readCertificates() (readerOfReply), or null. */
   private reader: string | null = null;
 
@@ -101,31 +109,43 @@ export class HipkiCard implements Card {
 
   /**
    * Opens the component's window for the next readCertificates() or sign().
-   * Call it synchronously in the click handler. Returns false if the browser
-   * blocked the window: nothing was sent, and the next call reports
-   * `popup_blocked` without sending anything either.
+   * Call it synchronously in the click handler, after release() has settled.
+   * Returns false if the browser blocks it or the previous window is in use
+   * or still closing. No request is sent in either case.
    */
   open(): boolean {
-    this.release();
+    if (this.busy || this.next?.opened) return false;
     this.next = new Popup(this.origin);
     return this.next.opened;
   }
 
-  /** Closes a window from open() that no request used. */
-  release(): void {
-    this.next?.close();
+  /** Closes an unused window and waits until the previous window is closed. */
+  release(): Promise<void> {
+    const popup = this.next;
     this.next = null;
+    if (popup?.opened) this.waitForClose(popup.close());
+    return this.busy ?? Promise.resolve();
   }
 
-  private take(): Popup {
-    const p = this.next ?? new Popup(this.origin);
+  private waitForClose(closed: Promise<void>): void {
+    this.busy = closed.then(() => { this.busy = null; });
+  }
+
+  private request(body: () => string, onConnected?: () => void, signal?: AbortSignal): Promise<string> {
+    if (this.busy) return Promise.reject(new CardError("popup_blocked"));
+    const popup = this.next ?? new Popup(this.origin);
     this.next = null;
-    return p;
+    const reply = popup.request(body, onConnected, signal);
+    if (popup.opened) {
+      const close = () => popup.close();
+      this.waitForClose(reply.then(close, close));
+    }
+    return reply;
   }
 
   async readCertificates(onConnected?: () => void): Promise<Uint8Array[]> {
     this.reader = null;
-    const reply = await this.take().request(JSON.stringify({ func: "GetUserCert" }), onConnected);
+    const reply = await this.request(() => JSON.stringify({ func: "GetUserCert" }), onConnected);
     const certificates = certificatesOfReply(reply);
     this.reader = readerOfReply(reply);
     return certificates;
@@ -136,29 +156,26 @@ export class HipkiCard implements Card {
     return this.reader;
   }
 
-  async sign(message: Uint8Array, pin: string): Promise<CardSignature> {
+  sign(message: Uint8Array, takePin: () => string | null, signal: AbortSignal): Promise<CardSignature> {
     const tbs = String.fromCharCode(...message);
-    // Nothing is sent that the component could read differently from what
-    // the flow meant: a message that is not 31 known characters, an empty
-    // PIN, a PIN with characters it might decode.
     if (!MESSAGE_CHARS.test(tbs)) {
       this.release();
-      throw new CardError("card_error", "message_format");
+      return Promise.reject(new CardError("card_error", "message_format"));
     }
-    if (!PIN_CHARS.test(pin) || PIN_UNSAFE.test(pin)) {
-      this.release();
-      throw new CardError("card_error", pin === "" ? "no_pin" : "pin_characters");
-    }
-    const popup = this.take();
-    // The request is built here and handed to the window; no field keeps it.
-    const reply = await popup.request(JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin }));
-    return signatureOfReply(reply);
+    return this.request(() => {
+      const pin = takePin();
+      if (pin === null) throw new CardError("card_error", "pin_expired");
+      if (!supportedPin(pin)) {
+        throw new CardError("card_error", pin === "" ? "no_pin" : "pin_characters");
+      }
+      return JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin });
+    }, undefined, signal).then(signatureOfReply);
   }
 }
 
 /** One window of the component: one request, one reply. */
-/** When a closed window is looked at again, and closed again if it is still open (Popup.close). */
-export const CLOSE_AGAIN_MS: readonly number[] = [100, 300, 1000];
+/** Delays between checks, at least 100, 300 and 1,000 ms after close (Popup.close). */
+const CLOSE_CHECK_DELAYS_MS: readonly number[] = [100, 200, 700];
 
 function closeWindow(win: Window | null): void {
   try {
@@ -213,16 +230,30 @@ class Popup {
   /**
    * Closes the window, and looks again later: Chrome does not always close a
    * window closed a few milliseconds after it was opened, while its first
-   * page is still loading in another process (this page's
-   * Document-Isolation-Policy puts the component's window in one). `closed`
+   * page is still loading in another process. `closed`
    * turns true, then false again, and the window stays on the screen. Each
-   * look closes it again if it is still open (CLOSE_AGAIN_MS).
+   * look closes it again if it is still open.
    */
-  close(): void {
+  close(): Promise<void> {
     window.removeEventListener("message", this.onMessage);
     const win = this.win;
     closeWindow(win);
-    if (win) for (const ms of CLOSE_AGAIN_MS) setTimeout(() => closeWindow(win), ms);
+    // A ready window has finished its first navigation. For an unused
+    // window, even an immediate `closed` can be transient during startup.
+    return new Promise((resolve) => {
+      const checkAgain = (check: number): void => {
+        const delay = CLOSE_CHECK_DELAYS_MS[check];
+        setTimeout(() => {
+          if (this.closed() && (this.ready || check >= CLOSE_CHECK_DELAYS_MS.length - 1)) {
+            resolve();
+            return;
+          }
+          closeWindow(win);
+          checkAgain(check + 1);
+        }, delay ?? 1_000);
+      };
+      checkAgain(0);
+    });
   }
 
   private closed(): boolean {
@@ -234,43 +265,52 @@ class Popup {
   }
 
   /**
-   * Waits until the window is ready, posts `body` to it, and resolves with
-   * its reply. `onReady` is called when the window says it is ready (the
-   * component answered), just before `body` is posted.
+   * Builds and posts the body when the window is ready and resolves with
+   * its reply. `onReady` is for progress. The wait before delivery can be
+   * cancelled without building a body.
    */
-  request(body: string, onReady?: () => void): Promise<string> {
+  request(buildBody: () => string, onReady?: () => void, signal?: AbortSignal): Promise<string> {
     // Nothing is sent: the request never leaves this page.
     if (!this.win) return Promise.reject(new CardError("popup_blocked"));
     return new Promise<string>((resolve, reject) => {
-      let payload: string | null = body;
       let done = false;
-      const finish = (err: CardError | null, text?: string): void => {
+      const finish = (err: unknown, text?: string): void => {
         if (done) return;
         done = true;
-        payload = null;
         clearTimeout(readyTimer);
         clearTimeout(replyTimer);
         clearInterval(closedPoll);
+        signal?.removeEventListener("abort", abort);
         this.waitingReady = null;
         this.waitingReply = null;
-        this.close();
-        if (err) reject(err);
+        if (err !== null) reject(err);
         else resolve(text!);
       };
+      const abort = () => finish(new CardError("card_error", "cancelled"));
       let replyTimer: ReturnType<typeof setTimeout> | undefined;
       const send = (): void => {
+        if (done) return;
         clearTimeout(readyTimer);
         try {
           onReady?.();
         } catch {
           // For the screen's progress only; the request goes on.
         }
+        if (done) return;
+        let body: string;
         try {
-          this.win!.postMessage(payload, this.origin);
+          body = buildBody();
+        } catch (e) {
+          return finish(e);
+        }
+        if (done) return;
+        try {
+          this.win!.postMessage(body, this.origin);
         } catch {
           return finish(new CardError("card_error", "post_failed"));
         }
-        payload = null;
+        body = "";
+        signal?.removeEventListener("abort", abort);
         replyTimer = setTimeout(() => finish(new CardError("card_error", "timeout")), REPLY_MS);
       };
       this.waitingReply = (text) => finish(null, text);
@@ -286,7 +326,9 @@ class Popup {
         clearInterval(closedPoll);
         setTimeout(() => finish(new CardError(this.ready ? "card_error" : "component_unreachable", this.ready ? "popup_closed" : "")), 1_000);
       }, 250);
-      if (this.ready) send();
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) abort();
+      else if (this.ready) send();
       else this.waitingReady = send;
     });
   }
@@ -346,7 +388,22 @@ function base64Bytes(s: unknown, what: string): Uint8Array {
   if (typeof s !== "string" || s.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(s) || s.length % 4 !== 0) {
     throw new CardError("card_error", what);
   }
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  // Decode into the returned buffer so a signature has no intermediate binary string.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const padding = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
+  const bytes = new Uint8Array(s.length / 4 * 3 - padding);
+  let bits = 0;
+  let value = 0;
+  let output = 0;
+  for (let i = 0; i < s.length - padding; i++) {
+    value = (value << 6) | alphabet.indexOf(s[i]!);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[output++] = (value >>> bits) & 255;
+    }
+  }
+  return bytes;
 }
 
 /** The slots of a GetUserCert reply whose reader has a card: those with a token. */
@@ -407,9 +464,12 @@ export function signatureOfReply(text: string): CardSignature {
   const r = parseReply(text);
   if (!isSuccess(r)) throw replyError(r);
   const signature = base64Bytes(r.signature, "signature_format");
-  if (signature.length !== 256) throw new CardError("card_error", "signature_format");
-  // The reply names the certificate that signed; without it the flow could
-  // not check that the chosen one did.
-  const certificate = base64Bytes(r.certb64, "no_certificate_in_reply");
-  return { signature, certificate };
+  try {
+    if (signature.length !== 256) throw new CardError("card_error", "signature_format");
+    const certificate = base64Bytes(r.certb64, "no_certificate_in_reply");
+    return { signature, certificate };
+  } catch (error) {
+    signature.fill(0);
+    throw error;
+  }
 }

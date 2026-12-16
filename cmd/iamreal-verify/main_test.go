@@ -9,62 +9,25 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/iamreal-tw/iamreal/crl"
 	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
-// The "three records" file of spec/vectors/record.json, with its tokens
-// replaced. Its proofs are placeholders.
+// The three production records from the shared vectors use placeholder proofs.
 func threeRecords(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile("../../spec/vectors/record.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var v struct {
-		Tokens map[string]string `json:"tokens"`
-		Files  []struct {
-			Name    string `json:"name"`
-			Content string `json:"content"`
-		} `json:"files"`
-	}
-	if err := json.Unmarshal(b, &v); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range v.Files {
-		if f.Name == "three records" {
-			c := f.Content
-			for k, val := range v.Tokens {
-				c = strings.ReplaceAll(c, k, val)
+	v := loadVectors(t)
+	for _, log := range v.ProofLogs {
+		if log.ProofLog == "production" {
+			var file []byte
+			for _, r := range log.Records {
+				file = append(file, v.sub(r.Line)...)
 			}
-			return []byte(c)
+			return file
 		}
 	}
-	t.Fatal("no file")
+	t.Fatal("missing production log vector")
 	return nil
-}
-
-type allVerify struct{}
-
-func (allVerify) VerifyRecord(*verifier.Record) error { return nil }
-
-type everyRoot struct{}
-
-func (everyRoot) CRLDates(string, string) ([]verifier.Date, error) {
-	d, _ := verifier.ParseDate("2026-11-16")
-	e, _ := verifier.ParseDate("2027-01-01")
-	return []verifier.Date{d, e}, nil
-}
-
-// fakeDeps verifies with pv and opens every archive as crls.
-func fakeDeps(pv proofVerifier, crls prooflog.CRLArchive) deps {
-	return deps{
-		verifier: func(verifier.Config) (proofVerifier, error) { return pv, nil },
-		archive: func(crlFiles, bool, func(string)) (prooflog.CRLArchive, []crl.IndexMismatch, error) {
-			return crls, nil, nil
-		},
-	}
 }
 
 // runWith runs the command on file with -crl-archive, unless crls is nil.
@@ -73,7 +36,7 @@ func runWith(t *testing.T, file []byte, pv proofVerifier, crls prooflog.CRLArchi
 	path := filepath.Join(t.TempDir(), "proof-log.jsonl")
 	os.WriteFile(path, file, 0o600)
 	var out, errOut bytes.Buffer
-	args := append([]string{"-bb", "bb", "-crs", "crs"}, extra...)
+	args := append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk"}, extra...)
 	if crls != nil {
 		args = append(args, "-crl-archive", "archive")
 	}
@@ -85,7 +48,7 @@ func TestText(t *testing.T) {
 	code, out, _ := runWith(t, threeRecords(t), allVerify{}, everyRoot{})
 	want := `log file: valid
 records: 3
-fingerprint: d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b
+fingerprint: 0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127
 
 records:
   1 valid threads first
@@ -94,9 +57,11 @@ records:
 
 scope iamreal:public:0_______________
   cards:
-    QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880  last card proof 2027-01-01  ordinal 1
+    7K2Q9FM4XD000000000000000000000000000000000000000000  last card proof 2027-01-01  ordinal 1
       no account
   accounts:
+redacted declarations: 0
+pending redaction lines: 0
 `
 	if out != want {
 		t.Errorf("output\n%s\nwant\n%s", out, want)
@@ -117,7 +82,7 @@ func sameDay(t *testing.T) []byte {
 	var file []byte
 	for i := 1; i <= 4; i++ {
 		r := *records[0]
-		r.Seq, r.Accounts = uint64(i), []verifier.Account{{Platform: "threads", Username: "alice"}}
+		r.Seq, r.Accounts = uint64(i), []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}
 		r.Challenge = "2026-11-16." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i)}, 16))
 		file = append(file, r.Line()...)
 	}
@@ -143,8 +108,8 @@ func TestNoDailyCount(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Results) != 4 || !reflect.DeepEqual(got.Results[3], jsonResult{Seq: 4, Valid: true, Kinds: []jsonKind{{"threads", "refresh"}}}) ||
-		!reflect.DeepEqual(got.Results[0], jsonResult{Seq: 1, Valid: true, Kinds: []jsonKind{{"threads", "first"}}}) {
+	if len(got.Results) != 4 || !reflect.DeepEqual(got.Results[3], jsonResult{Seq: 4, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "refresh"}}}) ||
+		!reflect.DeepEqual(got.Results[0], jsonResult{Seq: 1, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "first"}}}) {
 		t.Errorf("%s", out)
 	}
 }
@@ -162,7 +127,7 @@ func TestSameDaySwitch(t *testing.T) {
 	} {
 		r := *records[0]
 		r.Seq = uint64(i + 1)
-		r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username}}
+		r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username, Salt: "000G40R40M30E209185GR38E1W"}}
 		r.Challenge = step.date + "." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i + 1)}, 16))
 		file = append(file, r.Line()...)
 	}
@@ -182,7 +147,7 @@ func TestSameDaySwitch(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Results) != 3 || !reflect.DeepEqual(got.Results[1], jsonResult{Seq: 2, Valid: true, Kinds: []jsonKind{{"threads", "switch"}}}) {
+	if len(got.Results) != 3 || !reflect.DeepEqual(got.Results[1], jsonResult{Seq: 2, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "switch"}}}) {
 		t.Errorf("%s", out)
 	}
 }
@@ -198,7 +163,7 @@ func TestJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !got.Valid || len(got.Results) != 3 || got.Fingerprint != "d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b" {
+	if !got.Valid || len(got.Results) != 3 || got.Fingerprint != "0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127" {
 		t.Errorf("%s", out)
 	}
 }
@@ -235,10 +200,10 @@ func TestUsage(t *testing.T) {
 	if code := run(nil, &out, &errOut, d); code != exitError {
 		t.Errorf("no arguments: exit %d", code)
 	}
-	if code := run([]string{"-bb", "x", "-crs", "y", "-proof-log", "staging", "f"}, &out, &errOut, d); code != exitError {
+	if code := run([]string{"-spartan-verify", "x", "-vk-dir", "y", "-proof-log", "staging", "f"}, &out, &errOut, d); code != exitError {
 		t.Errorf("bad proof log: exit %d", code)
 	}
-	if code := run([]string{"-bb", "x", "-crs", "y", "-crl-trust-index", "f"}, &out, &errOut, d); code != exitError {
+	if code := run([]string{"-spartan-verify", "x", "-vk-dir", "y", "-crl-trust-index", "f"}, &out, &errOut, d); code != exitError {
 		t.Errorf("-crl-trust-index without -crl-archive: exit %d", code)
 	}
 }
@@ -253,7 +218,7 @@ func TestOrdinals(t *testing.T) {
 		t.Fatal(broken)
 	}
 	const (
-		a = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880"
+		a = "7K2Q9FM4XD000000000000000000000000000000000000000000"
 		b = "0400000000000000000000000000000000000000000000000000"
 	)
 	var file []byte
@@ -262,7 +227,7 @@ func TestOrdinals(t *testing.T) {
 		r.Seq, r.ScopedID = uint64(i+1), step.card
 		r.Accounts = []verifier.Account{}
 		if step.username != "" {
-			r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username}}
+			r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username, Salt: "000G40R40M30E209185GR38E1W"}}
 		}
 		r.Challenge = "2026-11-16." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i + 1)}, 16))
 		file = append(file, r.Line()...)

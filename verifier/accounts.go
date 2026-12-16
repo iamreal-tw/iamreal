@@ -7,16 +7,18 @@ import (
 )
 
 // Account is one account of a record's list (spec/record.md, "The account
-// list"): a platform ID and the account's username on that platform.
+// list"): the platform ID, username and salt.
 type Account struct {
-	Platform string
-	Username string
+	Platform         string
+	Username         string
+	Salt             string
+	HiddenCommitment string
 }
 
-// AccountsText writes an account list from its template: `[` `]` around the
-// accounts, each {"platform":"…","username":"…"}, separated by `,`. This is
-// how the list appears in a record's line and in its record hash. It does
-// not check the values.
+func ValidCommitment(s string) bool { return isLowerHex(s, 64) }
+
+// AccountsText writes the full account entries in a published record's canonical
+// spelling. The record hash uses the commitment of each entry instead.
 func AccountsText(accounts []Account) string {
 	var b strings.Builder
 	b.WriteByte('[')
@@ -26,8 +28,14 @@ func AccountsText(accounts []Account) string {
 		}
 		b.WriteString(`{"platform":"`)
 		b.WriteString(a.Platform)
+		if a.HiddenCommitment != "" {
+			b.WriteString(`","commitment":"` + a.HiddenCommitment + `"}`)
+			continue
+		}
 		b.WriteString(`","username":"`)
 		b.WriteString(a.Username)
+		b.WriteString(`","salt":"`)
+		b.WriteString(a.Salt)
 		b.WriteString(`"}`)
 	}
 	b.WriteByte(']')
@@ -51,6 +59,15 @@ func CheckAccounts(r ProofLog, accounts []Account) error {
 				return fmt.Errorf("accounts: platform %s twice", a.Platform)
 			}
 			return errors.New("accounts: not in ascending order of platform")
+		}
+		if a.HiddenCommitment != "" {
+			if !isLowerHex(a.HiddenCommitment, 64) || a.Username != "" || a.Salt != "" {
+				return errors.New("accounts: invalid redacted form")
+			}
+			continue
+		}
+		if _, err := decodeBase32(a.Salt, 16); err != nil {
+			return fmt.Errorf("accounts: salt: %w", err)
 		}
 		if !p.ValidUsername(a.Username) {
 			return fmt.Errorf("accounts: username not in the format of %s", a.Platform)

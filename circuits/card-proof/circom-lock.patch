@@ -1,0 +1,46 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 5d44dde..c5c2683 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -220 +220 @@ name = "cpufeatures"
+-version = "0.2.2"
++version = "0.2.5"
+@@ -222 +222 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "59a6001667ab124aebae2a495118e11d30984c3a653e99d86d58971708cf5e4b"
++checksum = "28d997bd5e24a5928dd43e46dc529867e207907fe0b239c3477d924f7f2ca320"
+@@ -391 +391 @@ name = "hermit-abi"
+-version = "0.3.1"
++version = "0.3.2"
+@@ -393 +393 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "fed44880c466736ef9a5c5b5facefb5ed0785676d0c02d612db14e54f0d84286"
++checksum = "443144c8cdadd93ebf52ddb4056d257f5b52c04d3c804e657d19eb73fc33668b"
+@@ -411 +411 @@ dependencies = [
+- "hermit-abi 0.3.1",
++ "hermit-abi 0.3.2",
+@@ -422 +422 @@ dependencies = [
+- "hermit-abi 0.3.1",
++ "hermit-abi 0.3.2",
+@@ -652 +652 @@ name = "pest"
+-version = "2.2.1"
++version = "2.3.0"
+@@ -654 +654 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "69486e2b8c2d2aeb9762db7b4e00b0331156393555cff467f4163ff06821eef8"
++checksum = "4b0560d531d1febc25a3c9398a62a71256c0178f2e3443baedd9ad4bb8c9deb4"
+@@ -662 +662 @@ name = "pest_derive"
+-version = "2.2.1"
++version = "2.3.0"
+@@ -664 +664 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b13570633aff33c6d22ce47dd566b10a3b9122c2fe9d8e7501895905be532b91"
++checksum = "905708f7f674518498c1f8d644481440f476d39ca6ecae83319bba7c6c12da91"
+@@ -672 +672 @@ name = "pest_generator"
+-version = "2.2.1"
++version = "2.3.0"
+@@ -674 +674 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b3c567e5702efdc79fb18859ea74c3eb36e14c43da7b8c1f098a4ed6514ec7a0"
++checksum = "5803d8284a629cc999094ecd630f55e91b561a1d1ba75e233b00ae13b91a69ad"
+@@ -685 +685 @@ name = "pest_meta"
+-version = "2.2.1"
++version = "2.3.0"
+@@ -687 +687 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5eb32be5ee3bbdafa8c7a18b0a8a8d962b66cfa2ceee4037f49267a50ee821fe"
++checksum = "1538eb784f07615c6d9a8ab061089c6c54a344c5b4301db51990ca1c241e8c04"

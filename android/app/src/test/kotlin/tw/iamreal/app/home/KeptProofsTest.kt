@@ -9,6 +9,8 @@ import org.junit.Test
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.backend.ServerException
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * What the phone keeps of the island proof it last got (ADR-0016, "app 在手機上留下什麼"; #736, 定了的, 6 and 7): kept
@@ -29,6 +31,203 @@ class KeptProofsTest {
             """"face":${face ?: "null"},"card_image_version":"$version","proofs_today":0}"""
 
     private fun cards(vararg cards: String) = """{"cards":[${cards.joinToString(",")}],"daily_limit":3}"""
+
+    @Test
+    fun `forget retries both the image deletion and the preference write`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        storage.failDelete = true
+        assertEquals(false, proofs.forget())
+        assertArrayEquals(png, storage.image)
+        assertEquals("alice", proofs.kept?.account)
+        storage.failDelete = false
+        storage.failSave = true
+        assertEquals(false, proofs.forget())
+        assertEquals("alice", storage.values["account"])
+        storage.failSave = false
+        assertEquals(true, proofs.forget())
+        assertNull(storage.image)
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun `a failed replacement or withdrawal never starts the old cards refresh`() {
+        keepAlice()
+        storage.failDelete = true
+        for (account in listOf("bob", null)) {
+            assertFalse(proofs.keep(Got("7K2Q9FM4XE", account, 129, "2026-12-01", null)))
+            assertEquals(ProofDisplay.UNAVAILABLE, proofs.display)
+        }
+        storage.failDelete = false
+        assertTrue(proofs.keep(Got("7K2Q9FM4XE", "bob", 129, "2026-12-01", null)))
+        assertEquals("bob", proofs.kept?.account)
+    }
+
+    @Test
+    fun `pull reports a failed save and can be retried`() {
+        keepAlice()
+        server.page = cards(card(account = "bob"))
+        storage.failSave = true
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals("alice", storage.values["account"])
+        storage.failSave = false
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertEquals("bob", storage.values["account"])
+    }
+
+    @Test
+    fun `only the exact redacted receipt identifies the old name and no name or image survives restart`() {
+        for (seq in listOf(17L, 18L)) {
+            proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab", recordSeq = 17))
+            server.image = png
+            proofs.fillImage()
+            server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted","redacted_seq":$seq}""")
+            assertEquals(Refreshed.KEPT, proofs.refresh())
+            assertEquals(if (seq == 17L) "alice" else null, proofs.redactedName)
+            assertFalse(storage.values.containsKey("account"))
+            assertNull(storage.image)
+            val reopened = KeptProofs(storage, server)
+            assertEquals("7K2Q9FM4XD", reopened.kept?.shortId)
+            assertEquals(ProofDisplay.REDACTED, reopened.display)
+            assertNull(reopened.redactedName)
+        }
+    }
+
+    @Test
+    fun `redaction rejects a visible account and retries a failed image deletion`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        server.page = cards(card().dropLast(1) + ""","display_stop":"redacted"}""")
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals("alice", storage.values["account"])
+        server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted"}""")
+        storage.failDelete = true
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertArrayEquals(png, storage.image)
+        storage.failDelete = false
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertNull(storage.image)
+        assertFalse(storage.values.containsKey("account"))
+    }
+
+    @Test
+    fun `card state cleanup survives an offline restart and retries either failed write`() {
+        for (failImage in listOf(true, false)) {
+            keepAlice()
+            server.image = png
+            proofs.fillImage()
+            storage.failDelete = failImage
+            storage.failReceiptReplacement = !failImage
+            assertEquals(false, proofs.hideAfterCardState("7K2Q9FM4XD", 4))
+            storage.discardProcessCache()
+            val offline = KeptProofs(storage, server)
+            assertTrue(offline.kept?.account.isNullOrEmpty())
+            assertNull(offline.image)
+            storage.failDelete = false
+            storage.failReceiptReplacement = false
+            val retry = if (failImage) offline else proofs
+            assertEquals(true, retry.hideAfterCardState("7K2Q9FM4XD", 4))
+            assertNull(storage.image)
+            assertEquals(true, KeptProofs(storage, server).kept?.redacted)
+        }
+    }
+
+    // #1301: a later card state of the card already hidden updates what is left, and nothing else of the receipt.
+    @Test
+    fun `a later card state updates the switches left of a receipt already hidden`() {
+        proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab", recordSeq = 17))
+        server.image = png
+        proofs.fillImage()
+        server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted","redacted_seq":17,"switches_left":2}""")
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertEquals(2, KeptProofs(storage, server).kept?.switchesLeft)
+        assertTrue(proofs.hideAfterCardState("7K2Q9FM4XD", 0))
+        assertEquals("alice", proofs.redactedName)
+        storage.discardProcessCache()
+        val reopened = KeptProofs(storage, server).kept
+        assertEquals(0, reopened?.switchesLeft)
+        assertEquals(true, reopened?.redacted)
+        assertEquals("", reopened?.account)
+        assertEquals(17L, reopened?.recordSeq)
+        assertNull(storage.image)
+        assertFalse(storage.values.containsKey("account"))
+        // Not written: the receipt stays hidden as it was, and the card proof goes on.
+        storage.failSave = true
+        assertTrue(proofs.hideAfterCardState("7K2Q9FM4XD", 1))
+        storage.discardProcessCache()
+        assertEquals(0, KeptProofs(storage, server).kept?.switchesLeft)
+        assertEquals(true, KeptProofs(storage, server).kept?.redacted)
+    }
+
+    // #1305: the replacement, its fallback removal and the image deletion all fail, from each entry point.
+    @Test
+    fun `a redaction the storage could not write is not shown after an offline restart and is finished later`() {
+        for (entry in listOf("pull", "face page", "card state")) {
+            val storage = MemoryKept()
+            val proofs = KeptProofs(storage, server)
+            proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab"))
+            server.image = png
+            proofs.fillImage()
+            server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted","switches_left":4}""")
+            storage.failReceiptReplacement = true
+            storage.failSave = true
+            storage.failDelete = true
+            when (entry) {
+                "pull" -> assertEquals(Refreshed.FAILED, proofs.refresh())
+                "face page" -> assertTrue(runCatching { proofs.facePage("7K2Q9FM4XD", 128) }.isFailure)
+                else -> assertFalse(proofs.hideAfterCardState("7K2Q9FM4XD", 4))
+            }
+            assertEquals(entry, "alice", storage.values["account"])
+            storage.discardProcessCache()
+            val offline = KeptProofs(storage, server)
+            assertEquals(entry, "", offline.kept?.account)
+            assertEquals(entry, ProofDisplay.REDACTED, offline.display)
+            assertNull(entry, offline.image)
+            assertFalse(entry, offline.hideAfterCardState("7K2Q9FM4XD", 4))
+            storage.failReceiptReplacement = false
+            storage.failSave = false
+            storage.failDelete = false
+            assertTrue(entry, offline.hideAfterCardState("7K2Q9FM4XD", 4))
+            assertFalse(entry, storage.values.containsKey("account"))
+            assertNull(entry, storage.image)
+            assertEquals(entry, true, KeptProofs(storage, server).kept?.redacted)
+            assertNull(entry, storage.pendingHide)
+            // Finished: a later island proof of the card is shown again after a restart.
+            assertTrue(offline.keep(Got("7K2Q9FM4XD", "bob", 128, "2026-12-02", "0123456789ab")))
+            assertEquals(entry, "bob", KeptProofs(storage, server).kept?.account)
+        }
+    }
+
+    @Test
+    fun `a pending hiding hides only its own card, and forgetting fails while it stays`() {
+        keepAlice()
+        storage.pendingHide = PendingHide("AB3CD4EF5G", ProofDisplay.REDACTED)
+        assertEquals("alice", KeptProofs(storage, server).kept?.account)
+        storage.pendingHide = PendingHide("7K2Q9FM4XD", ProofDisplay.OTHER)
+        assertEquals(ProofDisplay.OTHER, KeptProofs(storage, server).kept?.hiddenBy)
+        storage.failPendingHideDelete = true
+        assertFalse(proofs.forget())
+        storage.failPendingHideDelete = false
+        assertTrue(proofs.forget())
+        assertNull(storage.pendingHide)
+        assertNull(KeptProofs(storage, server).kept)
+    }
+
+    @Test
+    fun `the face page retries a failed replacement of the saved account`() {
+        keepAlice()
+        server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted"}""")
+        storage.failSave = true
+        assertTrue(runCatching { proofs.facePage("7K2Q9FM4XD", 128) }.isFailure)
+        assertEquals("alice", storage.values["account"])
+        assertEquals(true, proofs.kept?.redacted)
+        storage.failSave = false
+        proofs.facePage("7K2Q9FM4XD", 128)
+        assertFalse(storage.values.containsKey("account"))
+        assertEquals(true, KeptProofs(storage, server).kept?.redacted)
+    }
 
     @Test
     fun `a card proof done keeps the island proof's public content`() {
@@ -71,7 +270,7 @@ class KeptProofsTest {
         keepAliceWithPermit()
         server.page = cards(card(date = "2026-12-01"))
         assertEquals(Refreshed.KEPT, proofs.refresh())
-        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "fedcba987654", png)
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明"), "fedcba987654", png)
         assertEquals(permit.text, KeptProofs(storage, server).permit(before)?.text)
     }
 
@@ -221,7 +420,7 @@ class KeptProofsTest {
         assertNull("but it is not the one put down on the home screen", proofs.imageNow)
         proofs.fillImage()
         assertArrayEquals(png, proofs.imageNow)
-        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "333333333333", null)
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明"), "333333333333", null)
         assertNull("nor the one with the face before", proofs.imageNow)
     }
 
@@ -231,6 +430,72 @@ class KeptProofsTest {
         server.image = "<html>".toByteArray()
         proofs.fillImage()
         assertNull(proofs.image)
+    }
+
+    private fun stopped(reason: String) = cards(
+        """{"account":null,"ordinal":128,"last_card_proof":"2026-12-01","face":null,"card_image_version":null,"proofs_today":0,"display_stop":"$reason"}""",
+    )
+
+    @Test
+    fun `the stop reaches the home screen before a late image and the image is discarded`() {
+        keepAlice()
+        server.image = png
+        server.page = stopped("account_owner")
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        server.duringPage = { server.waitFor("card-image 7K2Q9FM4XD 128") }
+        server.duringImage = { release.await(5, TimeUnit.SECONDS) }
+        try {
+            assertEquals(Refreshed.KEPT, proofs.afterCardProof { finished.countDown() })
+            assertEquals(ProofDisplay.ACCOUNT_OWNER, proofs.display)
+            assertEquals(1L, finished.count)
+        } finally {
+            release.countDown()
+        }
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        assertNull(storage.image)
+        assertNull(proofs.imageNow)
+    }
+
+    @Test
+    fun `a stopped card loses its name and image across restarts until it is visible again`() {
+        for ((reason, status) in listOf("account_owner" to ProofDisplay.ACCOUNT_OWNER, "other" to ProofDisplay.OTHER)) {
+            keepAlice()
+            server.image = png
+            proofs.fillImage()
+            server.page = stopped(reason)
+            assertEquals(Refreshed.KEPT, proofs.refresh())
+            assertEquals(status, proofs.display)
+            assertNull(storage.values["account"])
+            assertNull(storage.image)
+            val reopened = KeptProofs(storage, server)
+            assertEquals(status, reopened.display)
+            assertEquals(128L, reopened.kept?.ordinal)
+            assertEquals("", reopened.kept?.account)
+            assertNull(reopened.image)
+            server.page = "{}"
+            assertEquals(Refreshed.FAILED, reopened.refresh())
+            assertEquals(status, reopened.display)
+            server.page = cards(card())
+            assertEquals(Refreshed.KEPT, reopened.refresh())
+            assertNull(reopened.display)
+            assertEquals("alice", reopened.kept?.account)
+            assertArrayEquals(png, reopened.imageNow)
+        }
+    }
+
+    @Test
+    fun `a display stop from the face page overrides both earlier and later face choices`() {
+        keepAlice()
+        val face = KeptFace("black-bear", "台灣黑熊", "島民證明")
+        server.page = stopped("account_owner")
+        server.duringPage = { proofs.chose("7K2Q9FM4XD", 128, face, "fedcba987654", png) }
+        proofs.facePage("7K2Q9FM4XD", 128)
+        proofs.chose("7K2Q9FM4XD", 128, face, "fedcba987654", png)
+        assertEquals(ProofDisplay.ACCOUNT_OWNER, proofs.display)
+        assertNull(proofs.kept?.face)
+        assertNull(proofs.kept?.cardImageVersion)
+        assertNull(storage.image)
     }
 
     @Test
@@ -358,7 +623,7 @@ class KeptProofsTest {
     @Test
     fun `a face chosen for the card kept, its face, the version and the image are the chosen one's, asked of no one`() {
         keepAlice()
-        val bear = KeptFace("black-bear", "台灣黑熊", "島民證明提供")
+        val bear = KeptFace("black-bear", "台灣黑熊", "島民證明")
         proofs.chose("7K2Q9FM4XD", 128, bear, "bbbbbbbbbbbb", png)
         assertEquals(bear, proofs.kept?.face)
         assertEquals("bbbbbbbbbbbb", proofs.kept?.cardImageVersion)
@@ -372,7 +637,7 @@ class KeptProofsTest {
     fun `a face chosen without its preview, the image of the new version is asked for`() {
         keepAlice()
         server.image = png
-        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", null)
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明"), "bbbbbbbbbbbb", null)
         assertTrue("the version is there before anything is asked", server.asked.isEmpty())
         assertEquals("bbbbbbbbbbbb", proofs.kept?.cardImageVersion)
         proofs.fillImage()
@@ -384,8 +649,8 @@ class KeptProofsTest {
     fun `a face chosen for another card changes nothing kept`() {
         keepAlice()
         val before = proofs.kept
-        proofs.chose("7K2Q9FM4XD", 7, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", png)
-        proofs.chose("AAAAAAAAAA", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", png)
+        proofs.chose("7K2Q9FM4XD", 7, KeptFace("black-bear", "台灣黑熊", "島民證明"), "bbbbbbbbbbbb", png)
+        proofs.chose("AAAAAAAAAA", 128, KeptFace("black-bear", "台灣黑熊", "島民證明"), "bbbbbbbbbbbb", png)
         assertEquals(before, proofs.kept)
         assertNull(storage.image)
     }
@@ -396,9 +661,20 @@ internal class MemoryKept : KeptStorage {
     val values = linkedMapOf<String, String>()
     var image: ByteArray? = null
 
-    override fun read(): Map<String, String> = values.toMap()
+    // SharedPreferences updates its in-process view before its disk commit.
+    private var cached: Map<String, String>? = null
+    fun discardProcessCache() { cached = null }
+    override fun read(): Map<String, String> = cached ?: values.toMap()
 
+    var failSave = false
+    var failReceiptReplacement = false
     override fun write(values: Map<String, String>) {
+        if (failReceiptReplacement && values.isNotEmpty()) {
+            cached = values.toMap()
+            throw java.io.IOException("no room")
+        }
+        if (failSave) throw java.io.IOException("no room")
+        cached = null
         this.values.clear()
         this.values.putAll(values)
     }
@@ -406,11 +682,20 @@ internal class MemoryKept : KeptStorage {
     override fun readImage(): ByteArray? = image
 
     /** The phone's storage refuses to write the image. */
+    var failDelete = false
     var failImage = false
 
     override fun writeImage(bytes: ByteArray?) {
-        if (failImage && bytes != null) throw java.io.IOException("no room")
+        if (failDelete && bytes == null || failImage && bytes != null) throw java.io.IOException("no room")
         image = bytes
+    }
+
+    var pendingHide: PendingHide? = null
+    var failPendingHideDelete = false
+    override fun readPendingHide(): PendingHide? = pendingHide
+    override fun writePendingHide(hide: PendingHide?) {
+        if (hide == null && failPendingHideDelete) throw java.io.IOException("no room")
+        pendingHide = hide
     }
 }
 
@@ -426,6 +711,7 @@ internal class FakePages : CardPages {
 
     /** Done while `card-page` is on its way. */
     var duringPage: () -> Unit = {}
+    var duringImage: () -> Unit = {}
 
     fun waitFor(request: String) {
         for (i in 0 until 500) if (request in asked) return else Thread.sleep(10)
@@ -442,6 +728,7 @@ internal class FakePages : CardPages {
 
     override fun cardImage(shortId: String, ordinal: Long): ByteArray {
         asked += "card-image $shortId $ordinal"
+        duringImage()
         fail?.let { throw it }
         during()
         return image

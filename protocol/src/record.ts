@@ -4,8 +4,10 @@
 // again and comparing bytes.
 import { byBytes, sha256Hex } from "./bytes.ts";
 import { parseChallenge } from "./challenge.ts";
+import { CIRCUITS } from "./circuits.ts";
 import { type Day, formatDay } from "./date.ts";
-import { P } from "./field.ts";
+import { accountCommitment, type PublishedAccount, validCommitment, validSalt } from "./declaration-code.ts";
+import { parseFieldHex } from "./field.ts";
 import { platformsOf } from "./platforms.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
 import { parseScopedId } from "./scoped-id.ts";
@@ -16,18 +18,15 @@ export const RECORD_VERSION = "iamreal-record-v1";
 export const FINGERPRINT_VERSION = "iamreal-fingerprint-v1";
 /** The proof log fingerprint of the proof log without a record: 64 zeros. */
 export const EMPTY_FINGERPRINT = "0".repeat(64);
+/** The redaction log is empty until redactions are supported. */
+export const EMPTY_REDACTIONS = { redactions: 0, redactions_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" } as const;
 /** The largest `seq`: 2^53 − 1. */
 export const MAX_SEQ = Number.MAX_SAFE_INTEGER;
-/** A proof is exactly this many bytes. */
-export const PROOF_LENGTH = 14656;
-/** A proof in a record: standard base64 with padding of PROOF_LENGTH bytes. */
-export const PROOF_TEXT_LENGTH = 19544;
+const PROOF_LENGTHS = new Set<number>(Object.values(CIRCUITS).map((row) => row.proofLength));
+const PROOF_TEXT_LENGTHS = new Set([...PROOF_LENGTHS].map((length) => 4 * Math.ceil(length / 3)));
 
 /** An account of a record's list. */
-export interface RecordAccount {
-  readonly platform: string;
-  readonly username: string;
-}
+export type RecordAccount = PublishedAccount;
 
 /** The fields of a record except `seq`, each value written exactly as in the line: what a card proof submits. */
 export interface RecordFields {
@@ -52,21 +51,21 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
  * The bytes of a proof written as in a record, or null if `text` is not the
- * one base64 spelling of exactly PROOF_LENGTH bytes: another length, a
+ * canonical base64 spelling of a listed proof length: another length, a
  * character outside the alphabet, no padding, or unused bits that are not
  * zero.
  */
 export function decodeProof(text: string): Uint8Array | null {
-  if (text.length !== PROOF_TEXT_LENGTH || !BASE64.test(text)) return null;
+  if (!PROOF_TEXT_LENGTHS.has(text.length) || !BASE64.test(text)) return null;
   let binary: string;
   try {
     binary = atob(text);
   } catch {
     return null;
   }
-  if (binary.length !== PROOF_LENGTH || btoa(binary) !== text) return null;
-  const out = new Uint8Array(PROOF_LENGTH);
-  for (let i = 0; i < PROOF_LENGTH; i++) out[i] = binary.charCodeAt(i);
+  if (!PROOF_LENGTHS.has(binary.length) || btoa(binary) !== text) return null;
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
   return out;
 }
 
@@ -77,14 +76,19 @@ export function decodeProof(text: string): Uint8Array | null {
  * username is in the format of its own platform. Account by account: its
  * platform, then its place after the account before, then its username.
  */
-export function accountsProblem(proofLog: ProofLog, accounts: readonly RecordAccount[]): "platform" | "order" | "username" | null {
+export function accountsProblem(proofLog: ProofLog, accounts: readonly RecordAccount[]): "platform" | "order" | "username" | "salt" | "commitment" | null {
   const table = platformsOf(proofLog);
   let last: string | null = null;
   for (const a of accounts) {
     const row = table.find((p) => p.platform === a.platform);
     if (row === undefined) return "platform";
     if (last !== null && byBytes(last, a.platform) >= 0) return "order";
-    if (!row.format.accepts(a.username)) return "username";
+    if ("commitment" in a) {
+      if (!validCommitment(a.commitment)) return "commitment";
+    } else {
+      if (!row.format.accepts(a.username)) return "username";
+      if (!validSalt(a.salt)) return "salt";
+    }
     last = a.platform;
   }
   return null;
@@ -103,15 +107,17 @@ export function fieldsProblem(proofLog: ProofLog, fields: RecordFields): string 
   if (accountsProblem(proofLog, fields.accounts) !== null) return "accounts";
   if (parseChallenge(fields.challenge) === null) return "challenge";
   if (fields.issuer !== "G2" && fields.issuer !== "G3") return "issuer";
-  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= P) return "smt_root";
-  if (!LOWER_HEX_64.test(fields.circuit)) return "circuit";
+  if (parseFieldHex(fields.smtRoot) === null) return "smt_root";
+  if (fields.circuit.length !== 64 || !LOWER_HEX_64.test(fields.circuit)) return "circuit";
   if (decodeProof(fields.proof) === null) return "proof";
   return null;
 }
 
-/** The account list written from its template, as it is in the line and in the record hash. It does not check the values. */
+/** The account list written from its template, as it is in the line. It does not check the values. */
 export function accountsText(accounts: readonly RecordAccount[]): string {
-  return `[${accounts.map((a) => `{"platform":"${a.platform}","username":"${a.username}"}`).join(",")}]`;
+  return JSON.stringify(accounts.map((a) => "commitment" in a
+    ? { platform: a.platform, commitment: a.commitment }
+    : { platform: a.platform, username: a.username, salt: a.salt }));
 }
 
 /** The record's line, written from the template and followed by LF. It does not check the values. */
@@ -122,8 +128,9 @@ export function recordLine(r: ProofLogRecord): string {
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 /** The record hash: SHA-256 of the version tag and the nine fields as written in the line, separated by LF; 64 lowercase hex digits. */
-export function recordHash(r: ProofLogRecord): Promise<string> {
-  return sha256Hex(utf8([RECORD_VERSION, String(r.seq), r.scopeString, r.scopedId, accountsText(r.accounts), r.challenge, r.issuer, r.smtRoot, r.circuit, r.proof].join("\n")));
+export async function recordHash(r: ProofLogRecord): Promise<string> {
+  const commitments = await Promise.all(r.accounts.map(async (a) => ({ platform: a.platform, commitment: await accountCommitment(a) })));
+  return sha256Hex(utf8([RECORD_VERSION, String(r.seq), r.scopeString, r.scopedId, JSON.stringify(commitments), r.challenge, r.issuer, r.smtRoot, r.circuit, r.proof].join("\n")));
 }
 
 /** `fingerprint(n)` from `fingerprint(n − 1)` and `record_hash(n)`, each 64 lowercase hex digits. */
@@ -133,7 +140,7 @@ export function nextFingerprint(fingerprint: string, recordHashOfNext: string): 
 }
 
 /** A full file of the log directory has this many lines (spec/record.md, "The published proof log"). */
-export const LINES_PER_FILE = 1000;
+export const LINES_PER_FILE = 100;
 
 /** `before`, the number of records before a log file, as the 16 digits of its name. */
 function fileNumber(before: number): string {
@@ -173,6 +180,8 @@ export interface FingerprintLine {
   readonly count: number;
   /** `fingerprint(count)`: 64 lowercase hex digits, EMPTY_FINGERPRINT for a count of 0. */
   readonly fingerprint: string;
+  readonly redactions?: number;
+  readonly redactions_hash?: string;
 }
 
 /**
@@ -184,7 +193,11 @@ export interface FingerprintLine {
 export function fingerprintLine(line: FingerprintLine): string {
   if (!Number.isSafeInteger(line.count) || line.count < 0) throw new Error("not a number of records");
   if (!LOWER_HEX_64.test(line.fingerprint)) throw new Error("not 64 lowercase hex digits");
-  return `{"date":"${formatDay(line.date)}","count":${line.count},"fingerprint":"${line.fingerprint}"}\n`;
+  const count = line.redactions ?? 0;
+  const hash = line.redactions_hash ?? EMPTY_REDACTIONS.redactions_hash;
+  if (!Number.isSafeInteger(count) || count < 0 || !validCommitment(hash) ||
+      (count === 0 ? hash !== EMPTY_REDACTIONS.redactions_hash : line.redactions_hash === undefined)) throw new Error("redactions");
+  return `{"date":"${formatDay(line.date)}","count":${line.count},"fingerprint":"${line.fingerprint}","redactions":${count},"redactions_hash":"${hash}"}\n`;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -212,8 +225,14 @@ export function readRecordLine(proofLog: ProofLog, line: string): ProofLogRecord
   if (!Array.isArray(accounts)) return null;
   const list: RecordAccount[] = [];
   for (const a of accounts as unknown[]) {
-    if (!isObject(a) || typeof a.platform !== "string" || typeof a.username !== "string") return null;
-    list.push({ platform: a.platform, username: a.username });
+    if (!isObject(a) || typeof a.platform !== "string") return null;
+    if ("commitment" in a) {
+      if (!validCommitment(a.commitment)) return null;
+      list.push({ platform: a.platform, commitment: a.commitment });
+      continue;
+    }
+    if (typeof a.username !== "string" || !validSalt(a.salt)) return null;
+    list.push({ platform: a.platform, username: a.username, salt: a.salt });
   }
   const record: ProofLogRecord = {
     seq,

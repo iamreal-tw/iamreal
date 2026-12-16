@@ -148,6 +148,7 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
                 Button(a.say("home.get"), Modifier.fillMaxWidth().padding(top = 8.dp).testTag("home-get"), primary = true, enabled = !m.starting) { m.start(Purpose.Get) }
             }
             Centred(a.say("home.need"), Colours.text)
+            Centred(c.say("before.citizens_only"), Colours.mute)
         }
         // Turned, the card is a little wider than the profile: it stays clear of the screen's edges.
         Box(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 22.dp), contentAlignment = Alignment.TopCenter) {
@@ -164,6 +165,7 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
             Centred(a.say("home.not_official"), Colours.mute)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
                 SitePage(a.say("settings.faq"), "home-faq") { outside.open("${m.site}/faq") }
+                SitePage(a.say("settings.terms"), "home-terms") { outside.open("${m.site}/terms") }
                 SitePage(a.say("settings.privacy"), "home-privacy") { outside.open("${m.site}/privacy") }
             }
         }
@@ -296,7 +298,7 @@ private fun Scaled(width: Dp, modifier: Modifier = Modifier, content: @Composabl
 @Composable
 private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing, kept: KeptProof, top: @Composable () -> Unit) {
     val a = r.app
-    val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused, finished = m.finished)
+    val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused, finished = m.finished, display = m.keptDisplay)
     // Right after a card proof a screen reader begins at the headline, as the card is put down: not every time the screen comes up.
     val headline = remember { FocusRequester() }
     val comesUp = remember { m.cardLands }
@@ -331,17 +333,21 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
                 },
             )
             for (other in view.others) Small(other, rest.testTag("home-others"))
+            KeptDisplayNotice(m, outside)
             // As above the introduction's button (card-proof.md, step 1): card proofs stopped, or too many people now; 更新島民證明 stays to be pressed again.
             m.pauseReason?.let { Problem(m.copy.pauseNotice(it), Modifier.padding(top = 6.dp)) }
             if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))
             view.finishedShare?.let { Body(it, rest.padding(top = 6.dp).testTag("home-finished-share")) }
-            if (view.main.action == HomeAction.SHARE) {
+            if (view.main?.action == HomeAction.SHARE) {
                 // Threads' composer, the text filled in; beside it the system's share sheet with the same text.
                 Row(rest.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(view.main.label, Modifier.weight(1f).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
-                    ShareSymbol(m.copy.say("app_done.share_other")) { outside.share(view.shared) }
+                    ShareSymbol(m.copy.say("app_done.share_other")) {
+                        m.shareSheetPressed()
+                        outside.share(view.shared)
+                    }
                 }
-            } else {
+            } else if (view.main != null) {
                 Button(view.main.label, Modifier.fillMaxWidth().padding(top = 6.dp).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
             }
             Column(rest.fillMaxWidth().padding(top = 6.dp)) {

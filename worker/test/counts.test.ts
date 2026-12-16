@@ -84,6 +84,19 @@ async function bucket(): Promise<{ counts: MinuteFile[]; others: string[] }> {
 const minute = (at: Date): string => `${at.toISOString().slice(0, 16)}Z`;
 
 describe("which counts are taken: spec/vectors/counts.json", () => {
+  test("the app home share sheet count is kept only without IDs or device details", async () => {
+    const count = { client: "android", event: "action", action: "done_share_sheet" };
+    const ios = { ...count, client: "ios" };
+    for (const body of [count, ios, { ...count, device_id: WEB.device_id }, { ...count, attempt_id: WEB.attempt_id },
+      { ...ios, visit_id: WEB.attempt_id }, { ...ios, short_id: "7K2Q9FM4XD" }, { ...ios, model: "iPhone15,2" }]) {
+      assert.equal((await send(body)).status, 204);
+    }
+    await endMinute();
+    const { counts, others } = await bucket();
+    assert.deepEqual(counts.map((file) => file.said.counts), [[count, ios]]);
+    assert.deepEqual(others, []);
+  });
+
   test("every case gets the same answer, without a body; the minute's file holds the ones the table takes, in the order they came, and nothing of the others", async () => {
     const began = time;
     for (const [i, c] of VECTORS.cases.entries()) {

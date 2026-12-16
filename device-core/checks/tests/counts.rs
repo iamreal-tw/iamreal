@@ -6,8 +6,9 @@
 use std::collections::BTreeMap;
 
 use iamreal_device_checks::counts::{
-    BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, Code, DURATIONS, EVENTS, OSES, PAGES, REASONS, SOURCES,
-    STEPS, TAPS, TIMED_STEPS, VISITOR_ACTIONS, device_id, read_count, to_send, took,
+    APP_ACTIONS, BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, Code, DURATIONS, EVENTS, OSES, PAGES,
+    REASONS, SOURCES, STEPS, TAPS, TIMED_STEPS, VISITOR_ACTIONS, device_id, read_count, to_send,
+    took,
 };
 use serde_json::Value;
 
@@ -65,6 +66,7 @@ fn the_table_is_the_one_of_the_vectors() {
     assert_eq!(codes(&t["reasons"]), ours(REASONS));
     assert_eq!(codes(&t["card_proof_actions"]), ours(CARD_PROOF_ACTIONS));
     assert_eq!(codes(&t["visitor_actions"]), ours(VISITOR_ACTIONS));
+    assert_eq!(codes(&t["app_actions"]), ours(APP_ACTIONS));
     assert_eq!(codes(&t["timed_steps"]), ours(TIMED_STEPS));
 }
 

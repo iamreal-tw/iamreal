@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The top of every screen: the mark of the test site, then the mark and
+/// The top of every screen: on the test site its mark, then the mark and
 /// the service's name, or the way back; on the right, a link.
 struct AppHeader: View {
     /// The service's name, where there is no way back.
@@ -9,14 +9,19 @@ struct AppHeader: View {
     var back: (label: String, action: () -> Void)?
     var link: (label: String, action: () -> Void)?
 
+    var onTestSite = AppEnvironment.onTestSite
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(ScreenCopy.testSite)
-                .font(Theme.body(Theme.sizeSmall, Theme.weightHeading))
-                .foregroundColor(Theme.ink.color)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+            // The production app talks to the production site and has no mark (AppEnvironment).
+            if onTestSite {
+                Text(ScreenCopy.testSite)
+                    .font(Theme.body(Theme.sizeSmall, Theme.weightHeading))
+                    .foregroundColor(Theme.ink.color)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
+            }
             HStack(spacing: 8) {
                 if let back {
                     SwiftUI.Button(action: back.action) {
@@ -93,14 +98,11 @@ enum Parts {
         SwiftUI.Button(action: action) {
             Text(text)
                 .font(Theme.body(Theme.sizeBody, Theme.weightHeading))
-                .foregroundColor(main ? Theme.bg.color : Theme.ink.color)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight.value)
-                .background(main ? Theme.you.color : Theme.bg.color)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(main ? Theme.you.color : Theme.ink.color, lineWidth: 1.5))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
         }
+        .buttonStyle(Framed(main: main))
     }
 }
 
@@ -275,10 +277,10 @@ struct SettingsView: View {
                 // The island proof kept (#736, 定了的, 8): two card proofs, and forgetting it, which asks first.
                 Parts.label(proof.title).padding(.top, 28)
                 Divider().overlay(Theme.line.color)
-                chevronRow(proof.switchAccount, note: proof.switchAccountNow) { pages.changeKeptProof(.switchAccount) }
-                chevronRow(proof.newCard, note: proof.newCardMeans) { pages.newCard() }
-                chevronRow(proof.withdraw, note: proof.withdrawMeans) { pages.changeKeptProof(.withdraw) }
-                chevronRow(proof.forget) { asking = true }
+                chevronRow(proof.switchAccount) { pages.changeKeptProof(.switchAccount) }
+                chevronRow(proof.newCard) { pages.newCard() }
+                chevronRow(proof.withdraw) { pages.changeKeptProof(.withdraw) }
+                chevronRow(proof.forget, note: proof.forgetFailed) { asking = true }
                     .alert(proof.forgetAsk, isPresented: $asking) {
                         SwiftUI.Button(proof.forgetConfirm, role: .destructive) { pages.forgetKeptProof() }
                         SwiftUI.Button(proof.forgetCancel, role: .cancel) {}

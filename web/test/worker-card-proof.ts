@@ -26,8 +26,8 @@
 //    how to check a proof (/check, design/copy/check.md): on a phone's
 //    390×700, sections 1 and 2 are on the first screen, and item 2 of the
 //    list breaks after its comma. Screenshots of it too.
-// 7. Opens the FAQ (/faq, design/copy/faq.md): the six of 最多人問的 open,
-//    every other question folded; a click, or Enter, opens one and closes
+// 7. Opens the FAQ (/faq, design/copy/faq.md): every question folded;
+//    a click, or Enter, opens one and closes
 //    it again; a link to a category opens none; a link to a question, on
 //    the page or from another, opens that one, on the screen; without the
 //    script (/copy.js, blocked) a question is still opened by a click.
@@ -91,16 +91,20 @@ import { VISIT_ID_KEY, readCount } from "iamreal-protocol/counts.ts";
 import { familiesOf } from "iamreal-protocol/families.ts";
 import { versionsOf } from "iamreal-protocol/versions.ts";
 import { block, copySection } from "../../worker/test/copy.ts";
+import { startNativeContainer } from "../../worker/test/native-container.ts";
 import { COPY } from "../src/ui/copy.ts";
 import { Browser, type Page, sleep } from "./e2e/cdp.ts";
+import { anchorOffset, taiwanDate } from "./e2e/clock.ts";
 import { facesLoaded } from "./e2e/faces.ts";
 import { FakeComponent } from "./e2e/fake-component.ts";
+import { serveProvingKeys } from "./e2e/proving-key-files.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
 import { EXIF_CAMERA, holds, jpegMarkers, jpegSize, pngSize, withExifPlace } from "./fixtures/exif.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
+
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
@@ -140,8 +144,15 @@ const SERIAL = "1234567890abcdef1234567890abcdef";
 const tbs = (serial: string, leading?: Uint8Array[]): Uint8Array => buildTbs({ spki: cardKey.spki, serial: hex(serial), subject: name("測試用戶"), leadingExtensions: leading });
 const signing = await certificate(tbs(SERIAL), issuerKeys.G3);
 const encryption = await certificate(tbs(`7${SERIAL.slice(1)}`, [AUTHORITY_KEY_ID, SUBJECT_KEY_ID, KEY_USAGE_ENCRYPTION]), issuerKeys.G3);
-/** Dated the first second of today in Taiwan. */
-const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+/**
+ * How far the test's clocks, the Worker's and every page's, run ahead of the machine's: from noon in Taiwan of the
+ * machine's date (e2e/clock.ts), so that a run that starts just before midnight still finds the pages on the date it
+ * expects (#1627).
+ */
+const machineStart = Date.now();
+const AHEAD = anchorOffset(machineStart);
+/** The run's date in Taiwan: the card proof's, and the CRLs', which are dated its first second. */
+const today = taiwanDate(machineStart + AHEAD);
 const crlTime = new Date(Date.parse(`${today}T00:00:00+08:00`));
 const crls = {
   G2: await makeCrl({ issuer: issuerKeys.G2, serials: randomSerials(2_000, 5n), crlNumber: 200n, thisUpdate: crlTime }),
@@ -170,8 +181,13 @@ await build({
 });
 
 console.log("starting the Worker (test build) with that page");
-const site = await startWorkerSite({ proofFiles: dist, issuers });
+const container = await startNativeContainer(out);
+const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys, proofContainerUrl: container.origin }).catch(async (error: unknown) => {
+  await Promise.all([component.stop(), container.close()]);
+  throw error;
+});
 const { worker } = site;
+await site.setClockAhead(AHEAD);
 let browser: Browser | undefined;
 
 try {
@@ -186,9 +202,16 @@ try {
   const ORIGIN = site.origin;
   component.card = { certificates: [encryption, signing], signingCertificate: signing, signingKey: cardKey.privateKey, pin: PIN, tries: 3 };
 
-  // 5. The seven steps --------------------------------------------------------------
-  browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] });
-  const page = await browser.newPage();
+  // 5. Get a record for the visitor pages.
+  const chrome = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] });
+  browser = chrome;
+  /** A new tab whose clock, Date.now (src/index.ts), runs `AHEAD` like the Worker's, in every load, before the page's scripts. */
+  const newPage = async (): Promise<Page> => {
+    const tab = await chrome.newPage();
+    await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const now = Date.now.bind(Date); Date.now = () => now() + ${AHEAD}; })()` });
+    return tab;
+  };
+  const page = await newPage();
   await page.send("Page.enable");
   await page.send("Runtime.enable");
   const step = (n: string): string => `document.querySelector('[data-step="${n}"]')`;
@@ -204,7 +227,7 @@ try {
   await page.goto(`${ORIGIN}/proof`);
   await waitStep("before", "step 1");
   check((await where()).includes(stepLine(1)), `step 1 (開始之前): "${await where()}"`);
-  check(await page.eval<boolean>("crossOriginIsolated"), "the page is cross-origin isolated: the Worker sent the headers it needs");
+  check(!(await page.eval<boolean>("crossOriginIsolated")), "the page runs without cross-origin isolation");
   await page.clickButton(C.common.next);
   await waitStep("read", "step 2");
   check((await where()).includes(stepLine(2)), "step 2 (讀取卡片)");
@@ -231,10 +254,12 @@ try {
   await page.clickButton(C.common.next);
   await waitStep("confirm", "step 5");
   check((await where()).includes(stepLine(5)), "step 5 (確認)");
+  await page.waitFor(`!!document.querySelector('[data-confirm-sign]:enabled') || null`, "step 5: the account display lookup has completed");
   await page.clickButton(C.confirm.button_declare);
   await waitStep("your-card", "step 6", 180_000);
   check((await where()).includes(stepLine(6)), "step 6 (你的島民證明): the Worker verified the proof and wrote the record");
   await facesLoaded(page, "step 6: the faces and the card");
+  await page.waitFor(`!!document.querySelector('[data-share]') || null`, "step 6: sharing is available");
   // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
   // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
   await page.eval(`document.addEventListener("click", (e) => { if (e.target.closest("[data-share]")) e.preventDefault(); }, true)`);
@@ -278,11 +303,11 @@ try {
   };
   const squash = (s: string): string => s.replace(/\s/gu, "");
 
-  const visitor = await browser.newPage();
+  const visitor = await newPage();
   await visitor.send("Page.enable");
   await visitor.send("Runtime.enable");
   const res = await fetch(`${ORIGIN}/p/${short}`);
-  check(res.status === 200 && res.headers.get("cache-control") === "public, max-age=60", `GET /p/${short}: ${res.status}, cached for at most 60 seconds`);
+  check(res.status === 200 && res.headers.get("cache-control") === "public, max-age=60, must-revalidate", `GET /p/${short}: ${res.status}, cached for at most 60 seconds`);
   await visitor.goto(`${ORIGIN}/p/${short}`);
   await shot(visitor, "card-desktop.png", 1100);
   await shot(visitor, "card-phone.png", 390);
@@ -326,9 +351,9 @@ try {
   await shot(visitor, "check-phone.png", 390);
   await shot(visitor, "check-desktop.png", 1100);
 
-  // 7. The FAQ: 最多人問的 open, every other question folded; a link to one opens it (design/copy/faq.md, at the top) ----
-  /** The ids of the questions that are open, other than the six of 最多人問的, which the page opens with. */
-  const openIds = (p: Page): Promise<string[]> => p.eval<string[]>(`[...document.querySelectorAll(".category:not(.most-asked) details.question[open]")].map((d) => d.id)`);
+  // 7. The FAQ: all questions folded; a link to one opens it (design/copy/faq.md, at the top) ----
+  /** The ids of the questions that are open. */
+  const openIds = (p: Page): Promise<string[]> => p.eval<string[]>(`[...document.querySelectorAll("details.question[open]")].map((d) => d.id)`);
   /** Whether the top of the element with this id is on the screen. */
   const onScreen = (p: Page, id: string): Promise<boolean> =>
     p.eval<boolean>(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; })()`);
@@ -337,9 +362,7 @@ try {
   await desktop(visitor);
   await visitor.goto(`${ORIGIN}/faq`);
   const questions = await visitor.eval<number>(`document.querySelectorAll("details.question").length`);
-  const mostAsked = await visitor.eval<string[]>(`[...document.querySelectorAll(".most-asked details.question[open]")].map((d) => d.id)`);
-  check(mostAsked.join() === "personal-data,government,free,not-a-troll,without-one,no-card-yet", `/faq: the six of 最多人問的 open (${mostAsked.join()})`);
-  check(questions > 20 && (await openIds(visitor)).length === 0, `/faq: the other ${questions - mostAsked.length} questions folded`);
+  check(questions > 20 && (await openIds(visitor)).length === 0, `/faq: all ${questions} questions folded`);
   await shot(visitor, "faq-desktop.png", 1100);
   await shot(visitor, "faq-phone.png", 390);
   await desktop(visitor);
@@ -362,6 +385,9 @@ try {
   check((await openIds(visitor)).join() === "lost-card" && (await onScreen(visitor, "lost-card")), "/faq: a link on the page to #lost-card opens that question, on the screen");
   // An address that names a question, from another page: that question open, on the screen; no other.
   await visitor.goto(`${ORIGIN}/`);
+  await visitor.goto(`${ORIGIN}/faq#personal-data`);
+  check((await openIds(visitor)).join() === "personal-data" && (await onScreen(visitor, "personal-data")), "/faq#personal-data: only the named question in 最多人問的 opens");
+  await visitor.goto(`${ORIGIN}/`);
   await visitor.goto(`${ORIGIN}/faq#threads-knows`);
   check((await openIds(visitor)).join() === "threads-knows" && (await onScreen(visitor, "threads-knows")), "/faq#threads-knows: that question open, on the screen, no other");
   // The whole page from its top, the question left open: a screenshot taken scrolled down leaves rows of it blank.
@@ -373,7 +399,7 @@ try {
   await visitor.goto(`${ORIGIN}/faq#cat-privacy`);
   check((await openIds(visitor)).length === 0 && (await onScreen(visitor, "cat-privacy")), "/faq#cat-privacy: the category on the screen, no question opened");
   // Without the script: the browser scrolls to the question but does not open it; a click does.
-  const noScript = await browser.newPage();
+  const noScript = await newPage();
   await noScript.send("Page.enable");
   await noScript.send("Runtime.enable");
   await noScript.send("Network.enable");
@@ -468,7 +494,7 @@ try {
   await visitor.clickButton(stopWord);
 
   // On a phone the demonstration is above the four steps, and scrolling it onto the screen does not start it.
-  const phone = await browser.newPage();
+  const phone = await newPage();
   await phone.send("Page.enable");
   await phone.send("Runtime.enable");
   await phone.send("Page.bringToFront");
@@ -494,7 +520,7 @@ try {
   await shot(phone, "hang-proof-demo-phone.png", 390);
 
   // With the system set to reduce motion it plays all the same (#369, the comment of 2026-11-26): the button is how to stop it.
-  const calm = await browser.newPage();
+  const calm = await newPage();
   await calm.send("Page.enable");
   await calm.send("Runtime.enable");
   await calm.send("Page.bringToFront");
@@ -507,7 +533,7 @@ try {
   check(await calm.eval<boolean>(`matchMedia("(prefers-reduced-motion: reduce)").matches`), "with reduced motion the demonstration plays, with its button");
 
   // Without the player (blocked): the page as it was, the four pictures and the one of the result, no button of the demonstration.
-  const noPlayer = await browser.newPage();
+  const noPlayer = await newPage();
   await noPlayer.send("Page.enable");
   await noPlayer.send("Runtime.enable");
   await noPlayer.send("Page.bringToFront");
@@ -531,7 +557,7 @@ try {
   );
 
   // The page without a proof (/hang) plays the same demonstration, with hang.md's examples.
-  const entry = await browser.newPage();
+  const entry = await newPage();
   await entry.send("Page.enable");
   await entry.send("Runtime.enable");
   await entry.send("Page.bringToFront");
@@ -551,7 +577,7 @@ try {
 
   // A browser that says it is Android shows Android's way back, on both pages: ✕ at the top left is marked and pressed, 完成 is grey.
   // The player chooses in the browser; the page is the one every device gets.
-  const android = await browser.newPage();
+  const android = await newPage();
   await android.send("Page.enable");
   await android.send("Runtime.enable");
   await android.send("Page.bringToFront");
@@ -579,7 +605,7 @@ try {
   }
 
   // 9. The visitors' counts -------------------------------------------------------
-  const counted = await browser.newPage();
+  const counted = await newPage();
   await counted.send("Page.enable");
   await counted.send("Runtime.enable");
   await counted.send("Page.bringToFront");
@@ -634,7 +660,7 @@ try {
   const after = await counted.eval<string | null>(storedVisitId);
   check(after !== null && after !== before, `a visitor's page after the card proof page has a new visit ID (${before} → ${after})`);
   // Without the script: the page of the card is the same, and nothing is counted of it.
-  const noCount = await browser.newPage();
+  const noCount = await newPage();
   await noCount.send("Page.enable");
   await noCount.send("Runtime.enable");
   await noCount.send("Network.enable");
@@ -648,7 +674,7 @@ try {
 
   // The minute the counts are in is over by the Worker's clock: its file is written, and every file is read.
   await sleep(1_000);
-  await worker.setClock(new Date(Date.now() + 120_000));
+  await site.setClockAhead(AHEAD + 120_000);
   await worker.ringCounts();
   const files = (await worker.connectionLog()).filter((o) => o.key.startsWith("count-events/"));
   const all = files.flatMap((f) => (f.entry as { counts: Record<string, string>[] }).counts);
@@ -657,8 +683,9 @@ try {
     all.every((c) => JSON.stringify(readCount(c)) === JSON.stringify(c)),
     "every count kept is one the table takes, as it was kept",
   );
-  check(all.every((c) => !(c.visit_id !== undefined && c.device_id !== undefined)) && all.some((c) => c.event === "step" && c.device_id !== undefined) && all.some((c) => c.visit_id !== undefined), "the visitors' counts carry no card proof device ID, and the card proof's no visit ID");
+  check(all.every((c) => !(c.visit_id !== undefined && c.device_id !== undefined)) && all.some((c) => c.visit_id !== undefined), "the visitors' counts carry no card proof device ID");
   check(!JSON.stringify(all).includes("secret"), "nothing of an address's query or of the Referer's path is in a count");
+  check(all.some((c) => c.event === "step" && c.device_id !== undefined), "the card proof step counts carry a device ID");
   // The two pressed after the card proof was done (5.): one each, with the attempt ID of the card proof that was done, and only the members of a card proof's count.
   const doneAttempt = all.find((c) => c.event === "step" && c.step === "done")?.attempt_id;
   const afterDone = all.filter((c) => c.event === "action" && c.action?.startsWith("done_") === true);
@@ -683,7 +710,7 @@ try {
   check(second.filter((c) => c.source !== undefined).every((c) => c.source === new URL(ORIGIN).hostname), `a page opened from the card proof page has this site as its source, and none has another (${JSON.stringify(second.map((c) => c.source ?? null))})`);
 
   // 10. The feedback page (design/copy/feedback.md; ADR-0041) ----------------------------------------
-  const form = await browser.newPage();
+  const form = await newPage();
   await form.send("Page.enable");
   await form.send("Runtime.enable");
   await form.send("Network.enable");
@@ -925,7 +952,7 @@ try {
 } finally {
   await browser?.close().catch(() => undefined);
   await component.stop().catch(() => undefined);
-  await site.close();
+  await Promise.all([site.close(), container.close()]);
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
