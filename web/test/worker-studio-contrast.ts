@@ -92,6 +92,7 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   assert.equal(await page.text("[data-preview-hint]"), block("studio-contrast.md", "暫看外觀")[0]);
   await page.click("#work-contrast summary");
   const problem = '#work-contrast a[href="/guidelines#text-contrast"]';
+  assert.ok(await page.eval(`document.querySelector('${problem}').getBoundingClientRect().height >= 44`));
   await page.click(problem);
   await page.waitForFocus("#text-contrast a");
   await page.eval("history.back(); void 0");
@@ -264,6 +265,10 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
     await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "left", buttons: 1 });
   }
   await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x + 1500, y: point.y + 900, button: "left" });
+  await width(900, 620);
+  assert.ok(await page.eval(`document.querySelector("#preview-account-choice").getBoundingClientRect().bottom <=
+    document.querySelector(".work-settings").getBoundingClientRect().top`), "the open crop fits above the inspector");
+  await width(1440);
   const beforeReading = posts();
   const pending = await page.eval('document.querySelector(".picture-crop input").value');
   const guide = '#desk-nav a[href="/guidelines"]';

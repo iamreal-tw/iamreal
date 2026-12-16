@@ -657,6 +657,13 @@ main.desk {
 #work-switcher a:hover, #work-switcher [aria-current] { background: var(--soft); }
 #work-switcher [aria-current] { border-inline-start: 3px solid var(--ink); }
 #work-switcher .note { display: block; font-weight: normal; }
+.work-check [data-guideline-rule] > a {
+  display: flex;
+  align-items: center;
+  min-height: var(--min-target);
+  color: var(--you);
+  text-decoration: underline;
+}
 .work-toolbar h1 button[popovertarget] {
   width: auto;
   max-width: 100%;
@@ -1144,7 +1151,8 @@ ${LISTED_CSS}
 }
 
 @media (760px <= width < 1100px) {
-  .canvas .previews { height: 65dvh; flex: none; }
+  .canvas .previews { flex: none; }
+  .canvas .previews:has([data-preview-part="standard"]:not([hidden])) { height: 65dvh; }
   .work-settings, .listed-details { border-top: 1px solid var(--line); }
 }
 

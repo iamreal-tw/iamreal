@@ -38,6 +38,13 @@ export const DESK_SCRIPT = String.raw`
   });
 
   if (!work) return;
+  // Carry the wall's original selection through switches, including across
+  // filters. The fragment stays in this tab and never reaches the Worker.
+  const back = work.querySelector(".work-identity > a");
+  if (back) {
+    if (/^#work-[0-9a-f]{32}$/.test(location.hash)) back.hash = location.hash;
+    for (const link of work.querySelectorAll("#work-switcher a[data-leave]")) link.hash = back.hash;
+  }
   const workLink = nav.querySelector('a[aria-current="page"]');
   const readingLink = nav.querySelector('a[href="/guidelines"]');
 
