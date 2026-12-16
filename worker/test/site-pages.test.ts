@@ -44,7 +44,7 @@ function faqByQuestion(question: string): ReturnType<typeof faqQuestions>[number
 }
 
 describe("the FAQ", () => {
-  test("最多人問的 open at the top, then every question of faq.md under its category, in order, each folded with its id, its answer under it; the button after the last, then the foot", async () => {
+  test("最多人問的 at the top, then every question of faq.md under its category, in order, each folded with its id, its answer under it; the button after the last, then the foot", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page } = await getPage(worker, "/faq");
     assert.equal(status, 200);
@@ -52,7 +52,7 @@ describe("the FAQ", () => {
     assert.deepEqual(all.map((c) => [c.name, c.mostAsked]), [["最多人問的", true], ["關於隱私", false], ["它能證明什麼", false], ["怎麼用", false], ["誰在做", false]], "faq.md's group at the top, then its four categories, in order");
     const categories = all.filter((c) => !c.mostAsked);
     const mostAsked = all[0]!;
-    // The six the most asked (#713, #1019): their answers open.
+    // The six the most asked (#713, #1019).
     assert.deepEqual(mostAsked.questions.map((q) => q.question), ["我的個資會外流嗎？", "政府會知道我是哪個帳號嗎？", "這個服務要錢嗎？", "有島民證明，就代表不是網軍嗎？", "沒有島民證明，就代表不是台灣人嗎？", "我還沒有自然人憑證，怎麼辦？"]);
     const questions = faqQuestions();
     assert.equal(questions.length, 27, "faq.md has the 27 questions the page writes");
@@ -70,22 +70,27 @@ describe("the FAQ", () => {
     assert.ok(main.includes(`<p class="ask"><a class="${buttonVariants({ size: "xl" })} big" href="/proof" data-count="start_card_proof">${button[0]}</a></p></div>`), "the button, to a card proof as the bar's is, after the last question");
 
     // Each question a <details> with its id, the question its <summary>, which opens and closes it without a script and
-    // from the keyboard. 最多人問的 open when the page opens; every other question folded, as the home page's are (faq.md, at the
+    // from the keyboard. All questions folded, as the home page's are (faq.md, at the
     // top; home.md, 常見問題); the copy buttons' script (copy.js) opens the one the address names (/faq#<id>),
     // web/test/worker-card-proof.ts in a browser.
     const ids = [...page.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]!);
     assert.equal(new Set(ids).size, ids.length, "no id twice");
     for (const c of all) {
-      for (const q of c.questions) assert.ok(page.includes(`<details class="question" id="${q.id}"${c.mostAsked ? ' open=""' : ""}><summary>${q.question}</summary>`), `${q.question}: ${c.mostAsked ? "open" : "folded"}, with the id ${q.id}`);
+      for (const q of c.questions) assert.ok(page.includes(`<details class="question" id="${q.id}"><summary>${q.question}</summary>`), `${q.question}: folded, with the id ${q.id}`);
     }
     assert.equal(main.match(/<details\b/g)?.length, questions.length, "a <details> a question, and no other");
-    assert.equal(main.match(/<details\b[^>]*\sopen\b/g)?.length, mostAsked.questions.length, "only 最多人問的 open when the page opens");
-    assert.ok(/「最多人問的」六題，答案一開始就展開。四類裡的每一題一開始收起來/.test(readCopy("faq.md")) && /每一題可以展開，一開始收起來/.test(readCopy("home.md")), "faq.md folds the questions of its four categories the way home.md does");
+    assert.doesNotMatch(main, /<details\b[^>]*\sopen\b/, "all questions folded on entry");
+    assert.match(readCopy("faq.md"), /每一題一開始都收起來/);
+    assert.match(readCopy("home.md"), /每一題可以展開，一開始收起來/);
     assert.match(readCopy("faq.md"), /連到某一題時，那一題展開/, "faq.md says a link to a question opens it");
 
-    // Each answer's first sentence, to the first 。, answers the question and is bold (#713); 我的個資會外流嗎？ says which.
-    for (const q of questions) assert.match(q.answer.join("\n"), /^\*\*[^*。]*。\*\*/, `${q.question}: the first sentence bold`);
-    assert.ok(faqByQuestion("我的個資會外流嗎？").answer[0]!.startsWith("**姓名和身分證字號不會，除非你自己寫在回饋裡，或附在截圖裡。**"));
+    // Only the answers about cost and the maintainer use regular weight throughout.
+    for (const q of questions) {
+      const answer = q.answer.join("\n");
+      if (q.id === "free" || q.id === "who") assert.doesNotMatch(answer, /\*\*/, q.question);
+      else assert.match(answer, /^\*\*[^*。]*。\*\*/, `${q.question}: the first sentence bold`);
+    }
+    assert.ok(faqByQuestion("我的個資會外流嗎？").answer[0]!.startsWith("**取得島民證明時，你的姓名、身分證字號、自然人憑證和 PIN 碼都不會離開你的裝置。**"));
 
     // The list of the categories: each name a link to its category, in faq.md's order, under the title and above the first question.
     const listName = /螢幕閱讀器唸的名稱是「([^」]*)」/.exec(readCopy("faq.md"))?.[1];
@@ -112,25 +117,27 @@ describe("the FAQ", () => {
 
     // Each answer exactly as faq.md writes it: its paragraphs, its list, its bold and its links.
     for (const q of questions) {
-      const shown = new RegExp(`<details class="question" id="${q.id}"(?: open="")?><summary>[^<]*</summary>(.*?)</details>`, "s").exec(page);
+      const shown = new RegExp(`<details class="question" id="${q.id}"><summary>[^<]*</summary>(.*?)</details>`, "s").exec(page);
       // React writes the paragraphs and the list one after the other, with no line between them.
       assert.equal(shown?.[1], faqAnswerHtml(testSiteFaqAnswer(q.answer, 20)).replaceAll(">\n<", "><"), `${q.question}: the answer is faq.md's`);
     }
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
     // faq.md allows a link to a feature: the account lookup input. (The sign-up form of the designers' studio is
     // test-site.md's, on a test log's site only.)
-    // The one exception faq.md writes: 島民證明服務安全嗎？ ends with a link to /how (#713).
+    // The security answer links to /how and the invitation to developers links to /developers.
     for (const q of questions) {
       for (const { words, href } of faqLinks(q.answer)) {
         if (q.id === "security" && href === "/how") assert.equal(words, "島民證明如何運作");
-        else if (q.id === "owner-settings" && href === "/proof-log#q") assert.equal(words, "查詢你的 Threads 帳號");
+        else if (q.id === "support" && href === "/developers") assert.equal(words, "利用島民證明的公開資料開發外掛或其他服務");
+        else if ((q.id === "owner-settings" || q.id === "someone-else") && href === "/proof-log#q") assert.equal(words, "查詢你的 Threads 帳號");
         else assert.match(href, /^https:\/\/(?![^/]*iamreal\.tw)/, `${q.question}: ${words} goes to ${href}, not out of the site`);
       }
     }
+    assert.deepEqual(faqLinks(faqByQuestion("我還沒有自然人憑證，怎麼辦？").answer), [{ words: "申辦資格", href: "https://moica.nat.gov.tw/apply.html" }]);
     assert.deepEqual(faqLinks(faqByQuestion("島民證明服務安全嗎？").answer).map((l) => l.href), ["https://github.com/iamreal-tw/iamreal", "/how"]);
 
     // Three questions made one (#713): 誰可以用？ in 怎麼用; their ids are gone from the page. The question of the
-    // politics in 誰在做, after 誰在做島民證明？; the question of someone else's account, #713's words.
+    // politics in 誰在做, after 誰在做島民證明？.
     const use = categories.find((c) => c.id === "cat-use")!;
     assert.equal(use.questions[0]!.question, "誰可以用？");
     assert.equal(use.questions[0]!.id, "who-can-use");
@@ -138,10 +145,11 @@ describe("the FAQ", () => {
     const who = categories.find((c) => c.id === "cat-who")!;
     assert.deepEqual(who.questions.slice(0, 3).map((q) => q.id), ["who", "support", "politics"]);
     assert.equal(faqByQuestion("島民證明有政治立場嗎？").id, "politics");
-    assert.equal(faqByQuestion("可以替別人的帳號取得島民證明嗎？").id, "someone-else");
+    const someoneElse = faqByQuestion("可以替別人的帳號取得島民證明嗎？");
+    assert.equal(someoneElse.id, "someone-else");
     const ownerSettings = faqByQuestion("有人在簽署島民證明時填了我的帳號，怎麼辦？");
     assert.equal(ownerSettings.id, "owner-settings");
-    assert.deepEqual(faqLinks(ownerSettings.answer).map((l) => l.href), ["/proof-log#q"]);
+    for (const q of [someoneElse, ownerSettings]) assert.deepEqual(faqLinks(q.answer).map((l) => l.href), ["/proof-log#q"]);
 
     // The question of the ordinal (#299): in 它能證明什麼, right after the lost card; not on the home page.
     const what = categories.find((c) => c.id === "cat-what")!;
@@ -178,7 +186,7 @@ describe("the FAQ", () => {
     assert.deepEqual(testSiteFaqAnswer(answer, 3), answer, "with 3, the test site's sentence is the production site's");
   });
 
-  test("我想支持島民證明，可以做什麼？: faq.md's two things on the production site, which names no designers' studio; test-site.md's three, with the test studio's sign-up page, on a test log's site", async () => {
+  test("我想支持島民證明，可以做什麼？: both sites link to /developers; only the test site links to the test studio", async () => {
     const page = async (): Promise<string> => {
       // Not getPage: its headers are a test log's site's.
       const res = await worker.fetch("/faq");
@@ -188,8 +196,8 @@ describe("the FAQ", () => {
     const shown = (html: string): string | undefined => /<details class="question" id="support"><summary>[^<]*<\/summary>(.*?)<\/details>/s.exec(html)?.[1];
     const written = faqByQuestion("我想支持島民證明，可以做什麼？").answer;
     const onTest = block("test-site.md", "我想支持島民證明，可以做什麼？");
-    assert.deepEqual(faqLinks(written), [], "faq.md's answer has no link");
-    assert.deepEqual(faqLinks(onTest).map((l) => l.href), ["https://test-studio.iamreal.tw/signup"]);
+    assert.deepEqual(faqLinks(written).map((l) => l.href), ["/developers"]);
+    assert.deepEqual(faqLinks(onTest).map((l) => l.href), ["https://test-studio.iamreal.tw/signup", "/developers"]);
     assert.deepEqual(testSiteFaqAnswer(written, 20), onTest);
     await pagesWorld(worker, "2026-11-18", []);
     assert.equal(shown(await page()), faqAnswerHtml(onTest).replaceAll(">\n<", "><"));
@@ -218,7 +226,7 @@ describe("the FAQ", () => {
     );
     for (const [, question, answer] of folded) {
       const q = faqByQuestion(question!);
-      const shown = new RegExp(`<details class="question" id="${q.id}"(?: open="")?><summary>[^<]*</summary>(.*?)</details>`, "s").exec(faq);
+      const shown = new RegExp(`<details class="question" id="${q.id}"><summary>[^<]*</summary>(.*?)</details>`, "s").exec(faq);
       assert.equal(shown?.[1], answer, `${question}: the home page's answer is the FAQ's`);
     }
   });
@@ -858,7 +866,7 @@ describe("for developers", () => {
 });
 
 describe("why a proof", () => {
-  test("every sentence of why.md, in order, then the foot; one post, three threads of comments with one, three and five small cards, two boxes, one button; the drawings hidden from a screen reader; the preview; counted", async () => {
+  test("every sentence of why.md, in order, then the foot; one post, three threads of comments with one, three and five small cards, three boxes, one button; the drawings hidden from a screen reader; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/why");
     const page = await res.text();
@@ -898,11 +906,13 @@ describe("why a proof", () => {
     assert.deepEqual(rows[1], rows[0]);
     assert.deepEqual(rows[2], rows[0]);
     assert.doesNotMatch(figure, /<p class="card-|@/, "the small cards have no words");
-    // Two boxes: now in a solid frame, what is hoped for dashed.
+    // Only the existing service has a solid frame.
     const boxes = [...main.matchAll(/<div class="tier (now|later)"><p class="when">([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
-    assert.deepEqual(boxes, [["now", "現在"], ["later", "願景"]]);
-    // The one link is the button, to where the navigation bar's goes.
-    assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), [`<a class="${buttonVariants({ size: "xl" })} big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`]);
+    assert.deepEqual(boxes, [["now", "現在"], ["later", "延伸應用"], ["later", "願景"]]);
+    assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), [
+      '<a href="/developers">你是開發者？歡迎一同幫忙。</a>',
+      `<a class="${buttonVariants({ size: "xl" })} big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`,
+    ]);
     // No word the outward words leave out (GLOSSARY.md, 對外), and none of the words the page had before (#713).
     notOnPage(main, "過卡", "證明紀錄", "宣告", "一則「真心推薦」", "我們需要更多可以驗證的資訊", "真實台灣人的討論空間", "共同基礎");
     // What the heading of section 1 was, and the section of one sentence that stood between the two (2026-12-02).

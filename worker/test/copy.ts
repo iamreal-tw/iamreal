@@ -194,7 +194,7 @@ export interface FaqQuestion {
 
 /**
  * One category of faq.md: its name (the "## " heading), its id on the page and its questions, in order. The
- * group at the top, 最多人問的 (這一組, not 這一類), is one too, `mostAsked`: its answers open, not in the list of the categories.
+ * group at the top, 最多人問的 (這一組, not 這一類), is one too, `mostAsked`: not in the list of the categories.
  */
 export interface FaqCategory {
   readonly name: string;
@@ -286,7 +286,7 @@ export function testSiteCardAddress(shortId: string): string {
  * An answer of faq.md as a test log's site writes it (design/copy/test-site.md,
  * 一天最多過卡幾次): the sentence of the limit of a day says the site's
  * number, `limit`, and 我想支持島民證明，可以做什麼？ is test-site.md's own block,
- * with one more thing than faq.md's, the invitation to designers; everything
+ * with the invitation to designers linked to the test studio; everything
  * else as faq.md writes it.
  */
 export function testSiteFaqAnswer(answer: readonly string[], limit: number): string[] {
@@ -299,8 +299,7 @@ export function testSiteFaqAnswer(answer: readonly string[], limit: number): str
   assert.ok(written !== undefined, `faq.md has ${question}`);
   if (answer.join("\n") === written.join("\n")) {
     const support = block("test-site.md", question);
-    // After its first line, the count of the things, test-site.md's answer starts as faq.md's does.
-    assert.deepEqual(support.slice(1, written.length), written.slice(1), "test-site.md's first things are faq.md's");
+    assert.deepEqual(support.map((line) => line.replace("[設計卡面](https://test-studio.iamreal.tw/signup)", "設計卡面")), written);
     return support;
   }
   return answer.map((l) => (l === production ? lines[0]!.replace(" 20 ", ` ${limit} `) : l));
