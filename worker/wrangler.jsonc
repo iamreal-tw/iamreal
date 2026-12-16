@@ -29,7 +29,8 @@
     { "tag": "v7", "new_sqlite_classes": ["DisplayStops"] },
     { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] },
     { "tag": "v9", "new_sqlite_classes": ["VerifierStats"] },
-    // One-time pre-launch reset of the face catalog only (#1899).
+    // One-time pre-launch reset (#1899). Remove the FACES binding along with Faces.
+    // Reusing its name for FaceCatalog in this deploy fails with Cloudflare error 10061.
     { "tag": "v10", "deleted_classes": ["Faces"], "new_sqlite_classes": ["FaceCatalog"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
@@ -91,7 +92,7 @@
       // keeps the site-wide limit (ADR-0026; src/starts.ts), another again, so that neither of the others
       // being overloaded stops card proofs from starting through it. CARD_PROOFS_SWITCH: the object that keeps
       // the admin's switch that stops taking card proofs (ADR-0041; src/card-proofs-switch.ts), which a deploy
-      // does not change, as it does CARD_PROOFS_PAUSED below. FACES: the object that keeps the list of faces
+      // does not change, as it does CARD_PROOFS_PAUSED below. FACE_CATALOG: the object that keeps the list of faces
       // (#687; src/faces.ts), which neither a rebuild from the proof log nor clearing the test log changes.
       "durable_objects": {
         "bindings": [
@@ -101,7 +102,7 @@
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
-          { "name": "FACES", "class_name": "FaceCatalog" },
+          { "name": "FACE_CATALOG", "class_name": "FaceCatalog" },
           { "name": "DISPLAY_STOPS", "class_name": "DisplayStops" }
         ]
       },
@@ -258,7 +259,7 @@
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
-          { "name": "FACES", "class_name": "FaceCatalog" },
+          { "name": "FACE_CATALOG", "class_name": "FaceCatalog" },
           { "name": "DISPLAY_STOPS", "class_name": "DisplayStops" }
         ]
       },

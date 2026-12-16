@@ -13,8 +13,10 @@ test("both environments replace only the face object at v10", () => {
     const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env }, { hideWarnings: true });
     assert.deepEqual(config.migrations.filter(m => m.tag === "v10"),
       [{ tag: "v10", deleted_classes: ["Faces"], new_sqlite_classes: ["FaceCatalog"] }]);
-    assert.deepEqual(config.durable_objects.bindings.filter(b => b.name === "FACES"),
-      [{ name: "FACES", class_name: "FaceCatalog" }]);
+    const { bindings } = config.durable_objects;
+    assert.ok(!bindings.some(b => b.name === "FACES" || b.class_name === "Faces"), `${env} must remove the old Faces binding at v10`);
+    assert.deepEqual(bindings.filter(b => b.class_name === "FaceCatalog"),
+      [{ name: "FACE_CATALOG", class_name: "FaceCatalog" }]);
   }
 });
 
