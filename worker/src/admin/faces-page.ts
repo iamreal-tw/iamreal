@@ -27,6 +27,7 @@ import { proofCard, pictureFaceOf, shadeUnderWords } from "../pages/proof-card.t
 import type { WordBlock } from "../pages/card-image.ts";
 import { type Frame, layout } from "./frame.tsx";
 import { taiwanTimeWithZone } from "./time.ts";
+import { assetAddress } from "./assets.ts";
 
 /** What each licence is called. */
 const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款", "iamreal-only": "只供島民證明使用" };
@@ -42,7 +43,7 @@ const UNLIST_REASON_NAMES: Readonly<Record<UnlistReason, string>> = {
   other_content: "其他內容問題",
 };
 export const AUTHORIZATION_REQUIRED = "投稿卡面不能從管理後台重新上架。";
-export const FACE_WORKSPACE_ASSETS = html`<link rel="stylesheet" href="/admin/faces/app.css"><script defer src="/admin/faces/app.js"></script>`;
+export const faceWorkspaceAssets = () => html`<link rel="stylesheet" href="${assetAddress("/admin/faces/app.css")}"><script defer src="${assetAddress("/admin/faces/app.js")}"></script>`;
 export const LISTING_COPY = {
   check: "檢查並預覽",
   checking: "正在檢查卡面…",
@@ -249,7 +250,7 @@ export function facesPage(frame: Frame, now: Grid | null, uses: Record<string, n
 <p class="due">${now && !now.pending.length ? `上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。` : ""}每次上下架都會記在資料網域的 <code>${FACES_KEY}</code>，任何人都看得到。</p>
 ${now ? html`<div id="face-grid"><p>讀取中…</p></div>
 ${now.faces.map(f => faceItem(f, chosenCount(uses, f.code), now, activeDefault))}` : html`<p role="alert">暫時無法確認卡面狀態。</p><button>重新載入</button>`}
-</section>`, FACE_WORKSPACE_ASSETS);
+</section>`, faceWorkspaceAssets());
 }
 
 /** What the form that lists a face is filled in with: each field as it was typed, "" for a choice that was not made. */
@@ -331,7 +332,7 @@ export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_F
     frame,
     html`<p><a class="back" href="/admin/faces">${LISTING_COPY.cancel}</a></p>
 <div class="head"><h1>上架一張卡面</h1></div>
-<div id="official-listing" data-start="${JSON.stringify(start)}"><noscript><p>${LISTING_COPY.scriptRequired}</p></noscript></div>`, FACE_WORKSPACE_ASSETS,
+<div id="official-listing" data-start="${JSON.stringify(start)}"><noscript><p>${LISTING_COPY.scriptRequired}</p></noscript></div>`, faceWorkspaceAssets(),
   );
 }
 
@@ -364,6 +365,6 @@ ${message ? html`<p class="wrong" role="alert">${message}</p>` : ""}
 <p>代號 <code>${face.code}</code></p>
 <p>${face.ink === "light" ? "白色的字" : "墨色的字"} · 字後面的漸層：${SHADE_LEVELS[shadeUnderWords(face)].label}</p>
 </div>
-<div id="relist" data-start="${JSON.stringify(start)}"><noscript><p>${LISTING_COPY.scriptRequired}</p></noscript></div>`, FACE_WORKSPACE_ASSETS,
+<div id="relist" data-start="${JSON.stringify(start)}"><noscript><p>${LISTING_COPY.scriptRequired}</p></noscript></div>`, faceWorkspaceAssets(),
   );
 }

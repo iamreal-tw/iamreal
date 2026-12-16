@@ -17,6 +17,7 @@ import { OfficialListing, Relist } from "../admin-ui/official-listing.tsx";
 import type { ListingStart, RelistStart } from "../src/admin/faces-page.ts";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { type Arrangement, type Order, type SavedArrangement, orders } from "../src/arrangement.ts";
+import { ASSET_PATHS, type AssetPath, assetAddress } from "../src/admin/assets.ts";
 import { taiwanTime } from "../src/admin/time.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
 import { FACES_CACHE, FACES_TYPE, FACES_KEY, archivedFaceKey, faceKey, facePageCopyKey, facesOfLines, seriesOfLines } from "../src/face-list.ts";
@@ -138,8 +139,13 @@ async function sendFeedback(message: string, extra: Record<string, unknown> = {}
 const FACE = "admin-face";
 const CATEGORY = "admin";
 
-/** A route's path with `name` in it, the first screenshot, and the face FACE. */
-const pathOf = (route: string, name: string): string => route.slice(route.indexOf(" ") + 1).replace("{name}", name).replace("{n}", "1").replace("{code}", FACE);
+/** The admin's style sheets and scripts, which a page asks for at their version (src/admin/assets.ts). */
+const isAsset = (route: string): boolean => route.startsWith("GET ") && (ASSET_PATHS as readonly string[]).includes(route.slice("GET ".length));
+/** A route's path with `name` in it, the first screenshot, and the face FACE; a style sheet or script at its version. */
+const pathOf = (route: string, name: string): string => {
+  const path = route.slice(route.indexOf(" ") + 1);
+  return isAsset(route) ? assetAddress(path as AssetPath) : path.replace("{name}", name).replace("{n}", "1").replace("{code}", FACE);
+};
 const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 
 /** The body a route that changes something is sent, to do what it does; `{name}` is the feedback's name. */
@@ -617,17 +623,37 @@ test("only the lookup page loads the account script, without inline code, extern
   const body = await response.text();
   assert.ok(body.includes(`<div id="accounts"><p>${block("admin.md", "帳號顯示管理")[14]}</p></div>`));
   assert.equal(response.headers.get("content-security-policy"), ACCOUNTS_CSP);
-  assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi), ['<script defer src="/admin/accounts/app.js"></script>']);
+  assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi), [`<script defer src="${assetAddress("/admin/accounts/app.js")}"></script>`]);
   assert.doesNotMatch(body, /<style|\sstyle=|\son[a-z]+=|(?:src|action)="(?!\/admin\/)/i);
   assert.match(body, /href="\/admin\/accounts" aria-current="true"/);
   const headers = { Origin: ADMIN_ORIGIN };
-  const js = await ask("/admin/accounts/app.js", { headers });
+  const js = await ask(assetAddress("/admin/accounts/app.js"), { headers });
   assert.match(js.headers.get("content-type")!, /^text\/javascript/);
   assert.doesNotMatch(await js.text(), /\beval\(|new Function\(|\bXMLHttpRequest\b|sendBeacon\(/);
-  const css = await ask("/admin/accounts/app.css", { headers });
+  const css = await ask(assetAddress("/admin/accounts/app.css"), { headers });
   assert.match(css.headers.get("content-type")!, /^text\/css/);
   assert.doesNotMatch(await css.text(), /@import|url\(/i);
   assert.equal((await ask("/admin/accounts?username=alice")).status, 400);
+});
+
+test("a style sheet or script is answered only at the version the pages write, which the browser keeps (#1860)", async () => {
+  const pages = (await Promise.all(["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/accounts"].map(async (p) => (await ask(p)).text()))).join("\n");
+  const written = new Set([...pages.matchAll(/(?:href|src)="([^"]*)"/g)].map((m) => m[1]!).filter((a) => ASSET_PATHS.some((p) => a.startsWith(`${p}?`) || a === p)));
+  const assets = ROUTES.filter(isAsset);
+  assert.equal(assets.length, ASSET_PATHS.length, "each style sheet and script is a route");
+  assert.deepEqual([...written].sort(), assets.map((r) => pathOf(r, "")).sort(), "each page writes each of them at its version, and no other address");
+  for (const route of assets) {
+    const path = route.slice("GET ".length);
+    const at = pathOf(route, "");
+    assert.match(at, /^\/admin\/[a-z/.-]+\?v=[0-9a-f]{14}$/);
+    const kept = await ask(at, { headers: { Origin: ADMIN_ORIGIN } });
+    assert.deepEqual([kept.status, kept.headers.get("cache-control")], [200, "private, max-age=31536000, immutable"], at);
+    for (const other of [path, `${path}?v=00000000000000`, `${at}&v=00000000000000`, `${at}0`]) {
+      const refused = await ask(other, { headers: { Origin: ADMIN_ORIGIN } });
+      assert.deepEqual([refused.status, refused.headers.get("cache-control")], [400, "no-store"], other);
+    }
+  }
+  assert.equal(new Set(assets.map((r) => pathOf(r, "").split("?")[1])).size, assets.length, "each has its own version");
 });
 
 const isResource = (route: string) => route.startsWith("GET /admin/feedback/app.") || route.startsWith("GET /admin/accounts/") || route.startsWith("GET /admin/face-settings/") || /^GET \/admin\/faces\/(app\.(css|js)|history)$/.test(route);
@@ -638,7 +664,7 @@ test("account and face resources need a same-origin request and only accept the 
     for (const headers of [{}, { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: SITE }, { "Sec-Fetch-Site": "same-origin", Origin: "null" }] as Record<string, string>[]) {
       assert.equal((await ask(path, { headers })).status, 403, path);
     }
-    assert.equal((await ask(path + "?other=1", { headers: { Origin: ADMIN_ORIGIN } })).status, 400);
+    assert.equal((await ask(path + (isAsset(route) ? "&other=1" : "?other=1"), { headers: { Origin: ADMIN_ORIGIN } })).status, 400);
   }
   for (const value of ["", "@@", "%E2%84%AA", "%3Cscript%3E", "alice&username=alice", "alice&extra", "a".repeat(31)]) {
     const response = await ask("/admin/accounts/data?username=" + value, { headers: { Origin: ADMIN_ORIGIN } });
@@ -657,7 +683,7 @@ describe("every route answers a maintainer", () => {
       const feedbackWorkspace = route === "GET /admin/feedback" || route === "GET /admin/feedback/{name}";
       const policy = methodOf(route) === "GET" ? workspacePolicies.get(pathOf(route, name)) : undefined;
       assert.equal(res.headers.get("content-security-policy"), feedbackWorkspace ? FEEDBACK_CSP : policy ?? ADMIN_CSP);
-      assert.equal(res.headers.get("cache-control"), route.endsWith("/thumbnail") ? "private, max-age=86400" : "no-store");
+      assert.equal(res.headers.get("cache-control"), route.endsWith("/thumbnail") ? "private, max-age=86400" : isAsset(route) ? "private, max-age=31536000, immutable" : "no-store");
       // Not no-referrer: a browser would send the admin's own forms with Origin: null, which is refused (#644; web/test/worker-admin.ts).
       assert.equal(res.headers.get("referrer-policy"), "same-origin");
       assert.equal(res.headers.get("x-content-type-options"), "nosniff");
@@ -928,7 +954,7 @@ describe("a feedback is shown as text", () => {
       const sent = await res.text();
       const body = await drawn(sent);
       for (const page of [sent, body]) {
-        assert.deepEqual(page.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/" ? [] : ['<script defer src="/admin/feedback/app.js"></script>']);
+        assert.deepEqual(page.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/" ? [] : [`<script defer src="${assetAddress("/admin/feedback/app.js")}"></script>`]);
         assert.ok(!/<img/i.test(page), `${path} has an <img>`);
         assert.ok(!/<b>bold/i.test(page), `${path} has the <b>`);
         assert.ok(!/<i>web/i.test(page), `${path} has the <i>`);
@@ -977,7 +1003,7 @@ describe("a feedback is shown as text", () => {
     for (const path of [`/admin/feedback/${name}`, "/admin/", "/admin/feedback", "/admin/feedback?show=all", "/admin/card-proofs", "/admin/faces", "/admin/nothing"]) {
       const body = await (await ask(path)).text();
       assert.ok(!/<style|\sstyle=|\son[a-z]+=/i.test(body), path);
-      assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/faces" ? ['<script defer src="/admin/faces/app.js"></script>'] : path.startsWith("/admin/feedback") ? ['<script defer src="/admin/feedback/app.js"></script>'] : []);
+      assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/faces" ? [`<script defer src="${assetAddress("/admin/faces/app.js")}"></script>`] : path.startsWith("/admin/feedback") ? [`<script defer src="${assetAddress("/admin/feedback/app.js")}"></script>`] : []);
       const addresses = [...body.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]!);
       for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works|registrations|designers)?$|https:\/\/test-data\.iamreal\.tw\/card-proof-pauses\.jsonl$)/, `${path}: ${a}`);
     }
@@ -1618,7 +1644,7 @@ describe("the pages of faces", () => {
     assert.deepEqual(options.map((m) => m[3]), block("faces.md", "字後面的漸層"));
     assert.ok(page.includes('<p class="field"><span>設計師</span>島民證明</p>'));
     assert.ok(page.includes("新的官方卡面選「只供島民證明使用」；同一張圖已經以 Apache License 2.0 公開過的，選「程式庫的授權」。上架後不能改。"));
-    assert.match(served, /<script defer src="\/admin\/faces\/app\.js"><\/script>/);
+    assert.ok(served.includes(`<script defer src="${assetAddress("/admin/faces/app.js")}"></script>`));
     assert.doesNotMatch(served, /<script[^>]*>[^<]+|style=|\son[a-z]+=/i, "no inline script or style");
   });
 
@@ -2052,7 +2078,7 @@ describe("the pages of faces", () => {
   test("the settings' page has no field of its own for typing a face code or position: the editor draws every one", async () => {
     const page = await arrangePage();
     assert.deepEqual([...page.matchAll(/<input type="text" name="([a-z_]+)"/g)].map((m) => m[1]), [], "the editor draws every field (arrangements.tsx)");
-    assert.deepEqual(page.match(/<script[^>]*>[\s\S]*?<\/script>/gi), ['<script defer src="/admin/face-settings/app.js"></script>']);
+    assert.deepEqual(page.match(/<script[^>]*>[\s\S]*?<\/script>/gi), [`<script defer src="${assetAddress("/admin/face-settings/app.js")}"></script>`]);
     assert.doesNotMatch(page, /type="number"|<textarea|style=|\son[a-z]+=/i);
   });
 
@@ -2329,7 +2355,7 @@ describe("the AI, with a service token's JWT", () => {
       // What changes something is answered with JSON, not sent back to a page; the overview is the maintainers', and the AI is sent on to the list.
       assert.equal(res.status, methodOf(route) === "POST" ? 200 : route === "GET /admin/" ? 303 : ANSWERED[route], await res.clone().text());
       assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
-      assert.equal(res.headers.get("cache-control"), "no-store");
+      assert.equal(res.headers.get("cache-control"), isAsset(route) ? "private, max-age=31536000, immutable" : "no-store");
       assert.equal(res.headers.get("x-content-type-options"), "nosniff");
       assert.equal(res.headers.get("set-cookie"), null);
     });

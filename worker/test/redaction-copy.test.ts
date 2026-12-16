@@ -4,7 +4,7 @@ import { changeRedaction, redactionsPage } from "../src/admin/redactions.ts";
 import { HISTORY_BYTE_LIMIT } from "../src/redaction-write.ts";
 import { block, notOnPage, squash, visibleText, wantLines } from "./copy.ts";
 
-const frame = { host: "admin.example", section: "redactions", newFeedback: null, pendingFeedback: null, readAt: "2026-12-06T03:14:00.000Z", patrol: { enabled: false, pending: null }, cardProofs: "taken" } as const;
+const frame = { host: "admin.example", section: "redactions", newFeedback: null, pendingFeedback: null, readAt: "2026-12-06T03:14:00.000Z", stylesheet: "/admin/admin.css?v=00000000000000", patrol: { enabled: false, pending: null }, cardProofs: "taken" } as const;
 const scopedId = "0".repeat(52);
 type Result = Awaited<ReturnType<Parameters<typeof changeRedaction>[0]>>;
 type Step = "preview" | "confirm" | "restore";

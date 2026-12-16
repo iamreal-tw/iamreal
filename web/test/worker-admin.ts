@@ -238,6 +238,52 @@ try {
   // The one that is listed is the default face and in the row too: what asks before it is banned says both.
   must((await worker.faces.setDefault("dark")) === "done" && (await worker.faces.setRow(["dark"])) === "done", "the default face and the row are set");
 
+  // Switching pages from the sidebar (#1860): the second time round, every
+  // style sheet and script is the browser's own, and no request for one
+  // reaches the Worker. Reloading, Back, Forward and a typed address still
+  // draw each workspace, styled.
+  {
+    await width(DESKTOP);
+    const ready: Record<string, string> = {
+      "/admin/feedback": '!!document.querySelector("ol.rows")',
+      "/admin/faces": '!!document.querySelector("#catalog input[type=search]")',
+      "/admin/face-settings": '!!document.querySelector(".placements")',
+    };
+    // A sheet the browser refused (a 400) has no rules: each one linked has some.
+    const styled = '[...document.querySelectorAll("link[rel=stylesheet]")].every((l) => l.sheet?.cssRules.length > 0)';
+    const drawn = (path: string, how: string) => page.waitFor(`location.pathname === ${JSON.stringify(path)} && document.readyState === "complete" && ${ready[path]} && ${styled}`, `${path} drawn and styled, ${how}`, 5000);
+    // The paths of worker/src/admin/assets.ts, which this test does not import (web/test reads only worker/test).
+    const assetsAsked = async () => (await worker.seen()).filter((r) => /\/admin\/(?:admin\.css|[a-z-]+\/app\.(?:css|js))/.test(r));
+    await page.goto(ORIGIN + "/admin/");
+    for (const path of Object.keys(ready)) {
+      await page.during("Page.loadEventFired", () => page.click(`nav a[href="${path}"]`));
+      await drawn(path, "first switch");
+    }
+    check((await assetsAsked()).length > 0, "the first round asks for the style sheets and scripts");
+    for (const path of Object.keys(ready)) {
+      await page.during("Page.loadEventFired", () => page.click(`nav a[href="${path}"]`));
+      await drawn(path, "second switch");
+    }
+    const again = await assetsAsked();
+    check(again.length === 0, "the second round asks the Worker for no style sheet or script again", JSON.stringify(again));
+    await page.during("Page.loadEventFired", () => page.send("Page.reload", {}));
+    await drawn("/admin/face-settings", "reloaded");
+    // Chrome may bring a page back from its back/forward cache, with no load event: wait for the page itself.
+    await page.eval("history.back()");
+    await drawn("/admin/faces", "Back");
+    await page.eval("history.forward()");
+    await drawn("/admin/face-settings", "Forward");
+    await page.goto(ORIGIN + "/admin/feedback");
+    await drawn("/admin/feedback", "typed address");
+    // A new tab, which shares the browser's cache.
+    const tab = await browser.newPage();
+    await tab.send("Network.setExtraHTTPHeaders", { headers: { "Cf-Access-Jwt-Assertion": jwt } });
+    await tab.goto(ORIGIN + "/admin/faces");
+    await tab.waitFor(`document.readyState === "complete" && ${ready["/admin/faces"]} && ${styled}`, "/admin/faces drawn and styled, in a new tab", 5000);
+    check((await assetsAsked()).length === 0, "a new tab asks the Worker for no style sheet or script either");
+    await browser.send("Target.closeTarget", { targetId: tab.targetId });
+  }
+
   // The catalog has all five states. The category starts with more-6, and light was listed before dark.
   const sampleOrder = ["dark", "light", "more-4", "more-5", "more-6"];
   must(await worker.faces.setCategory("sample", "範例", 1, ["more-6", "more-4", "dark", "light", "more-5"]) === "done", "category order differs from code order");

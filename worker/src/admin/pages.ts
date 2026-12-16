@@ -32,6 +32,7 @@ import type { ListData, ReportData, WorkspaceData } from "./feedback-data.ts";
 import { faceDetailsAddress } from "./patrol-page.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
 import { type Around, type FeedbackCursor, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, feedbackListAddress, viewAddress, viewOf } from "./views.ts";
+import { assetAddress } from "./assets.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -203,7 +204,7 @@ function listData({ filter, total, items, cursor, next, marked }: ListShown, now
 /** The feedback workspace: the data of the list and of the feedback chosen, which the admin's script draws (feedback-workspace.tsx). */
 function workspace(frame: Frame, data: WorkspaceData): Promise<string> {
   return layout("回饋", frame, html`<div id="feedback-workspace"${data.detail === null ? html`` : html` class="reading"`} data-workspace="${JSON.stringify(data)}"></div>`,
-    html`<link rel="stylesheet" href="/admin/feedback/app.css"><script defer src="/admin/feedback/app.js"></script>`);
+    html`<link rel="stylesheet" href="${assetAddress("/admin/feedback/app.css")}"><script defer src="${assetAddress("/admin/feedback/app.js")}"></script>`);
 }
 
 /** The list (`GET /admin/feedback`), with no case selected. */

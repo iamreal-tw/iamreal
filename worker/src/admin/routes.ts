@@ -24,19 +24,22 @@ export interface AdminRoute {
   readonly what: string;
 }
 
+/** What a style sheet or script of the admin answers to: only the version its pages write. */
+const VERSIONED = ", at the version its pages write (`?v=`, assets.ts); kept by the browser, any other query is 400";
+
 /** Every route of the admin. */
 export const ADMIN_ROUTES = [
   { method: "GET", path: "/", changes: false, who: ["maintainer", "ai"], what: "to the overview (303)" },
   { method: "GET", path: "/admin/", changes: false, who: ["maintainer", "ai"], what: "the overview: how many feedback are new, the links to the studio's review pages, whether card proofs are taken, and the feedback that is new or pending; with `?show=` or `?after=`, which the list had here before, and to the AI, to the list (303)" },
-  { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer", "ai"], what: "the admin's style sheet" },
+  { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer", "ai"], what: `the admin's style sheet${VERSIONED}` },
   { method: "GET", path: "/admin/accounts", changes: false, who: ["maintainer"], what: "Threads account lookup" },
-  { method: "GET", path: "/admin/accounts/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: "the account lookup's script" },
-  { method: "GET", path: "/admin/accounts/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: "the account lookup's style sheet" },
+  { method: "GET", path: "/admin/accounts/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: `the account lookup's script${VERSIONED}` },
+  { method: "GET", path: "/admin/accounts/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: `the account lookup's style sheet${VERSIONED}` },
   { method: "GET", path: "/admin/accounts/data", changes: false, sameOrigin: true, who: ["maintainer"], what: "active account settings, or one Threads account and its visible proofs with ?username=" },
   { method: "POST", path: "/admin/accounts/data", changes: true, who: ["maintainer"], what: "preview or apply a checked display request" },
   { method: "GET", path: "/admin/feedback", changes: false, who: ["maintainer", "ai"], what: "the list of feedback: `?show=` filters (open, new, pending, wontfix, done, all); `?before=` pages toward older cases for maintainers; `?after=` keeps the original pagination and the AI list returns names, marks and deletion dates" },
-  { method: "GET", path: "/admin/feedback/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: "the feedback workspace script" },
-  { method: "GET", path: "/admin/feedback/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: "the feedback workspace stylesheet" },
+  { method: "GET", path: "/admin/feedback/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: `the feedback workspace script${VERSIONED}` },
+  { method: "GET", path: "/admin/feedback/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: `the feedback workspace stylesheet${VERSIONED}` },
   { method: "POST", path: "/admin/feedback/data", changes: true, who: ["maintainer"], what: "changes one mark of one feedback (`name` plus `state`, `replied` or `issue`), or deletes it early (`delete=yes`); 204 on success" },
   { method: "GET", path: "/admin/feedback/{name}", changes: false, who: ["maintainer", "ai"], what: "the feedback workspace with one case selected; to the AI, one feedback as JSON, including how many screenshots it has" },
   { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, who: ["maintainer"], what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as; the maintainer's only: words can be hidden in a picture from who looks at it, and a model reads them" },
@@ -55,8 +58,8 @@ export const ADMIN_ROUTES = [
   { method: "POST", path: "/admin/display-stops/resume", changes: true, who: ["maintainer"], what: "previews lifting one stop (`stop_id`); with `version` and `checked=yes`, lifts it if the preview is unchanged, a line of the public file first, and shows what was done" },
   { method: "POST", path: "/admin/display-stops/reply", changes: true, who: ["maintainer"], what: "applies a verified reply from an account owner; 303 to the account lookup (帳號顯示管理), where the setting is, or a problem page saying why it was not applied" },
   { method: "GET", path: "/admin/faces", changes: false, who: ["maintainer"], what: "the list of faces (src/faces.ts): every face that was listed, each with its categories, its designer and its series, and what unlists it or lists it again; the maintainer's only, as everything about the faces is" },
-  { method: "GET", path: "/admin/faces/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: "the face grid script" },
-  { method: "GET", path: "/admin/faces/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: "the face grid and preview styles" },
+  { method: "GET", path: "/admin/faces/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: `the face grid script${VERSIONED}` },
+  { method: "GET", path: "/admin/faces/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: `the face grid and preview styles${VERSIONED}` },
   { method: "GET", path: "/admin/faces/history", changes: false, sameOrigin: true, who: ["maintainer"], what: "the recorded listings and private decisions for one face (?code=)" },
   { method: "GET", path: "/admin/faces/list", changes: false, who: ["maintainer"], what: "the official listing form, or the state of a submitted code (?code=) in the admin and public lists" },
   { method: "GET", path: "/admin/faces/{code}/picture", changes: false, who: ["maintainer"], what: "the picture of one face, the copy the pages show: `image/png`" },
@@ -69,8 +72,8 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/admin/faces/{code}/relist", changes: false, who: ["maintainer"], what: "previews an official face taken down before bans and shows its categories, or asks for a category if it has none" },
   { method: "POST", path: "/admin/faces/{code}/relist", changes: true, who: ["maintainer"], what: "lists again an official face taken down before bans, as it was, a line of the public list file first: `category` (the categories it goes into too; one at least if it is in none); 303 to the list" },
   { method: "GET", path: "/admin/face-settings", changes: false, who: ["maintainer"], what: "the settings beside the list: the categories and the row under 你的島民證明, each with its faces in order, the series and the default face" },
-  { method: "GET", path: "/admin/face-settings/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: "the arrangement editor script" },
-  { method: "GET", path: "/admin/face-settings/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: "the arrangement editor styles" },
+  { method: "GET", path: "/admin/face-settings/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: `the arrangement editor script${VERSIONED}` },
+  { method: "GET", path: "/admin/face-settings/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: `the arrangement editor styles${VERSIONED}` },
   { method: "GET", path: "/admin/face-settings/data", changes: false, sameOrigin: true, who: ["maintainer"], what: "the current categories, recommendation row and visible card metadata, the default face and the series" },
   { method: "POST", path: "/admin/face-settings/data", changes: true, who: ["maintainer"], what: "merge base and draft with current placements, save all or return the conflicts" },
   { method: "POST", path: "/admin/face-settings/category/submissions", changes: true, who: ["maintainer"], what: "opens or closes a topic for submissions at once, apart from the draft: `code`, `open` (yes or no); JSON of the result" },
