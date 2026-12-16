@@ -1145,18 +1145,16 @@ ${LISTED_CSS}
   main.studio-workspace { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
   .work-toolbar { max-height: 28dvh; overflow: auto; }
   .canvas .work-preview { display: flex; flex-direction: column; padding: 20px 24px 12px; }
-  .canvas .previews { flex: 1; min-height: 400px; }
+  .canvas .previews { flex: none; min-height: 400px; }
   .canvas .work-settings { padding: 16px 20px; }
   .canvas .work-preview:has(.converted-picture:not([hidden])) .previews { display: none; }
-}
-
-@media (760px <= width < 1100px) {
-  .canvas .previews { flex: none; }
-  .canvas .previews:has([data-preview-part="standard"]:not([hidden])) { height: 65dvh; }
+  .canvas .previews:where(:has([data-preview-part="standard"]:not([hidden]))) { height: 65dvh; }
   .work-settings, .listed-details { border-top: 1px solid var(--line); }
 }
 
 @media (min-width: 1100px) {
+  .canvas .previews { flex: 1; height: auto; }
+  .work-settings, .listed-details { border-top: 0; }
   .appearance-options { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .studio-workspace:not([hidden]) { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
   .workspace { grid-template-columns: minmax(0, 1fr) clamp(338px, 26vw, 400px); grid-template-rows: minmax(0, 1fr); }
