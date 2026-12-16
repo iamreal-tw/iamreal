@@ -311,7 +311,8 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   assert.ok(textOf(disclosure).includes(shown([total!.replace("N", "3").replace("M", "4")])));
   assert.doesNotMatch(disclosure, /href="\/guidelines#/);
   assert.ok(!textOf(inspector).includes(manual!));
-  assert.match(inspector, /role="alert">有 1 處對比未達 3:1。<\/p>\s*<details class="submission-checks">/);
+  const [faintSummary] = block(COPY, "對比的摘要");
+  assert.ok(inspector.includes(`role="alert">${faintSummary!.replace("N", "1")}</p>\n<details class="submission-checks">`));
   for (const result of [`${pass}· ${canvas}`, `${fail}· ${contrast}`, `${pass}· ${contrast!.replace("2.16", "9.00")}`, shade!, `${pass}· ${png}`]) {
     assert.ok(textOf(disclosure).includes(shown([result])), result);
   }

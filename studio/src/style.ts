@@ -674,8 +674,9 @@ main.desk {
 .submission-checks > summary {
   cursor: pointer;
   align-content: center;
-  min-block-size: var(--button-height);
+  min-block-size: var(--min-target);
 }
+.submission-panel form button { min-block-size: var(--min-target); min-inline-size: var(--min-target); }
 .submission-checks > dl { display: grid; gap: 8px; padding-block: 4px; }
 .submission-checks dt { font-weight: 600; }
 .work-rules { list-style: none; padding: 0; margin: 0 0 12px; }

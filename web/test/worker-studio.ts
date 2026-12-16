@@ -1125,9 +1125,10 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await both("work-in-review");
   check(!await visible("#picture-form") && !await visible("#picture-feedback"), "a submitted work has no replacement controls");
 
-  const [, checkTotal] = block("studio.md", "工作台的規範檢查");
+  const [, checkTotal, , , canvas, contrast, , , , shade, png] = block("studio.md", "工作台的規範檢查");
   const checkSummary = ".submission-checks > summary";
   const checkValues = ".submission-checks > dl";
+  const checksOpen = 'document.querySelector(".submission-checks").open';
   const progressBesidePreview = await page.eval<boolean>(`(() => {
     const preview = document.querySelector(".work-preview .previews").getBoundingClientRect();
     const panel = document.querySelector(".submission-panel").getBoundingClientRect();
@@ -1135,21 +1136,25 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
     return panel.left >= preview.right && state.bottom <= innerHeight;
   })()`);
   check(progressBesidePreview, "desktop: submission progress is beside the preview and visible without scrolling");
-  check((await page.text(checkSummary)) === checkTotal!.replace("N", "4").replace("M", "4") &&
-    !await visible(checkValues), "automatic checks start collapsed with four completed checks");
+  const checkStatus = await page.text(checkSummary);
+  check(checkStatus === checkTotal!.replace("N", "4").replace("M", "4"),
+    "automatic checks show four completed checks", checkStatus);
+  check(!await page.eval<boolean>(checksOpen), "automatic checks start collapsed");
   await ctx.tabTo(checkSummary, 40);
   await ctx.keyPress("Enter", 13);
-  await page.waitFor(`document.querySelector("${checkValues}").getClientRects().length > 0`, "keyboard opens the automatic checks");
+  await page.waitFor(checksOpen, "keyboard opens the automatic checks");
   const values = await page.text(checkValues);
-  check([/最低對比 [0-9.]+:1（門檻 3:1）/, /寬 2022、高 1276 像素/, /PNG，8 位元，最大 12 MiB/, /目前檔位/].every(value => value.test(values)),
+  const [beforeRatio, afterRatio] = contrast!.split("2.16");
+  check([canvas!, png!, shade!.split("：")[0]!, beforeRatio!, afterRatio!].every(value => values.includes(value)) &&
+    /[0-9]+\.[0-9]{2}:1/.test(values),
     "expanded checks show measured contrast, the threshold, canvas, PNG and the gradation setting", values);
   await ctx.shot("studio-work-in-review-expanded-desktop.png");
   await ctx.keyPress("Enter", 13);
-  await page.waitFor(`document.querySelector("${checkValues}").getClientRects().length === 0`, "keyboard closes the automatic checks");
+  await page.waitFor(`!${checksOpen}`, "keyboard closes the automatic checks");
   await page.click(checkSummary);
-  check(await visible(checkValues), "mouse opens the automatic checks");
+  check(await page.eval<boolean>(checksOpen), "mouse opens the automatic checks");
   await page.click(checkSummary);
-  check(!await visible(checkValues), "mouse closes the automatic checks");
+  check(!await page.eval<boolean>(checksOpen), "mouse closes the automatic checks");
 
   // The designer can withdraw on a phone and then submit the same work again.
   await width(PHONE);
@@ -1173,11 +1178,11 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
     await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
   await tapCheckSummary();
-  await page.waitFor(`document.querySelector("${checkValues}").getClientRects().length > 0`, "touch opens the automatic checks");
+  await page.waitFor(checksOpen, "touch opens the automatic checks");
   check(await ctx.sideways() === 0, "phone: expanded checks fit the viewport");
   await ctx.shot("studio-work-in-review-expanded-phone.png");
   await tapCheckSummary();
-  await page.waitFor(`document.querySelector("${checkValues}").getClientRects().length === 0`, "touch closes the automatic checks");
+  await page.waitFor(`!${checksOpen}`, "touch closes the automatic checks");
   await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
   await page.click('input[name="preview"][value="long"]');
   await ctx.previewLoaded("long");

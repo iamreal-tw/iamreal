@@ -228,6 +228,8 @@ function contrastHelp(work: Work): Html {
     : html`<p>五種組合的對比都不足。你可以先儲存草稿。請參考紅框的位置修改圖案，再換圖。對比達到門檻後才能送審。</p>`;
 }
 
+const faintSummary = (count: number): string => `有 ${count} 處對比未達 ${CONTRAST_LEAST}:1。`;
+
 /** Contrast details in the workbench, or the full check on the review page. */
 export function checked(work: Work, expandable = false): Html {
   if (!completeCheck(work.contrasts)) return html`<p role="alert">${WORK_PROBLEMS.measurement}</p>`;
@@ -250,7 +252,7 @@ ${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrast
 ${expandable ? "" : html`<p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>`}
 </div>`;
   return expandable ? html`<details>
-<summary>有 ${faint.length} 處對比未達 ${CONTRAST_LEAST}:1。</summary>
+<summary>${faintSummary(faint.length)}</summary>
 ${mayChange(work) ? html`${contrastHelp(work)}
 <p class="note" hidden data-jump-hint>選取未達門檻的數值，在預覽中查看對應的紅框。</p>
 ${contrastTable(work)}` : ""}
@@ -282,15 +284,17 @@ function guidelineChecks(work: Work): Html {
   const measured = automaticRules.filter(({ check }) => check.passed !== undefined);
   const passed = measured.filter(({ check }) => check.passed).length;
   const summary = `${passed} 項自動檢查通過，共 ${measured.length} 項`;
+  const details = ({ passed, value }: (typeof automaticRules)[number]["check"]): Html =>
+    html`${passed === undefined ? "" : html`<strong>${passed ? "通過" : "未通過"}</strong> · `}${value}`;
   if (work.state === "in_review") {
     const faint = tooFaint(contrasts);
-    return html`${faint.length === 0 ? "" : html`<p class="problem" role="alert">有 ${faint.length} 處對比未達 ${CONTRAST_LEAST}:1。</p>`}
+    return html`${faint.length === 0 ? "" : html`<p class="problem" role="alert">${faintSummary(faint.length)}</p>`}
 <details class="submission-checks">
 <summary>${summary}</summary>
 <dl>
 ${automaticRules.map(({ title, check }) => html`<div>
 <dt>${title}</dt>
-<dd>${check.passed === undefined ? "" : html`<strong>${check.passed ? "通過" : "未通過"}</strong> · `}${check.value}</dd>
+<dd>${details(check)}</dd>
 </div>`)}
 </dl>
 </details>`;
@@ -303,7 +307,7 @@ ${automaticRules.map(({ title, check }) => html`<div>
 ${automaticRules.map((rule) => {
     const { id, check } = rule;
     return html`<li>${ruleLink(rule)}
-<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${check.passed === undefined ? "" : html`<strong>${check.passed ? "通過" : "未通過"}</strong> · `}${check.value}</p></li>`;
+<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${details(check)}</p></li>`;
   })}
 </ol>
 ${checked(work, true)}
