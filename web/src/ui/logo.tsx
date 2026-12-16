@@ -1,4 +1,4 @@
-// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, "授權").
+// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, the licence section).
 // The mark: a card set at a slant, the island standing up from behind it.
 // Drawn with React; its colours are in style.css. The
 // outline of the main island is from Natural Earth's public-domain map data

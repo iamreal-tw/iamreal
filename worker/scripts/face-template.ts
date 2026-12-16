@@ -1,4 +1,4 @@
-// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, "授權").
+// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, the licence section).
 // Writes the template for a face's artist into design/face-template/
 // (design/DESIGN.md, 島民證明卡; the page for artists is
 // design/face-template/README.md): a layered PSD, an SVG, and four PNGs to

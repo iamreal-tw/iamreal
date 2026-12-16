@@ -1,4 +1,4 @@
-// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, "授權").
+// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, the licence section).
 // The site's shared preview (#1533). Like favicon.ts, this is run by hand,
 // never during a deploy. See design/screens/README.md for the two commands.
 import assert from "node:assert/strict";
