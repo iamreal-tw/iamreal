@@ -11,14 +11,18 @@ nothing else: it writes no record, and changes no account and no date
 holds a permit chooses with it: a device keeps it to itself.
 
 - Request: `{"scope_string":"…","scoped_id":"…","face_permit":"…","face":"black-bear"}`.
-  `face` is the code of a face currently available for selection in `GET /api/v1/faces`.
+  `face` is a face code from [`faces`](faces.md) or [`limited-faces`](limited-faces.md),
+  subject to the offering and eligibility rules below.
   It is read as `card-state` reads its own, with these four keys.
   With a signed permit the request may also be
   `{"face_permit":"…","face":"black-bear"}`, these two keys alone: the card
   is the one of the record the permit names. A request that names another
   card than that one is refused as `permit_unknown`.
-- A permit within its lifetime can choose any currently listed face that
-  is offered. A face whose offering is stopped (`GLOSSARY.md`, 停止提供)
+- A permit within its lifetime can choose a currently listed face that
+  is offered and for which the card is eligible. For a face with
+  `max_ordinal`, the server uses the card's ordinal from its proof log.
+  An ordinal above the limit or an unknown ordinal is refused, leaving
+  the choice unchanged. A face whose offering is stopped (`GLOSSARY.md`, 停止提供)
   only the card that has it now can send again, so that a request repeated
   after a lost answer is taken; once the card chose another, it cannot
   choose that face back until its offering is resumed.
@@ -47,6 +51,7 @@ holds a permit chooses with it: a device keeps it to itself.
   | `400` | `permit_expired` | The permit's moment has come |
   | `400` | `permit_card` | An unsigned permit of another card |
   | `400` | `face_unknown` | No face of the list has this code, it was taken off the list, or its offering is stopped and the card does not have it now |
+  | `400` | `not_eligible` | The face has an ordinal limit and the card's ordinal is unknown or above it |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
   | `503` | `busy` | ("Rules for every endpoint") |
 
