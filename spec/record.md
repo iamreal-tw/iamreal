@@ -394,8 +394,9 @@ its final `LF`. The line already commits to the first `count` records and their
 order through its `fingerprint`, and to the fixed redaction lines through
 `redactions_hash`. The job stamps the current Taiwan date's line and upgrades the
 previous day's proof, if present, with a path to a Bitcoin block header. A
-pending proof depends on a calendar server until it is upgraded. A missed
-stamp is left missing. A subsequent line still covers the preceding records.
+pending proof depends on a calendar server until it is upgraded. If stamping
+or upgrading fails, the job fails and commits nothing. A missed stamp is left
+missing. A subsequent line still covers the preceding records.
 
 To check an upgraded timestamp, take the line from `fingerprints.jsonl`
 as `DATE.jsonl`, its `DATE.jsonl.ots` file, and the Bitcoin block header at
