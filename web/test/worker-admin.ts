@@ -1329,14 +1329,14 @@ try {
   const displayed = (selector: string) => page.eval<boolean>(`!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`);
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await look(w, which, ["/admin/patrol", "作品巡查", "作品巡查", "patrol"]);
-    check((await page.text("main")).includes(patrolCopy[19]!), `${which}: the patrol says it is not running`);
+    check((await page.text("main")).includes(patrolCopy[18]!), `${which}: the patrol says it is not running`);
     check(await page.eval<number>(`document.querySelectorAll("#patrol-list ol.rows > li").length`) === 2, `${which}: two pending cases`);
     // The keyboard reaches a case from the list, and the case is in sight with its details first.
     await page.eval(`document.querySelector('#case-dark a').focus()`);
     await loads(page, () => keyPress("Enter", 13));
     check(new URL(await page.eval<string>("location.href")).search === "?case=dark", `${which}: Enter opens the case`);
     check(await displayed("#patrol-case") && (await displayed("#patrol-list")) === (w === DESKTOP), `${which}: ${w === DESKTOP ? "the list stays beside the case" : "only the case is shown"}`);
-    check((await page.text("#patrol-case")).includes(patrolCopy[25]!) && await inView("#patrol-case-title"), `${which}: the case is in sight`);
+    check((await page.text("#patrol-case")).includes(patrolCopy[24]!) && await inView("#patrol-case-title"), `${which}: the case is in sight`);
     // Chrome focuses the fragment's target after the load event: a Tab sent before it is overtaken.
     await page.waitFor('document.activeElement.id === "patrol-case"', `${which}: the focus moves to the case after the fragment navigation`, 5000);
     await keyPress("Tab", 9);
@@ -1358,22 +1358,22 @@ try {
   // The related feedback, and from it to the case: the way back keeps the place.
   await width(DESKTOP);
   await page.goto(`${patrolUrl}?case=dark#patrol-case`);
-  check((await page.text("#patrol-reports")).includes(patrolCopy[28]!) && !(await page.text("main")).includes("範例的回報"), "the case links its reports and shows none of their words");
+  check((await page.text("#patrol-reports")).includes(patrolCopy[27]!) && !(await page.text("main")).includes("範例的回報"), "the case links its reports and shows none of their words");
   await loads(page, () => page.click(`#patrol-reports a[href^="/admin/feedback/${reported}"]`));
   await page.waitFor('!!document.querySelector("#face-report")', "the report's face", 5000);
   check(await page.eval<boolean>(`!!document.querySelector('#face-report a[href="/admin/faces#face-dark"]')`), "the report links the face's details");
   await loads(page, () => page.click('#face-report a[href="/admin/patrol?case=dark#patrol-case"]'));
   check((await page.text("#patrol-case-title")).includes("範例的卡面一"), "the report leads to its patrol case", await page.text("#patrol-case"));
   // A decision, then the same one again from the page as it was.
-  await loads(page, () => page.clickButton(patrolCopy[13]!));
-  check(new URL(await page.eval<string>("location.href")).search === "?case=dark" && (await page.text("#patrol-case")).includes(`${patrolCopy[3]}　${patrolCopy[13]}`), "the decision is shown on the case");
+  await loads(page, () => page.clickButton(patrolCopy[12]!));
+  check(new URL(await page.eval<string>("location.href")).search === "?case=dark" && (await page.text("#patrol-case")).includes(`${patrolCopy[3]}　${patrolCopy[12]}`), "the decision is shown on the case");
   check((await page.text("#patrol-list")).indexOf("範例的卡面一") > (await page.text("#patrol-list")).indexOf(patrolCopy[3]!), "the case moved under the results");
   await shot("patrol-resolved-desktop.png");
   check(!(await worker.faces.now()).faces.find((f) => f.code === "dark")!.unlistedAt, "a decision never unlists the face");
   await page.goto(`${patrolUrl}?case=more-5`);
   await worker.faces.ban("more-5");
-  await loads(page, () => page.clickButton(patrolCopy[14]!));
-  check((await page.text("main")).includes(patrolCopy[17]!), "a changed listing is said, not recorded");
+  await loads(page, () => page.clickButton(patrolCopy[13]!));
+  check((await page.text("main")).includes(patrolCopy[16]!), "a changed listing is said, not recorded");
   await shot("patrol-changed-desktop.png");
 
   await page.goto(`${patrolUrl}?case=dark#patrol-case`);
