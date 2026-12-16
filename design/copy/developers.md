@@ -70,7 +70,7 @@ https://data.iamreal.tw/summary/latest.jsonl
 ```
 
 - 「開發者文件」是連結，連到 `https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md`
-- 全頁只有這一個複製按鈕，複製上面一整段提示詞。按了之後按鈕寫「已複製」。無法使用剪貼簿時不顯示按鈕，仍可選取提示詞。
+- 全頁只有這一個複製按鈕，複製上面一整段提示詞。按了之後按鈕寫「已複製」。瀏覽器未提供剪貼簿 API 或未執行程式時不顯示按鈕，仍可選取提示詞。
 
 ## 連結被貼出去時的預覽
 
