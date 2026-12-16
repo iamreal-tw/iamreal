@@ -28,7 +28,7 @@ before(async () => {
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 1, []), "done");
   for (const [i, code] of FACES.entries()) {
     await worker.setClock(new Date(Date.UTC(2026, 10, 1, 4, i)));
-    const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null }, ["animals"], await darkPicture());
+    const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official" }, ["animals"], await darkPicture());
     assert.equal(listing.listed, true, code);
   }
   await freshProofLog(worker);
@@ -81,7 +81,7 @@ describe("熱門", () => {
     assert.deepEqual(list.categories.map((c) => c.code), ["popular", "new-listings", "animals"]);
     assert.deepEqual(list.categories[1]!.faces, ["black-bear", "leopard-cat", "blue-magpie"], "new listings do not use the counts");
     assert.deepEqual(list.categories[2]!.faces, [...FACES], "the maintainer's category keeps its own order");
-    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "designer", "series", "designer_sees_use"]);
+    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "designer", "designer_sees_use"]);
 
     // A card that chooses another face: one fewer of the face it had, one more of the one it has.
     await choose(a, "leopard-cat");

@@ -33,7 +33,7 @@ test("listing, Studio guidelines, and the downloadable template agree with the f
   const top = Math.round(y * heightPx / contract.card.heightUnits);
   const bottom = Math.round((y + height) * heightPx / contract.card.heightUnits);
   const rows = Array.from({ length: heightPx }, (_, py) => py >= top && py < bottom ? cropped : dark);
-  const fields = { code: "face-test", name: "測試卡面", credit: "島民證明", creditUrl: "", designer: "official", series: null, ink: "light", shade: false, licence: "repository" };
+  const fields = { code: "face-test", name: "測試卡面", credit: "島民證明", creditUrl: "", designer: "official", ink: "light", shade: false, licence: "repository" };
   const picture = { width: widthPx, height: heightPx, colourType: png.colourTypes.RGBA, depth: png.bitDepth, interlace: png.interlaceMethod, rows };
   const list = (bytes: Uint8Array) => backEnd.faces.list(fields, ["animals"], bytes);
 

@@ -324,7 +324,7 @@ try {
   worker.moica.serve("G3", crls.G3);
   const round = await worker.runSchedule();
   if (round.outcome !== "ok") throw new Error(`the Worker's schedule could not mirror the CRLs (${round.outcome})`);
-  const face = (code: string, name: string, ink: string) => ({ code, name, credit: "島民證明", creditUrl: "", ink, shade: true, licence: "repository", designer: "official", series: null });
+  const face = (code: string, name: string, ink: string) => ({ code, name, credit: "島民證明", creditUrl: "", ink, shade: true, licence: "repository", designer: "official" });
   check((await worker.faces.setCategory("first", "第一類", 1, [])) === "done", "the category first");
   check((await worker.faces.setCategory("second", "第二類", 2, [])) === "done", "the category second");
   // Use older faces so that swiping once from the first tab reaches the first maintainer category.

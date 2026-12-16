@@ -195,7 +195,7 @@ const backEnd: AskedByStudio = {
   async publish(work) {
     if ("cancel" in work) {
       closed.add(work.operation);
-      return { came: "refused", why: "series" };
+      return { came: "refused", why: "licence" };
     }
     return fakeListing(work);
   },

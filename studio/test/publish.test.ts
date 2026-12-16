@@ -386,11 +386,10 @@ test("the bound Workers publish the exact preview with no review, including ink 
     assert.equal((await backEnd.faces.now()).faces.length, 0);
     const result = await post(path + "/submit", { ...consent, revision: "3" });
     assert.equal(result.headers.get("location"), path, await result.text());
-    const { faces, series } = await backEnd.faces.now();
+    const { faces } = await backEnd.faces.now();
     const face = faces[0]!;
     assert.equal(faces.length, 1);
     assert.deepEqual([face.name, face.credit, face.ink, face.shade, face.licence], ["白天", "@alice", "dark", "none", "face-terms"]);
-    assert.deepEqual([face.series, series], [null, []], "a published work is in no series");
     assert.ok((await page(path)).includes("/faces/" + face.code));
     assert.equal((await studio.mails()).length, 1);
     // Lose the back end's acknowledgement after the public line was written.
@@ -589,7 +588,7 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     assert.ok(!(await page(path)).includes("/topics"));
     assert.equal((await post(url, { version: current, subject: "birds" })).status, 404);
     await studio.setSettings(enabled);
-    for (const field of ["picture", "ink", "shade", "default", "category", "code", "designer", "series"]) {
+    for (const field of ["picture", "ink", "shade", "default", "category", "code", "designer"]) {
       assert.equal((await post(url, { version: current, subject: "birds", [field]: "other" })).status, 400);
     }
     assert.equal((await send(current, [])).status, 400);

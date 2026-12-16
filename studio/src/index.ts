@@ -37,7 +37,7 @@ import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isFaceCode, isWords, validCrop } from "../../worker/src/face-list.ts";
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
-import { emailOf, formOf, hasSeriesField, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
+import { emailOf, formOf, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
 import { deskNavigation } from "./desk.tsx";
 import { DESK_SCRIPT } from "./desk-script.ts";
 import { ASSURANCE, GUIDELINES_CONTENT, GUIDELINES_TITLE, LOW_CONTRAST } from "./guidelines.ts";
@@ -727,7 +727,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const saveProblem = (problem: WorkProblem): Response => json(statusOf(problem), { message: WORK_PROBLEMS[problem] });
     if (!mayChange(work)) return autosave ? saveProblem("locked") : notChanged(asked, token, work);
     const form = await formOf(request);
-    if (form === null || hasSeriesField(form)) return text(400, "bad request\n");
+    if (form === null) return text(400, "bad request\n");
     const appearance = form.get("appearance");
     if (appearance !== null && !isAppearance(appearance)) return text(400, "bad request\n");
     const ink = appearance === null ? form.get("ink") : appearance === "ink" ? "dark" : "light";
@@ -831,7 +831,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { request, env } = asked;
     const accounts = accountsOf(env);
     const form = await formOf(request);
-    if (form === null || hasSeriesField(form)) return text(400, "bad request\n");
+    if (form === null) return text(400, "bad request\n");
     if (work.state === "publishing") {
       if (form.has("action") && form.size !== 2) return text(400, "bad request\n");
       return seeOther(workAddress(work.id));

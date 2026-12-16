@@ -9,8 +9,7 @@ new app.
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","series":"s-x3p8d0qa","designer_sees_use":false}],
-   "series":[{"code":"s-x3p8d0qa","name":"海棠花玻璃","designer":"official"}],
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","designer_sees_use":false}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
                  {"code":"new-listings","name":"新上架","faces":["black-bear"]},
                  {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
@@ -32,25 +31,12 @@ new app.
     the face, 360 by 227 pixels, a PNG, with no words on it. The path serves
     the same image while any listed face uses the picture (`Cache-Control:
     public, max-age=86400, must-revalidate`). `designer`
-    and `series` are which designer's the face is and the series it is in, as the
-    public list of faces writes them ("Public files", `faces/index.jsonl`;
-    #919): `designer` is the public number of a designer's account (`ds-`
-    and 8 lowercase letters or digits), and the faces with the same number
-    are one designer's; or it is `official`, for a face this project
-    provides, which no designer made (the pages write "島民證明"); `series` is a series' code or
-    `null`, and `null` on a designer's face. Both are `null` for a face listed before they were written
-    down. `designer_sees_use` is a boolean. It is true for a listed
-    designer's face, and false for project-provided faces, including older
-    ones with no designer number. When true, show the notice before a
+    identifies the project (`official`) or a designer (`ds-` followed by
+    eight lowercase letters or digits). `designer_sees_use` is true for
+    submitted faces and false for official faces. When true, show the notice before a
     cardholder applies the face. The designer can see the account names
     and proof links for proofs whose cardholders chose the face and still
     display it. Clients treat an absent field as false.
-  - `series`: the series that have a face listed now, in ascending order
-    of `code`, each with its `code`, its `name` as it is now and its
-    `designer`. The faces of a series are those of `faces` with its code in
-    `series`. Series are the ones this project provides: their `designer`
-    is `official`, and the maintainer can rename them. The series code and
-    its `designer` stay fixed.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The

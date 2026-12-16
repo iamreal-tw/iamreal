@@ -28,7 +28,9 @@
     { "tag": "v6", "new_sqlite_classes": ["Faces"] },
     { "tag": "v7", "new_sqlite_classes": ["DisplayStops"] },
     { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] },
-    { "tag": "v9", "new_sqlite_classes": ["VerifierStats"] }
+    { "tag": "v9", "new_sqlite_classes": ["VerifierStats"] },
+    // One-time pre-launch reset of the face catalog only (#1899).
+    { "tag": "v10", "deleted_classes": ["Faces"], "new_sqlite_classes": ["FaceCatalog"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -99,7 +101,7 @@
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
-          { "name": "FACES", "class_name": "Faces" },
+          { "name": "FACES", "class_name": "FaceCatalog" },
           { "name": "DISPLAY_STOPS", "class_name": "DisplayStops" }
         ]
       },
@@ -256,7 +258,7 @@
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
-          { "name": "FACES", "class_name": "Faces" },
+          { "name": "FACES", "class_name": "FaceCatalog" },
           { "name": "DISPLAY_STOPS", "class_name": "DisplayStops" }
         ]
       },

@@ -89,9 +89,11 @@
 | 不會變 | 證明紀錄永久保存。帳號名稱預設永久公開。依法必須停止提供時，我們會遮蔽該帳號名稱。每次遮蔽或恢復都會寫入公開的遮蔽紀錄。遮蔽或恢復只改受影響帳號的寫法，紀錄的順序、雜湊和其他內容維持原樣（ADR-0027） |
 | 改了會轉址，或新舊並存至少 6 個月 | 查詢頁的網址 `iamreal.tw/threads/@<帳號名稱>`：改了由伺服器轉址。資料網域的路徑 `proof-log/`、`crl/`、`summary/`：要搬移時，新舊兩處都保留至少 6 個月。帳號擁有者的設定檔 `account-owner-settings.jsonl`：更改路徑時會轉址或保留舊路徑至少 6 個月。若格式有不相容的改動，舊格式會繼續提供至少 6 個月 |
 | 只增加 | 平台表、遮蔽的原因表；紀錄規則（已經寫入的紀錄算出的結果不變；結果會不同的新規則從生效日起適用，ADR-0031）；宣告總覽的欄位 |
-| 不承諾 | 所有頁面的 HTML 和文字；`/api/v1/*`（我們自己的網頁和 app 用的介面）；卡片狀態檔（`proof-log/card-state/`）；資料網域上 `connection-log/`、`count-events/`、`count-totals/`、`feedback/` 底下的檔案、`card-proof-pauses.jsonl` 和 `display-stops.jsonl`；測試網站和測試的證明紀錄 |
+| 不承諾 | 所有頁面的 HTML 和文字；`/api/v1/*`（我們自己的網頁和 app 用的介面）；卡片狀態檔（`proof-log/card-state/`）；資料網域上 `faces/`、`connection-log/`、`count-events/`、`count-totals/`、`feedback/` 底下的檔案、`card-proof-pauses.jsonl` 和 `display-stops.jsonl`；測試網站和測試的證明紀錄 |
 
 這份文件沒有列出的網址和檔案，都不在承諾裡。
+
+[公開的卡面清單](https://data.iamreal.tw/faces/index.jsonl)只列出目前上架的卡面，每張一行。卡面停止提供後仍會列在清單上。卡面被禁止使用時，本網站會從清單移除這張卡面。下載新清單時，請用整份檔案取代前一份。欄位和圖檔的核對方式見[公開檔案](api/card-proof/public-files.md)。
 
 **唯一的例外是證明本身不再可信。** 電路或證明系統有漏洞、內政部的發證金鑰外洩，有人能大量產生合法的證明時，紀錄可能整批作廢，或換新的場合字串重來。重來時每張卡片會有新的匿名編號和短編號，舊的島民證明網址對不到卡片（ADR-0031，[`spec/scope.md`](../spec/scope.md#starting-over)「Starting over」）。
 

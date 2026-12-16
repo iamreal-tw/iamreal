@@ -1,6 +1,5 @@
 // Adds one line to a public file of the data bucket that is only ever added
-// to: the file of when taking card proofs was stopped (card-proofs-switch.ts)
-// and the list file of faces (faces.ts). Whoever calls writes the line
+// to: the file of when taking card proofs was stopped (card-proofs-switch.ts). Whoever calls writes the line
 // first and changes what it keeps only once the line is written, so nothing
 // changes without its line.
 //
@@ -16,11 +15,13 @@
 /** How long a read or a write of the bucket is waited for. */
 const BUCKET_MS = 10_000;
 
+export class BucketTimeout extends Error {}
+
 /** `work`, or an error if it does not end in BUCKET_MS. */
 export async function inTime<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("no answer in time")), BUCKET_MS)))]);
+    return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new BucketTimeout("no answer in time")), BUCKET_MS)))]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }

@@ -562,10 +562,7 @@ const NEW_LISTINGS_LIMIT = 30;
 
 /**
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
- * name, its credit, the path of its thumbnail on this site, and who made it and the series it is in, each as the
- * public list of faces writes it or null (face-list.ts, `designer`, `series`;
- * #919); the series that have a listed face, each with its code, its name
- * now and its designer; the categories, in the order they are shown, each with
+ * name, credit, thumbnail and designer; the categories in display order, each with
  * its faces in order, with the server's categories first; and the faces
  * of the row under "你的島民證明", in order (#736,
  * 定了的, 20). An unlisted face is
@@ -586,7 +583,6 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const listed = catalog.faces.filter((f) => isSelectableFace(f, stopped));
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
-  const inUse = new Set(listed.map((f) => f.series));
   const politics = new Set(catalog.categories.find((c) => c.code === POLITICS_CATEGORY)?.faces);
   const forServerCategories = listed.filter((f) => !politics.has(f.code));
   const popular = { ...POPULAR, faces: byNumber(forServerCategories, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
@@ -606,10 +602,8 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
         ...faceJson(f),
         thumbnail: faceThumbnailPath(f.sha256),
         designer: f.designer,
-        series: f.series,
-        designer_sees_use: f.designer !== null && f.designer !== OFFICIAL,
+        designer_sees_use: f.designer !== OFFICIAL,
       })),
-      series: catalog.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, designer: s.designer })),
       categories: [popular, newListings, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(catalog.row),
     },

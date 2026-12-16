@@ -6,7 +6,7 @@
 // - It has no `fetch`, and no domain leads to it: a request from outside
 //   always goes to the default export (index.ts).
 // - It checks public declarations, reads public uses of a listed designer
-//   face, appends designer and face listings, and accepts work review totals.
+//   face, updates the face catalog, and accepts work review totals.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
@@ -64,15 +64,13 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
       if (work.cancel === true && Object.keys(work).sort().join(",") === "cancel,designer,id,operation,revision") {
         await faces.finishRefusal({ designer, id, operation, revision });
       }
-      return { came: "refused", why: "series" };
+      return { came: "refused", why: "licence" };
     }
     const edition = publicationEdition(this.env);
     if (!edition || work.terms !== edition || work.rights !== true || work.agree !== true) {
       await faces.finishRefusal({ designer, id, operation, revision });
       return { came: "refused", why: "licence" };
     }
-    // An earlier studio's snapshot with a series: works have none (#1697).
-    if ("series" in work) return { came: "refused", why: "series" };
     if (Object.keys(work).some(key => !["designer", "id", "threads", "name", "categories", "ink", "shade", "crop",
       "picture", "operation", "revision", "terms", "rights", "agree"].includes(key))) return { came: "refused", why: "code_taken" };
     return faces.whileListing(designer, id, async () => {

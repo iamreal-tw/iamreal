@@ -52,7 +52,8 @@ import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
 import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
-import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
+import { BucketTimeout } from "../src/append-line.ts";
+import { FaceCatalog as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { Canvas } from "../src/raster.ts";
 import { ForStudio } from "../src/for-studio.ts";
@@ -401,8 +402,8 @@ const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
  * data bucket a test can make fail (`PUT /__test/faces/fail-writes`), as the
  * switch's above. Kept in memory.
  */
-export class Faces extends DeployedFaces {
-  #failWrites: false | "before" | "after" | "delete" | "unconfirmed" = false;
+export class FaceCatalog extends DeployedFaces {
+  #failWrites: false | "before" | "after" | "delete" | "unconfirmed" | "timeout" = false;
 
   #loseConfirmation = false;
 
@@ -410,15 +411,16 @@ export class Faces extends DeployedFaces {
     const real = super.bucket;
     if (this.#failWrites === "before") return failingBucket(real);
     if (this.#failWrites === "after") return writtenThenFailingBucket(real);
-    if (this.#failWrites === "delete" || this.#failWrites === "unconfirmed") return new Proxy(real, {
+    if (this.#failWrites === "delete" || this.#failWrites === "unconfirmed" || this.#failWrites === "timeout") return new Proxy(real, {
       get: (target, name) => {
         if (this.#failWrites === "delete" && name === "delete") return async () => { throw new Error("the test makes this deletion fail"); };
-        if (this.#failWrites === "unconfirmed" && name === "put") {
+        if ((this.#failWrites === "unconfirmed" || this.#failWrites === "timeout") && name === "put") {
           return async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+            if (key === FACES_KEY && this.#failWrites === "timeout") throw new BucketTimeout();
             const result = await target.put(key, value, options);
             if (key !== FACES_KEY) return result;
             this.#loseConfirmation = true;
-            throw new Error("the public line was written but the reply was lost");
+            throw new Error("the public snapshot was written but the reply was lost");
           };
         }
         if (name === "get" && this.#loseConfirmation) {
@@ -432,7 +434,7 @@ export class Faces extends DeployedFaces {
     return real;
   }
 
-  testFailWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): void {
+  testFailWrites(fails: false | "before" | "after" | "delete" | "unconfirmed" | "timeout"): void {
     this.#failWrites = fails;
   }
 
@@ -446,12 +448,6 @@ export class Faces extends DeployedFaces {
     const shared = this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'test_share_pictures'").toArray().length !== 0 &&
       this.ctx.storage.sql.exec("SELECT 1 FROM test_share_pictures").toArray().length !== 0;
     return !shared && super.pictureTaken(...args);
-  }
-
-  /** Makes the table of faces what an object made before designers were written down (#919) has, then does what the object does to it when it starts. */
-  testBeforeDesigners(): void {
-    for (const column of ["designer", "series", "work"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
-    this.addColumns();
   }
 
   /** Makes the table of categories what an object made before topic descriptions (#1696) has, then does what the object does to it when it starts. */
@@ -487,12 +483,6 @@ export class Faces extends DeployedFaces {
       return;
     }
     this.ctx.storage.sql.exec("DELETE FROM face_unlistings WHERE code = ?", code);
-  }
-
-  /** Seeds the value that an earlier Worker could have written to this row. */
-  testSetLegacyPoliticalFlag(code: string): void {
-    const changed = this.ctx.storage.sql.exec("UPDATE faces SET political = 1 WHERE code = ?", code).rowsWritten;
-    if (changed !== 1) throw new Error(`no face of code ${code}`);
   }
 
   /** Makes or changes a category, its place and its faces at once; the admin does it a step at a time. */
@@ -1282,7 +1272,7 @@ export default {
     }
     if (route === "PUT /__test/faces/fail-writes") {
       const fails = await request.text();
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" ? fails : false);
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" || fails === "timeout" ? fails : false);
       return done();
     }
     if (route === "PUT /__test/faces/fail-measurement") {
@@ -1340,7 +1330,7 @@ export default {
     }
     if (route === "POST /__test/faces/change-topics") return json(await new ForStudio(ctx, deployedEnv).changeTopics(await request.json() as never));
     if (route === "PUT /__test/faces/share-pictures") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSharePictures(await request.json<boolean>());
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testSharePictures(await request.json<boolean>());
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
@@ -1352,11 +1342,12 @@ export default {
       const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as Omit<StudioWork, "picture">;
       return json(await new ForStudio(ctx, deployedEnv).list({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));
     }
+    if (route === "GET /__test/faces/patrol") return json(await facesOf(deployedEnv).patrolWorks());
     if (route === "GET /__test/faces") return json(await facesOf(deployedEnv).now());
     if (route === "GET /__test/faces/terms") return json(await facesOf(deployedEnv).licensedTerms());
     if (route === "POST /__test/faces/setting") {
       const set = (await request.json()) as { category?: { code: string; name: string; position: number; faces: string[] }; step?: { method: FaceStep; args: never[] }; row?: string[]; default?: string | null };
-      const faces = facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>;
+      const faces = facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>;
       if (set.category !== undefined) return json(await faces.testSetCategory(set.category.code, set.category.name, set.category.position, set.category.faces));
       if (set.step !== undefined) {
         if (!FACE_STEPS.includes(set.step.method)) throw new Error(`no step ${set.step.method}`);
@@ -1365,40 +1356,27 @@ export default {
       if (set.row !== undefined) return json(await faces.testSetRow(set.row));
       return json(await faces.setDefault(set.default ?? null));
     }
-    if (route === "POST /__test/faces/before-designers") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
-      return new Response(null, { status: 204 });
-    }
     if (route === "POST /__test/faces/before-topic-descriptions") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeTopicDescriptions();
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testBeforeTopicDescriptions();
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/topic-receipt") {
-      return json(await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testTopicReceipt(await request.json() as string));
+      return json(await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testTopicReceipt(await request.json() as string));
     }
     if (route === "POST /__test/faces/forget-publication") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testForgetPublication(await request.text());
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testForgetPublication(await request.text());
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/before-reasons") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeReasons(await request.text(), new URL(request.url).searchParams.get("actor"));
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testBeforeReasons(await request.text(), new URL(request.url).searchParams.get("actor"));
       return new Response(null, { status: 204 });
-    }
-    if (route === "PUT /__test/faces/legacy-political") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSetLegacyPoliticalFlag(await request.text());
-      return new Response(null, { status: 204 });
-    }
-    if (route === "POST /__test/faces/series") {
-      // Makes a series (no `code`) or names one again, as the admin's route does; one of a designer's stands for a record written before #1697.
-      const { code, designer, name } = (await request.json()) as { code?: string; designer?: string; name: string };
-      return json(await (code === undefined ? facesOf(deployedEnv).makeSeries(designer ?? "", name) : facesOf(deployedEnv).nameSeries(code, name)));
     }
     if (route === "POST /__test/faces/ban" || route === "POST /__test/faces/takedown") {
       const code = await request.text();
       const asked = route.endsWith("/ban") ? new URL(request.url).searchParams.get("reason") : null;
       const banned = await facesOf(deployedEnv).ban(code, asked ?? "測試禁止使用的原因。");
       if (banned === "done" && route.endsWith("takedown")) {
-        await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testAsTakedown(code, new URL(request.url).searchParams.get("reason") ?? "curation");
+        await (facesOf(deployedEnv) as unknown as DurableObjectStub<FaceCatalog>).testAsTakedown(code, new URL(request.url).searchParams.get("reason") ?? "curation");
       }
       return json(banned);
     }

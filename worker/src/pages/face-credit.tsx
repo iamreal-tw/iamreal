@@ -1,12 +1,11 @@
 // Who drew a face: the line under a proof card (design/copy/proof-page.md,
 // section 1, 署名), and the credit on the page of the face (face-page.md).
 import type { ReactElement } from "react";
-import type { Face } from "../face-list.ts";
 import { facePagePath } from "./face-links.ts";
 import { type CardFace, isPicture } from "./proof-card.ts";
 
-/** The credit, linking to the designer's public page; a face listed before designers were written down (#919) has none to link to. */
-export function DesignerCredit({ credit, designer }: Pick<Face, "credit" | "designer">): ReactElement {
+/** A preview without a designer has no portfolio link. */
+export function DesignerCredit({ credit, designer }: { credit: string; designer: string | null }): ReactElement {
   return designer === null ? <>{credit}</> : <a href={`/designers/${designer}`}>{credit}</a>;
 }
 

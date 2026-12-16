@@ -15,7 +15,7 @@ import { DARK, darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { getPage, pagesWorld, r, cardStarting, CARD_A } from "./pages.ts";
 
-const face = (code: string, unlistedAt: string | null = null): Face => ({ code, name: code, credit: "島民證明", creditUrl: "", ink: "dark", shade: "none", licence: "repository", designer: "official", series: null, sha256: createHash("sha256").update(code).digest("hex"), listedAt: "2026-12-02T00:00:00Z", unlistedAt });
+const face = (code: string, unlistedAt: string | null = null): Face => ({ code, name: code, credit: "島民證明", creditUrl: "", ink: "dark", shade: "none", licence: "repository", designer: "official", sha256: createHash("sha256").update(code).digest("hex"), listedAt: "2026-12-02T00:00:00Z", unlistedAt });
 /** A list of these categories, its faces those named in them; `gone` are unlisted. */
 function listOf(categories: Readonly<Record<string, readonly string[]>>, { usual = null, gone = [] }: { usual?: string | null; gone?: readonly string[] } = {}): FacesNow {
   const codes = [...new Set(Object.values(categories).flat())].sort();
@@ -24,7 +24,6 @@ function listOf(categories: Readonly<Record<string, readonly string[]>>, { usual
     categories: Object.entries(categories).map(([code, faces], i) => ({ code, name: code, description: "", position: i, faces })),
     row: [],
     defaultFace: usual,
-    series: [],
     stopped: [],
     designerOrder: [],
   };
@@ -80,9 +79,6 @@ describe("which face goes where", () => {
     assert.ok(line.includes("由左到右二十七張"));
     // In the list's own order, not the categories': the same row from categories the other way round.
     const all = [...ROW_FACES];
-    const catalog = listOf({ all });
-    const mixed = { ...catalog, faces: catalog.faces.map((f, i) => i % 2 ? f : { ...f, series: "s-7k2q9fm4" }) };
-    assert.deepEqual(names(exampleFaces(mixed).endRow(27)), all, "old assignments do not affect the home page");
     const ways: Readonly<Record<string, readonly string[]>>[] = [{ a: all }, { b: all.toReversed().slice(0, 9), a: all.toReversed().slice(9) }];
     for (const categories of ways) {
       for (const count of [1, 13, 40]) assert.deepEqual(names(exampleFaces(listOf(categories, { usual: "lily" })).endRow(count)), all);
@@ -112,7 +108,7 @@ describe("the home page and /why with the list's faces", () => {
   let dark: Uint8Array;
   let light: Uint8Array;
   const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-  const fields = (code: string, ink: "dark" | "light", shade: boolean): Partial<Record<keyof FaceFields, unknown>> => ({ code, name: code, credit: "島民證明", creditUrl: "", ink, shade, licence: "repository", designer: "official", series: null });
+  const fields = (code: string, ink: "dark" | "light", shade: boolean): Partial<Record<keyof FaceFields, unknown>> => ({ code, name: code, credit: "島民證明", creditUrl: "", ink, shade, licence: "repository", designer: "official" });
   before(async () => {
     worker = await startWorker();
     await worker.setVerifier("stand-in");

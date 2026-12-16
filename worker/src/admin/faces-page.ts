@@ -57,7 +57,7 @@ export const LISTING_COPY = {
   recheck: "查詢上架結果",
   checkedListed: "卡面清單已有這個代號。",
   checkedAbsent: "卡面清單目前沒有這個代號。",
-  checkedPartial: "公開清單已有這個代號，後台尚未確認。",
+  checkedPartial: "這個代號的上架結果尚未確認。",
   resend: "重送同一份資料",
   scriptRequired: "請啟用 JavaScript，再檢查卡面。",
   missingPicture: "沒有選圖檔。",
@@ -87,7 +87,6 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     shade: "沒有選加不加漸層。",
     licence: "沒有選授權。",
     designer: "沒有設計師編號，或格式不對。",
-    series: "沒有上架。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
     official_only: OFFICIAL_ONLY,
     picture_taken: "這個圖檔已經有別的卡面用了（下架的也算）。",
@@ -114,7 +113,7 @@ export const designerLabel = (designer: string): Html | string => (designer === 
 export const thumbnail = (face: Face): Html => html`<img src="/admin/faces/${face.code}/thumbnail" alt="" width="240" height="151" loading="lazy">`;
 
 /** The categories a maintainer may put a face of `designer`'s into, for the forms that list a face and list one again (admin-ui/official-listing.tsx). */
-export const categoriesFor = (now: FacesNow, designer: string | null): Category[] =>
+export const categoriesFor = (now: FacesNow, designer: string): Category[] =>
   now.categories.filter((c) => mayBeIn(c.code, designer)).map((c) => ({ code: c.code, name: visibleText(c.name) }));
 
 /** Why a face was not listed again, as the page says it. */
@@ -193,7 +192,7 @@ export interface GridFace {
   code: string;
   name: string;
   credit: string;
-  designer: string | null;
+  designer: string;
   categories: { code: string; name: string }[];
   status: "offered" | "stopped" | "banned" | "unlisted" | "unknown";
   count: number | null;
@@ -204,7 +203,7 @@ export interface GridFace {
  * maintainer opens it. The server owns the card layout and action forms. */
 function faceItem(face: Face, count: number | null, now: Grid, activeDefault: string | null): Html {
   const handling = now.handling[face.code] ?? { offering: { state: "offered" }, banned: false };
-  const designer = face.designer === null ? "未記錄設計師編號" : designerLabel(face.designer);
+  const designer = designerLabel(face.designer);
   const categories = now.categories.filter(c => c.faces.includes(face.code)).map(c => ({ code: c.code, name: visibleText(c.name) }));
   const pending = now.pending.includes(face.code);
   const listed = face.unlistedAt === null;
@@ -246,7 +245,7 @@ export function facesPage(frame: Frame, now: Grid | null, uses: Record<string, n
   const activeDefault = listed.find(f => f.code === now?.defaultFace && !now.pending.includes(f.code))?.code ?? null;
   return layout("卡面", frame, html`<section id="catalog">
 <div class="catalog-title"><h1>卡面</h1><a class="press" href="/admin/faces/list">上架一張卡面</a></div>
-<p class="due">${now && !now.pending.length ? `上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。` : ""}每次上下架都會記在資料網域的 <code>${FACES_KEY}</code>，任何人都看得到。</p>
+<p class="due">${now && !now.pending.length ? `上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。` : ""}資料網域的 <code>${FACES_KEY}</code> 只列出目前上架的卡面。</p>
 ${now ? html`<div id="face-grid"><p>讀取中…</p></div>
 ${now.faces.map(f => faceItem(f, chosenCount(uses, f.code), now, activeDefault))}` : html`<p role="alert">暫時無法確認卡面狀態。</p><button>重新載入</button>`}
 </section>`, faceWorkspaceAssets());

@@ -15,7 +15,7 @@ export function isShade(value: unknown): value is Shade {
 
 export const storedShade = (code: number): Shade | undefined => byStoredCode.get(code);
 
-/** Read the current and legacy forms in the listing file and from the studio. */
+/** Normalize form and Studio inputs before validation. Snapshots always use level names. */
 export function readShade(value: unknown): Shade | undefined {
   if (typeof value === "boolean") {
     const level = contract.shade.legacyBoolean[value ? "true" : "false"];

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, test, type TestContext } from "node:test";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST } from "../src/face-check.ts";
-import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, archivedFaceKey, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
+import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, archivedFaceKey, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceKey, facePageCopyKey, faceSnapshot } from "../src/face-list.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
 import { readPng as readFace } from "../src/png-read.ts";
 import { DARK, darkPicture, encodePng, lightPicture, smallPicture } from "./face-pictures.ts";
@@ -37,33 +37,11 @@ before(async () => {
 after(() => worker.close());
 
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null, ...more });
+const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", ...more });
 const faceFiles = async (): Promise<string[]> => (await worker.files("faces/")).map((f) => f.key);
 const listFile = async (from = worker): Promise<string> => new TextDecoder().decode((await from.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
 /** The version of the link preview of a card drawn with the face `face`. */
 const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
-
-test("an update cannot change the original picture, appearance, designer or licence, even on relisting", () => {
-  const code = "d-7k2q9fm4";
-  const list = { time: "2026-12-02T00:00:00Z", action: "list", code, name: "甲", series: null,
-    designer: "ds-7k2q9fm4", licence: "face-terms", sha256: "1".repeat(64), ink: "light", shade: true };
-  const update = { time: "2026-12-03T00:00:00Z", action: "update", code, name: "乙", series: null };
-  const relist = { ...list, time: "2026-12-04T00:00:00Z", shade: "standard" };
-  const first = JSON.stringify(list) + "\n";
-  const updated = first + JSON.stringify(update) + "\n";
-  const [face] = facesOfLines(first);
-  assert.deepEqual(facesOfLines(updated), [{ ...face, name: "乙" }]);
-  assert.deepEqual(facesOfLines(updated + JSON.stringify(relist)), [{ ...face, name: "乙", listedAt: relist.time }]);
-
-  for (const change of [{ crop: "0-0-150" }, { sha256: "2".repeat(64) }, { ink: "dark" }, { shade: "deep" }, { designer: "ds-0000zzzz" }, { licence: "repository" }]) {
-    assert.throws(() => facesOfLines(updated + JSON.stringify({ ...relist, ...change })), /line 3.*other fields/, JSON.stringify(change));
-    assert.throws(() => facesOfLines(first + JSON.stringify({ ...update, ...change })), /line 2.*update/, JSON.stringify(change));
-  }
-  assert.throws(() => facesOfLines(updated + JSON.stringify({ ...relist, name: "乙" })), /line 3.*other fields/);
-  for (const invalid of [{ name: "" }, { name: "甲".repeat(41) }, { name: undefined }, { series: undefined }, { time: undefined }, { credit: "@alice" }]) {
-    assert.throws(() => facesOfLines(first + JSON.stringify({ ...update, ...invalid })), /line 2/);
-  }
-});
 
 test("a failed measurement refuses a studio listing without publishing anything", async t => {
   const own = await startWorker();
@@ -126,8 +104,7 @@ test("a differently encoded page copy permits unlisting and relisting the origin
   assert.deepEqual(await codes(), ["bear"]);
   assert.equal(await own.faces.ban("bear"), "done");
   const after = await listFile(own);
-  assert.ok(after.startsWith(before));
-  assert.deepEqual(JSON.parse(after.slice(before.length)), { action: "unlist", code: "bear", time: facesOfLines(after)[0]!.unlistedAt });
+  assert.equal(after, "");
   assert.deepEqual(await codes(), []);
   assert.deepEqual(await own.files("faces/" + sha), []);
   assert.equal((await own.fetch("/face-img/" + sha + ".png")).status, 404);
@@ -229,6 +206,7 @@ test("a new code cannot take a picture another face has, listed or not, nor two 
     } finally {
       await own.faces.failWrites(false);
     }
+    await own.restart();
     assert.ok(!(await own.faces.now()).faces.some(f => f.code === "fifth") && (await listFile(own)).includes('"code":"fifth"'), "a line without its row");
     assert.deepEqual(await own.faces.list(fields("sixth"), ["animals"], interrupted), { listed: false, why: "picture_taken" });
     assert.equal((await own.faces.list(fields("fifth"), ["animals"], interrupted)).listed, true, "its own code, asked again, is listed");
@@ -260,7 +238,7 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
     await own.faces.failWrites("unconfirmed");
     assert.equal(await own.faces.ban(codes[1]!), "not_written");
     const history = (await own.files(FACES_KEY))[0]!.bytes;
-    assert.match(new TextDecoder().decode(history), /"action":"unlist","code":"second"/);
+    assert.equal(history.length, 0);
     await own.faces.failWrites("delete");
     assert.equal(await own.faces.ban(codes[1]!), "picture_not_moved", "the retry recovers the committed unlisting");
     assert.ok(own.logLines().some(line => line.includes("delete_public") && line.includes(sha)));
@@ -320,7 +298,7 @@ describe("listing a face", () => {
     await worker.setClock(new Date("2026-12-02T03:04:05.678Z"));
     const listing = await worker.faces.list(fields("black-bear", { name: "台灣黑熊", creditUrl: "https://example.com/bear" }), ["animals"], dark);
     const sha = sha256(dark);
-    assert.deepEqual(listing, { listed: true, face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: "standard", licence: "repository", designer: "official", series: null, sha256: sha, listedAt: "2026-12-02T03:04:05Z", unlistedAt: null } });
+    assert.deepEqual(listing, { listed: true, face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: "standard", licence: "repository", designer: "official", sha256: sha, listedAt: "2026-12-02T03:04:05Z", unlistedAt: null } });
     const files = await worker.files("faces/");
     assert.deepEqual(files.map((f) => f.key).sort(), [faceKey(sha), facePageCopyKey(sha), FACES_KEY].sort());
     const original = files.find((f) => f.key === faceKey(sha))!;
@@ -333,9 +311,9 @@ describe("listing a face", () => {
     assert.deepEqual([...read.rgb.subarray(0, 3)], [...DARK.field], "the copy is the picture, smaller");
     const file = files.find((f) => f.key === FACES_KEY)!;
     assert.deepEqual([file.cacheControl, file.contentType], [FACES_CACHE, FACES_TYPE]);
-    assert.equal(new TextDecoder().decode(file.bytes), `${JSON.stringify({ time: "2026-12-02T03:04:05Z", action: "list", code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear", ink: "light", shade: "standard", sha256: sha, licence: "repository", designer: "official", series: null })}\n`);
+    assert.equal(new TextDecoder().decode(file.bytes), `${JSON.stringify({ code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear", designer: "official", ink: "light", shade: "standard", sha256: sha, licence: "repository" })}\n`);
     const now = await worker.faces.now();
-    assert.deepEqual(facesOfLines(await listFile()), now.faces);
+    assert.deepEqual(await listFile(), faceSnapshot(now.faces));
     assert.deepEqual(now.categories, [{ code: "animals", name: "動物", description: "", position: 1, faces: ["black-bear"] }, { code: "plants", name: "植物", description: "", position: 2, faces: [] }]);
   });
 
@@ -383,7 +361,7 @@ describe("listing a face", () => {
     assert.deepEqual((await worker.files(faceKey(sha256(dark))))[0]!.uploaded, uploaded, "the file of a picture is written once");
     const now = await worker.faces.now();
     assert.deepEqual(now.categories.map((c) => [c.code, c.faces]), [["animals", ["black-bear", "sika-deer"]], ["plants", ["sika-deer", "black-deer"]]]);
-    assert.deepEqual(facesOfLines(await listFile()), now.faces);
+    assert.deepEqual(await listFile(), faceSnapshot(now.faces));
     assert.deepEqual(now.faces.map((f) => [f.code, f.licence]), [["black-bear", "repository"], ["black-deer", "iamreal-only"], ["sika-deer", "face-terms"]]);
     assert.ok((await listFile()).includes('"code":"black-deer"') && (await listFile()).split("\n").find((l) => l.includes('"code":"black-deer"'))!.includes('"licence":"iamreal-only"'));
     assert.deepEqual(now.faces.find((f) => f.code === "sika-deer"), { ...fields("sika-deer", { ink: "dark", shade: "none", licence: "face-terms" }), sha256: sha256(light), listedAt: "2026-12-02T03:04:05Z", unlistedAt: null });
@@ -406,18 +384,16 @@ describe("listing a face", () => {
     } finally {
       await worker.faces.failWrites(false);
     }
-    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    assert.deepEqual(await listFile(), faceSnapshot((await worker.faces.now()).faces));
   });
 
-  test("a line that is in the file although its face is not in the list holds its code: the same face lists it, another is refused", async () => {
-    const phantom = { time: "2026-12-02T03:00:00Z", action: "list", code: "phantom", name: "測試的卡面", credit: "島民證明", credit_url: "", ink: "light", shade: true, sha256: sha256(dark), licence: "repository", designer: "official", series: null };
-    await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(phantom)}\n`, FACES_CACHE, FACES_TYPE);
-    const published = await listFile();
-    assert.deepEqual(await worker.faces.list(fields("phantom", { name: "另一個名稱" }), ["animals"], dark), { listed: false, why: "code_taken" });
-    assert.deepEqual(await worker.faces.list(fields("phantom", { ink: "dark", shade: false }), ["animals"], light), { listed: false, why: "code_taken" });
-    assert.equal((await worker.faces.list(fields("phantom"), ["animals"], dark)).listed, true);
-    assert.equal(await listFile(), published, "recovering the official listing does not append a second line");
-    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+  test("an unexpected public catalog is never imported or overwritten", async () => {
+    const before = await listFile();
+    await worker.putFile(FACES_KEY, "unexpected", FACES_CACHE, FACES_TYPE);
+    assert.deepEqual(await worker.faces.list(fields("phantom"), ["animals"], dark), { listed: false, why: "not_written" });
+    assert.equal(await listFile(), "unexpected");
+    await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
+    assert.ok((await worker.faces.list(fields("phantom"), ["animals"], dark)).listed);
   });
 
   test("the settings beside the list: every listed face stays in a category, and a setting names only faces of the list", async () => {
@@ -437,7 +413,7 @@ describe("listing a face", () => {
     const now = await worker.faces.now();
     assert.deepEqual(now.row, ["sika-deer", "black-bear"]);
     assert.deepEqual(now.categories.map((c) => [c.code, c.name, c.position, c.faces]), [["plants", "植物", 2, ["sika-deer", "black-deer"]], ["animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written", "phantom"]]]);
-    assert.deepEqual(facesOfLines(await listFile()), now.faces, "no setting is a line, and none changed a face");
+    assert.deepEqual(await listFile(), faceSnapshot(now.faces), "no setting is a line, and none changed a face");
   });
 });
 
@@ -520,11 +496,6 @@ describe("the settings, a step at a time", () => {
     assert.equal((await own.faces.list(fields("ours"), ["official"], dark)).listed, true);
   });
 
-  test("a face listed before designers were written down is this project's, and may be in its category", async () => {
-    await own.faces.beforeDesigners();
-    assert.equal((await own.faces.now()).faces.find((f) => f.code === "two")!.designer, null);
-    assert.equal(await own.faces.addFaces("official", ["two"]), "done");
-  });
 });
 
 describe("a card drawn with a face", () => {
@@ -625,7 +596,7 @@ describe("a card drawn with a face", () => {
     assert.equal((await worker.fetch(`/face-img/${sha256(dark)}.png`)).status, 200, "another listed face shares the picture");
     const unlisted = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
     assert.deepEqual([unlisted.listedAt, unlisted.unlistedAt], ["2026-12-02T03:04:05Z", "2026-12-03T00:00:00Z"]);
-    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    assert.deepEqual(await listFile(), faceSnapshot((await worker.faces.now()).faces));
     // A code that was listed is not another face's, unlisted or not.
     assert.deepEqual(await worker.faces.list(fields("black-bear"), ["animals"], light), { listed: false, why: "code_taken" });
     await worker.setClock(new Date("2026-12-04T00:00:00Z"));
@@ -634,14 +605,8 @@ describe("a card drawn with a face", () => {
     assert.match(cardOf((await getPage(worker, `/p/${CARD_A}`)).page), /^<div class="proof-card face-picture ink-light">/);
     const again = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
     assert.deepEqual([again.listedAt, again.unlistedAt, again.sha256], ["2026-12-04T00:00:00Z", null, sha256(dark)]);
-    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
-    assert.equal((await listFile()).trim().split("\n").length, 7, "five initial listings, an unlisting and a relisting");
-    // Of two unlistings in a row (the first a line whose change did not happen), the later is when it was unlisted.
-    const twice = facesOfLines(`${await listFile()}${JSON.stringify({ time: "2026-12-05T00:00:00Z", action: "unlist", code: "black-bear" })}\n${JSON.stringify({ time: "2026-12-06T00:00:00Z", action: "unlist", code: "black-bear" })}\n`);
-    assert.equal(twice.find((f) => f.code === "black-bear")!.unlistedAt, "2026-12-06T00:00:00Z");
-    assert.throws(() => facesOfLines(`${JSON.stringify({ time: "2026-12-05T00:00:00Z", action: "unlist", code: "never" })}\n`), /never listed/);
-    const first = (await listFile()).split("\n")[0]!;
-    assert.throws(() => facesOfLines(`${first}\n${first.replace("台灣黑熊", "另一個名稱")}\n`), /other fields/);
+    assert.deepEqual(await listFile(), faceSnapshot((await worker.faces.now()).faces));
+    assert.equal((await listFile()).trim().split("\n").filter(line => JSON.parse(line).code === "black-bear").length, 1);
   });
 
   test("the default face: a card that chose none shows it while it is listed, and the one the Worker draws while it is not", async () => {
@@ -704,7 +669,7 @@ describe("a face listed with no code", () => {
     const now = await worker.faces.now();
     assert.deepEqual(now.faces.map((f) => f.code).sort(), [...before, ...made].sort());
     assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces.slice(-2), made);
-    assert.deepEqual(facesOfLines(await listFile()), now.faces, "the line has the code that was made");
+    assert.deepEqual(await listFile(), faceSnapshot(now.faces), "the line has the code that was made");
   });
 
   test("a code that was made is used as any other: unlisted, it is no other face's", async () => {

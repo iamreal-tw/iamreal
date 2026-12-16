@@ -216,13 +216,10 @@ try {
   await page.goto(facesUrl);
   await gridReady();
   check((await page.text("main")).includes(emptyGrid!), "the empty catalog is distinct from no matches");
-  // Cover a ban and a face listed before the admin stopped assigning series.
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
-  const series = await worker.faces.makeSeries("official", "範例的系列");
-  if (!series.made) throw new Error(`the series is not made: ${series.why}`);
   await worker.setClock(new Date(clock.getTime() - 120_000));
   for (const [code, name, ink, picture] of [["light", "範例的卡面二", "dark", await lightPicture()], ["dark", "範例的卡面一", "light", await darkPicture()]] as const) {
-    const listing = await worker.faces.list({ code, name, credit: "島民證明", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
+    const listing = await worker.faces.list({ code, name, credit: "島民證明", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official" }, ["sample"], picture);
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
     await worker.setClock(new Date(clock.getTime() - 60_000));
   }
@@ -232,7 +229,7 @@ try {
   must((await worker.faces.makeCategory("official", "島民證明")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
   for (const [i, name] of ["範例的卡面四", "範例的卡面五", "範例的卡面六"].entries()) {
     const hers = i === 2;
-    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", designer: hers ? "ds-7k2q9fm4" : "official", series: null }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
+    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", designer: hers ? "ds-7k2q9fm4" : "official" }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
     must(listing.listed, `the face more-${i + 4} is listed`, JSON.stringify(listing));
   }
   // The one that is listed is the default face and in the row too: what asks before it is banned says both.
@@ -827,7 +824,7 @@ try {
   await page.waitFor('!document.querySelector(".official-confirmation").hidden', "preview with an available code", 10000);
   const competing = await worker.faces.list({
     code: "collision", name: "其他卡面", credit: "島民證明", creditUrl: "", ink: "light",
-    shade: "deep", licence: "repository", designer: "official", series: null,
+    shade: "deep", licence: "repository", designer: "official",
   }, ["official"], await darkPicture());
   must(competing.listed, "another window lists the same code first");
   await page.clickButton(official[3]!);
@@ -1332,14 +1329,14 @@ try {
   const displayed = (selector: string) => page.eval<boolean>(`!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`);
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await look(w, which, ["/admin/patrol", "作品巡查", "作品巡查", "patrol"]);
-    check((await page.text("main")).includes(patrolCopy[19]!), `${which}: the patrol says it is not running`);
+    check((await page.text("main")).includes(patrolCopy[18]!), `${which}: the patrol says it is not running`);
     check(await page.eval<number>(`document.querySelectorAll("#patrol-list ol.rows > li").length`) === 2, `${which}: two pending cases`);
     // The keyboard reaches a case from the list, and the case is in sight with its details first.
     await page.eval(`document.querySelector('#case-dark a').focus()`);
     await loads(page, () => keyPress("Enter", 13));
     check(new URL(await page.eval<string>("location.href")).search === "?case=dark", `${which}: Enter opens the case`);
     check(await displayed("#patrol-case") && (await displayed("#patrol-list")) === (w === DESKTOP), `${which}: ${w === DESKTOP ? "the list stays beside the case" : "only the case is shown"}`);
-    check((await page.text("#patrol-case")).includes(patrolCopy[25]!) && await inView("#patrol-case-title"), `${which}: the case is in sight`);
+    check((await page.text("#patrol-case")).includes(patrolCopy[24]!) && await inView("#patrol-case-title"), `${which}: the case is in sight`);
     // Chrome focuses the fragment's target after the load event: a Tab sent before it is overtaken.
     await page.waitFor('document.activeElement.id === "patrol-case"', `${which}: the focus moves to the case after the fragment navigation`, 5000);
     await keyPress("Tab", 9);
@@ -1361,22 +1358,22 @@ try {
   // The related feedback, and from it to the case: the way back keeps the place.
   await width(DESKTOP);
   await page.goto(`${patrolUrl}?case=dark#patrol-case`);
-  check((await page.text("#patrol-reports")).includes(patrolCopy[28]!) && !(await page.text("main")).includes("範例的回報"), "the case links its reports and shows none of their words");
+  check((await page.text("#patrol-reports")).includes(patrolCopy[27]!) && !(await page.text("main")).includes("範例的回報"), "the case links its reports and shows none of their words");
   await loads(page, () => page.click(`#patrol-reports a[href^="/admin/feedback/${reported}"]`));
   await page.waitFor('!!document.querySelector("#face-report")', "the report's face", 5000);
   check(await page.eval<boolean>(`!!document.querySelector('#face-report a[href="/admin/faces#face-dark"]')`), "the report links the face's details");
   await loads(page, () => page.click('#face-report a[href="/admin/patrol?case=dark#patrol-case"]'));
   check((await page.text("#patrol-case-title")).includes("範例的卡面一"), "the report leads to its patrol case", await page.text("#patrol-case"));
   // A decision, then the same one again from the page as it was.
-  await loads(page, () => page.clickButton(patrolCopy[13]!));
-  check(new URL(await page.eval<string>("location.href")).search === "?case=dark" && (await page.text("#patrol-case")).includes(`${patrolCopy[3]}　${patrolCopy[13]}`), "the decision is shown on the case");
+  await loads(page, () => page.clickButton(patrolCopy[12]!));
+  check(new URL(await page.eval<string>("location.href")).search === "?case=dark" && (await page.text("#patrol-case")).includes(`${patrolCopy[3]}　${patrolCopy[12]}`), "the decision is shown on the case");
   check((await page.text("#patrol-list")).indexOf("範例的卡面一") > (await page.text("#patrol-list")).indexOf(patrolCopy[3]!), "the case moved under the results");
   await shot("patrol-resolved-desktop.png");
   check(!(await worker.faces.now()).faces.find((f) => f.code === "dark")!.unlistedAt, "a decision never unlists the face");
   await page.goto(`${patrolUrl}?case=more-5`);
   await worker.faces.ban("more-5");
-  await loads(page, () => page.clickButton(patrolCopy[14]!));
-  check((await page.text("main")).includes(patrolCopy[17]!), "a changed listing is said, not recorded");
+  await loads(page, () => page.clickButton(patrolCopy[13]!));
+  check((await page.text("main")).includes(patrolCopy[16]!), "a changed listing is said, not recorded");
   await shot("patrol-changed-desktop.png");
 
   await page.goto(`${patrolUrl}?case=dark#patrol-case`);

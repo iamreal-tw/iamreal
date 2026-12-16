@@ -27,7 +27,7 @@ export const DECISION_COPY = {
 export const REVIEW_PROBLEMS = {
   registration_changed: "這筆申請已處理、代碼已更換或過期，或 Threads 帳號已由另一個設計師帳號確認。請回到清單重新查看。",
   registration_not_mailed: "Threads 帳號已確認，但通知信沒有寄出。",
-  change_unavailable: "設計師後台目前無法確認新帳號是否已寫入公開清單。設計師可在後台重試同一個 Threads 帳號。",
+  change_unavailable: "設計師後台目前無法確認署名是否已更換。設計師可在後台重試同一個 Threads 帳號。",
   change_no_proof: "新帳號沒有有效的島民證明，本次更換未完成。",
   not_listed: "設計師帳號資料已變更，或帳號已不在清單中。",
   not_confirmed: "請先勾選「確定停用這個帳號」。",

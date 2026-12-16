@@ -15,7 +15,7 @@ import { assertSameBytes } from "./same-bytes.ts";
 const origin = `https://${ADMIN.host}`;
 const path = "/admin/patrol";
 const [
-  title, pendingHeading, noPending, results, intro, imagePart, namePart, seriesPart, termsPart, viewPicture, details, createdLabel, retentionLabel, dismissed, handled, closed, back,
+  title, pendingHeading, noPending, results, intro, imagePart, namePart, termsPart, viewPicture, details, createdLabel, retentionLabel, dismissed, handled, closed, back,
   changedNotice, expired, disabled, unreadable, retry, noResults, choose, missingCase, partsLabel, versionLabel, toUnlist, reportsHeading, unreadableReports, noReports, older, reportLabel, caseLabel,
 ] = block("admin.md", "作品巡查");
 const reportCopy = block("admin.md", "回饋提到的卡面");
@@ -42,7 +42,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   await worker.faces.setCategory("animals", "動物", 1, []);
   const list = (code: string, bytes = picture) => worker.faces.list({
     code, name: "黑熊 <山林>", credit: "@alice", creditUrl: "", ink: "light", shade: "standard",
-    licence: "repository", designer: "official", series: null,
+    licence: "repository", designer: "official",
   }, ["animals"], bytes);
   assert.ok((await list("bear")).listed);
 
@@ -151,7 +151,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
 
 test("the page says whether the patrol runs, apart from what it found; a decision too late says it expired", async () => {
     const frame = (enabled: boolean) => ({ host: ADMIN.host, section: null, newFeedback: null, pendingFeedback: null, readAt: START.toISOString(), stylesheet: "/admin/admin.css?v=00000000000000", patrol: { enabled, pending: 0 }, cardProofs: "taken" } as const);
-  const work = { code: "bear", version: "3-0-0", line: 3, sha256: "0".repeat(64), name: "黑熊", series: null, since: START.toISOString(), parts: ["image"] as const, created: START.getTime(), result: null, expires: START.getTime() + 90 * 86_400_000 };
+  const work = { code: "bear", version: "1", sha256: "0".repeat(64), name: "黑熊", since: START.toISOString(), parts: ["image"] as const, created: START.getTime(), result: null, expires: START.getTime() + 90 * 86_400_000 };
   for (const enabled of [true, false]) {
     for (const cases of [[], [work]]) {
       const page = await patrolPage(frame(enabled), { cases, selected: null, reports: null, reportBefore: null });

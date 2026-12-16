@@ -1,6 +1,6 @@
 // The codes that are made at random and written in the public list of faces
-// (face-list.ts): a face's code when the maintainer gave none (`d-`), a
-// series' code (`s-`) and the public number of a designer's account (`ds-`,
+// (face-list.ts): a face's code when the maintainer gave none (`d-`) and
+// the public number of a designer's account (`ds-`,
 // #919). Each is its prefix and 8 lowercase letters or digits.
 //
 // Nothing here touches a binding: the designers' back end is another Worker

@@ -14,7 +14,7 @@ import { type Unstable_RawConfig, createTestHarness, experimental_readRawConfig,
 import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
-import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Step } from "../src/face-list.ts";
+import type { FaceFields, FacesNow, Listing, Relisting, Setting, Step } from "../src/face-list.ts";
 import type { OfferingChanged } from "../src/studio-listing.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
@@ -233,6 +233,7 @@ export interface TestWorker {
     /** Whether that entrypoint's class extends WorkerEntrypoint itself, and the names of everything it has: all that another Worker can call. */
     forStudioHas(): Promise<unknown[]>;
     /** Everything the object of the list keeps. */
+    patrolWorks(): Promise<import("../src/admin/face-patrol.ts").PatrolWork[]>;
     now(): Promise<FacesNow>;
     /** The terms each face of a designer was listed under, by code (test build, `GET /__test/faces/terms`). */
     licensedTerms(): Promise<Record<string, string>>;
@@ -256,24 +257,16 @@ export interface TestWorker {
     unban(code: string, categories?: readonly string[]): Promise<Relisting>;
     /** Stops or resumes the offering of a face as a maintainer does (src/faces.ts, `changeOffering`). */
     changeOffering(code: string, action: "stop" | "resume"): Promise<OfferingChanged>;
-    /** Makes a series of `designer`'s (src/faces.ts, `makeSeries`). */
-    makeSeries(designer: string, name: string): Promise<SeriesMade>;
-    /** Names the series `code` again (`nameSeries`). */
-    nameSeries(code: string, name: string): Promise<SeriesMade>;
     /** From now on the card of this scoped ID chose this face, or with null none: what #725 is to let a card holder do. */
     choose(scopedId: string, code: string | null): Promise<void>;
     /** From now on every call to the object is turned away as overloaded, or, with false, none is. */
     overload(overloaded: boolean): Promise<void>;
     /** Inject failures before or after a data bucket put, during confirmation, or during deletion. */
-    failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): Promise<void>;
+    failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed" | "timeout"): Promise<void>;
     /** From now on a new code may take a picture another face has, as codes listed before #1688 could, or with false not. */
     sharePictures(share: boolean): Promise<void>;
-    /** Makes the table of faces what an object made before designers were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
-    beforeDesigners(): Promise<void>;
     /** Makes the table of categories what an object made before topic descriptions has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
     beforeTopicDescriptions(): Promise<void>;
-    /** Sets the old classification on an existing face row. */
-    setLegacyPoliticalFlag(code: string): Promise<void>;
   };
   /** Sends a request to the Worker of this name that runs alongside (`StartOptions.alongside`). */
   alongside(name: string): (input: string, init?: RequestInit) => Promise<Response>;
@@ -1060,6 +1053,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         list: (fields, categories, picture) => door<Listing>("/list", { method: "POST", headers: { "X-Face": encodeURIComponent(JSON.stringify({ fields, categories })) }, body: picture as BodyInit }),
         listForStudio: ({ picture, ...work }) => door<StudioListing>("/list-for-studio", { method: "POST", headers: { "X-Face": encodeURIComponent(JSON.stringify(work)) }, body: picture as BodyInit }),
         forStudioHas: () => door<unknown[]>("/for-studio", {}),
+        patrolWorks: () => door("/patrol", {}),
         now: () => door<FacesNow>("", {}),
         licensedTerms: () => door<Record<string, string>>("/terms", {}),
         setCategory: (code, name, position, faces) => setting({ category: { code, name, position, faces } }),
@@ -1076,8 +1070,6 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         takedown: (code, reason = "curation") => door<Relisting>(`/takedown?${new URLSearchParams({ reason })}`, { method: "POST", body: code }),
         unban: (code, categories = []) => door<Relisting>(`/unban?${new URLSearchParams(categories.map((c) => ["category", c]))}`, { method: "POST", body: code }),
         changeOffering: (code, action) => door<OfferingChanged>("/maintainer-offering", { method: "POST", body: JSON.stringify({ code, action }) }),
-        makeSeries: (designer, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ designer, name }) }),
-        nameSeries: (code, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ code, name }) }),
         async choose(scopedId, code) {
           const res = await send("/__test/faces/chosen", { method: "PUT", body: JSON.stringify({ scoped_id: scopedId, face: code }) });
           if (res.status !== 204) throw new Error(`choosing a face: HTTP ${res.status}`);
@@ -1094,17 +1086,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
           const res = await send("/__test/faces/share-pictures", { method: "PUT", body: String(share) });
           if (res.status !== 204) throw new Error(`letting faces share pictures: HTTP ${res.status}`);
         },
-        async beforeDesigners() {
-          const res = await send("/__test/faces/before-designers", { method: "POST" });
-          if (res.status !== 204) throw new Error(`the faces before designers: HTTP ${res.status}`);
-        },
         async beforeTopicDescriptions() {
           const res = await send("/__test/faces/before-topic-descriptions", { method: "POST" });
           if (res.status !== 204) throw new Error(`the faces before topic descriptions: HTTP ${res.status}`);
-        },
-        async setLegacyPoliticalFlag(code) {
-          const res = await send("/__test/faces/legacy-political", { method: "PUT", body: code });
-          if (res.status !== 204) throw new Error(`setting the legacy flag: HTTP ${res.status}`);
         },
       };
     })(),

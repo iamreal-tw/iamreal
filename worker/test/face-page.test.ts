@@ -30,21 +30,18 @@ before(async () => {
   // Three of these faces share one picture, as codes could before #1688: a withdrawn one hides its sharers (face-page.md).
   await worker.faces.sharePictures(true);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
-  const series = await worker.faces.makeSeries("official", "動物");
-  assert.ok(series.made);
-  for (const [code, title, inSeries] of [[FACE, name, true], ["sika-deer", "台灣梅花鹿", true], ["hare", "山兔", true], ["leopard", "石虎", false]] as const) {
+  for (const [code, title] of [[FACE, name], ["sika-deer", "台灣梅花鹿"], ["hare", "山兔"], ["leopard", "石虎"]] as const) {
     const listing = await worker.faces.list({
       code, name: title, credit: credit!.replace("繪：", ""), creditUrl: "https://example.com/bear",
-      designer: "official", series: inSeries ? series.series.code : null,
+      designer: "official",
       ink: code === "sika-deer" ? "dark" : "light", shade: "standard", licence: "repository",
     }, ["animals"], code === "sika-deer" ? otherPicture : picture);
     assert.ok(listing.listed, JSON.stringify(listing));
   }
-  // A designer's faces, none in a series (#1697), and another designer's.
   assert.equal(await worker.faces.setCategory("works", "作品", 2, []), "done");
   for (const [code, designer] of [["alice-day", ALICE], ["alice-night", ALICE], ["alice-gone", ALICE], ["bob-only", BOB]] as const) {
     const listing = await worker.faces.list({
-      code, name: code, credit: "@alice", creditUrl: "", designer, series: null, ink: "dark", shade: "standard", licence: "face-terms",
+      code, name: code, credit: "@alice", creditUrl: "", designer, ink: "dark", shade: "standard", licence: "face-terms",
     }, ["works"], otherPicture);
     assert.ok(listing.listed, JSON.stringify(listing));
   }
@@ -53,7 +50,7 @@ before(async () => {
 });
 after(() => worker?.close());
 
-test("a designer's face links to the designer's other listed faces, and to no series", async () => {
+test("a designer's face links to the designer's other listed faces", async () => {
   const page = await (await worker.fetch("/faces/alice-day")).text();
   assert.ok(page.includes(`<h2>${designerFaces}</h2>`));
   assert.ok(page.includes('href="/faces/alice-night"'));
@@ -62,11 +59,8 @@ test("a designer's face links to the designer's other listed faces, and to no se
   assert.ok(!(await (await worker.fetch("/faces/bob-only")).text()).includes('class="face-related"'));
 });
 
-test("a designer's face an older line put in a series is shown with the designer's others, not by series", async () => {
-  const old = "s-0ld5er1e";
-  const now = await worker.faces.now();
-  const faces = now.faces.map((f) => (f.designer === ALICE ? { ...f, series: old } : f));
-  const { designerOrder } = now;
+test("a stopped face stays on the portfolio but leaves recommendations", async () => {
+  const { faces, designerOrder } = await worker.faces.now();
   const day = faces.find((f) => f.code === "alice-day")!;
   const page = String((await facePage(day, { faces, stopped: [], designerOrder }, false, null)).content);
   assert.ok(page.includes(`<h2>${designerFaces}</h2>`));

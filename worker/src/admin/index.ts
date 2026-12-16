@@ -64,7 +64,7 @@ import { type Frame, layout, sectionOf } from "./frame.tsx";
 import { type ListItem, type ListShown, type Switches, cardProofsOf, cardProofsPage, cardWarning, confirmSwitchPage, deletion, feedbackPage, feedbackUnavailablePage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { FEEDBACK_COPY } from "./feedback-copy.ts";
 import { patrolService } from "./patrol-service.ts";
-import { patrolQueue, pendingPatrolCount, readPatrolCases, resolveConcern, unresolvedCount } from "./face-patrol.ts";
+import { patrolSource, patrolQueue, pendingPatrolCount, readPatrolCases, resolveConcern, unresolvedCount } from "./face-patrol.ts";
 import { caseAddress, faceDetailsAddress, patrolPage, staleCasePage } from "./patrol-page.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
@@ -173,7 +173,7 @@ async function frameOf({ env, setting, url, who }: Asking, known: { readonly lis
     known.listed === undefined ? listedOrNull(env) : known.listed,
     known.switches ?? switchesOf(env),
     orNull("review_counts", () => readReviewCounts(env.CONNECTION_LOG)),
-    known.patrolPending ?? orNull("patrol", () => pendingPatrolCount(env.DATA, env.CONNECTION_LOG, now)),
+    known.patrolPending ?? orNull("patrol", () => pendingPatrolCount(patrolSource(env.DATA, facesOf(env)), env.CONNECTION_LOG, now)),
   ]);
   return {
     account: who.kind === "maintainer" ? who.email : undefined,
@@ -408,13 +408,13 @@ async function listFromForm(asked: Asked): Promise<Response> {
       : before === null ? problem(asked, 413, listProblem("too_large"), LIST_FACE) : refused(413, listProblem("too_large"), fieldsOf(before));
   }
   const form = await formData(bytes, type);
-  if (form === null || form.has("series")) return notForm(asked, LIST_FACE);
+  if (form === null) return notForm(asked, LIST_FACE);
   const filled = fieldsOf(form);
   const picture = form.get("picture") as unknown;
   if (picture === null || typeof picture === "string") return refused(400, LISTING_COPY.missingPicture, filled, "picture");
   const { categories, ...fields } = filled;
   const file = new Uint8Array(await (picture as Blob).arrayBuffer());
-  const checked = await checkFaceListing(env, { ...fields, designer: OFFICIAL, series: null }, categories, file);
+  const checked = await checkFaceListing(env, { ...fields, designer: OFFICIAL }, categories, file);
   if ("why" in checked) {
     const { why, contrasts } = checked;
     return refused(why === "code_taken" || why === "picture_taken" ? 409 : why === "too_large" ? 413 : 400, listProblem(why, contrasts), filled, listingField(why));
@@ -820,7 +820,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       const [faces, related, patrol] = await Promise.all([
         orNull("reported_face", () => facesOf(env).now()),
         listed === null ? null : orNull("related_reports", () => relatedReports(env.CONNECTION_LOG, listed, href, { name, message: f.message }, before)),
-        orNull("reported_face_patrol", () => readPatrolCases(env.DATA, env.CONNECTION_LOG, now)),
+        orNull("reported_face_patrol", () => readPatrolCases(patrolSource(env.DATA, facesOf(env)), env.CONNECTION_LOG, now)),
       ]);
       const face = faces === null ? undefined : faces.faces.find((face) => face.code === code) ?? null;
       const patrolCase = patrol === null ? undefined : patrol.some((c) => c.code === code) ? caseAddress(code) : null;
@@ -909,7 +909,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const selected = url.searchParams.get("case");
     const reportBefore = url.searchParams.get("report-before");
     if ((selected !== null && !isFaceCode(selected)) || (reportBefore !== null && !NAME.test(reportBefore))) return notFound(asked);
-    const cases = await orNull("patrol", () => patrolQueue(env.DATA, env.CONNECTION_LOG, now));
+    const cases = await orNull("patrol", () => patrolQueue(patrolSource(env.DATA, facesOf(env)), env.CONNECTION_LOG, now));
     const chosen = cases?.find(c => c.code === selected);
     // The feedback that mention the face, read where the feedback are, as the feedback's own page reads them.
     const href = chosen === undefined ? null : publicFaceAddress(env, chosen.code);
@@ -929,7 +929,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
   "GET /admin/patrol/image": async asked => {
     const { env, url } = asked;
-    const cases = await patrolQueue(env.DATA, env.CONNECTION_LOG, now);
+    const cases = await patrolQueue(patrolSource(env.DATA, facesOf(env)), env.CONNECTION_LOG, now);
     const item = cases.find(c => c.code === url.searchParams.get("code") && c.version === url.searchParams.get("version"));
     const file = item && await env.DATA.get(faceKey(item.sha256));
     return file ? answer(200, { "Content-Type": "image/png" }, file.body) : notFound(asked);
@@ -940,7 +940,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const version = form?.get("version");
     const result = form?.get("result");
     if (!code || !isFaceCode(code) || !version || (result !== "dismissed" && result !== "handled")) return notForm(asked, "/admin/patrol");
-    const outcome = await resolveConcern(asked.env.DATA, asked.env.CONNECTION_LOG, now, code, version, result);
+    const outcome = await resolveConcern(patrolSource(asked.env.DATA, facesOf(asked.env)), asked.env.CONNECTION_LOG, now, code, version, result);
     return outcome === "saved" ? seeOther(caseAddress(code)) : page(409, staleCasePage(await frameOf(asked), outcome, code));
   },
   "GET /admin/faces": async (asked) => {

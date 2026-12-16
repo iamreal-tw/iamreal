@@ -33,7 +33,7 @@ async function prepare(instance: TestWorker, name: string) {
   assert.equal(await instance.faces.setCategory("animals", "動物", 1, []), "done");
   const listing = await instance.faces.list({
     code: "black-bear", name, credit: "@alice", creditUrl: "",
-    designer: "official", series: null, ink: "light", shade: "standard", licence: "repository",
+    designer: "official", ink: "light", shade: "standard", licence: "repository",
   }, ["animals"], await darkPicture());
   assert.ok(listing.listed, JSON.stringify(listing));
 }

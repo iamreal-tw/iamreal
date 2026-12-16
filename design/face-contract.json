@@ -43,7 +43,7 @@
       "deep": { "displayOrder": 3, "storedCode": 3, "label": "深", "low": { "first": 0.94, "middle": 0.78 }, "top": 0.7 }
     }
   },
-  "nameLimits": { "workCodePoints": 40, "seriesCodePoints": 40 },
+  "nameLimits": { "workCodePoints": 40 },
   "rules": {
     "subjects": "recommendation",
     "account-neutrality": "manual",
@@ -91,7 +91,6 @@
     "shade": [],
     "licence": [],
     "designer": [],
-    "series": [],
     "categories": [],
     "official_only": [],
     "picture_taken": [],

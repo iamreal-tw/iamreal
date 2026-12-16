@@ -20,7 +20,7 @@ import { type Arrangement, type Order, type SavedArrangement, orders } from "../
 import { ASSET_PATHS, type AssetPath, assetAddress } from "../src/admin/assets.ts";
 import { taiwanTime } from "../src/admin/time.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
-import { FACES_CACHE, FACES_TYPE, FACES_KEY, archivedFaceKey, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
+import { FACES_CACHE, FACES_TYPE, FACES_KEY, archivedFaceKey, faceKey, facePageCopyKey, faceSnapshot } from "../src/face-list.ts";
 import type { Topic } from "../src/studio-listing.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { block } from "./copy.ts";
@@ -219,7 +219,7 @@ async function readyFaces(route: string): Promise<void> {
   let now = await worker.faces.now();
   if (!now.categories.some((c) => c.code === CATEGORY)) assert.equal(await worker.faces.setCategory(CATEGORY, "測試", 1, []), "done");
   if (!now.faces.some((f) => f.code === FACE)) {
-    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null }, [CATEGORY], (await picturesOf()).dark);
+    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official" }, [CATEGORY], (await picturesOf()).dark);
     assert.ok(listing.listed, JSON.stringify(listing));
     now = await worker.faces.now();
   }
@@ -485,8 +485,8 @@ describe("the overview", () => {
     const empty = await overview();
     assert.ok(empty.includes(EMPTY!));
     assert.ok(empty.includes(NONE!));
-    const damaged = { bear: { version: "1-0-0", concern: { created: time.getTime(), parts: ["name"] } } };
-    const badDate = { bear: { version: "1-0-0", concern: { created: null, parts: ["image"], result: null } } };
+    const damaged = { bear: { version: "1", concern: { created: time.getTime(), parts: ["name"] } } };
+    const badDate = { bear: { version: "1", concern: { created: null, parts: ["image"], result: null } } };
     for (const checked of [[], "broken", { bear: { version: "broken" } }, damaged, badDate]) {
       await worker.putInConnectionLogBucket("admin/face-patrol.json", JSON.stringify({ day: "", checked }));
       const body = await overview();
@@ -496,7 +496,7 @@ describe("the overview", () => {
     }
     const patrol = await ask("/admin/patrol");
     assert.equal(patrol.status, 503);
-    assert.ok((await patrol.text()).includes(block("admin.md", "作品巡查")[20]!));
+    assert.ok((await patrol.text()).includes(block("admin.md", "作品巡查")[19]!));
     assert.ok(boxes(await overview())[4]!.includes(UNREADABLE!));
   });
 
@@ -1479,6 +1479,23 @@ describe("the pages of faces", () => {
     assert.deepEqual(await dataFiles(), after);
   });
 
+  test("a timed-out write is undecided even while the public snapshot is unchanged", async () => {
+    const code = "pending";
+    const before = await listFile();
+    await worker.faces.failWrites("timeout");
+    try {
+      assert.equal((await publish({ code })).status, 503);
+      const status = await ask("/admin/faces/list?code=" + code);
+      assert.equal(status.status, 503);
+      assert.deepEqual(await status.json(), { state: "unavailable" });
+      assert.equal(await listFile(), before);
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+    await worker.runSchedule();
+    assert.equal((await worker.faces.now()).faces.filter(f => f.code === code).length, 1);
+  });
+
   test("the grid shows a fake proof preview and loads only the requested listing history", async () => {
     const headers = { Origin: ADMIN_ORIGIN };
     const body = await facePage();
@@ -1534,12 +1551,12 @@ describe("the pages of faces", () => {
     assert.deepEqual([...drawnListing(await listPage()).matchAll(/<input type="radio"[^>]* required=""[^>]* name="licence"( checked="")? value="([^"]+)"/g)].map((m) => [m[2], m[1] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
     assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
-    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
+    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", designer: "official", sha256: "", listedAt: "", unlistedAt: null });
     const picture = await ask("/admin/faces/from-form/picture");
     assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"]);
     assertSameBytes(await picture.arrayBuffer(), (await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes);
     assert.equal((await ask("/admin/faces/nobody/picture")).status, 404);
-    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    assert.deepEqual(await listFile(), faceSnapshot((await worker.faces.now()).faces));
     assert.doesNotMatch(page, /style=|\son[a-z]+=/i, "no inline style or event handlers");
   });
 
@@ -1550,7 +1567,7 @@ describe("the pages of faces", () => {
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
     assert.deepEqual([res.status, res.headers.get("location")], [303, `/admin/faces#face-${face.code}`]);
     assert.ok((await facePage()).includes(`<strong>沒有填代號的卡面</strong> <code>${face.code}</code>`));
-    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    assert.deepEqual(await listFile(), faceSnapshot((await worker.faces.now()).faces));
   });
 
   test("a face that does not pass is not listed, and the page says which check it was", async () => {
@@ -1739,18 +1756,18 @@ describe("the pages of faces", () => {
     assert.equal(await worker.faces.unban(FACE), "done");
   });
 
-  test("banning and lifting, each once: the grid says which it is, and the public list file has a line for each", async () => {
+  test("banning removes one face and lifting restores it once", async () => {
     const lines = (await listFile()).split("\n").length;
     assert.equal((await post(`/admin/faces/${FACE}/ban`, `action=ban&version=${await handlingVersion()}`)).status, 303);
     const off = await facePage();
     assert.ok(off.includes(`<code>${FACE}</code> <span class="state state-new">禁止使用</span>`));
-    assert.deepEqual(JSON.parse((await listFile()).trim().split("\n").at(-1)!), { time: (await worker.faces.now()).faces.find((f) => f.code === FACE)?.unlistedAt, action: "unlist", code: FACE });
+    assert.equal((await listFile()).split("\n").length, lines - 1);
     assert.equal((await post(`/admin/faces/${FACE}/ban`, `action=unban&version=${await handlingVersion()}`)).status, 303);
     assert.ok((await facePage()).includes(`<code>${FACE}</code> <span class="state">提供中</span>`));
     assert.equal((await post(`/admin/faces/${FACE}/relist`)).status, 409, "nor is a lifted ban listed again from the relisting form");
     assert.equal((await post("/admin/faces/nobody/ban")).status, 404);
-    assert.equal((await listFile()).split("\n").length, lines + 2);
-    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    assert.equal((await listFile()).split("\n").length, lines);
+    assert.deepEqual(await listFile(), faceSnapshot((await worker.faces.now()).faces));
     await worker.faces.failWrites("before");
     try {
       const res = await post(`/admin/faces/${FACE}/ban`, `action=ban&version=${await handlingVersion()}`);
@@ -1782,21 +1799,6 @@ describe("the pages of faces", () => {
     assert.equal((await post(path, `action=ban&version=${await handlingVersion("ink-shade")}`)).status, 303, "the same ban again finishes moving its picture");
     assert.ok(!(await (await ask(path)).text()).includes(moving!), "and the page no longer says it is not moved");
     assert.equal(await worker.faces.unban("ink-shade"), "done");
-  });
-
-  test("the admin cannot create, rename or assign a series, even from an old form", async () => {
-    const made = await worker.faces.makeSeries("official", "花草");
-    assert.ok(made.made);
-    const before = await listFile();
-    for (const code of ["", made.series.code]) {
-      assert.equal((await post("/admin/face-settings/series", `code=${code}&name=flowers`)).status, 404);
-    }
-    assert.equal((await list({ code: "orchid", series: made.series.code })).status, 400);
-    assert.equal(await listFile(), before);
-    assert.doesNotMatch(await listPage(), /系列|花草|listing-series/);
-    assert.doesNotMatch(drawnListing(await listPage()), /系列|花草|name="series"/);
-    assert.doesNotMatch(await facePage(), /系列|花草/);
-    assert.ok(!("series" in await arrangement()));
   });
 
   const dataPath = "/admin/face-settings/data";
@@ -2091,7 +2093,7 @@ describe("the pages of faces", () => {
   });
 
   test("「島民證明」 takes no designer's face: the page says so and does not offer one, and one that is sent is refused", async () => {
-    assert.equal((await worker.faces.list({ code: "hers", name: "她的卡面", credit: "某某", creditUrl: "", ink: "light", shade: true, licence: "face-terms", designer: "ds-7k2q9fm4", series: null }, [CATEGORY], await darkPicture())).listed, true);
+    assert.equal((await worker.faces.list({ code: "hers", name: "她的卡面", credit: "某某", creditUrl: "", ink: "light", shade: true, licence: "face-terms", designer: "ds-7k2q9fm4" }, [CATEGORY], await darkPicture())).listed, true);
     assert.equal(await worker.faces.makeCategory("official", "島民證明"), "done");
     const state = await arrangement();
     const draft = orders(state);
@@ -2144,7 +2146,7 @@ describe("the pages of faces", () => {
     const face = (await worker.faces.now()).faces.find(f => f.code === code)!;
     const path = `/admin/faces/${code}/relist`;
     const before = await listFile();
-    const withoutRecord = before.split("\n").filter(line => !line.includes(`"action":"list","code":"${code}"`)).join("\n");
+    const withoutRecord = before.split("\n").slice(1).join("\n");
     assert.notEqual(withoutRecord, before);
     await worker.putFile(FACES_KEY, withoutRecord, FACES_CACHE, FACES_TYPE);
     try {

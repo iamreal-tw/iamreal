@@ -1245,38 +1245,6 @@ describe("submitting a work", () => {
   });
 });
 
-describe("series, which works no longer have (#1697)", () => {
-  test("an upload, single or of a batch, whose form has a series field is malformed and keeps nothing", async () => {
-    const alice = await designer();
-    const headers = { ...SAME, ...cookie(alice) };
-    for (const fields of [{ series: "none" }, { series_name: "夜色" }, { series: "new", series_name: "夜色" }] as Record<string, string>[]) {
-      for (const path of ["/works", `/works?operation=${crypto.randomUUID()}`]) {
-        const res = await uploadFile(studio, path, dark, headers, fields);
-        assert.equal(res.status, 400, `${path} ${JSON.stringify(fields)}`);
-      }
-    }
-    assert.deepEqual((await studio.stored()).works, []);
-    await add(alice, dark);
-  });
-
-  test("a settings or submit form with a series field is malformed and changes nothing; no page asks for one", async () => {
-    const alice = await designer();
-    const path = await add(alice, dark);
-    const before = await stored();
-    for (const fields of [{ series: "none" }, { series_name: "夜晚" }, { series: "new", series_name: "夜晚" }] as Record<string, string>[]) {
-      for (const headers of [SAME, { ...SAME, Accept: "application/json" }]) {
-        const res = await post(path, { name: "百合", ink: "light", subject: "plants", revision: "1", ...fields }, alice, headers);
-        assert.equal(res.status, 400, JSON.stringify(fields));
-      }
-    }
-    for (const fields of [{ series: "none" }, { series_name: "夜晚" }] as Record<string, string>[]) {
-      assert.equal((await post(path + "/submit", { ...AGREED, revision: "1", ...fields }, alice)).status, 400, `submit ${JSON.stringify(fields)}`);
-    }
-    assert.deepEqual(await stored(), before);
-    for (const page of ["/", path, path + "/submit"]) assert.doesNotMatch(await (await get(page, alice)).text(), /name="series(?:_name)?"/, page);
-  });
-});
-
 describe("a maintainer", () => {
   test("approves with one subject or more; a code may be given and appears only in the designer's public face link", async () => {
     const alice = await designer();

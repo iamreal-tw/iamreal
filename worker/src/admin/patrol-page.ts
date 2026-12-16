@@ -12,7 +12,7 @@ import { type Frame, layout } from "./frame.tsx";
 import { taiwanTimeWithZone } from "./time.ts";
 
 type Case = Awaited<ReturnType<typeof patrolQueue>>[number];
-const fields = { image: "圖檔", name: "作品名稱", series: "系列名稱", terms: "請確認這次上架的授權是否涵蓋巡查。" };
+const fields = { image: "圖檔", name: "作品名稱", terms: "請確認這次上架的授權是否涵蓋巡查。" };
 const results = { dismissed: "無須處理", handled: "已處理" };
 const time = (ms: number) => taiwanTimeWithZone(new Date(ms).toISOString());
 
@@ -57,7 +57,6 @@ function detail(c: Case, r: Reports, reportBefore: string | null) {
 <h2 id="patrol-case-title">${c.name} <span class="marks">${c.code}</span></h2>
 <p>疑慮部位　${parts(c)}</p>
 <p class="due">目前上架的版本　${taiwanTimeWithZone(c.since)}</p>
-${c.series === null ? html`` : html`<p>系列名稱　${c.series}</p>`}
 <p class="due">建立時間　${time(c.created)}　保存期限　${time(c.expires)}</p>
 <p class="patrol-picture"><a href="${image}"><img src="${image}" alt="查看原圖"></a></p>
 <p><a href="${faceDetailsAddress(c.code)}">卡面詳情</a></p>

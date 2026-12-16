@@ -92,7 +92,7 @@ test("a missing card, a changed account, a changed face and a withdrawal reach v
   assert.equal(await worker.faces.setCategory("glass", "海棠花玻璃", 1, []), "done");
   const listed = await worker.faces.list({
     code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", creditUrl: "",
-    ink: "light", shade: true, licence: "repository", designer: "official", series: null,
+    ink: "light", shade: true, licence: "repository", designer: "official",
   }, ["glass"], await darkPicture());
   assert.ok(listed.listed, JSON.stringify(listed));
   await worker.faces.choose(card, "glass-night");

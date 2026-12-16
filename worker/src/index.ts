@@ -7,7 +7,7 @@
 // studio may ask (for-studio.ts), which no domain leads to.
 import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, CRL_TREE_TIMEOUT_MS, ISSUERS, now } from "#target";
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
-import { runPatrol } from "./admin/face-patrol.ts";
+import { patrolSource, runPatrol } from "./admin/face-patrol.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
 import { api, isApiPath } from "./api.ts";
 import { cardFacesOf } from "./card-faces.ts";
@@ -31,7 +31,7 @@ import { type VisitorParts, visitor } from "./visitor.ts";
 export { CardProofsSwitch } from "./card-proofs-switch.ts";
 export { DisplayStops } from "./display-stops.ts";
 export { Counts } from "./counts.ts";
-export { Faces } from "./faces.ts";
+export { FaceCatalog } from "./faces.ts";
 export { ForStudio } from "./for-studio.ts";
 export { ProofContainer } from "./proof-container.ts";
 export { ProofLog } from "./proof-log.ts";
@@ -73,7 +73,7 @@ export default {
     // from outside sees; here it is one line in the live log.
     const time = now();
     // Start expiry immediately, independently of the mirror or publishing.
-    const patrol = runPatrol(env.DATA, env.CONNECTION_LOG, now).catch(() => {
+    const patrol = runPatrol(patrolSource(env.DATA, facesOf(env)), env.CONNECTION_LOG, now).catch(() => {
       console.error(JSON.stringify({ event: "face_patrol_incomplete" }));
     });
     // A bucket that does not answer must not keep the mirror waiting: half a minute, then it is this hour's trouble.

@@ -105,8 +105,8 @@ export async function banPage(frame: Frame, handling: FaceHandling, cards: numbe
     </section>}
     {lifting ? <section className="panel">
       <p>解除禁止後，沒有改選的島民證明會再顯示這張卡面。這張卡面維持{offering.state === "offered" ? "提供中" : "停止提供"}。</p>
-      <p>解除前，本網站會核對公開清單的紀錄和保留的圖檔副本。核對不符時，不會解除禁止。</p>
-      <p>公開清單會新增一筆上架紀錄。</p>
+      <p>解除前，本網站會核對後端保存的首次上架資料和圖檔副本。核對不符時，不會解除禁止。</p>
+      <p>本網站會把這張卡面放回公開清單。</p>
       <Confirm path={path} version={version} label="確認解除禁止">
         <input type="hidden" name="action" value="unban" />
         {categories && <fieldset className="grid gap-1">
@@ -120,7 +120,7 @@ export async function banPage(frame: Frame, handling: FaceHandling, cards: numbe
       {inRow && <p>這張卡面在「你的島民證明」那一排。禁止使用期間，那一排不列出這張卡面。</p>}
       <p>{shared.length ? `其他卡面（${shared.join("、")}）仍使用同一個圖檔，原網址會繼續提供這個圖檔。` :
         "本網站會停止從原網址提供圖檔，在私有儲存空間保留一份副本，供解除禁止時重新從原網址提供。快取中的圖檔可能暫時還能下載。"}</p>
-      <p>公開清單會新增一筆下架紀錄。{isSubmission(face) ? "原因只給設計師看。" : ""}</p>
+      <p>本網站會從公開清單移除這張卡面。{isSubmission(face) ? "原因只給設計師看。" : ""}</p>
       <Confirm path={path} version={version} label="確認禁止使用">
         <input type="hidden" name="action" value="ban" />
         {isSubmission(face) && <Field>

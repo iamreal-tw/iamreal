@@ -8,7 +8,7 @@ import type { Ink, ListRefusal } from "./face-list.ts";
 import type { Shade } from "./face-shade.ts";
 
 /** Both Workers must reject grants under the manual review edition. */
-export const REVIEW_TERMS_SHA256 = "a3ccfef56ae42514b7c4f1075d7eae528001dd8abc8516e210d3a632ea40ba4a";
+export const REVIEW_TERMS_SHA256 = "3337fb0b99a594e9e222a28cf9f9cd0d0501ace1ff5a24a5d4c9fc5ae57df833";
 
 export function publicationEdition(settings: object): string | null {
   const { SELF_PUBLISH_TERMS_SHA256: hash } = settings as { SELF_PUBLISH_TERMS_SHA256?: string };
@@ -45,8 +45,8 @@ export type StudioRefusal = "crop" | Exclude<ListRefusal, "not_written"> | Extra
 
 /**
  * What asking came to. Listed: the face's code, where
- * its picture is in the public data (`faceKey`), and when it was listed, as the public file
- * writes it; the same for a work that was listed already (`Faces.addWork`). `not_written`: the bucket did not take what had to be
+ * its picture is in the public data (`faceKey`), and the private first listing time;
+ * the same for a work that was listed already (`FaceCatalog.addWork`). `not_written`: the bucket did not take what had to be
  * written, and the same is to be asked again. Asking again is always safe.
  */
 export type StudioListing =
@@ -55,7 +55,7 @@ export type StudioListing =
   | { readonly came: "not_written" };
 
 /** Legacy first listing used the random work ID itself as the operation ID.
- * The approved picture's digest disambiguates a line left without a row.
+ * The approved picture's digest must match the private receipt.
  * A known receipt must match too. No draft, email or picture bytes. */
 export interface ListingQuery {
   readonly id: string;

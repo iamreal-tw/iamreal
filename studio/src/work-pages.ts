@@ -368,7 +368,7 @@ const submittedPart = (work: Work, topics: Topics, current?: ListedTopics | null
 </dl>`;
 
 const INCOMPLETE = {
-  not_written: "公開清單上還沒有這件作品的上架紀錄。",
+  not_written: "後端尚未寫入這件作品的上架資料。",
   partial: "上架紀錄不完整或不一致，目前無法確認上架結果。",
   processing: "卡面異動的結果尚未確認，請稍後再查。",
   unknown: "目前查不到相符的上架紀錄。",
