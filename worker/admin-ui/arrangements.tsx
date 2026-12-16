@@ -156,6 +156,8 @@ function Editor({ initial }: { initial: Arrangement }) {
   const index = groups.findIndex(c => c.code === active);
   const list = groups[index]!;
   const savedList = saved.get(active);
+  const savedInPicker = savedList?.faces.some(code => cards.get(code)?.selectable);
+  const draftInPicker = list.faces.some(code => cards.get(code)?.selectable);
   const visible = list.faces.filter(code => available.has(code));
   const canJoin = (category: string, code: string) => category !== "official" || cards.get(code)!.official;
   const members = new Set(list.faces);
@@ -427,6 +429,12 @@ function Editor({ initial }: { initial: Arrangement }) {
         <div className="list-title"><h2>{listName(list)}</h2>
           <Button {...QUIET} id="refresh" onClick={() => sync(false)}>更新卡面資料</Button>
         </div>
+        {active && <div role="status" className="due">
+          <div>{!savedList ? "此分類尚未儲存。" : savedInPicker
+            ? "目前顯示在 app 和網頁的卡面選擇清單。" : "目前不顯示在 app 和網頁的卡面選擇清單。"}</div>
+          {draftInPicker !== savedInPicker && <div>{draftInPicker
+            ? "儲存後，這個分類會顯示在卡面選擇清單。" : "儲存後，這個分類不會顯示在卡面選擇清單。"}</div>}
+        </div>}
         {active && <div className="buttons category-controls">
           <Button {...QUIET} onClick={() => setCategoryAction(categoryAction === "name" ? null : "name")}>編輯名稱和說明</Button>
           <Button {...QUIET} aria-label={`往上：分類「${list.name}」`} disabled={index === 0} onClick={() => moveCategory(-1)}>往上</Button>

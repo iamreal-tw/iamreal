@@ -148,6 +148,7 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
                 Button(a.say("home.get"), Modifier.fillMaxWidth().padding(top = 8.dp).testTag("home-get"), primary = true, enabled = !m.starting) { m.start(Purpose.Get) }
             }
             Centred(a.say("home.need"), Colours.text)
+            Centred(c.say("before.citizens_only"), Colours.mute)
         }
         // Turned, the card is a little wider than the profile: it stays clear of the screen's edges.
         Box(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 22.dp), contentAlignment = Alignment.TopCenter) {

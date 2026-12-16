@@ -123,6 +123,9 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 /** Where the navigation bar's links go into the menu, the button staying out (design/DESIGN.md, 元件): --breakpoint-nav. */
 const NAV_QUERY = `(width < ${tokens["--breakpoint-nav"]})`;
 
+/** Wide face details reserve room beside the grid. */
+const WIDE_FACE_QUERY = "(width >= 1440px)";
+
 for (const [which, sheet, own] of SHEETS) {
   test(`${which}: every value :root sets is design/tokens.json's of the same name, and it sets the ones the sheet uses`, () => {
     const root = rootValues(sheet);
@@ -152,9 +155,15 @@ for (const [which, sheet, own] of SHEETS) {
   });
 
   test(`${which}: the narrow layout starts below --breakpoint`, () => {
-    const queries = [...sheet.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => q !== REDUCED_MOTION && q !== NAV_QUERY);
-    assert.ok(queries.length > 0, "the sheet has a narrow layout");
-    for (const q of queries) assert.equal(q, `(width < ${tokens["--breakpoint"]})`, `@media ${q}`);
+    const queries = [...sheet.matchAll(/@(media|container)\b([^{]*)\{/g)];
+    const narrow = `(width < ${tokens["--breakpoint"]})`;
+    assert.ok(queries.some(m => m[2]!.trim() === narrow), `the sheet has a narrow layout at ${narrow}`);
+    for (const [, kind, condition] of queries) {
+      const query = condition!.trim();
+      if (query === REDUCED_MOTION || query === NAV_QUERY) continue;
+      if (sheet === gridSheet && kind === "media" && query === WIDE_FACE_QUERY) continue;
+      assert.equal(query, narrow, `@${kind} ${query}`);
+    }
   });
 }
 

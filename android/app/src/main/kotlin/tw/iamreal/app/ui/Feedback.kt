@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -247,6 +248,29 @@ private fun ShotCell(a: Copy, cell: Cells.Cell<FeedbackModel.Attached>, number: 
     }
 }
 
+/**
+ * How long a feedback is kept, above 送出 (feedback.md, "頁面"): the line of the 90 days, and under it a line that opens
+ * to the two paragraphs of the letters and the AI company, the second's 隱私權說明 a link. Closed, only that line.
+ */
+@Composable
+private fun Kept(a: Copy, privacy: () -> Unit) = Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    // Kept when the screen turns, as the form's fields are.
+    var open by rememberSaveable { mutableStateOf(false) }
+    Small(a.say("feedback.kept"))
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.heightIn(min = Type.minTarget).padding(vertical = 10.dp).testTag("feedback-kept"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Small(a.say("feedback.kept_more"), Modifier.weight(1f), colour = Colours.ink)
+        Chevron(open)
+    }
+    if (open) {
+        Small(a.say("feedback.kept_ai"))
+        LinkInSentence(a.say("feedback.kept_yours", "privacy" to a.say("feedback.privacy")), a.say("feedback.privacy"), "feedback-privacy", small = true) { privacy() }
+    }
+}
+
 /** A box framed in the grey of the card proof's fields (design/DESIGN.md, 無障礙). */
 @Composable
 private fun Framed(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
@@ -328,8 +352,8 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
                 }
             }
         }
-        // On its own line above 送出; what is sent of the phone is not listed: the privacy page says it (app.md, "意見回饋").
-        LinkInSentence(a.say("feedback.privacy_line", "privacy" to a.say("feedback.privacy")), a.say("feedback.privacy"), "feedback-privacy", small = true) { privacy() }
+        // Above 送出; what is sent of the phone is not listed: the privacy page says it (app.md, "意見回饋").
+        Kept(a, privacy)
         f.problem?.let { Problem(a.say(it), Modifier.testTag("feedback-problem"), ground = Colours.soft) }
         Actions {
             Button(if (f.sending) a.say("feedback.sending") else a.say("feedback.send"), Modifier.fillMaxWidth().testTag("feedback-send"), primary = true, enabled = f.canSend) { f.submit() }

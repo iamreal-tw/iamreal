@@ -21,12 +21,17 @@ const SITE = "https://test.iamreal.tw";
  * The SHA-256 of the production app's two signing keys Google made, as Play
  * Console's App signing page shows them (#528): the key in use, the classic
  * one, and the earlier one. Both are listed until a phone shows which one the
- * app is signed with (#534). They are on the production site's app domain;
- * the test app's key is not written in wrangler.jsonc yet.
+ * app is signed with (#534). They are on the production site's app domain.
  */
 const PRODUCTION_APP_KEYS = [
   "22:D5:4D:E9:CB:EB:94:9C:B4:A1:E8:0D:B5:4D:4E:98:1D:B9:CF:5C:E2:43:C8:90:79:1F:AF:42:D9:B1:4A:7F",
   "66:06:64:3B:B7:90:85:B0:CC:DD:42:1A:AF:51:E1:59:1B:A4:54:D0:30:8E:1D:DC:B9:BA:59:70:A9:44:94:9B",
+];
+
+/** The test app's two, the same way; they are on the test site's app domain. */
+const TEST_APP_KEYS = [
+  "F4:93:42:D3:29:2F:31:B0:3F:B9:86:90:26:65:F8:9E:00:92:17:40:59:FF:DF:97:B2:BF:8E:99:5D:61:3B:42",
+  "FB:D4:77:BE:2F:05:07:01:43:78:8F:3D:DD:9F:B7:40:DD:51:1E:AD:D7:C5:CD:8F:C1:E4:21:28:05:43:B7:8C",
 ];
 
 /** The Apple team ID (#528). */
@@ -56,10 +61,15 @@ function ownHeaders(res: Response): Record<string, string> {
 }
 
 describe("the two files on the app domain", () => {
-  test("/.well-known/assetlinks.json names no app yet: the test app's signing key is not written, and the production app is not on the test site's app domain", async () => {
+  test("/.well-known/assetlinks.json names the test app and its signing keys, not the production app or the development build", async () => {
     const res = await get(`${APP}/.well-known/assetlinks.json`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), []);
+    assert.deepEqual(await res.json(), [
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: { namespace: "android_app", package_name: "tw.iamreal.app.test", sha256_cert_fingerprints: TEST_APP_KEYS },
+      },
+    ]);
   });
 
   test("/.well-known/apple-app-site-association lets the test app open every path, not the production app or the development build", async () => {
@@ -312,7 +322,7 @@ describe("the check of a deploy build", () => {
     assert.deepEqual(Object.keys(good).sort(), ["production", "test"]);
     assert.equal(good.test!.kind, "test");
     assert.equal(good.production!.kind, "production");
-    assert.deepEqual(good.test!.appDomain, { host: APP_HOST, apple_team_id: TEAM, apps: [{ id: "tw.iamreal.app.test", android_sha256: [] }] });
+    assert.deepEqual(good.test!.appDomain, { host: APP_HOST, apple_team_id: TEAM, apps: [{ id: "tw.iamreal.app.test", android_sha256: TEST_APP_KEYS }] });
     assert.deepEqual(good.production!.appDomain, { host: "app.iamreal.tw", apple_team_id: TEAM, apps: [{ id: "tw.iamreal.app", android_sha256: PRODUCTION_APP_KEYS }] });
     checkAppDomains(good);
   });
@@ -349,7 +359,7 @@ describe("the check of a deploy build", () => {
     ["a SHA-1 fingerprint", withApps([{ ...production, android_sha256: ["14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42"] }])],
     ["the same fingerprint twice", withApps([{ ...production, android_sha256: [production.android_sha256[0]!, production.android_sha256[0]!] }])],
     ["the production app with no fingerprint", withApps([{ ...production, android_sha256: [] }])],
-    ["the test app with a fingerprint while it is on the list of apps without one", withTestApps([{ ...testApp, android_sha256: [production.android_sha256[0]!] }])],
+    ["the test app with no fingerprint", withTestApps([{ ...testApp, android_sha256: [] }])],
     ["fingerprints that are not a list", withApps([{ ...production, android_sha256: production.android_sha256[0] }])],
     ["an app with another key", withApps([{ ...production, sha256: production.android_sha256 }])],
     ["another key on the app domain", withDomain({ ...domain, ios: true })],

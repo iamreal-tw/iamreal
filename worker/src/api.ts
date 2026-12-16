@@ -33,7 +33,7 @@ import { cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
-import { facesOf } from "./faces.ts";
+import { facesOf, isSelectableFace } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
@@ -583,7 +583,7 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const [catalog, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
   // A face whose offering is stopped is chosen by no card that does not have it: it is in no list to choose from (#1690).
   const stopped = new Set(catalog.stopped);
-  const listed = catalog.faces.filter((f) => f.unlistedAt === null && !stopped.has(f.code));
+  const listed = catalog.faces.filter((f) => isSelectableFace(f, stopped));
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const inUse = new Set(listed.map((f) => f.series));
