@@ -1,7 +1,7 @@
 // Why a proof (/why): design/copy/why.md, laid out after design/DESIGN.md and
 // design/screens/why-desktop.png, why-phone.png. Two sections: why, with one
 // example post and the question under it; what we can change together, with the same thread of comments drawn three
-// times, the two boxes and the button.
+// times, the three boxes and the button.
 //
 // The page is of the home page's layer (docs/design/principles.md, 首頁和事實頁)
 // but has its own class, why-page, and its own rules in the style sheet: the
@@ -15,6 +15,7 @@
 // drawn is hidden from a screen reader; the figure of the three threads is
 // told in one sentence instead (why.md, 2.).
 import { buttonVariants } from "iamreal-ui/button.tsx";
+import type { ReactNode } from "react";
 import type { ExampleFaces } from "./example-faces.ts";
 import type { Document } from "./layout.ts";
 import { cardFace } from "./proof-card.ts";
@@ -55,11 +56,12 @@ function Thread({ t, faces }: { t: Thread; faces: ExampleFaces }) {
   </div>;
 }
 
-function Tier({ kind, when, name, words }: { kind: "now" | "later"; when: string; name: string; words: string }) {
+function Tier({ kind, when, name, words, children }: { kind: "now" | "later"; when: string; name: string; words: string; children?: ReactNode }) {
   return <div className={`tier ${kind}`}>
     <p className="when">{when}</p>
     <h3>{name}</h3>
     <p>{words}</p>
+    {children}
   </div>;
 }
 
@@ -70,7 +72,8 @@ function Content({ faces }: { faces: ExampleFaces }) {
         <div className="head">
           <h1 className="kicker">為什麼需要島民證明？</h1>
           <p className="heading">AI 讓假扮真人越來越容易。</p>
-          <p className="lede">當一篇貼文有上千則留言，我們很難知道背後有多少不同的人參與。帳號可以被大量建立，聲量也可能受到協調操作。AI 只會讓這件事更便宜、更像真人。</p>
+          <p className="lede">當一篇貼文有上千則留言，我們很難知道背後有多少不同的人參與。帳號可以被大量建立，聲量也可能受到協同操作。</p>
+          <p className="lede">過去，操作大量帳號需要投入不少人力。現在，AI 可以模仿不同的語氣、產生各種不同的觀點。隨著 AI 個人助理逐漸普及，一個人就能輕易操作許多帳號，營造出許多人參與討論的假象。</p>
           <p className="lede">我們可以立場不同、對社會議題有不同的看法。但知道彼此是同一國的人，討論才有意義。有島民證明的帳號，每一個都要用掉一張自然人憑證；要開一百個，就要有一百張。</p>
         </div>
         <div className="side">
@@ -102,6 +105,9 @@ function Content({ faces }: { faces: ExampleFaces }) {
         </figure>
         <div className="tiers">
           <Tier kind="now" when="現在" name="查一個帳號有沒有島民證明" words="任何人都能查一個 Threads 帳號有沒有島民證明，以及每一張上次用自然人憑證簽署是幾天前。" />
+          <Tier kind="later" when="延伸應用" name="分析一則貼文的留言區" words="開發者可以利用島民證明的公開資料製作瀏覽器外掛，讓你看到一則貼文下，有多少比例的留言帳號有島民證明，以及這個比例隨時間的變化。">
+            <a href="/developers">你是開發者？歡迎一同幫忙。</a>
+          </Tier>
           <Tier kind="later" when="願景" name="讓網路聲量變得更真實" words="我們在意隱私，也在意每一個人的意見。我們希望島民證明能帶來更正向的網路討論環境：就像投票是一人一票，而不是誰講話比較大聲，誰就說了算。" />
         </div>
         <p className="closing"><span className="line">平台不會替我們做這件事。</span><span className="line">我們自己來。</span></p>
