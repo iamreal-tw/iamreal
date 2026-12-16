@@ -127,7 +127,8 @@ function Workspace({ initial }: { initial: WorkspaceData }) {
       setUi(u => ({
         ...u, image: null, marks: null,
         // Ticks are kept while the same list is shown, as a draft is (#1543): those of rows still on it.
-        ticked: sameList ? new Set([...u.ticked].filter(ticked => next.list.rows?.some(row => row.name === ticked))) : new Set(),
+        // A list that could not be read keeps them all, for when it is read again.
+        ticked: !sameList ? new Set() : next.list.rows === null ? u.ticked : new Set([...u.ticked].filter(ticked => next.list.rows!.some(row => row.name === ticked))),
         ...(sameCase ? {} : { status: null, deleteStatus: null, copyStatus: null, confirmed: false, broken: new Set() }),
       }));
       afterDrawing(() => {
@@ -141,8 +142,8 @@ function Workspace({ initial }: { initial: WorkspaceData }) {
         (focus ? root.querySelector<HTMLElement>(focus) ?? title : returned || title)?.focus({ preventScroll: true });
         if (!onePane) {
           list.scrollTop = place?.scroll ?? 0;
-          // The row of the feedback moved to, with its buttons, if it is out of view.
-          if (isReading) list.querySelector(".row[aria-current]")?.closest("li")?.scrollIntoView({ block: "nearest" });
+          // The row of another feedback moved to (上一則, 下一則, history), with its buttons, if it is out of view; a save keeps the list where it was.
+          if (isReading && !sameCase) list.querySelector(".row[aria-current]")?.closest("li")?.scrollIntoView({ block: "nearest" });
         }
         if (!isReading && onePane) window.scrollTo(0, place?.scroll ?? 0);
         if (isReading) {

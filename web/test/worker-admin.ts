@@ -453,7 +453,7 @@ try {
   await page.type(issueInput, "1542");
   must(await hasDraft(), "a pending issue warns before leaving");
   await shot("feedback-draft-desktop.png");
-  // So does a tick in the list, while the list is the same (#1862).
+  // A tick in the list stays too, while the list is the same (#1862).
   const tickOf = (id: string) => `ol.rows li:has(${row(id)}) [role="checkbox"]`;
   await page.click(tickOf(spam[0]!));
   await page.click(row(spam[0]!));
@@ -516,13 +516,14 @@ try {
   await page.send("Network.setCacheDisabled", { cacheDisabled: false });
   await keyPress("Escape", 27);
 
-  // 上一則 and 下一則 in a short window bring the row of the feedback moved to into the list's view (#1862).
+  // 下一則, with the keyboard, in a short window brings the row of the feedback moved to into the list's view (#1862).
   await page.resize(DESKTOP, 420);
   await page.goto(`${ORIGIN}/admin/feedback?show=all`);
   await page.click("ol.rows li:first-child .row");
   await page.waitFor('!!document.querySelector("#feedback-detail").dataset.name', "the newest feedback", 5000);
   for (let n = 1; n < 5; n++) {
-    await page.click("#feedback-detail .steps .step:last-child");
+    await page.eval('document.querySelector("#feedback-detail .steps .step:last-child").focus()');
+    await keyPress("Enter", 13);
     await page.waitFor(`document.querySelector("ol.rows li:nth-child(${n + 1}) .row[aria-current]") !== null`, `feedback ${n + 1} of the list`, 5000);
   }
   check(await page.eval(`(() => {
