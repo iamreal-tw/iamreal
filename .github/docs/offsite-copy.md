@@ -26,7 +26,7 @@ gh run view "$run_id" --log
 - 驗證失敗時，步驟會印出檔名。待上傳的檔都驗過才開始上傳，所以 runner 的暫存空間要放得下這次待補的檔。列不出副本、第二次列檔發現缺檔或大小不符，以及抽檔內容不符，都會讓工作失敗。
 - `could not check` 表示有檔案或檢查所需的資料讀不到。看摘要和錯誤那一行，下次會重新列出副本的檔案並接著抄。工作以非零結束。
 
-上線前照 [#110](https://github.com/iamreal-tw/iamreal/issues/110) 查排程執行摘要和缺檔補抄、待抄檔驗不過的自動測試。正式的儲存桶在開放收件前由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用，先核對零筆紀錄時的首次公布和清冊副本。
+正式的儲存桶在開放收件前由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用，先核對零筆紀錄時的首次公布。排程執行摘要、缺檔補抄和待抄檔驗不過的演練留到上線後（[#110](https://github.com/iamreal-tw/iamreal/issues/110)）。
 
 ### AWS 身分
 

@@ -13,7 +13,7 @@
 
 ## 上線前
 
-照 [ADR-0033](../adr/0033-off-site-copy-of-proof-log-and-crl-archive.md#處理的步驟寫成文件) 做三項：[清冊鎖 #103](https://github.com/iamreal-tw/iamreal/issues/103)、[隔離復原 #110](https://github.com/iamreal-tw/iamreal/issues/110)、[正式首跑 #111](https://github.com/iamreal-tw/iamreal/issues/111)。正式的抄副本、獨立驗證和獨立指紋排程須先啟用，核對正式首跑涵蓋同一次公布才開放收件。
+照 [ADR-0033](../adr/0033-off-site-copy-of-proof-log-and-crl-archive.md#處理的步驟寫成文件) 做[正式首跑 #111](https://github.com/iamreal-tw/iamreal/issues/111)：正式的抄副本、獨立驗證和獨立指紋排程須先啟用，核對首次零筆公布三項都成功才開放收件。[隔離復原 #110](https://github.com/iamreal-tw/iamreal/issues/110) 留到上線後。
 
 ## 重建與搬遷
 
