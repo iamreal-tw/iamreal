@@ -166,9 +166,9 @@ function Editor({ initial }: { initial: Arrangement }) {
   });
   const frozen = busy || conflicts.length > 0;
 
-  function tab(code: string, add = false) {
+  function tab(code: string, add = false, showNotice = false) {
     if (!adding) positions.current.set(active, window.scrollY);
-    const top = add ? 0 : positions.current.get(code) ?? 0;
+    const top = add || showNotice ? 0 : positions.current.get(code) ?? 0;
     requestAnimationFrame(() => window.scrollTo(0, top));
     select(code);
     setAdding(add);
@@ -229,15 +229,21 @@ function Editor({ initial }: { initial: Arrangement }) {
     tell("");
   }
 
-  function addTo(target: string, codes: string[]) {
-    const dest = draft.find(c => c.code === target)!;
-    if (codes.some(code => !canJoin(target, code))) {
-      tell("設計師投稿的卡面不能加入這個分類。");
-      return;
+  function joinProblem(dest: Order, codes: string[]) {
+    if (codes.some(code => !canJoin(dest.code, code))) return "設計師投稿的卡面不能加入這個分類。";
+    if (codes.every(code => dest.faces.includes(code))) {
+      const name = listName(dest);
+      return codes.length === 1 ? `「${name}」已有這張卡面。` : `「${name}」已有這些卡面。`;
     }
+  }
+
+  function addTo(dest: Order, codes: string[], dropped = false) {
+    const problem = joinProblem(dest, codes);
+    if (problem) return tell(problem);
     const existing = dest.faces.filter(code => available.has(code));
-    change(target, [...new Set([...existing, ...codes])]);
-    tab(target);
+    change(dest.code, [...new Set([...existing, ...codes])]);
+    tab(dest.code, false, dropped);
+    if (dropped) tell(`已在草稿中將卡面加入「${listName(dest)}」，原有分類不變。`);
   }
 
   function move(code: string, at: number) {
@@ -264,15 +270,9 @@ function Editor({ initial }: { initial: Arrangement }) {
     if (!drag || frozen) return null;
     if (drag.kind === "face" && row.kind === "category") {
       const dest = groups.find(c => c.code === row.code)!;
-      const codes = draggedFaces(drag.code);
-      const name = listName(dest);
-      if (codes.some(code => !canJoin(row.code, code))) {
-        return { ...row, edge: "blocked", message: "設計師投稿的卡面不能加入這個分類。" };
-      }
-      if (codes.every(code => dest.faces.includes(code))) {
-        return { ...row, edge: "blocked", message: codes.length === 1 ? `「${name}」已有這張卡面。` : `「${name}」已有這些卡面。` };
-      }
-      return { ...row, edge: "join", message: `放開即可加入「${name}」，原有分類不變。` };
+      const problem = joinProblem(dest, draggedFaces(drag.code));
+      if (problem) return { ...row, edge: "blocked", message: problem };
+      return { ...row, edge: "join", message: `放開即可加入「${listName(dest)}」，原有分類不變。` };
     }
     if (drag.kind !== row.kind || drag.code === row.code || !row.code || (adding && row.kind === "face")) return null;
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -296,7 +296,7 @@ function Editor({ initial }: { initial: Arrangement }) {
       },
       onDragOver(event: DragEvent) {
         const next = destination(event, row);
-        setTarget(next);
+        if (next?.code !== target?.code || next?.kind !== target?.kind || next?.edge !== target?.edge) setTarget(next);
         if (!next || next.edge === "blocked") return;
         event.preventDefault();
         event.dataTransfer.dropEffect = next.edge === "join" ? "copy" : "move";
@@ -307,8 +307,7 @@ function Editor({ initial }: { initial: Arrangement }) {
         endDrag();
         if (!drag || !next || next.edge === "blocked") return;
         if (next.edge === "join") {
-          addTo(code, draggedFaces(drag.code));
-          tell(`已在草稿中將卡面加入「${listName(groups.find(c => c.code === code)!)}」，原有分類不變。`);
+          addTo(groups.find(c => c.code === code)!, draggedFaces(drag.code), true);
           return;
         }
         const offset = next.edge === "after" ? 1 : 0;
@@ -455,7 +454,7 @@ function Editor({ initial }: { initial: Arrangement }) {
         <div className="batch">
           <span>已選 {selected.length} 張</span>
           <Button {...QUIET} id="apply-selection" disabled={!selected.length} onClick={() => {
-            if (adding) addTo(active, selected);
+            if (adding) addTo(list, selected);
             else { change(active, visible.filter(f => !selected.includes(f))); check([]); }
           }}>{adding ? "加入勾選的卡面" : "移除勾選的卡面"}</Button>
         </div>

@@ -106,8 +106,8 @@
 #arrangement .groups [draggable=true] { cursor: grab; }
 #arrangement .groups .grip + span { flex: 1; }
 #arrangement [data-dragging] { opacity: .55; }
-#arrangement [data-drop=before] { box-shadow: inset 0 4px currentColor; }
-#arrangement [data-drop=after] { box-shadow: inset 0 -4px currentColor; }
+#arrangement [data-drop=before] { box-shadow: inset 0 2px var(--bg), inset 0 6px var(--ink), inset 0 8px var(--bg); }
+#arrangement [data-drop=after] { box-shadow: inset 0 -2px var(--bg), inset 0 -6px var(--ink), inset 0 -8px var(--bg); }
 #arrangement [data-drop=join] { outline: 2px dashed var(--ink); outline-offset: 1px; }
 #arrangement [data-drop=blocked] { cursor: not-allowed; }
 @media (width < 760px) {

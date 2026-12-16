@@ -649,7 +649,7 @@ try {
   const cardTitle = await page.text("[data-place=more-5] strong");
   check(controls.length === 2 && controls.every((text, i) => text === moveLabels[i]!.replace("{卡面名稱}", cardTitle)), "movement buttons identify their face");
   await page.resize(1440, 1250);
-  const dragRow = async (from: string, to: string, after: boolean, screen?: string, cancel = false) => {
+  const dragRow = async (from: string, to: string, after: boolean, options: { screen?: string; cancel?: boolean; hint?: string } = {}) => {
     const point = (selector: string, fraction: number) => page.eval<{ x: number; y: number }>(`(() => {
       const r = document.querySelector('${selector}').getBoundingClientRect();
       return { x: r.left + 14, y: r.top + r.height * ${fraction} };
@@ -663,8 +663,9 @@ try {
     await mouse("mouseMoved", end.x, end.y);
     await mouse("mouseMoved", end.x + 1, end.y);
     await waitForScroll();
-    if (screen) await shot(`arrange-${screen}.png`);
-    if (cancel) await keyPress("Escape", 27);
+    if (options.hint) await waitMessage(options.hint);
+    if (options.screen) await shot(`arrange-${options.screen}.png`);
+    if (options.cancel) await page.send("Input.cancelDragging");
     await mouse("mouseReleased", end.x + 1, end.y);
     await waitForScroll();
   };
@@ -673,13 +674,13 @@ try {
   const initialGroups = await groupOrder();
   await waitMessage(placement[7]!);
   await shot("arrange-before.png");
-  await dragRow("[data-group=animals]", "[data-group=sample]", false, "category-cancel", true);
-  check(await groupOrder() === initialGroups && await page.eval('document.querySelector("#save").disabled'), "Escape leaves the draft untouched");
+  await dragRow("[data-group=animals]", "[data-group=sample]", false, { cancel: true, screen: "category-cancel" });
+  check(await groupOrder() === initialGroups && await page.eval('document.querySelector("#save").disabled'), "cancelling leaves the draft untouched");
   await dragRow("[data-group=animals]", "[data-group=sample]", false);
   check((await groupOrder()).startsWith("animals,sample,"), "drag the last category to the front");
   await dragRow("[data-group=animals]", "[data-group=plants]", true);
   check(await groupOrder() === initialGroups, "drag back to the end before the independent row");
-  await dragRow("[data-place=dark]", "[data-place=more-6]", false, "during");
+  await dragRow("[data-place=dark]", "[data-place=more-6]", false, { screen: "during" });
   check(await page.eval('document.querySelector("[data-place=more-6]").previousElementSibling.dataset.place === "dark"'), "drop above the target inserts before it");
   await dragRow("[data-place=dark]", "[data-place=third]", true);
   check((await visibleOrder()).endsWith("third,dark"), "drop below the final face");
@@ -703,7 +704,7 @@ try {
   await waitForScroll();
   await dragRow("[data-place=more-5]", "[data-place=more-4]", true);
   check(!await dirtyWarning(), "dragging back clears the change count");
-  await dragRow("[data-place=more-6]", "[data-group=plants]", false, "join");
+  await dragRow("[data-place=more-6]", "[data-group=plants]", false, { screen: "join", hint: placement[16]!.replace("{分類名稱}", "植物") });
   await waitMessage(placement[17]!.replace("{分類名稱}", "植物"));
   await waitMessage(messages[0]!.replace("{項數}", "1"));
   check(await visibleOrder() === "more-6", "drop onto another category adds the face");
@@ -794,17 +795,31 @@ try {
   check(savedBirds.at(-2)?.code === "birds" && savedBirds.at(-2)?.name === "候鳥" && savedBirds.at(-2)?.faces[0] === "more-6", "category and card placement save in the selected order");
   await page.resize(1440, 1250);
   await group("sample");
-  await dragRow("[data-group=animals]", "[data-group=official]", false, "category");
+  await dragRow("[data-group=animals]", "[data-group=official]", false, { screen: "category" });
   await dragRow("[data-place=third]", "[data-place=dark]", false);
+  for (let step = 0; step < 2; step++) {
+    await page.eval('document.querySelector("[data-place=more-5] button:last-child[data-slot=button]").focus()');
+    await keyPress("Enter", 13);
+    await waitForScroll();
+  }
   await dragRow("[data-place=dark]", "[data-group=plants]", false);
   await waitMessage(placement[17]!.replace("{分類名稱}", "植物"));
   await shot("arrange-complete.png");
+  const plantsUp = categoryCopy[6]!.replace("{分類名稱}", "植物");
+  for (let step = 0; step < 2; step++) {
+    await page.eval(`document.querySelector('button[aria-label=' + JSON.stringify(${JSON.stringify(plantsUp)}) + ']').focus()`);
+    await keyPress("Enter", 13);
+    await waitForScroll();
+  }
   await page.click("#save");
   await waitMessage(messages[8]!);
   await page.goto(settingsUrl);
   await page.waitFor('!!document.querySelector("[data-place=third]")', "reopened arrangement", 5000);
-  check((await groupOrder()).includes("animals,official") && await visibleOrder() === "third,dark,more-5,more-4,more-6", "both orders and the source membership survive reopening");
-  await dragRow("[data-place=dark]", "[data-group=plants]", false, "duplicate");
+  check((await groupOrder()).includes("animals,plants,official") && await visibleOrder() === "third,dark,more-4,more-6,more-5", "both orders and the source membership survive reopening");
+  await dragRow("[data-place=dark]", "[data-group=plants]", false, { screen: "duplicate", hint: placement[18]!.replace("{分類名稱}", "植物") });
+  await tick("dark");
+  await tick("more-5");
+  await dragRow("[data-place=dark]", "[data-group=sample]", false, { hint: placement[19]!.replace("{分類名稱}", "範例") });
   check(await page.eval('document.querySelector("#save").disabled'), "a duplicate drop creates no draft");
   await group("plants");
   check(await visibleOrder() === "dark", "the destination contains exactly one copy");
