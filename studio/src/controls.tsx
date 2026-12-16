@@ -26,12 +26,12 @@ export const CONFIRM_BUTTON = buttonVariants({ size: "sm" });
 export const SUBMIT_BUTTON = cn(buttonVariants({ size: "sm" }), "mt-3 min-h-9 text-[length:inherit] max-narrow:min-h-(--min-target)");
 
 /** A work in review can be withdrawn, even at phone widths. */
-export function Withdraw({ work }: { work: Work }) {
+export function Withdraw({ work, showDeleteHelp = true }: { work: Work; showDeleteHelp?: boolean }) {
   return <>
     <form method="post" action={`/works/${work.id}/withdraw`}>
       <input type="hidden" name="revision" value={work.revision} />
       <Button type="submit" variant="outline" size="sm">撤回</Button>
     </form>
-    <p className="note">要刪除這件作品，請先撤回，再刪除草稿。</p>
+    {showDeleteHelp ? <p className="note">要刪除這件作品，請先撤回，再刪除草稿。</p> : null}
   </>;
 }

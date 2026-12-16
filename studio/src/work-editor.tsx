@@ -418,12 +418,13 @@ const PHONE_NOTE = <p className="phone-only">請用電腦上傳和編輯</p>;
  */
 function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; pieces: BenchPieces & { readonly previews: Html } }) {
   const { state, statePart, problem, returned, returnedForContrast, checks, switcher, submitted, results, owner, words } = pieces;
+  const inReview = work.state === "in_review";
   return <>
     <header className="work-toolbar">
       <div className="work-identity">
         {editable ? <a href={`/#work-${work.id}`} data-back="">回到作品管理</a> : <a href={`/#work-${work.id}`}>回到設計師後台</a>}
         {raw(switcher)}
-        <p className="note" id="current-work-state">{state}</p>
+        {inReview ? null : <p className="note" id="current-work-state">{state}</p>}
       </div>
       {editable ? <SaveStatus problem={null} failed={words.failed} /> : null}
       {editable ? <form className="desktop-only" id="work-submit" method="get" action={`/works/${work.id}/submit`}>
@@ -457,7 +458,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
         </section> : null}
         {raw(problem)}
         {submitted ? raw(submitted) : null}
-        <div className="desktop-only">
+        {inReview ? null : <div className="desktop-only">
           {editable ? <>
             <form id="work-editor" method="post" action={`/works/${work.id}`} autoComplete="off">
               <input type="hidden" name="revision" value={work.revision} />
@@ -476,7 +477,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
             </div>
           </section>
           {editable ? <ReplacePart work={work} /> : null}
-        </div>
+        </div>}
       </div>
     </div>
   </>;
