@@ -390,8 +390,9 @@ The public copy of the fingerprint file publishes an OpenTimestamps proof
 at `timestamps/DATE.jsonl.ots` in the
 [`iamreal-tw/fingerprints` repository](https://github.com/iamreal-tw/fingerprints).
 The timestamp commits to the exact bytes of that date's single line, including
-its final `LF`. The line already commits to the records and their order through
-its `count`. The job stamps the current Taiwan date's line and upgrades the
+its final `LF`. The line already commits to the first `count` records and their
+order through its `fingerprint`, and to the fixed redaction lines through
+`redactions_hash`. The job stamps the current Taiwan date's line and upgrades the
 previous day's proof, if present, with a path to a Bitcoin block header. A
 pending proof depends on a calendar server until it is upgraded. A missed
 stamp is left missing. A subsequent line still covers the preceding records.
