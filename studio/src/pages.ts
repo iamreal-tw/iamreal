@@ -34,30 +34,21 @@ type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
 
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
-export const WORK_GUIDELINES_DRAWER = html`<template id="work-guidelines-template">
-<dialog id="work-guidelines-drawer" aria-labelledby="work-guidelines-title">
-  <header>
-    <h2 id="work-guidelines-title">${GUIDELINES_TITLE}</h2>
-    <form method="dialog"><button class="quiet" autofocus>關閉</button></form>
-  </header>
-  <div class="work-guidelines-reading">${GUIDELINES_CONTENT}</div>
-</dialog>
-</template>`;
-
 /** The words of the bar's link to the studio's first page (design/copy/studio.md, "每一頁"). */
 const HOME_WORDS = "島民證明　設計師後台";
 
 export const HOME_LINK = html`<a class="home" href="/">${LOGO}${HOME_WORDS}</a>`;
 
 /**
- * The pages of a work hide the bar (style.ts, .work-page): their toolbar
+ * Submission pages hide the bar (style.ts, .work-page): their toolbar
  * starts with the main site's mark alone (worker/src/pages/logo.ts), named by
  * the bar's words. In the editor it waits for a pending save, as the link back
  * does (editor-script.ts).
  */
 export const HOME_MARK = html`<a class="home-mark" href="/" aria-label="${HOME_WORDS}" data-leave>${LOGO}</a>`;
 
-const deskGuidelines = (title: string, body: Html) => html`<div class="desk-guidelines">
+const deskGuidelines = (title: string, body: Html, workspace = false) => html`<div class="desk-guidelines">
+${workspace ? html`<a data-resume href="">回到作品</a>` : NOTHING}
 <h1 id="trial-entry" tabindex="-1">${title}</h1>
 ${body}
 </div>`;
@@ -67,11 +58,11 @@ export function page(setting: StudioSetting, title: string, body: Html, {
   desk, reading = false, indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false, trial = false, trialFrom,
 }: { desk?: Html; reading?: boolean; indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean; trial?: boolean; trialFrom?: TrialOrigin } = {}): string {
   const content = reading ? deskGuidelines(title, body)
-    : desk ? html`<div class="desk-content">
-<h1 tabindex="-1">${title}</h1>
+    : desk ? html`<div class="${workspace ? "desk-content studio-workspace" : "desk-content"}">
+${workspace ? NOTHING : html`<h1 tabindex="-1">${title}</h1>`}
 ${body}
 </div>
-<template id="desk-guidelines">${deskGuidelines(GUIDELINES_TITLE, GUIDELINES_CONTENT)}</template>`
+<template id="desk-guidelines">${deskGuidelines(GUIDELINES_TITLE, GUIDELINES_CONTENT, workspace)}</template>`
       : html`${workspace || entry ? NOTHING : html`<h1>${title}</h1>`}
 ${body}`;
   return html`<!doctype html>

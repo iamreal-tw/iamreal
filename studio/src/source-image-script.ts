@@ -426,10 +426,12 @@ async function framePicture(bitmap, orientation, width, height, action, comment)
     [w, h] = comment.size(percent);
     move(left, top);
   } else reset();
-  document.body.append(dialog);
+  // Keep an unconfirmed comment crop in its preview while switching views.
+  (comment ? comment.container : document.body).append(dialog);
   addEventListener("pagehide", cancel);
   try {
-    dialog.showModal();
+    if (comment) dialog.show();
+    else dialog.showModal();
     await new Promise(resolve => { dialog.onclose = resolve; });
     if (dialog.returnValue !== "apply") return null;
     if (comment) return x === comment.x && y === comment.y && zoom.valueAsNumber === 100

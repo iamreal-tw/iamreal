@@ -517,7 +517,7 @@ test("a designer cannot rename a listed work: no link, no route (#1689)", async 
     assert.equal((await post(path + "/submit", consent)).status, 303);
     await studio.mails();
     const listed = await page(path + "?state=listed");
-    assert.match(listed, /<h1>夜晚<\/h1>/);
+    assert.match(listed, /<h1><button [^>]+>夜晚<\/button><\/h1>/);
     assert.ok(!listed.includes("/rename"));
     assert.equal((await post(path + "/rename", { version: "1", name: "夏夜" })).status, 404);
   });
