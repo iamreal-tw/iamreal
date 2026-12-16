@@ -50,7 +50,11 @@ One count: a visitor opened a page, or a card proof reached a step or stopped. S
 
 ## `GET /api/v1/faces`
 
-The faces a card can be drawn with. See [`card-proof/faces.md`](card-proof/faces.md).
+The faces offered without an ordinal limit. See [`card-proof/faces.md`](card-proof/faces.md).
+
+## `GET /api/v1/limited-faces`
+
+The faces offered with an ordinal limit. See [`card-proof/limited-faces.md`](card-proof/limited-faces.md).
 
 ## `POST /api/v1/face-preview`
 

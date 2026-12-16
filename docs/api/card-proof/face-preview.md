@@ -9,8 +9,10 @@ everything drawn is public.
 
 - Request: `{"short_id":"7K2Q9FM4XD","face":"black-bear"}`. The short ID in
   its one spelling (10 characters of the alphabet of `spec/scoped-id.md`,
-  uppercase; not read leniently as in an address); `face` a code of
-  `faces`. Anything else is `400` `malformed`.
+  uppercase; not read leniently as in an address); `face` a face code, as
+  in [`faces`](faces.md) or [`limited-faces`](limited-faces.md). An invalid
+  request format is `400` `malformed`. For a face with `max_ordinal`, the
+  server checks the card's ordinal from its proof log as in [`card-face`](card-face.md).
 - Response `200`: the image, `Content-Type: image/png`, 1200 by 630 pixels.
   The card is at 158, 36, 884 by 558 pixels, its corners rounded by 37, on
   white. More than 90 days after the last card proof it is at 206, 36, 788
@@ -20,6 +22,7 @@ everything drawn is public.
 
   | Status | `error` | When |
   |---|---|---|
+  | `400` | `not_eligible` | The face has an ordinal limit and the card's ordinal is unknown or above it |
   | `404` | `face_unknown` | `face` is no face listed now |
   | `404` | `proof_unknown` | The short ID resolves to no card page with a link preview of its own: no card, several cards, or one with no visible account on Threads (including a display stop) |
   | `429` | `rate_limited` | Its own class ("Rules for every endpoint") |
