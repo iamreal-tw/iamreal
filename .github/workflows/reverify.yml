@@ -17,11 +17,6 @@
 # the line of the day before, and passes or fails on that. GitHub may start a scheduled run
 # late, and stops the schedules of a public repository after 60 days
 # without activity ("Events that trigger workflows", schedule).
-#
-# The production job reads https://data.iamreal.tw/; it was turned on before
-# the production proof log took its first record (#111). Until the back
-# end's first publication there is no fingerprints.jsonl there, and the job
-# does not pass.
 name: reverify
 
 on:

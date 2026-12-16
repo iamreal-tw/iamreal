@@ -27,9 +27,11 @@ work=$(mktemp -d "$RUNNER_TEMP/offsite-copy.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 
+# Each kind has its own role (ADR-0033): the production role trusts only the
+# job in the environment offsite-copy-production and reaches only its bucket.
 case "$kind" in
-  test) branch=$TEST_FINGERPRINT_BRANCH ;;
-  production) branch=$PRODUCTION_FINGERPRINT_BRANCH ;;
+  test) branch=$TEST_FINGERPRINT_BRANCH role=iamreal-offsite-copy ;;
+  production) branch=$PRODUCTION_FINGERPRINT_BRANCH role=iamreal-offsite-copy-prod ;;
   *) exit 1 ;;
 esac
 repo=https://github.com/iamreal-tw/fingerprints.git
@@ -45,7 +47,7 @@ curl -fsS --max-time 30 \
   jq -er '.value | select(type == "string" and length > 0)' >"$work/token"
 echo "::add-mask::$(cat "$work/token")"
 
-# The role covers both buckets; this run can access only its configured one.
+# The session can access only the configured bucket, whatever the role allows.
 jq -n --arg bucket "arn:aws:s3:::$bucket" '{
   Version: "2012-10-17",
   Statement: [
@@ -56,7 +58,7 @@ jq -n --arg bucket "arn:aws:s3:::$bucket" '{
 }' >"$work/policy"
 
 aws sts assume-role-with-web-identity \
-  --role-arn arn:aws:iam::403602306923:role/iamreal-offsite-copy \
+  --role-arn "arn:aws:iam::403602306923:role/$role" \
   --role-session-name "offsite-copy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
   --web-identity-token "file://$work/token" \
   --policy "file://$work/policy" --duration-seconds 3600 --output json >"$work/credentials"

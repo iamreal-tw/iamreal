@@ -1,6 +1,6 @@
 # ADR-0033: copy the record directory (including redactions), CRL archive, and account owner settings.
-# The production job runs in its own environment, offsite-copy-production, whose OIDC subject
-# the AWS role trusts (#111). See .github/docs/offsite-copy.md.
+# The production job runs in its own environment, offsite-copy-production, the only OIDC subject
+# its AWS role trusts. See .github/docs/offsite-copy.md.
 name: offsite-copy
 
 on:
