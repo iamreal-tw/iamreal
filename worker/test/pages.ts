@@ -91,7 +91,7 @@ export const SCRIPT_PAGE_CSP = "default-src 'none'; script-src 'self'; connect-s
 /** Whether the page at a path loads the copy buttons' script when it is found. */
 export function withScript(path: string): boolean {
   const p = path.split("?")[0]!;
-  return p === "/faq" || p === "/verify" || p === "/privacy" || p === "/terms" || p.startsWith("/hang/") || /^\/threads\/@[^/]+\/settings$/.test(p);
+  return p === "/faq" || p === "/developers" || p === "/verify" || p === "/privacy" || p === "/terms" || p.startsWith("/hang/") || /^\/threads\/@[^/]+\/settings$/.test(p);
 }
 
 /**
@@ -312,7 +312,7 @@ export const NOT_INDEXED = /^\/(?:p\/|threads\/@|hang\/)/;
 /**
  * Requests a page and checks what every page of the visitors must be: the
  * headers; HTML with no script (but on a page that is found the counts'
- * script, `countScript`, the copy buttons' script on /faq, /verify
+ * script, `countScript`, the copy buttons' script on /faq, /developers, /verify
  * and /hang/<short ID>, `withScript`, the deck's script on the home
  * page and no other, and the script of 更多 on /proof-log and no other; on /feedback its form's script and
  * not the counts', and nothing inline); every link to the

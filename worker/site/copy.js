@@ -1,4 +1,4 @@
-// The copy buttons' script of the visitors' pages, loaded by /faq, /verify,
+// The copy buttons' script of the visitors' pages, loaded by /faq, /developers, /verify,
 // /hang/<short ID>, /threads/@<account>/settings, /privacy and /terms. A
 // button
 //

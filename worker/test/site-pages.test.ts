@@ -794,40 +794,34 @@ describe("how to check a proof", () => {
 });
 
 describe("for developers", () => {
-  test("every sentence of developers.md, in order, then the foot; the addresses in the monospace of an address, none of them a link; its four links, to the two files of the specification, to how to verify and to the developer document; the preview; counted", async () => {
+  test("the four uses, data links and one copyable prompt, in order; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/developers");
     const page = await res.text();
     assert.equal(res.status, 200);
     checkVisitorHeaders("/developers", res, { cache: "public, max-age=60", script: true });
-    const want = ["1. ", "2. ", "3. ", "4. "].flatMap((heading) => copyLines(block("developers.md", heading)));
+    const want = ["1. ", "2. ", "3. ", "4. "].flatMap((heading) =>
+      codeBlocks(copySection("developers.md", heading)).flatMap((lines) => copyLines(lines)));
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last sentence and the foot");
-    // Each item of section 2 is three lines: its name, its address, what it is. The address is written as code, not a link.
-    const items = block("developers.md", "2. ").slice(2).join("\n").split("\n\n").filter((item) => item.split("\n").length === 3);
-    assert.equal(items.length, 5, "developers.md section 2 has five items of three lines");
-    for (const item of items) {
-      const [name, address] = item.split("\n");
-      assert.ok(page.includes(`<dt>${name}</dt>`), `the name ${name}`);
-      assert.ok(page.includes(`<code>${address}</code>`), `the address ${address} in code`);
-    }
-    // The page's four links, where developers.md says they go; and nothing else in <main> is a link.
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    const linked: [string, string, string][] = [
-      ["2. ", "spec/record.md", "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md"],
-      ["2. ", "spec/proof-verification.md", "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md"],
-      ["3. ", "如何驗證證明紀錄", "/verify"],
-      ["4. ", "docs/developers.md", "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md"],
-    ];
-    for (const [heading, words, href] of linked) {
-      assert.ok(copySection("developers.md", heading).includes(`「${words}」是連結，連到 \`${href}\``), `developers.md ${heading} says where ${words} goes`);
-    }
-    assert.deepEqual([...main.matchAll(/<a\s[^>]*>[^<]*<\/a>/g)].map((m) => m[0]), linked.map(([, words, href]) => `<a href="${href}">${words}</a>`));
+    const uses = /<section class="uses">(.*?)<\/section>/s.exec(main);
+    assert.equal(uses?.[1]?.match(/<h3>/g)?.length, 4);
+    assert.ok(main.includes("<code>https://iamreal.tw/threads/@alice</code>"));
+    assert.ok(main.includes("<code>https://data.iamreal.tw/summary/latest.jsonl</code>"));
+    const summaryURL = "https://test-data.iamreal.tw/summary/latest.jsonl";
+    assert.deepEqual([...main.matchAll(/<a href="([^"]+)">/g)].map((m) => m[1]), [
+      summaryURL, "/verify", "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
+    ]);
+    assert.ok(main.includes(`<a href="${summaryURL}"><code>${summaryURL}</code></a>`));
     assert.ok(existsSync(join(REPO_DIR, "docs", "developers.md")));
-    for (const path of ["spec/record.md", "spec/proof-verification.md"]) assert.ok(existsSync(join(REPO_DIR, path)), path);
-    // The field's name, in the monospace of a field (#711).
-    assert.equal([...main.matchAll(/<code>circuit<\/code>/g)].length, 3, "circuit in code, three times");
+    const button = block("developers.md", "4. ", 2);
+    const prompt = /<pre class="prompt" id="prompt">(.*?)<\/pre>/s.exec(main);
+    assert.equal(prompt === null ? null : unescapeHtml(prompt[1]!), block("developers.md", "4. ", 1).join("\n"));
+    assert.equal(main.match(/<button\b/g)?.length, 1);
+    assert.ok(main.includes(`data-copy="prompt" data-copied="${copiedWord("developers.md")}" hidden="">${button[0]}</button>`));
+    assert.ok(page.includes('<script src="/copy.js" defer></script>'));
     const { title, site, summary } = previewOf("developers.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.equal(summary, "");

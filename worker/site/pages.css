@@ -1991,14 +1991,14 @@ body.verify .warning code {
 }
 
 /* Text prepared for copying, in a soft panel (design/DESIGN.md, --soft). */
-body.verify .prompt-box,
+body:is(.verify, .developers) .prompt-box,
 body.account-owner-settings .settings-message {
   padding: 24px 26px 20px;
   border-radius: var(--radius-panel);
   background: var(--soft);
 }
 
-body.verify .prompt {
+body:is(.verify, .developers) .prompt {
   margin: 0;
   color: var(--ink);
   font: 15px/var(--leading-body) var(--font-mono);
@@ -2006,13 +2006,13 @@ body.verify .prompt {
   overflow-wrap: anywhere;
 }
 
-body.verify .copy-row {
+body:is(.verify, .developers) .copy-row {
   display: flex;
   justify-content: flex-end;
   margin: 18px 0 0;
 }
 
-/* A copy button (/copy.js shows it): outlined, the raspberry red. The prompt's on /verify is the shared Button (design/ui). */
+/* A copy button (/copy.js shows it): outlined, the raspberry red. The prompt button on /verify and /developers is the shared Button (design/ui). */
 button.copy:not(.button) {
   min-height: var(--min-target);
   padding: 0 20px;
@@ -2953,11 +2953,6 @@ body.prepare .situation p {
 
 /* For developers (/developers) ---------------------------------------------- */
 
-/* Laid out after design/DESIGN.md, as wide as the site (body.prepare main): what is public as rows under a line
-   of ink, each its name, its address in the monospace of an address on the soft grey of an address, and what it
-   is; the one sentence of what the data do not say in the size of a lead, the sentence to read before building
-   on it (developers.md, section 2); what can be made of it in three columns; the developer document under a
-   thin line. */
 body.developers .published,
 body.developers .uses {
   margin-top: 72px;
@@ -2970,28 +2965,6 @@ body.developers .uses h2 {
   margin: 0 0 16px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--ink);
-}
-
-body.developers .published dl {
-  margin: 0 0 28px;
-}
-
-body.developers .published dl > div {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 6fr);
-  gap: var(--column-gap);
-  align-items: baseline;
-  padding: 18px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-body.developers .published dt {
-  font-weight: 700;
-  color: var(--ink);
-}
-
-body.developers .published dd {
-  margin: 0;
 }
 
 body.developers code {
@@ -3008,18 +2981,9 @@ body.developers .published p {
   max-width: var(--measure);
 }
 
-body.developers .published .limit {
-  margin-top: 28px;
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-lead);
-  line-height: var(--leading-h3);
-  color: var(--ink);
-}
-
 body.developers .uses {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: var(--column-gap);
 }
 
@@ -3027,7 +2991,7 @@ body.developers .uses h2 {
   grid-column: 1 / -1;
 }
 
-body.developers .use h3 {
+body.developers h3 {
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
   font-size: var(--size-lead);
@@ -3052,12 +3016,12 @@ body.developers .document h2 {
   margin: 0 0 14px;
 }
 
-body.developers .document p {
-  margin: 0;
+body.developers .published h3 {
+  margin-top: 28px;
 }
 
-body.developers .document a {
-  font-family: var(--font-mono);
+body.developers .document > p {
+  margin-bottom: 18px;
 }
 
 /* How it works (/how) -------------------------------------------------------- */
@@ -5239,16 +5203,16 @@ body.account-not-a-name .title {
     font-size: var(--size-h3-phone);
   }
 
-  body.verify .prompt-box,
+  body:is(.verify, .developers) .prompt-box,
   body.account-owner-settings .settings-message {
     padding: 18px 16px 16px;
   }
 
-  body.verify .prompt {
+  body:is(.verify, .developers) .prompt {
     font-size: 14px;
   }
 
-  body.verify .copy-row button {
+  body:is(.verify, .developers) .copy-row button {
     width: 100%;
   }
 
@@ -5280,7 +5244,6 @@ body.account-not-a-name .title {
     font-size: 19px;
   }
 
-  /* For developers: each item of what is public its three lines one under another; the three uses too. */
   body.developers .published,
   body.developers .uses {
     margin-top: 48px;
@@ -5292,20 +5255,11 @@ body.account-not-a-name .title {
     font-size: var(--size-h3-phone);
   }
 
-  body.developers .published dl > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-
-  body.developers .published .limit {
-    font-size: var(--size-lead-phone);
-  }
-
   body.developers .uses {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  body.developers .use h3 {
+  body.developers h3 {
     font-size: var(--size-lead-phone);
     margin-top: 20px;
   }

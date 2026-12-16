@@ -168,15 +168,15 @@ export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAM
  *     domain. A card face page links to the same face on the app domain.
  *     Links only.
  *   - /developers and /llms.txt (design/copy/developers.md): the developer
- *     document on GitHub; and in /llms.txt, the same on every site, the
+ *     document on GitHub, example query, latest summary and prompt's
+ *     index; and in /llms.txt, the same on every site, the
  *     production site's page for developers and the raw Markdown of the
  *     developer document and of spec/README.md. Links only.
  *   - The mail of new feedback (src/feedback-notice.ts): the admin's list,
  *     in the admin's own domain. A link only.
  *
- * The data domain, which the card proof page's policy lets it fetch from,
- * is not among them: that policy is sent by Static Assets (site/_headers),
- * and the Worker's code does not hold it.
+ * The data-domain links are exact file paths. The card proof page's
+ * policy is sent separately by Static Assets (site/_headers).
  */
 export const PAGE_ADDRESSES: readonly string[] = [
   "https://github.com/iamreal-tw/iamreal",
@@ -234,8 +234,10 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
   // For developers (src/pages/developers.tsx).
   "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
-  "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md",
-  "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md",
+  "https://iamreal.tw/threads/@alice",
+  "https://data.iamreal.tw/summary/latest.jsonl",
+  "https://test-data.iamreal.tw/summary/latest.jsonl",
+  "https://iamreal.tw/llms.txt",
   "https://iamreal.tw/developers",
   "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/docs/developers.md",
   "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/README.md",
