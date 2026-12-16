@@ -41,7 +41,7 @@ import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinS
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
-import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
+import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isSelectableFace, isServerCategory, isThreadsUsername } from "./face-list.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { isPicture } from "./pages/proof-card.ts";
@@ -583,7 +583,7 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const [catalog, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
   // A face whose offering is stopped is chosen by no card that does not have it: it is in no list to choose from (#1690).
   const stopped = new Set(catalog.stopped);
-  const listed = catalog.faces.filter((f) => f.unlistedAt === null && !stopped.has(f.code));
+  const listed = catalog.faces.filter((f) => isSelectableFace(f, stopped));
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const inUse = new Set(listed.map((f) => f.series));

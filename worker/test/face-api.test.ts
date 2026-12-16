@@ -99,6 +99,31 @@ describe("the list of faces", () => {
     for (const face of list.faces) assert.equal(Object.hasOwn(face, "likes"), false, String(face.code));
   });
 
+  test("a category appears only while it has a selectable face (#1865)", async () => {
+    const category = async () => {
+      const response = await worker.fetch("/api/v1/faces");
+      assert.equal(response.status, 200);
+      const { categories } = await response.json() as { categories: { code: string; faces: string[] }[] };
+      return categories.find(c => c.code === "plan");
+    };
+    assert.equal(await worker.faces.makeCategory("plan", "題材規劃"), "done");
+    try {
+      assert.equal(await category(), undefined);
+      assert.equal(await worker.faces.addFaces("plan", ["black-bear"]), "done");
+      assert.deepEqual((await category())?.faces, ["black-bear"]);
+      assert.equal(await worker.faces.changeOffering("black-bear", "stop"), "done");
+      assert.equal(await category(), undefined);
+      assert.equal(await worker.faces.changeOffering("black-bear", "resume"), "done");
+      assert.deepEqual((await category())?.faces, ["black-bear"]);
+      assert.equal(await worker.faces.dropFace("plan", "black-bear"), "done");
+      assert.equal(await category(), undefined);
+    } finally {
+      await worker.faces.changeOffering("black-bear", "resume");
+      await worker.faces.dropFace("plan", "black-bear");
+      await worker.faces.removeCategory("plan");
+    }
+  });
+
   test("membership in politics takes a face out of both server categories until it is removed (#1054)", async () => {
     const list = async (): Promise<{ categories: { code: string; name: string; faces: string[] }[]; row: string[] }> => {
       const res = await worker.fetch("/api/v1/faces");

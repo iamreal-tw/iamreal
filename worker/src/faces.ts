@@ -50,7 +50,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isSelectableFace, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -1496,11 +1496,13 @@ export class Faces extends DurableObject<Env> {
   arrangement(): Arrangement {
     const now = this.forAdmin();
     const frozen = new Set(now.pending);
+    const stopped = new Set(now.stopped);
     return {
       cards: now.faces.map(f => ({
         code: f.code, name: visibleText(f.name), credit: visibleText(f.credit),
         official: mayBeIn(OFFICIAL_CATEGORY, f.designer), listed: f.unlistedAt === null,
         available: f.unlistedAt === null && !frozen.has(f.code),
+        selectable: isSelectableFace(f, stopped),
       })),
       lists: [...now.categories.filter(c => !isServerCategory(c.code)).map(c => ({
         code: c.code, name: visibleText(c.name), description: visibleText(c.description), topic: now.openTopics.includes(c.code), faces: [...c.faces],

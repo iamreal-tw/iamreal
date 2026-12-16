@@ -620,6 +620,7 @@ try {
   const messages = block("admin.md", "卡面與推薦列排列草稿");
   const placement = block("admin.md", "卡面與推薦列排列草稿", 1);
   const decisions = block("admin.md", "卡面與推薦列排列草稿", 2);
+  const refreshed = decisions[1]!;
   const inSample = async (): Promise<readonly string[]> => (await worker.faces.now()).categories.find((c) => c.code === "sample")!.faces;
   // Tab changes restore the scroll position on the next frame. Let that finish
   // before the next mouse press and release can land on different elements.
@@ -722,13 +723,16 @@ try {
     !savedArrangement.categories.find(c => c.code === "plants")!.faces.length, "the selected topic wins");
 
   const categoryCopy = block("admin.md", "分類草稿");
-  const addCategory = async () => {
+  const addEmptyCategory = async (code: string, name: string) => {
     await page.clickButton(categoryCopy[0]!);
     await page.waitFor('document.activeElement.name === "code"', "new category code receives focus", 5000);
-    await page.type('.category-edit [name="code"]', "birds");
-    await page.type('.category-edit [name="name"]', "鳥類");
+    await page.type('.category-edit [name="code"]', code);
+    await page.type('.category-edit [name="name"]', name);
     await clickAndWaitForScroll('.category-edit button[type="submit"]');
-    await page.waitFor('document.activeElement.dataset.group === "birds"', "new category receives focus", 5000);
+    await page.waitFor(`document.activeElement.dataset.group === ${JSON.stringify(code)}`, "new category receives focus", 5000);
+  };
+  const addCategory = async () => {
+    await addEmptyCategory("birds", "鳥類");
     await group("sample");
     await dragFace("more-6", '[data-group="birds"]');
     // Dropping onto a category also switches tabs and restores its scroll position.
@@ -943,6 +947,76 @@ try {
   await page.click('input[name="category"][value="sample"]');
   await loads(page, () => page.clickButton("確認解除禁止"));
   check(!(await unlisted()) && (await inSample()).includes("third"), "with a category chosen the ban is lifted, in it");
+
+  // Empty categories can be planned together. The public picker only lists those with a selectable face.
+  const [pickerShown, pickerHidden, categoryUnsaved, pickerWillShow, pickerWillHide] = block("admin.md", "卡面選擇清單的分類狀態") as [string, string, string, string, string];
+  const picker = async (): Promise<{ code: string; faces: string[] }[]> => {
+    const response = await worker.fetch("/api/v1/faces");
+    must(response.ok, "the shared card picker API responds");
+    return (await response.json() as { categories: { code: string; faces: string[] }[] }).categories;
+  };
+  const saveDraft = async () => {
+    await page.click("#save");
+    await waitMessage(messages[8]!);
+  };
+  await page.goto(settingsUrl);
+  await page.waitFor('!!document.querySelector(".placements")', "arrangement is ready", 5000);
+  await addEmptyCategory("markets", "市場");
+  await addEmptyCategory("trains", "火車");
+  await waitMessage(categoryUnsaved);
+  await waitMessage(pickerWillHide);
+  await waitMessage(messages[0]!.replace("{項數}", "2"));
+  await draftScreens("empty-category-draft");
+  await saveDraft();
+  await page.goto(settingsUrl);
+  await page.waitFor('!!document.querySelector("[data-group=trains]")', "both empty categories survive reopening", 5000);
+  await group("markets");
+  await waitMessage(pickerHidden);
+  await group("trains");
+  await waitMessage(pickerHidden);
+  check(!(await picker()).some(c => c.code === "markets" || c.code === "trains"), "the picker omits both saved empty categories");
+  check((await page.text(".topic-switch")).includes(topicCopy[1]!), "saving an empty category leaves submissions closed");
+
+  await page.click(renameCategory);
+  await page.waitFor('document.activeElement.name === "name"', "saved empty category can be renamed", 5000);
+  await page.eval("document.activeElement.select()");
+  await page.send("Input.insertText", { text: "鐵道" });
+  await keyPress("Enter", 13);
+  await page.click(`button[aria-label='${categoryCopy[6]!.replace("{分類名稱}", "鐵道")}']`);
+  await saveDraft();
+  await page.goto(settingsUrl);
+  await page.waitFor('!!document.querySelector("[data-group=trains]")', "renamed empty category survives reopening", 5000);
+  check(await page.eval('document.querySelector("[data-group=trains]").nextElementSibling?.dataset.group === "markets"') &&
+    (await page.text("[data-group=trains]")).includes("鐵道"), "the saved empty category keeps its new name and order");
+
+  const pickInTrains = async () => (await picker()).find(c => c.code === "trains")?.faces.join();
+  await group("sample");
+  await dragFace("more-6", '[data-group="trains"]');
+  await waitForScroll();
+  await waitMessage(pickerHidden);
+  await waitMessage(pickerWillShow);
+  check(await pickInTrains() === undefined, "adding a card in the draft does not publish the category");
+  await saveDraft();
+  await waitMessage(pickerShown);
+  check(await pickInTrains() === "more-6", "saving the first selectable card lists the category in the picker");
+
+  must(await worker.faces.changeOffering("more-6", "stop") === "done", "the only face in the category stops being offered");
+  await page.click("#refresh");
+  await waitMessage(refreshed);
+  await waitMessage(pickerHidden);
+  check(await visibleOrder() === "more-6" && await pickInTrains() === undefined, "a stopped face remains in its category and the picker omits it");
+  await draftScreens("empty-category-saved");
+  must(await worker.faces.changeOffering("more-6", "resume") === "done", "the only face in the category is offered again");
+  await page.click("#refresh");
+  await waitMessage(pickerShown);
+  await tick("more-6");
+  await page.click("#apply-selection");
+  await waitMessage(pickerShown);
+  await waitMessage(pickerWillHide);
+  check(await pickInTrains() === "more-6", "removing the last selectable card in the draft keeps the saved category in the picker");
+  await saveDraft();
+  await waitMessage(pickerHidden);
+  check(await pickInTrains() === undefined, "saving the removal leaves the category editable and takes it out of the picker");
 
   // Patrol (#1551): two cases from a fake service, one of them reported in a feedback.
   const patrolCopy = block("admin.md", "作品巡查");
