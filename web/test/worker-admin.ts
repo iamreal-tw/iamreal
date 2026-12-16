@@ -240,6 +240,7 @@ try {
     // A sheet the browser refused (a 400) has no rules: each one linked has some.
     const styled = '[...document.querySelectorAll("link[rel=stylesheet]")].every((l) => l.sheet?.cssRules.length > 0)';
     const drawn = (path: string, how: string) => page.waitFor(`location.pathname === ${JSON.stringify(path)} && document.readyState === "complete" && ${ready[path]} && ${styled}`, `${path} drawn and styled, ${how}`, 5000);
+    // The paths of worker/src/admin/assets.ts, which this test does not import (web/test reads only worker/test).
     const assetsAsked = async () => (await worker.seen()).filter((r) => /\/admin\/(?:admin\.css|[a-z-]+\/app\.(?:css|js))/.test(r));
     await page.goto(ORIGIN + "/admin/");
     for (const path of Object.keys(ready)) {
@@ -262,6 +263,13 @@ try {
     await drawn("/admin/face-settings", "Forward");
     await page.goto(ORIGIN + "/admin/feedback");
     await drawn("/admin/feedback", "typed address");
+    // A new tab, which shares the browser's cache.
+    const tab = await browser.newPage();
+    await tab.send("Network.setExtraHTTPHeaders", { headers: { "Cf-Access-Jwt-Assertion": jwt } });
+    await tab.goto(ORIGIN + "/admin/faces");
+    await tab.waitFor(`document.readyState === "complete" && ${ready["/admin/faces"]} && ${styled}`, "/admin/faces drawn and styled, in a new tab", 5000);
+    check((await assetsAsked()).length === 0, "a new tab asks the Worker for no style sheet or script either");
+    await browser.send("Target.closeTarget", { targetId: tab.targetId });
   }
 
   for (const w of [1440, 390]) {

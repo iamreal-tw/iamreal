@@ -17,7 +17,7 @@ import { OfficialListing, Relist } from "../admin-ui/official-listing.tsx";
 import type { ListingStart, RelistStart } from "../src/admin/faces-page.ts";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { type Arrangement, type Order, type SavedArrangement, orders } from "../src/arrangement.ts";
-import { type AssetPath, assetAddress } from "../src/admin/assets.ts";
+import { ASSET_PATHS, type AssetPath, assetAddress } from "../src/admin/assets.ts";
 import { taiwanTime } from "../src/admin/time.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
 import { FACES_CACHE, FACES_TYPE, FACES_KEY, archivedFaceKey, faceKey, facePageCopyKey, facesOfLines, seriesOfLines } from "../src/face-list.ts";
@@ -139,9 +139,9 @@ async function sendFeedback(message: string, extra: Record<string, unknown> = {}
 const FACE = "admin-face";
 const CATEGORY = "admin";
 
-/** A route's path with `name` in it, the first screenshot, and the face FACE. */
 /** The admin's style sheets and scripts, which a page asks for at their version (src/admin/assets.ts). */
-const isAsset = (route: string): boolean => /^GET \/admin\/(?:admin\.css|[a-z-]+\/app\.(?:css|js))$/.test(route);
+const isAsset = (route: string): boolean => route.startsWith("GET ") && (ASSET_PATHS as readonly string[]).includes(route.slice("GET ".length));
+/** A route's path with `name` in it, the first screenshot, and the face FACE; a style sheet or script at its version. */
 const pathOf = (route: string, name: string): string => {
   const path = route.slice(route.indexOf(" ") + 1);
   return isAsset(route) ? assetAddress(path as AssetPath) : path.replace("{name}", name).replace("{n}", "1").replace("{code}", FACE);
@@ -638,8 +638,9 @@ test("only the lookup page loads the account script, without inline code, extern
 
 test("a style sheet or script is answered only at the version the pages write, which the browser keeps (#1860)", async () => {
   const pages = (await Promise.all(["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/accounts"].map(async (p) => (await ask(p)).text()))).join("\n");
-  const written = new Set([...pages.matchAll(/(?:href|src)="(\/admin\/(?:admin\.css|[a-z-]+\/app\.(?:css|js))[^"]*)"/g)].map((m) => m[1]!));
+  const written = new Set([...pages.matchAll(/(?:href|src)="([^"]*)"/g)].map((m) => m[1]!).filter((a) => ASSET_PATHS.some((p) => a.startsWith(`${p}?`) || a === p)));
   const assets = ROUTES.filter(isAsset);
+  assert.equal(assets.length, ASSET_PATHS.length, "each style sheet and script is a route");
   assert.deepEqual([...written].sort(), assets.map((r) => pathOf(r, "")).sort(), "each page writes each of them at its version, and no other address");
   for (const route of assets) {
     const path = route.slice("GET ".length);

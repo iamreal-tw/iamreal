@@ -29,6 +29,9 @@ const ASSETS = {
 /** The path of one of the admin's style sheets or scripts. */
 export type AssetPath = keyof typeof ASSETS;
 
+/** Every one of them, by path. */
+export const ASSET_PATHS = Object.keys(ASSETS) as readonly AssetPath[];
+
 /**
  * cyrb53, a 53-bit hash of a string's UTF-16 code units: no secret, only a
  * name for a version, and written in the page synchronously.
