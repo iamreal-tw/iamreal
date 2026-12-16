@@ -100,9 +100,19 @@ struct FeedbackView: View {
         small(appCopy("feedback.screenshots_note"))
         if !form.shots.isEmpty { shots.padding(.top, 12) }
 
-        // On its own line above 送出.
-        Parts.linkedSentence(form.privacyLine.before, appCopy("feedback.privacy"), form.privacyLine.after, small: true) { form.openPrivacy() }
-            .padding(.top, 28)
+        // Above 送出: the 90 days, and the line that opens to the letters and the AI company.
+        small(appCopy("feedback.kept")).padding(.top, 20)
+        DisclosureGroup(isExpanded: $form.keptOpen) {
+            VStack(alignment: .leading, spacing: 0) {
+                small(appCopy("feedback.kept_ai"))
+                Parts.linkedSentence(form.keptYours.before, appCopy("feedback.privacy"), form.keptYours.after, small: true) { form.openPrivacy() }
+            }
+        } label: {
+            Text(appCopy("feedback.kept_more")).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.ink.color)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTarget.value, alignment: .leading)
+        }
+        .accentColor(Theme.ink.color)
 
         if let sentence = form.sentence {
             Text(sentence).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)

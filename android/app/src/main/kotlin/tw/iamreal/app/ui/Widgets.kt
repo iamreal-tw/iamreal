@@ -1,3 +1,4 @@
+// The mark drawn here (Logo; not the list's Mark) is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, the licence section).
 package tw.iamreal.app.ui
 
 import androidx.compose.animation.core.LinearEasing
@@ -467,7 +468,7 @@ internal fun Answer(text: String) = BasicText(text, Modifier.padding(bottom = 12
 
 /** The arrow of a question: down while it is closed, up while it is open. Not part of the question's text. */
 @Composable
-private fun Chevron(open: Boolean) = Canvas(Modifier.size(16.dp)) {
+internal fun Chevron(open: Boolean) = Canvas(Modifier.size(16.dp)) {
     val w = size.width
     val (from, to) = if (open) 0.65f to 0.35f else 0.35f to 0.65f
     val arrow = Path().apply {

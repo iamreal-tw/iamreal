@@ -60,6 +60,11 @@ import type { Pixels } from "./raster.ts";
 import { offeringOperation, type Offering, type OfferingChange, type OfferingChanged, type OfferingNow, type OfferingStatus, publicationEdition, topicOperation } from "./studio-listing.ts";
 import type { CurrentListing, DesignerOrder, DesignerThreadsChange, ListingQuery, OrderChange, OrderResult, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
 
+/** Whether the face is offered in the public picker. */
+export function isSelectableFace(face: Face, stopped: ReadonlySet<string>): boolean {
+  return face.unlistedAt === null && !stopped.has(face.code);
+}
+
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
 const LEGACY_TOPICS = new Set(["taiwan", "plants", "animals", "food", "nature", "culture", "other"]);
@@ -1496,11 +1501,13 @@ export class Faces extends DurableObject<Env> {
   arrangement(): Arrangement {
     const now = this.forAdmin();
     const frozen = new Set(now.pending);
+    const stopped = new Set(now.stopped);
     return {
       cards: now.faces.map(f => ({
         code: f.code, name: visibleText(f.name), credit: visibleText(f.credit),
         official: mayBeIn(OFFICIAL_CATEGORY, f.designer), listed: f.unlistedAt === null,
         available: f.unlistedAt === null && !frozen.has(f.code),
+        selectable: isSelectableFace(f, stopped),
       })),
       lists: [...now.categories.filter(c => !isServerCategory(c.code)).map(c => ({
         code: c.code, name: visibleText(c.name), description: visibleText(c.description), topic: now.openTopics.includes(c.code), faces: [...c.faces],

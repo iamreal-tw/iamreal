@@ -6,20 +6,22 @@
   --mark-light-island: #F4F1EA;
 }
 #catalog { padding: 16px; overflow-wrap: anywhere; }
+main:has(> #catalog) { max-width: none; }
 .catalog-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #catalog h1 { margin: 0; font-size: 24px; }
 #catalog .press, #details-panel .press { width: auto; }
 #catalog .controls {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: 12px;
   margin: 24px 0 16px;
 }
-#catalog .controls label { min-width: 0; }
+#catalog .controls label { flex: 1 1 146px; min-width: 0; }
 #catalog [data-slot=native-select-wrapper] { width: 100%; }
-#catalog input[type=search] { grid-column: 1 / -1; }
+#catalog input[type=search] { flex: 0 0 100%; }
 :is(#catalog, #details-panel) [role=status] { color: var(--mute); }
+.list-order-note { margin: 0 0 8px; color: var(--mute); font-size: var(--tool-size-small); }
 /* The shade behind the details, as it was behind the native dialog. */
 [data-slot=dialog-overlay] { background: color-mix(in srgb, var(--ink) 28%, transparent); }
 .tiles-grid {
@@ -113,12 +115,22 @@
 .official-confirmation { max-width: 40rem; overflow-wrap: anywhere; }
 .official-confirmation .preview { margin-bottom: 12px; }
 .listing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (width >= 1440px) {
+  /* Reserve the panel's width so it does not cover any tile. */
+  body:has(#details-panel) #catalog { margin-inline-end: 540px; }
+  body:has(#details-panel) [data-slot=dialog-overlay] { background: transparent; }
+}
 @media (width < 760px) {
   #catalog { padding: 0; }
-  #catalog .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
-  #catalog .controls button { grid-column: 2; }
-  #catalog .controls + p { margin: -44px 0 12px; line-height: 44px; max-width: 48%; }
-  .tiles-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
+  #catalog .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+    gap: 10px;
+    margin-top: 16px;
+  }
+  #catalog input[type=search] { grid-column: 1 / -1; }
+  #catalog .controls button { grid-column: -2; justify-self: end; }
+  .tiles-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 20px 12px; }
   #details-panel { padding-inline: 16px; }
   /* The form's buttons are as wide as the window, as the admin's are on a phone (style.ts). */
   :is(#official-listing, #relist) [data-slot=button] { width: 100%; }

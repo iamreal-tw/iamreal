@@ -21,7 +21,7 @@ ADR-0036，`GLOSSARY.md`「app 網域」。每個網站各有一個 app 網域�
 
 - **每個網站的 app 網域只列連它的那一個 app**（ADR-0036「app 網域跟著連的網站」）：`app.iamreal.tw` 列正式 app，`test-app.iamreal.tw` 列測試 app；開發用 build 都不列。
 - **正式 app 列兩把**：Play Console 上「使用中」的那一把（傳統金鑰，不是後量子的那一把）和「先前的」那一把（#528）。Play 同一頁產生的 Digital Asset Links 片段只列先前的那一把，頁面上看不出手機上的 app 是哪一把簽的；兩把都列，任一把簽的 app 都驗證得過。實機用 `adb shell pm get-app-links tw.iamreal.app` 確認之後，再決定要不要拿掉一把（[#534](https://github.com/iamreal-tw/iamreal/issues/534)）。
-- **測試 app 的指紋還沒寫**：它在 `APPS_NOT_ON_GOOGLE_PLAY_YET`，`assetlinks.json` 先不列它，`apple-app-site-association` 照樣列。從 Play Console「應用程式簽署」頁抄指紋寫進 `android_sha256`，同一個 PR 把它從 `APPS_NOT_ON_GOOGLE_PLAY_YET` 拿掉。
+- **測試 app 也列兩把**，和正式 app 同樣的情形：Play 的 Digital Asset Links 片段只列先前的那一把，「使用中」的傳統金鑰另外抄。
 
 ### 部署後的確認
 
@@ -32,7 +32,7 @@ curl -s https://app-site-association.cdn-apple.com/a/v1/app.iamreal.tw          
 curl -s 'https://digitalassetlinks.googleapis.com/v1/assetlinks:check?source.web.site=https://app.iamreal.tw&relation=delegate_permission/common.handle_all_urls&target.android_app.package_name=tw.iamreal.app&target.android_app.certificate.sha256_fingerprint=<指紋>'
 ```
 
-測試網站的照樣問，主機換成 `test-app.iamreal.tw`。最後一行每把指紋各問一次，回 `"linked": true`。現在只問得到正式 app：測試 app 的指紋還沒寫，補上之後也照這一行問它（`package_name` 換成 `tw.iamreal.app.test`）。兩個檔要在宣告了 app 網域的 app 發出去之前上線：Android 14 以下只在安裝或更新 app 時驗證網域（[Verify Android App Links](https://developer.android.com/training/app-links/verify-android-applinks)）。
+測試網站的照樣問，主機換成 `test-app.iamreal.tw`。最後一行每把指紋各問一次，回 `"linked": true`。測試 app 照這一行問，`package_name` 換成 `tw.iamreal.app.test`。兩個檔要在宣告了 app 網域的 app 發出去之前上線：Android 14 以下只在安裝或更新 app 時驗證網域（[Verify Android App Links](https://developer.android.com/training/app-links/verify-android-applinks)）。
 
 ### 上線那天
 

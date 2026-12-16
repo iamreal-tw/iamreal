@@ -119,6 +119,12 @@ test("the test environment's only settings are the proof log's object, the data 
   assert.throws(() => checkBindings(`${deploy.output}\nenv.ASSETS      Assets\n`));
 });
 
+test("the production environment's settings are the test environment's without the three test-only ones, the app domain included", () => {
+  const production = deploy.output.split("\n").filter((line) => !/\b(TEST_PROOF_LOG_CLEARED_ON|SUBMIT_TIMING|TEST_DAILY_LIMIT)\b/.test(line)).join("\n");
+  checkBindings(production, "production");
+  assert.throws(() => checkBindings(production.split("\n").filter((line) => !/\bAPP_DOMAIN\b/.test(line)).join("\n"), "production"));
+});
+
 test("the Worker bundles no verifier or tree builder modules", () => {
   checkBundleModules(deploy);
   checkBundleModules(testBuild);
