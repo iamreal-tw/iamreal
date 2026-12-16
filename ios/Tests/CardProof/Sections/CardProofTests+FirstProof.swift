@@ -25,13 +25,16 @@ extension CardProofTests {
         let picker = try XCTUnwrap(model.screen.faces)
         XCTAssertEqual(picker.recommendations.map(\.code), ["chishima", "glass-night", "black-bear"])
         XCTAssertEqual(picker.pages.first?.map(\.code), ["glass-white", "glass-night", "black-bear"])
-        await Snapshot.save(model, as: "limited-faces-first-picker")
+        let takesScreenshots = ProcessInfo.processInfo.environment["IAMREAL_LIMITED_FACE_SCREENSHOTS"] == "1"
+        if takesScreenshots { await Snapshot.save(model, as: "limited-faces-first-picker") }
         let limited = try XCTUnwrap(picker.categories.last)
         XCTAssertEqual(limited.label, Copy.bundled()("faces.limited"))
         model.perform(limited.action)
         XCTAssertEqual(model.screen.faces?.tiles.map(\.code), ["chishima"])
-        await Snapshot.save(model, as: "limited-faces-category")
-        Snapshot.clear()
+        if takesScreenshots {
+            await Snapshot.save(model, as: "limited-faces-category")
+            Snapshot.clear()
+        }
     }
 
     func testSubmissionDetailFollowsAnAttemptAndItsRetry() async throws {

@@ -755,6 +755,14 @@ final class FacesTests: XCTestCase {
         try await until("the second catalog request") { faces.asked.filter { $0 == "faces" }.count == 2 }
         XCTAssertNil(model.screen.faces?.currentStopped)
         XCTAssertEqual(model.screen.faces?.categories.count, 2, "the ordinal is still unknown")
+        model.perform(.back)
+
+        clock.now.addTimeInterval(FacePictures.listLifetime + 1)
+        faces.limitedList = Data(#"{"faces":[]}"#.utf8)
+        model.perform(.allFaces)
+        try await until("both lists confirm that it stopped being offered") {
+            model.screen.faces?.currentStopped == self.copy("faces.current_stopped")
+        }
     }
 
     func testFromTheHomeScreenThePageAsksTodayAndPreviewsWithoutChoosing() async throws {
