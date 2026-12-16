@@ -304,29 +304,20 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   assert.ok(!editor.includes('id="work-submit-note"'));
   assert.ok(textOf(await workPage(SETTING, work({ name: "" }))).includes("還沒有名稱的作品"));
 
-  const [heading, total, pass, fail, canvas, contrast, manual, , , shade, png] = block(COPY, "工作台的規範檢查");
+  const [, total, pass, fail, canvas, contrast, manual, , , shade, png] = block(COPY, "工作台的規範檢查");
   const inspector = await workPage(SETTING, work({ state: "in_review" }, { signed: 2.16 }));
-  assert.ok(textOf(inspector).includes(shown([heading!, total!.replace("N", "3").replace("M", "4")])));
-  const automaticList = /<ol[^>]* id="work-automatic-rules"[^>]*>([\s\S]*?)<\/ol>/.exec(inspector)?.[1];
-  const manualList = /<ol[^>]* id="work-manual-rules"[^>]*>([\s\S]*?)<\/ol>/.exec(inspector)?.[1];
-  assert.ok(automaticList && manualList, "automatic and manual rules have separate lists");
-  assert.ok(inspector.indexOf('id="work-automatic-rules"') < inspector.indexOf('id="work-manual-rules"'));
-  assert.ok(inspector.includes(`<h3 id="work-manual-heading">${manual}</h3>`));
-  assert.ok(!textOf(manualList).includes(manual!));
-  const ruleLinks = (list: string) => [...list.matchAll(/<a href="\/guidelines#([^"]+)">([^<]+)<\/a>/g)].map(([, id, name]) => [id, name]);
-  const ruleNames = (type: string) => RULES.filter(({ id }) => contract.rules[id as keyof typeof contract.rules] === type)
-    .map(({ id, number, title }) => [id, `${number}. ${title}`]);
-  assert.deepEqual(ruleLinks(automaticList), ruleNames("automatic"));
-  assert.deepEqual(ruleLinks(manualList), ruleNames("manual"));
-  const outcomes = new Map([
-    ["canvas", `${pass}· ${canvas}`],
-    ["text-contrast", `${fail}· ${contrast}`],
-    ["mark-visibility", `${pass}· ${contrast!.replace("2.16", "9.00")}`],
-    ["text-shade", shade],
-    ["png-file", `${pass}· ${png}`],
-  ]);
-  const results = [...automaticList.matchAll(/<p class="note"[^>]*>([^\n]+)<\/p>/g)].map(([, outcome]) => textOf(outcome!));
-  assert.deepEqual(results, ruleLinks(automaticList).map(([id]) => outcomes.get(id!)));
+  const disclosure = /<details class="submission-checks">([\s\S]*?)<\/details>/.exec(inspector)?.[1];
+  assert.ok(disclosure, "automatic checks are collapsed by default");
+  assert.ok(textOf(disclosure).includes(shown([total!.replace("N", "3").replace("M", "4")])));
+  assert.doesNotMatch(disclosure, /href="\/guidelines#/);
+  assert.ok(!textOf(inspector).includes(manual!));
+  assert.match(inspector, /role="alert">有 1 處對比未達 3:1。<\/p>\s*<details class="submission-checks">/);
+  for (const result of [`${pass}· ${canvas}`, `${fail}· ${contrast}`, `${pass}· ${contrast!.replace("2.16", "9.00")}`, shade!, `${pass}· ${png}`]) {
+    assert.ok(textOf(disclosure).includes(shown([result])), result);
+  }
+  const unmeasured = await workPage(SETTING, work({ state: "in_review", contrasts: [] }));
+  assert.ok(unmeasured.includes(`role="alert">${shown(block(COPY, "工作台的規範檢查", 1))}</p>`));
+  assert.doesNotMatch(unmeasured, /class="submission-checks"/);
   const [intro, line] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
   const faint = textOf(await workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 })));
@@ -374,12 +365,15 @@ test("what the list and the page of a work say of its state is the copy file's",
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
-  for (const page of [await workPage(SETTING, inReview), await deskPage(SETTING, ALICE, [inReview])]) {
-    for (const note of block(COPY, "手機版作品清單", 2)) assert.ok(page.includes(note));
+  for (const note of block(COPY, "手機版作品清單", 2)) {
+    assert.ok((await deskPage(SETTING, ALICE, [inReview])).includes(note));
+    assert.ok(!(await workPage(SETTING, inReview)).includes(note));
   }
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
   const inReviewPage = await workPage(SETTING, inReview, null, { topics: originalTopics, previewAccount: "alice" });
-  for (const label of block(COPY, "唯讀投稿資料")) assert.ok(inReviewPage.includes(`<dt>${label}</dt>`));
+  const [designerLabel, dateLabel] = block(COPY, "唯讀投稿資料");
+  assert.ok(inReviewPage.includes(`<dt>${designerLabel}</dt>`));
+  assert.ok(inReviewPage.includes(`${dateLabel} <time datetime="1970-01-01T00:00:00.000Z">1970-01-01</time>`));
   assert.ok(inReviewPage.includes(shown(block(COPY, "唯讀作品"))));
   const approvedPage = await workPage(SETTING, approved, null, { topics: originalTopics });
   assert.ok(textOf(inReviewPage).includes(said(4)) && textOf(inReviewPage).includes(said(7)));
