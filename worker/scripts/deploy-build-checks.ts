@@ -379,12 +379,12 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     CARD_PROOFS_PAUSED: "Environment Variable",
     REBUILD_PROOF_LOG: "Environment Variable",
     ADMIN: "Environment Variable",
+    APP_DOMAIN: "Environment Variable",
   };
   const testOnly = {
     TEST_PROOF_LOG_CLEARED_ON: "Environment Variable",
     SUBMIT_TIMING: "Environment Variable",
     TEST_DAILY_LIMIT: "Environment Variable",
-    APP_DOMAIN: "Environment Variable",
   };
   assert.deepEqual(bindingsIn(wranglerOutput), kind === "test" ? { ...common, ...testOnly } : common, "the deploy build's bindings");
 }
