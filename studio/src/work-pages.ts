@@ -228,6 +228,8 @@ function contrastHelp(work: Work): Html {
     : html`<p>五種組合的對比都不足。你可以先儲存草稿。請參考紅框的位置修改圖案，再換圖。對比達到門檻後才能送審。</p>`;
 }
 
+const faintSummary = (count: number): string => `有 ${count} 處對比未達 ${CONTRAST_LEAST}:1。`;
+
 /** Contrast details in the workbench, or the full check on the review page. */
 export function checked(work: Work, expandable = false): Html {
   if (!completeCheck(work.contrasts)) return html`<p role="alert">${WORK_PROBLEMS.measurement}</p>`;
@@ -250,7 +252,7 @@ ${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrast
 ${expandable ? "" : html`<p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>`}
 </div>`;
   return expandable ? html`<details>
-<summary>有 ${faint.length} 處對比未達 ${CONTRAST_LEAST}:1。</summary>
+<summary>${faintSummary(faint.length)}</summary>
 ${mayChange(work) ? html`${contrastHelp(work)}
 <p class="note" hidden data-jump-hint>選取未達門檻的數值，在預覽中查看對應的紅框。</p>
 ${contrastTable(work)}` : ""}
@@ -279,17 +281,33 @@ function guidelineChecks(work: Work): Html {
     if (check === undefined) throw new Error(`Missing automatic check for ${rule.id}`);
     return { ...rule, check };
   });
+  const measured = automaticRules.filter(({ check }) => check.passed !== undefined);
+  const passed = measured.filter(({ check }) => check.passed).length;
+  const summary = `${passed} 項自動檢查通過，共 ${measured.length} 項`;
+  const details = ({ passed, value }: (typeof automaticRules)[number]["check"]): Html =>
+    html`${passed === undefined ? "" : html`<strong>${passed ? "通過" : "未通過"}</strong> · `}${value}`;
+  if (work.state === "in_review") {
+    const faint = tooFaint(contrasts);
+    return html`${faint.length === 0 ? "" : html`<p class="problem" role="alert">${faintSummary(faint.length)}</p>`}
+<details class="submission-checks">
+<summary>${summary}</summary>
+<dl>
+${automaticRules.map(({ title, check }) => html`<div>
+<dt>${title}</dt>
+<dd>${details(check)}</dd>
+</div>`)}
+</dl>
+</details>`;
+  }
   const manualRules = GUIDELINE_RULES.filter(({ type }) => type === "manual");
   const ruleLink = ({ id, number, title }: (typeof GUIDELINE_RULES)[number]): Html =>
     html`<a href="/guidelines#${id}">${number}. ${title}</a>`;
-  const measured = automaticRules.filter(({ check }) => check.passed !== undefined);
-  const passed = measured.filter(({ check }) => check.passed).length;
-  return html`<p class="check-total">${passed} 項自動檢查通過，共 ${measured.length} 項</p>
+  return html`<p class="check-total">${summary}</p>
 <ol class="work-rules" id="work-automatic-rules">
 ${automaticRules.map((rule) => {
     const { id, check } = rule;
     return html`<li>${ruleLink(rule)}
-<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${check.passed === undefined ? "" : html`<strong>${check.passed ? "通過" : "未通過"}</strong> · `}${check.value}</p></li>`;
+<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${details(check)}</p></li>`;
   })}
 </ol>
 ${checked(work, true)}
@@ -395,10 +413,28 @@ ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a h
 
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
 function statePart(setting: StudioSetting, work: Work, listing?: ListingStatus): Html {
-  if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
   if (work.state === "approved") return listing?.result === "not_written"
     ? listingResult(listing, setting) : html`<p role="status">${STATUS_UNAVAILABLE}</p>`;
   return new Html("");
+}
+
+const submissionDate = (submitted: number): Html =>
+  html`<time datetime="${new Date(submitted).toISOString()}">${dayOf(submitted)}</time>`;
+
+async function inReviewPanel(work: Work, topics: Topics, designer: string | null, state: string): Promise<Html> {
+  return html`<section class="submission-panel" aria-labelledby="current-work-state">
+<div class="submission-progress">
+<h2 id="current-work-state">${state}</h2>
+${work.submitted === null ? "" : html`<p class="note">送審日期 ${submissionDate(work.submitted)}</p>`}
+</div>
+<div class="submission-metadata">
+${submittedPart(work, topics)}
+${designer ? html`<dl><dt>設計師</dt><dd>@${designer}</dd></dl>` : ""}
+</div>
+<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>
+${await fromReact(createElement(Withdraw, { work, showDeleteHelp: false }))}
+${guidelineChecks(work)}
+</section>`;
 }
 
 /** The editor (`/works/<ID>`), or the read-only view with the author's list. */
@@ -439,21 +475,21 @@ export async function workPage(
     });
   }
   const editable = mayChange(work);
+  const state = listingState(work, statuses?.get(work.id) ?? (listing?.result === "not_written" ? "approved" : undefined));
   const body = await workBench(work, editable, {
-    state: listingState(work, statuses?.get(work.id) ?? (listing?.result === "not_written" ? "approved" : undefined)),
+    state,
     statePart: statePart(setting, work, listing),
     previews: await previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount }),
     returned: hasReturn(work) ? returnedReason(work) : null,
     returnedForContrast: work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark),
     problem: problem === "save_changed" ? html`<p class="problem" role="alert"><a href="/works/${work.id}">${WORK_PROBLEMS.save_changed}</a></p>` : problemOf(setting, problem),
-    checks: guidelineChecks(work),
+    checks: work.state === "in_review" ? html`` : guidelineChecks(work),
     list: editable ? null : await workList(setting, works, null, work.id, statuses),
-    submitted: editable ? null : html`${submittedPart(work, topics)}
+    submitted: editable ? null : work.state === "in_review" ? await inReviewPanel(work, topics, previewAccount, state) : html`${submittedPart(work, topics)}
       <dl>
       ${previewAccount ? html`<dt>設計師</dt><dd>@${previewAccount}</dd>` : ""}
-      ${work.submitted === null ? "" : html`<dt>送審日期</dt><dd><time datetime="${new Date(work.submitted).toISOString()}">${dayOf(work.submitted)}</time></dd>`}
-      </dl>
-      ${work.state === "in_review" ? await fromReact(createElement(Withdraw, { work })) : ""}`,
+      ${work.submitted === null ? "" : html`<dt>送審日期</dt><dd>${submissionDate(work.submitted)}</dd>`}
+      </dl>`,
     results: appearanceResults(work),
     owner: previewAccount,
     words: { failed: WORK_PROBLEMS.save_failed, changed: WORK_PROBLEMS.save_changed },
