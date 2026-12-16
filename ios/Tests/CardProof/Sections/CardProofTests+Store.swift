@@ -6,7 +6,7 @@ extension CardProofTests {
     /// Store order differs from the order of the steps. Only the offline fake card is read.
     func testStoreScreens() async throws {
         guard let path = ProcessInfo.processInfo.environment["IAMREAL_STORE_SCREENS"] else {
-            throw XCTSkip("Run store-images.sh on a dedicated iPhone Pro Max simulator")
+            throw XCTSkip("Run store-images.py on a dedicated iPhone Pro Max simulator")
         }
         let model = makeModel()
         XCTAssertEqual(model.copy("common.service_name"), "島民證明")
@@ -20,11 +20,21 @@ extension CardProofTests {
             window.rootViewController = UIHostingController(rootView: view.preferredColorScheme(.light))
             window.makeKeyAndVisible()
             try await Task.sleep(nanoseconds: 1_500_000_000)
-            let shot = XCUIScreen.main.screenshot()
-            let image = try XCTUnwrap(shot.image.cgImage)
-            XCTAssertEqual(image.width, 1320)
-            XCTAssertEqual(image.height, 2868)
-            try shot.pngRepresentation.write(to: URL(fileURLWithPath: path).appendingPathComponent("phone-\(name).png"))
+            let file = URL(fileURLWithPath: path).appendingPathComponent("phone-\(name)")
+            try Data().write(to: file.appendingPathExtension("ready"))
+            let png = file.appendingPathExtension("png")
+            // simctl can take more than ten seconds on a busy Mac.
+            for _ in 0..<600 where !FileManager.default.fileExists(atPath: png.path) {
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let image = try XCTUnwrap(UIImage(contentsOfFile: png.path))
+            XCTAssertEqual(image.size, CGSize(width: 1320, height: 2868))
+            // simctl writes RGBA. Keep the native pixels and drop the alpha channel.
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
+            try renderer.pngData { _ in image.draw(at: .zero) }.write(to: png, options: .atomic)
         }
 
         try await start(.get, in: model)

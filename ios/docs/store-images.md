@@ -3,7 +3,7 @@
 改了 app 的排版、字或顏色之後重拍。先照[建置和測試](build-and-test.md)準備工具、安裝模擬器目標並跑過 `./build-core.sh simulator`。Xcode 要有 iOS 27.2 的 iPhone 模擬器執行環境。從程式庫根目錄執行：
 
 ```sh
-./ios/store-images.sh
+./ios/store-images.py
 ```
 
 程式另建一台 iPhone 17 Pro Max，用識別碼指定它，拍完就刪掉。狀態列固定在 09:41。圖留在 `ios/build/store/`，也可以用 `IAMREAL_STORE_SCREENS` 指定目錄。測試通過後逐張看過，再照表裡的順序上傳到 App Store Connect。圖片不進程式庫。
