@@ -80,7 +80,7 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品；帶 `series` 或 `series_name` 的表單回 `400`。送審成功以 `303` 回作品管理並定位作品 | 是 |
 | `GET /works/:work/topics` | 本人在架作品目前開放投稿的題材、已選項目和版本 | |
 | `POST /works/:work/topics` | 以 `version` 和一個以上的 `subject` 調整開放題材。重新整理只讀取現況，不再送出 | 是 |
-| `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
+| `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，從作品管理撤回時保留 `state` 篩選。狀態或版本不符時回 `409` | 是 |
 | `GET /?arrange` | 本人每件上架過的作品在設計師頁的順序（#1698、#1818）。讀不到：`503` | |
 | `POST /?arrange` | `previous` 是讀到時的順序、`face` 是頁面上的順序、`hidden` 是不在公開頁顯示的作品。帶 `move`（`<卡面代號> up` 或 `down`）時只回移動後的頁面，不儲存；帶 `save=yes` 時儲存，`303` 回作品管理（可加 `state` 保留原篩選）。順序在這段時間變了回 `409` 和目前的順序，後端沒有回應回 `503` 並保留頁面上的順序 | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |

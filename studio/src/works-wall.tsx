@@ -1,7 +1,7 @@
 // The designer's home (`/`, design/copy/studio.md "設計師的作品" and
 // "作品管理側欄"): the sidebar, the quota, the upload form and the wall of
 // works with its filters. Written on the server with the three sites' shared
-// components (design/ui). Deletion uses a native confirmation popover.
+// components (design/ui). The actions and delete confirmation use native popovers.
 import { CHECK_ACCOUNTS, checkWords } from "../../worker/src/face-check.ts";
 import { proofCard } from "../../worker/src/pages/proof-card.ts";
 import { Badge } from "iamreal-ui/badge.tsx";
@@ -45,7 +45,7 @@ function Filters({ works, byState, filter }: { works: readonly Work[]; byState: 
 function DeleteWork({ work, filter }: { work: Work; filter: Filter }) {
   const confirmation = `delete-${work.id}`;
   return <div className="wall-delete">
-    <Button type="button" variant="outline" size="sm" popoverTarget={confirmation} aria-label={`刪除：${nameOf(work)}`}>刪除</Button>
+    <Button type="button" variant="outline" size="sm" popoverTarget={confirmation} autoFocus>刪除</Button>
     <div popover="" id={confirmation} role="group" aria-labelledby={`title-${confirmation}`}
       className={CONFIRM_POPOVER}>
       <h3 id={`title-${confirmation}`}>{nameOf(work)}</h3>
@@ -60,6 +60,24 @@ function DeleteWork({ work, filter }: { work: Work; filter: Filter }) {
   </div>;
 }
 
+function WorkActions({ work, filter, href }: { work: Work; filter: Filter; href: string }) {
+  const actions = `actions-${work.id}`;
+  return <div className="wall-more">
+    <Button type="button" variant="outline" size="sm" popoverTarget={actions} aria-label={`${nameOf(work)}：更多操作`}>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+        <circle cx="5" cy="12" r="1.5" />
+        <circle cx="12" cy="12" r="1.5" />
+        <circle cx="19" cy="12" r="1.5" />
+      </svg>
+    </Button>
+    <div popover="auto" id={actions} className="wall-actions">
+      {work.state === "in_review" ? <Withdraw work={work} wallFilter={filter} />
+        : mayDelete(work) ? <DeleteWork work={work} filter={filter} />
+          : <Button asChild variant="outline" size="sm"><a href={href} autoFocus>查看作品</a></Button>}
+    </div>
+  </div>;
+}
+
 /** The same lettering and gradient as the canvas, without measurement guides. */
 const wallPreview = (work: Work, lazy: boolean) => raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), {
   face: faceOf(work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, lazy,
@@ -69,15 +87,16 @@ const wallPreview = (work: Work, lazy: boolean) => raw(markedPreview(proofCard(c
 function Wall({ works, statuses, filter, submitted }: { works: readonly Work[]; statuses: ReadonlyMap<string, WallStatus>; filter: Filter; submitted?: Work }) {
   return <ul className="works">
     {works.map((work, index) => {
+      const href = `/works/${work.id}${work.listed ? wallQuery(filter) : ""}`;
       return <li key={work.id}>
-        <a id={`work-${work.id}`} href={`/works/${work.id}${work.listed ? wallQuery(filter) : ""}`}>
+        <a id={`work-${work.id}`} href={href}>
           <div aria-hidden="true">{wallPreview(work, index >= 6)}</div>
           <span className="wall-name">{nameOf(work)}</span>
         </a>
         {work === submitted ? <p role="status" className="submission-result">{`「${nameOf(work)}」已送審。`}</p> : null}
         <p className="note work-state">{listingState(work, statuses.get(work.id))}</p>
+        <WorkActions work={work} filter={filter} href={href} />
         {hasReturn(work) ? raw(shortReturnReason(work)) : null}
-        {work.state === "in_review" ? <Withdraw work={work} /> : mayDelete(work) ? <DeleteWork work={work} filter={filter} /> : null}
       </li>;
     })}
   </ul>;

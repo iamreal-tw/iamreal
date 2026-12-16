@@ -488,19 +488,37 @@ main.desk {
 .wall .works > li > a:focus-visible { outline-offset: -3px; outline-color: transparent; text-decoration: underline; }
 .wall .works > li > a:focus-visible .proof-card { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
 .wall .works .wall-name { display: block; margin-top: 10px; font-size: 16px; overflow-wrap: anywhere; }
-.wall .works li:has(.wall-delete, > form) :is(.wall-name, .work-state) { padding-right: 68px; }
+.wall .works :is(.wall-name, .work-state) { padding-right: calc(var(--min-target) + 8px); }
 .wall .works .note { margin-top: 2px; }
-.wall .works :is(.wall-delete, li > form) {
+.wall-more {
   position: absolute;
   top: calc((100cqw * ${contract.card.heightUnits / contract.card.widthUnits}) + 10px);
   right: 0;
   margin: 0;
 }
 .wall .works li { container-type: inline-size; }
-@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  .wall .works li:not(:hover, :focus-within) .wall-delete > button:not(:has(+ :popover-open)) { opacity: 0; }
+.wall-more > button {
+  min-width: var(--min-target);
+  min-height: var(--min-target);
+  padding: 0;
 }
-.wall-delete button, .wall .works li > form button { min-height: var(--min-target); }
+.wall-actions {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block;
+  margin: 4px 0;
+  padding: 4px;
+  min-width: 120px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.wall-actions > form { margin: 0; }
+.wall-actions > a, .wall-actions > form > button, .wall-delete > button {
+  width: 100%;
+  min-height: var(--min-target);
+  justify-content: start;
+  border: 0;
+}
 
 .phone-only { display: none; }
 .work-page > .bar { display: none; }

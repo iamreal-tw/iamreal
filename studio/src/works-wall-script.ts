@@ -2,8 +2,27 @@
 // storage, and each account's saved place contains only a filter and position.
 export const WORKS_WALL_SCRIPT = String.raw`
 (() => {
-  const wall = document.querySelector("[data-wall-owner]");
+  const wall = document.querySelector("#works.wall");
   if (!wall) return;
+  // A pointer activation need not focus the invoker before the browser opens
+  // the popover. Focus it so Escape returns there for every input method.
+  wall.addEventListener("click", event => {
+    const trigger = event.target.closest(".wall-more > button");
+    if (trigger && !trigger.nextElementSibling.matches(":popover-open")) {
+      trigger.focus({ preventScroll: true });
+    }
+  });
+  // A nested confirmation does not restore focus like the first popover does.
+  wall.addEventListener("toggle", event => {
+    const confirmation = event.target;
+    const focused = document.activeElement;
+    if (event.newState === "closed" && confirmation.matches(".wall-delete > [popover]")
+        && confirmation.closest(".wall-actions:popover-open")
+        && (focused === document.body || confirmation.contains(focused))) {
+      confirmation.previousElementSibling.focus({ preventScroll: true });
+    }
+  }, true);
+  if (!wall.hasAttribute("data-wall-owner")) return;
   const key = "studio-wall:" + wall.dataset.wallOwner;
   const pane = wall.closest(".desk-content");
   const results = () => wall.querySelector("#wall-works");
@@ -48,9 +67,9 @@ export const WORKS_WALL_SCRIPT = String.raw`
   }
   select(selected);
   wall.addEventListener("click", event => {
-    const link = event.target.closest(".works > li > a[id]");
+    const link = event.target.closest(".works > li > a[id], .wall-actions > a");
     if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      select(link);
+      select(link.closest("li").querySelector(":scope > a[id]"));
     }
   });
   function rememberPosition() {

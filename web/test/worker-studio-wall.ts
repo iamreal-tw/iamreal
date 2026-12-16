@@ -41,7 +41,9 @@ await withStudio("worker-studio-wall", async ctx => {
 
   const link = (path: string) => `#work-${path.split("/").at(-1)}`;
   const row = (path: string) => `li:has(> ${link(path)})`;
-  const deleteButton = (path: string) => `${row(path)} button[aria-label^="刪除："]`;
+  const moreButton = (path: string) => `${row(path)} .wall-more > button`;
+  const actions = (path: string) => `${row(path)} .wall-actions:popover-open`;
+  const deleteButton = (path: string) => `${actions(path)} > div > button`;
   const activeFilter = () => page.text('nav[aria-label="作品狀態"] [aria-current="page"]');
   const [, , draftLabel] = block("studio.md", "設計師的作品", 4);
   const inReview = block("studio.md", "設計師的作品", 1)[0];
@@ -55,8 +57,35 @@ await withStudio("worker-studio-wall", async ctx => {
   assert.match(await gradient(first), /gradient/);
   assert.notEqual(await gradient(first), await gradient(third), "the deep and standard gradients differ");
   assert.equal(await page.text(`${link(first)} .preview-mark`), block("studio.md", "預覽標記")[0]);
+
+  async function menuFits(path: string) {
+    await page.waitFor(`!!document.querySelector(${JSON.stringify(actions(path))})`, "the work actions open");
+    assert.ok(await page.eval(`(() => {
+      const button = document.querySelector(${JSON.stringify(moreButton(path))}).getBoundingClientRect();
+      const menu = document.querySelector(${JSON.stringify(actions(path))}).getBoundingClientRect();
+      return menu.left >= 0 && menu.right <= document.documentElement.clientWidth
+        && menu.top >= 0 && menu.bottom <= innerHeight
+        && Math.abs(menu.right - button.right) < 2
+        && Math.min(Math.abs(menu.top - button.bottom), Math.abs(menu.bottom - button.top)) < 12;
+    })()`), "the open menu is anchored to the button and fits in the viewport");
+  }
+
   await width(1440, 900);
   await shot("studio-wall-desktop.png", 1440);
+  const wall = await ctx.here();
+  await page.click(moreButton(submitted));
+  const [withdrawLabel] = block("studio.md", "設計師的作品", 6);
+  assert.equal(await page.text(`${actions(submitted)} button`), withdrawLabel);
+  assert.equal(await ctx.here(), wall);
+  await menuFits(submitted);
+  await shot("studio-wall-desktop-actions.png", 1440);
+  await page.click(moreButton(submitted));
+  assert.ok(!await visible(actions(submitted)));
+  assert.equal(await ctx.here(), wall);
+  await page.click(moreButton(submitted));
+  await keyPress("Escape", 27);
+  await page.waitForFocus(moreButton(submitted));
+  assert.ok(!await visible(actions(submitted)));
   await width(900, 620);
 
   const drafts = 'nav[aria-label="作品狀態"] a[href*="state=draft"]';
@@ -121,7 +150,7 @@ await withStudio("worker-studio-wall", async ctx => {
       && getComputedStyle(work).outlineStyle === "none";
   })()`, "browser Back highlights the work even after a save can move it");
 
-  const open = deleteButton(second);
+  const open = moreButton(second);
   await keyPress("Tab", 9);
   await page.eval(`document.querySelector('${link(second)}').focus()`);
   await page.waitForFocus(link(second) + ":focus-visible");
@@ -132,29 +161,48 @@ await withStudio("worker-studio-wall", async ctx => {
   await keyPress("Tab", 9);
   await page.waitForFocus(open + ":focus-visible");
   await keyPress("Enter", 13);
-  const dialog = `${row(second)} [popover]:popover-open`;
+  await page.waitForFocus(deleteButton(second));
+  await keyPress("Escape", 27);
+  await page.waitForFocus(open);
+  assert.ok(!await visible(actions(second)));
+  await keyPress("Enter", 13);
+  await keyPress("Enter", 13);
+  const dialog = `${actions(second)} [popover]:popover-open`;
   const [, , , warning, cancel, confirm] = block("studio.md", "設計師的作品", 5);
   assert.match(await page.text(dialog), /海棠/);
   assert.ok((await page.text(dialog)).includes(warning!));
   assert.equal(await page.text(dialog + ' button[type="button"]'), cancel!.slice(2, -2));
   await page.waitForFocus(dialog + ' button[type="button"]');
   await keyPress("Enter", 13);
-  await page.waitForFocus(open);
+  assert.ok(await visible(actions(second)), "cancelling keeps the actions open");
+  await page.waitForFocus(deleteButton(second));
   assert.equal(await page.eval(`!!document.querySelector('${dialog}')`), false);
+  assert.equal((await activeFilter()).replace(/\s+/g, " "), `${draftLabel} 4`);
+  assert.ok(await visible(link(second)));
+  await keyPress("Escape", 27);
+  await page.waitForFocus(open);
 
   await width(390, 720);
   await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   async function tap(selector: string) {
-    const point = await page.eval<{ x: number; y: number }>(`(() => {
-      const element = document.querySelector('${selector}');
-      element.scrollIntoView({ block: "center" });
+    const find = `document.querySelector(${JSON.stringify(selector)})`;
+    await page.waitFor(`${find}?.getClientRects().length`, `visible touch target ${selector}`);
+    await page.eval(`${find}.scrollIntoView({ block: "nearest" })`);
+    await page.waitForPaint(`touch target ${selector}`);
+    const { x, y, hit } = await page.eval<{ x: number; y: number; hit: boolean }>(`(() => {
+      const element = ${find};
       const box = element.getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      return { x, y, hit: element.contains(document.elementFromPoint(x, y)) };
     })()`);
-    await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    assert.ok(hit, `touch reaches ${selector}`);
+    await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
   await tap(open);
+  await menuFits(second);
+  await tap(deleteButton(second));
   await page.waitFor(`!!document.querySelector('${dialog}')`, "the confirmation opens on touch");
   assert.equal(await page.text(dialog + ' button[type="submit"]'), confirm!.slice(2, -2));
   await shot("studio-wall-phone-delete.png", 390);
@@ -163,11 +211,32 @@ await withStudio("worker-studio-wall", async ctx => {
   const alert = '.work-settings > [role="alert"]';
   assert.ok(await visible(alert), "the stale revision alert is visible on the phone");
   assert.equal(await page.text(alert), block("studio.md", "作品的錯誤訊息").find(line => line.startsWith("未刪除這件作品")));
-  await page.click("[data-back]");
+  await loads(page, () => page.click("[data-back]"));
   await page.waitFor(`location.search === '?state=draft' && !!document.querySelector('${open}')`, "the stale form leaves the work available");
   await tap(open);
+  await tap(deleteButton(second));
   await loads(page, () => tap(dialog + ' button[type="submit"]'));
   assert.equal(await page.eval(`!!document.querySelector('${link(second)}')`), false);
   assert.equal((await activeFilter()).replace(/\s+/g, " "), `${draftLabel} 3`);
   assert.equal((await studio.fetch(ORIGIN + second, { headers })).status, 404);
+
+  await page.goto(ORIGIN + "/?state=all#works");
+  await tap(moreButton(first));
+  await menuFits(first);
+  await shot("studio-wall-phone-actions.png", 390);
+  await tap(moreButton(first));
+  await page.waitFor(`!document.querySelector(${JSON.stringify(actions(first))})`, "touch closes the work actions");
+
+  const reviewing = 'nav[aria-label="作品狀態"] a[href*="state=in_review"]';
+  await loads(page, () => tap(reviewing));
+  assert.equal((await activeFilter()).replace(/\s+/g, " "), `${inReview} 1`);
+  await tap(moreButton(submitted));
+  await loads(page, () => tap(`${actions(submitted)} button`));
+  assert.equal((await activeFilter()).replace(/\s+/g, " "), `${inReview} 0`);
+  assert.ok(!await visible(link(submitted)));
+  await loads(page, () => tap(drafts));
+  assert.equal((await activeFilter()).replace(/\s+/g, " "), `${draftLabel} 4`);
+  const clearDraft = block("studio.md", "設計師的作品").find(line => line.startsWith(`${draftLabel}，`));
+  assert.equal(await page.text(`${row(submitted)} .work-state`), clearDraft);
+  assert.ok(await visible(link(first)));
 });
