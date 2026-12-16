@@ -190,6 +190,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://${site.host}/p/${short}",
   "https://${site.host}${image.path}",
   "https://moica.nat.gov.tw/",
+  "https://moica.nat.gov.tw/apply.html",
   "https://moica.nat.gov.tw/rac_plugin.html",
   // The government certificate policy, which /how links to for the date it advises against RSA keys from (design/copy/how.md, section 6). A link only.
   "https://grca.nat.gov.tw/download/gpki_CP_v2.0.3.pdf",
