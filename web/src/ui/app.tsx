@@ -1666,8 +1666,7 @@ export function startApp(o: AppOptions): void {
       list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map(),
     };
     void loadCardDisplay(st);
-    const limitedName = "limited" in COPY.faces && typeof COPY.faces.limited === "string" ? COPY.faces.limited : null;
-    st.listed = loadFaceChoices(cardFaces, d.facePermit === null ? null : d.ordinal, limitedName).then(
+    st.listed = loadFaceChoices(cardFaces, d.facePermit === null ? null : d.ordinal).then(
       (list) => void (st.list = list.faces.length > 0 ? list : "unavailable"),
       () => void (st.list = "unavailable"),
     );

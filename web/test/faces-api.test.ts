@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces, requestLimitedFaces } from "../src/api.ts";
+import { COPY } from "../src/ui/copy.ts";
 import { loadFaceChoices } from "../src/ui/face-choosing.ts";
 
 const SHORT = "7K2Q9FM4XD";
@@ -26,8 +27,7 @@ const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `
 describe("limited faces in the chooser", () => {
   const regular = { faces: [face("bear")], categories: [{ code: "popular", name: "熱門", faces: ["bear"] }], row: ["bear"] };
   const limited = { faces: [face("thousand-island", { max_ordinal: 1_000 }), face("first-two", { max_ordinal: 2 }), face("no-limit"), face("invalid-limit", { max_ordinal: 0 })] };
-  const categoryName = "Fixture category";
-  const load = (fetch: Fetch, ordinal: number | null) => loadFaceChoices({ list: () => requestFaces(fetch), limited: () => requestLimitedFaces(fetch) }, ordinal, categoryName);
+  const load = (fetch: Fetch, ordinal: number | null) => loadFaceChoices({ list: () => requestFaces(fetch), limited: () => requestLimitedFaces(fetch) }, ordinal);
 
   for (const [ordinal, label] of [[1_000, "at the upper limit"], [1_001, "above the limit"], [null, "unknown"]] as const) {
     test(`ordinal ${label}: the list is public and only eligible faces appear`, async () => {
@@ -39,7 +39,7 @@ describe("limited faces in the chooser", () => {
       assert.deepEqual(choices.faces.map((f) => f.code), codes);
       assert.deepEqual(choices.row, codes);
       assert.deepEqual(choices.categories, ordinal === 1_000
-        ? [...regular.categories, { code: "local:limited", name: categoryName, faces: ["thousand-island"] }]
+        ? [...regular.categories, { code: "local:limited", name: COPY.faces.limited, faces: ["thousand-island"] }]
         : regular.categories);
     });
   }

@@ -19,6 +19,7 @@
 //     as nothing was. While the server does not say either (`unsure`), the
 //     card is the last one known, nothing is shared, and `settle` asks again.
 import { type CardFace, type CardPage, type FaceList, type requestFaces, type requestLimitedFaces, ServerError } from "../api.ts";
+import { COPY } from "./copy.ts";
 
 /** How long the presses must have stopped before the face is sent: one request in this long at most, of the 30 a minute `card-face` takes. */
 export const QUIET_MS = 2_000;
@@ -32,7 +33,6 @@ export interface FaceChoices extends FaceList {
 export async function loadFaceChoices(
   catalog: { list: () => ReturnType<typeof requestFaces>; limited: () => ReturnType<typeof requestLimitedFaces> },
   ordinal: number | null,
-  limitedName: string | null,
 ): Promise<FaceChoices> {
   const [regular, limited] = await Promise.all([
     catalog.list(),
@@ -40,14 +40,14 @@ export async function loadFaceChoices(
     catalog.limited().catch((e: unknown) => e instanceof ServerError && e.status === 404 ? [] : null),
   ]);
   const offeredLimited = limited?.map((f) => f.code) ?? null;
-  if (limited === null || ordinal === null || limitedName === null) return { ...regular, offeredLimited };
+  if (limited === null || ordinal === null) return { ...regular, offeredLimited };
   const eligible = limited.filter((f) => ordinal <= f.maxOrdinal);
   if (eligible.length === 0) return { ...regular, offeredLimited };
   const codes = eligible.map((f) => f.code);
   return {
     faces: [...eligible, ...regular.faces],
     row: [...codes, ...regular.row],
-    categories: [...regular.categories, { code: "local:limited", name: limitedName, faces: codes }],
+    categories: [...regular.categories, { code: "local:limited", name: COPY.faces.limited, faces: codes }],
     offeredLimited,
   };
 }
