@@ -2863,6 +2863,7 @@ body.feedback .title {
 body.prepare .intro p,
 body.verify .intro p,
 body.check .intro p,
+body.check .intro ul,
 body.developers .intro p,
 body.how .intro p,
 body.feedback .intro p {
@@ -3594,7 +3595,7 @@ body:is(.terms, .privacy) .intro .detail {
 
 /* How to check a proof (/check) ------------------------------------------- */
 
-/* Laid out after design/copy/check.md: the title and its one line; the three things side by side, each its numbered
+/* Laid out after design/copy/check.md: the title and introduction; the three things side by side, each its numbered
    title, its picture and its sentence, the three rows lined up across the columns; then the date, its words beside its
    small picture; then what a proof cannot tell; then the line to how to verify. Sections apart by --section, a thin line
    between them. The three things are side by side where each has room for its picture (the accounts' two sides on one

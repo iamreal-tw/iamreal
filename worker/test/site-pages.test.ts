@@ -730,6 +730,10 @@ describe("how to check a proof", () => {
     assert.doesNotMatch(main, /<details|<img|<svg/, "nothing folded, no image");
     assert.doesNotMatch(page, /\sstyle=/, "no inline style");
 
+    const risks = /<section class="intro">[\s\S]*?<ul class="dots">([\s\S]*?)<\/ul>/.exec(main);
+    assert.ok(risks !== null, "the introduction lists the risks before the numbered checks");
+    assert.deepEqual([...risks[1]!.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]), copyLines(block("check.md", "1. ")).slice(2, -1));
+
     // The three things: an ordered list, each item its numbered title, then one picture, then its sentence.
     const list = /<ol class="things">([\s\S]*?)<\/ol>/.exec(main);
     assert.ok(list !== null, "the three things are an <ol>");
