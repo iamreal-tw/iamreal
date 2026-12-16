@@ -49,7 +49,7 @@ function Choice({ id, value, children, invalid }: { id: string; value: string; c
 
 /** A text box with what it is called above it. */
 function Text({ name, label, value, invalid, ...props }: {
-  name: string; label: string; value: string; invalid: boolean; required?: boolean; maxLength?: number; inputMode?: "url";
+  name: string; label: string; value: string; invalid: boolean; required?: boolean; maxLength?: number; inputMode?: "url" | "numeric";
 }) {
   return <Field className="field gap-1">
     <FieldLabel htmlFor={"listing-" + name} className={CAPTION}>{label}</FieldLabel>
@@ -189,6 +189,7 @@ export function OfficialListing({ start }: { start: ListingStart }) {
         <Text name="code" label={`代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空時，伺服器會在檢查時產生代號）`} value={typed.code} invalid={wrong("code")} maxLength={MAX_FACE_ID_LENGTH} />
         <p className="field"><span>設計師</span>{start.official}</p>
         <Text name="credit" label={`署名（最多 ${CREDIT_MOST} 個字）`} value={typed.credit} invalid={wrong("credit")} required maxLength={CREDIT_MOST} />
+        <Text name="max_ordinal" label="順序號碼上限（可以留空）" value={typed.maxOrdinal} invalid={wrong("max_ordinal")} inputMode="numeric" />
         <Text name="credit_url" label="署名的連結（https:// 開頭，可以留空）" value={typed.creditUrl} invalid={wrong("credit_url")} inputMode="url" />
         <FieldSet className="gap-0">
           <FieldLegend>字的顏色</FieldLegend>

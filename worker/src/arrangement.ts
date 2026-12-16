@@ -13,6 +13,7 @@ export interface Arrangement {
     code: string; name: string; credit: string; official: boolean; available: boolean; listed: boolean;
     /** Offered in the public picker. A stopped face can still be arranged. */
     selectable: boolean;
+    limited?: boolean;
   }[];
   lists: Order[];
   /** Confirmed independently of the draft. Null selects the drawn face. */

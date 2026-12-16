@@ -370,6 +370,7 @@ const fieldsOf = (form: FormData): FaceForm => ({
   ink: typed(form, "ink"),
   shade: typed(form, "shade"),
   licence: typed(form, "licence"),
+  maxOrdinal: typed(form, "max_ordinal"),
   categories: (form.getAll("category") as unknown[]).filter((c): c is string => typeof c === "string"),
 });
 
@@ -412,9 +413,13 @@ async function listFromForm(asked: Asked): Promise<Response> {
   const filled = fieldsOf(form);
   const picture = form.get("picture") as unknown;
   if (picture === null || typeof picture === "string") return refused(400, LISTING_COPY.missingPicture, filled, "picture");
-  const { categories, ...fields } = filled;
+  const { categories, maxOrdinal: limit, ...fields } = filled;
+  const maxOrdinal = limit === "" ? undefined : Number(limit);
+  if (maxOrdinal !== undefined && (!/^[0-9]+$/.test(limit) || !Number.isSafeInteger(maxOrdinal) || maxOrdinal < 1)) {
+    return refused(400, "順序號碼上限要填正整數，或留空。", filled, "max_ordinal");
+  }
   const file = new Uint8Array(await (picture as Blob).arrayBuffer());
-  const checked = await checkFaceListing(env, { ...fields, designer: OFFICIAL }, categories, file);
+  const checked = await checkFaceListing(env, { ...fields, designer: OFFICIAL, maxOrdinal }, categories, file);
   if ("why" in checked) {
     const { why, contrasts } = checked;
     return refused(why === "code_taken" || why === "picture_taken" ? 409 : why === "too_large" ? 413 : 400, listProblem(why, contrasts), filled, listingField(why));

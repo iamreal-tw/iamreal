@@ -45,6 +45,47 @@ const choose = (card: string, permit: unknown, face: string, scope = TEST_SCOPE)
 const shortOf = (card: string): string => card.slice(0, 10);
 
 describe("a permit, and choosing a face with it", () => {
+  test("limited choices and previews use the card's ordinal, including the boundary and missing ordinals", async () => {
+    await worker.faces.sharePictures(true);
+    assert.ok((await worker.faces.list({ code: "early", name: "千島醬", credit: "島民證明", creditUrl: "", ink: "light",
+      shade: true, licence: "iamreal-only", designer: "official", maxOrdinal: 2 }, ["animals"], await darkPicture())).listed);
+    await worker.faces.sharePictures(false);
+    const preview = (card: string) => worker.fetch("/api/v1/face-preview", {
+      method: "POST", body: JSON.stringify({ short_id: shortOf(card), face: "early" }),
+    });
+    const refused = async (card: string, permit: string) => {
+      assert.deepEqual(await choose(card, permit, "early"), { status: 400, body: { error: "not_eligible" } });
+      const response = await preview(card);
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: "not_eligible" });
+    };
+    for (const [index, account] of ["first", "second", "third"].entries()) {
+      const card = newCard();
+      const answer = await mustSubmit(worker, await sub(worker, card, root, "threads:" + account), "threads first");
+      assert.equal(answer.ordinal, index + 1);
+      if (index < 2) {
+        assert.equal((await preview(card)).status, 200);
+        assert.equal((await choose(card, answer.face_permit, "early")).status, 200);
+      } else {
+        assert.equal((await choose(card, answer.face_permit, "sika-deer")).status, 200);
+        await refused(card, answer.face_permit);
+      }
+      if (index === 1) {
+        assert.equal((await choose(card, answer.face_permit, "sika-deer")).status, 200);
+        await worker.proofLog.setStoredRulesVersion("another");
+        try {
+          await worker.proofLog.forgetOrdinals();
+          await worker.proofLog.restart();
+          await refused(card, answer.face_permit);
+        } finally {
+          await worker.proofLog.setStoredRulesVersion("the build's");
+          await worker.proofLog.restart();
+        }
+      }
+      if (index > 0) assert.ok((await getPage(worker, "/p/" + shortOf(card))).page.includes("/faces/sika-deer"));
+    }
+  });
+
   test("a card proof's answer carries a permit; with it the card chooses a face, and its page and link preview have it, at a new version", async () => {
     const card = newCard();
     const answer = await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");

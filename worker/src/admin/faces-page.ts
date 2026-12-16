@@ -256,6 +256,7 @@ export interface FaceForm {
   readonly code: string;
   readonly name: string;
   readonly credit: string;
+  readonly maxOrdinal: string;
   readonly creditUrl: string;
   readonly ink: string;
   readonly shade: string;
@@ -264,7 +265,7 @@ export interface FaceForm {
 }
 
 /** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
-const NEW_FACE: FaceForm = { code: "", name: "", credit: OFFICIAL_LABEL, creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, categories: [] };
+const NEW_FACE: FaceForm = { maxOrdinal: "", code: "", name: "", credit: OFFICIAL_LABEL, creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, categories: [] };
 
 export function officialPreview(face: FaceFields & { sha256: string }, now: FacesNow, categories: readonly string[]): string {
   const names = now.categories.filter(c => categories.includes(c.code)).map(c => visibleText(c.name)).join("、");
@@ -273,6 +274,7 @@ export function officialPreview(face: FaceFields & { sha256: string }, now: Face
 <p class="due">範例島民編號 7K2Q9FM4XD 開頭</p>
 <h3>上架後不能改</h3>
 <p>${visibleText(face.name)} <code>${face.code}</code> · ${designerLabel(OFFICIAL)}</p>
+${face.maxOrdinal === undefined ? "" : html`<p>順序號碼上限：${face.maxOrdinal}</p>`}
 <p>繪：${visibleText(face.credit)}${face.creditUrl ? html` · ${face.creditUrl}` : ""}</p>
 <p>授權：${LICENCE_NAMES[face.licence]}</p>
 <p>${face.ink === "light" ? "白色的字" : "墨色的字"} · 字後面的漸層（只在字色為白色時套用）：${SHADE_LEVELS[face.shade].label}</p>

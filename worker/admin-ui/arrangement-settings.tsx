@@ -105,7 +105,7 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
   const [refused, refuse] = useState<string[]>([]);
   const trigger = useRef<HTMLButtonElement>(null);
   const set = face === null ? undefined : cards.find(c => c.code === face);
-  const listed = cards.filter(c => c.listed && !refused.includes(c.code));
+  const listed = cards.filter(c => c.listed && !c.limited && !refused.includes(c.code));
   const named = (code: string | null) => code === null ? null : cards.find(c => c.code === code)?.name ?? code;
   const chosenName = named(chosen);
   const close = () => { pick(false); requestAnimationFrame(() => trigger.current?.focus()); };
@@ -120,7 +120,7 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
     } else if (answer?.status === 400) {
       if (sent !== null) refuse([...refused, sent]);
       choose(face);
-      go({ at: "told", message: "這張卡面已下架或禁止使用，不能當預設卡面。請重新選擇。" });
+      go({ at: "told", message: answer.body.result === "limited_face" ? "限定卡面不能當預設卡面。" : "這張卡面已下架或禁止使用，不能當預設卡面。請重新選擇。" });
     }
     else go({ at: "told", message: UNKNOWN.default, retry: change });
   }

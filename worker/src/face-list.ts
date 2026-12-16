@@ -200,6 +200,7 @@ export interface FaceFields {
   /** The setting of the shade between it and the words; it is laid under white words only (pages/proof-card.ts, `shadeUnderWords`). */
   readonly shade: Shade;
   readonly crop?: string;
+  readonly maxOrdinal?: number;
   readonly licence: Licence;
   /** Who made it (`isDesigner`). */
   readonly designer: string;
@@ -215,8 +216,12 @@ export interface Face extends FaceFields {
   readonly unlistedAt: string | null;
 }
 
-/** Which cards can choose a face now (`Faces.choosable`): any, only the one that has it, or none. */
-export type FaceAvailability = "offered" | "kept" | "none";
+/** Offering state and optional ordinal limit, read together by `FaceCatalog.choosable`. */
+export type FaceAvailability = "none" | { state: "offered" | "kept"; maxOrdinal?: number };
+
+export function eligibleForFace(maxOrdinal: number, ordinal: number | undefined): boolean {
+  return ordinal !== undefined && ordinal <= maxOrdinal;
+}
 
 /** A category: its faces in the order they are shown. */
 export interface Category {
@@ -283,7 +288,7 @@ export interface ContrastRefusal {
 export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "bad_reason" | ContrastRefusal | "picture_not_moved" | "no_category" | "unknown_category" | "official_only";
 
 /** What changing a setting came to: done, or what is wrong with it. */
-export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unlisted_face" | "unknown_category" | "face_without_category" | "official_only";
+export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unlisted_face" | "limited_face" | "unknown_category" | "face_without_category" | "official_only";
 
 /** One step of an order: up, to just before the one above it, or down, to just after the one below it. It names that one, so that a step sent twice is one step. */
 export type Step = { readonly before: string } | { readonly after: string };
@@ -326,8 +331,8 @@ export function isCreditUrl(v: unknown): v is string {
 /** Publish only these fields. Stable ordering makes a lost PUT verifiable byte for byte. */
 export function faceSnapshot(faces: readonly Face[]): string {
   return faces.filter(f => f.unlistedAt === null).sort((a, b) => a.code < b.code ? -1 : 1)
-    .map(({ code, name, credit, creditUrl, designer, ink, shade, crop, sha256, licence }) =>
-      JSON.stringify({ code, name, credit, credit_url: creditUrl, designer, ink, shade, crop, sha256, licence }) + "\n")
+    .map(({ code, name, credit, creditUrl, designer, ink, shade, crop, sha256, licence, maxOrdinal }) =>
+      JSON.stringify({ code, name, credit, credit_url: creditUrl, designer, ink, shade, crop, sha256, licence, max_ordinal: maxOrdinal }) + "\n")
     .join("");
 }
 export const withDesignerCredit = (face: Face, threads: string | undefined): Face =>
