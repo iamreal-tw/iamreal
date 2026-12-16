@@ -70,7 +70,7 @@ AWS 官方文件查閱於 2026-12-07。
 
 `offsite-copy.yml` 每天台灣時間 00:45 抄到 `iamreal-offsite-test`。合併後可用 `gh workflow run offsite-copy.yml --ref main` 手動觸發。檢查執行摘要和 `Copy the test proof log and CRL archive` 的紀錄。缺檔、補抄和抽檔結果會逐檔印出。下載不到時工作失敗，下一次從列檔接著查。執行步驟和驗收見[每天抄副本](../../.github/docs/offsite-copy.md)。
 
-測試證明紀錄清空時，由維護者一起清掉測試副本目前的 `proof-log/` 鍵，避免同名紀錄檔沿用清空前的副本。清冊存檔照舊留著。正式的那份留到 #111，屆時先照[信任政策](#信任政策)核對 environment 的 OIDC 身分和規則，再啟用。
+測試證明紀錄清空時，由維護者一起清掉測試副本目前的 `proof-log/` 鍵，避免同名紀錄檔沿用清空前的副本。清冊存檔照舊留著。正式的那份從 #111 起每天抄到 `iamreal-offsite-prod`，在 environment `offsite-copy-production` 裡換身分（[信任政策](#信任政策)）。
 
 ### 測試指紋換代
 
@@ -132,7 +132,10 @@ jq --arg account "${member_id:?}" '.Statement[0].Principal.Federated = ("arn:aws
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {"StringEquals": {
       "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-      "token.actions.githubusercontent.com:sub": "repo:iamreal-tw@356097400/iamreal@1456242962:ref:refs/heads/main"
+      "token.actions.githubusercontent.com:sub": [
+        "repo:iamreal-tw@356097400/iamreal@1456242962:ref:refs/heads/main",
+        "repo:iamreal-tw@356097400/iamreal@1456242962:environment:offsite-copy-production"
+      ]
     }}
   }]
 }
@@ -141,7 +144,7 @@ JSON
 
 `sub` 裡的數字是組織和程式庫的 ID：2026-07-15 之後建的程式庫，GitHub 預設的 `sub` 帶這兩個 ID，程式庫改名或有人建同名的程式庫都換不到（[OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)「Immutable subject claims」）。這個程式庫是 2026-11-13 建的，#102 的驗證印出的就是這個格式。
 
-**開張當天**（[#111](https://github.com/iamreal-tw/iamreal/issues/111)）抄副本的工作掛上它自己的 environment 之後，GitHub 發的 `sub` 會變成 environment 的格式，不再是 `ref:refs/heads/main`；正式角色只信任這個 environment，並在 GitHub 把 environment 的部署分支限於 `main`。測試工作目前用分支身分，保留測試角色的信任或另配角色，避免正式切換後測試停抄。套用正式信任條件前先核對工作的 `sub`（照文件推，應該是 `repo:iamreal-tw@356097400/iamreal@1456242962:environment:<名稱>`，還沒有在 GitHub 上看過）。
+**正式的工作**（[#111](https://github.com/iamreal-tw/iamreal/issues/111)）掛在它自己的 environment `offsite-copy-production`，GitHub 發的 `sub` 是 environment 的格式：`repo:iamreal-tw@356097400/iamreal@1456242962:environment:offsite-copy-production`（照 [OIDC reference](https://docs.github.com/en/actions/reference/security/oidc) 推的，程式庫的 `sub` 設定是預設加不可變的 ID；第一次正式執行之前沒有在 GitHub 上看過）。測試的工作仍用分支的 `sub`，所以信任政策的 `sub` 兩個都要列（`StringEquals` 給一個陣列）。在 GitHub 的 Settings → Environments 建 `offsite-copy-production`，部署分支只限 `main`，不放 secret、不設審核者（排程不能等人核准）。換不到身分時，`Copy the production proof log and CRL archive` 那一步會印 `AccessDenied` 和 `AssumeRoleWithWebIdentity`；先核對信任政策的 `sub` 和 environment 的名稱一字不差。
 
 #### 權限政策
 

@@ -1,5 +1,6 @@
 # ADR-0033: copy the record directory (including redactions), CRL archive, and account owner settings.
-# The production job stays disabled until launch. See .github/docs/offsite-copy.md.
+# The production job runs in its own environment, offsite-copy-production, whose OIDC subject
+# the AWS role trusts (#111). See .github/docs/offsite-copy.md.
 name: offsite-copy
 
 on:
@@ -41,9 +42,10 @@ jobs:
       - name: Copy the test proof log and CRL archive
         run: bash .github/workflows/offsite-copy.sh test https://test-data.iamreal.tw/ iamreal-offsite-test
   production:
-    if: false
+    if: github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    environment: offsite-copy-production
     permissions:
       contents: read
       id-token: write
