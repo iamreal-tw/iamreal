@@ -623,9 +623,10 @@ try {
   const inSample = async (): Promise<readonly string[]> => (await worker.faces.now()).categories.find((c) => c.code === "sample")!.faces;
   // Tab changes restore the scroll position on the next frame. Let that finish
   // before the next mouse press and release can land on different elements.
+  const waitForScroll = () => page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const clickAndWaitForScroll = async (selector: string) => {
     await page.click(selector);
-    await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    await waitForScroll();
   };
   const group = (code: string) => clickAndWaitForScroll(`[data-group="${code}"]`);
   const tick = (code: string) => page.click(`[data-place="${code}"] [role=checkbox]`);
@@ -730,6 +731,8 @@ try {
     await page.waitFor('document.activeElement.dataset.group === "birds"', "new category receives focus", 5000);
     await group("sample");
     await dragFace("more-6", '[data-group="birds"]');
+    // Dropping onto a category also switches tabs and restores its scroll position.
+    await waitForScroll();
   };
   await group("sample");
   await addCategory();
