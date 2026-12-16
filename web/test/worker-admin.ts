@@ -168,7 +168,16 @@ try {
   const faceLabels = block("admin.md", "卡面網格與詳情", 1);
   const [clearFilters, , noMatches, emptyGrid] = faceLabels.slice(12);
   const [closePanel, , sampleNumber, , , historyError, , missingFace] = faceLabels.slice(20);
+  const [defaultScope, stoppedLabel, orderNote] = faceLabels.slice(-3);
   const gridReady = () => page.waitFor('document.querySelector("#catalog input[type=search]") !== null', "the face search", 5000);
+  const panelClosed = () => page.waitFor('!document.querySelector("#details-panel")', "back to the grid", 5000);
+  const pickFilter = (name: string, value: string) => page.eval(`(() => {
+    const select = document.querySelector('select[name="${name}"]');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+  })()`);
+  const faceButtons = '[...document.querySelectorAll(\'button[aria-haspopup="dialog"]\')].filter(button => button.querySelector("code"))';
+  const gridCodes = () => page.eval<string>(`${faceButtons}.map(button => button.querySelector("code").textContent).join()`);
   const openFace = async (code: string) => {
     await gridReady();
     await page.click(`button[data-code="${code}"]`);
@@ -181,10 +190,13 @@ try {
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
   const series = await worker.faces.makeSeries("official", "範例的系列");
   if (!series.made) throw new Error(`the series is not made: ${series.why}`);
-  for (const [code, name, ink, picture] of [["dark", "範例的卡面一", "light", await darkPicture()], ["light", "範例的卡面二", "dark", await lightPicture()]] as const) {
+  await worker.setClock(new Date(clock.getTime() - 120_000));
+  for (const [code, name, ink, picture] of [["light", "範例的卡面二", "dark", await lightPicture()], ["dark", "範例的卡面一", "light", await darkPicture()]] as const) {
     const listing = await worker.faces.list({ code, name, credit: "島民證明", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
+    await worker.setClock(new Date(clock.getTime() - 60_000));
   }
+  await worker.setClock(clock);
   await worker.faces.ban("light");
   // More of them, one a designer's, and a category of this project's faces: what the page of the order puts in order.
   must((await worker.faces.makeCategory("official", "島民證明")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
@@ -196,7 +208,85 @@ try {
   // The one that is listed is the default face and in the row too: what asks before it is banned says both.
   must((await worker.faces.setDefault("dark")) === "done" && (await worker.faces.setRow(["dark"])) === "done", "the default face and the row are set");
 
-  for (const w of [1440, 390]) {
+  // The catalog has all five states. The category starts with more-6, and light was listed before dark.
+  const sampleOrder = ["dark", "light", "more-4", "more-5", "more-6"];
+  must(await worker.faces.setCategory("sample", "範例", 1, ["more-6", "more-4", "dark", "light", "more-5"]) === "done", "category order differs from code order");
+  must(await worker.faces.changeOffering("more-4", "stop") === "done", "one face is stopped");
+  must(await worker.faces.takedown("more-5") === "done", "one face is taken down");
+  await worker.faces.failWrites("unconfirmed");
+  must(await worker.faces.ban("more-6") === "not_written", "one face has an unconfirmed state");
+  await page.goto(facesUrl);
+  await gridReady();
+  check(await page.eval('document.querySelector("select[name=status]").selectedOptions[0].textContent') === defaultScope, "the catalog shows its default scope");
+  check(await page.eval('document.querySelector("select[name=order]").selectedOptions[0].textContent') === faceLabels[9], "the catalog names code order explicitly");
+  check((await page.text("main")).includes(orderNote!), "the catalog explains the order the holder sees");
+  check(await gridCodes() === "dark,light,more-4,more-6", "default code order includes every state except unlisted");
+  for (const [status, codes, label] of [
+    ["", "dark,light,more-4,more-5,more-6", faceLabels[4]],
+    ["offered", "dark", faceLabels[5]], ["unlisted", "more-5", faceLabels[6]],
+    ["banned", "light", faceLabels[7]], ["unknown", "more-6", faceLabels[8]], ["stopped", "more-4", stoppedLabel],
+  ] as const) {
+    await pickFilter("status", status);
+    check(await gridCodes() === codes && await page.eval('document.querySelector("select[name=status]").selectedOptions[0].textContent') === label,
+      `the selected scope shows only its faces: ${label}`);
+  }
+  await pickFilter("status", "");
+  await pickFilter("designer", "official");
+  check(await gridCodes() === "dark,light,more-4,more-5", "the designer filter hides the submission");
+  await pickFilter("category", "official");
+  check(await gridCodes() === "more-4,more-5", "the category narrows the official faces");
+  await page.type("input[type=search]", "more-4");
+  check(await gridCodes() === "more-4", "search combines with status, category and designer");
+  const filteredTop = await page.eval<number>("scrollY");
+  await page.eval('location.hash = "#face-more-5"');
+  const unlistedDetails = faceLabels.find(label => label.startsWith("這張卡面已下架，"))!.split("，")[0]!;
+  const showsUnlisted = (code: string) => `(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    return dialog?.innerText.includes(${JSON.stringify(unlistedDetails)}) &&
+      [...dialog.querySelectorAll("code")].some(label => label.textContent === ${JSON.stringify(code)});
+  })()`;
+  await page.waitFor(showsUnlisted("more-5"), "the unlisted face opens despite the filters", 5000);
+  await page.clickButton(closePanel!);
+  await panelClosed();
+  check(await gridCodes() === "more-4" && await page.eval('document.activeElement === document.querySelector("input[type=search]")') &&
+    await page.eval("scrollY") === filteredTop, "closing a filtered-out face restores the list, position and search focus");
+  await page.type("input[type=search]", "xxx");
+  await page.waitFor(`document.querySelector("#catalog [role=status]").textContent === ${JSON.stringify(noMatches)}`, "no results with combined filters", 5000);
+  await page.clickButton(clearFilters!);
+  check(await gridCodes() === "dark,light,more-4,more-6", "clearing the controls returns to the default scope and order");
+  await page.goto(facesUrl + "/list");
+  await page.goto(facesUrl + "#face-more-5");
+  await page.waitFor(showsUnlisted("more-5"), "a direct request opens the unlisted face", 5000);
+  await page.clickButton(closePanel!);
+  await panelClosed();
+  check(await gridCodes() === "dark,light,more-4,more-6", "closing a direct link leaves the unlisted face hidden");
+  await page.resize(390, 400);
+  await page.eval('document.querySelector("button[data-code=more-6]").scrollIntoView({block:"center"})');
+  const scrolledTop = await page.eval<number>("scrollY");
+  await page.eval('location.hash = "#face-more-5"');
+  await page.waitFor(showsUnlisted("more-5"), "load a hidden face from the scrolled list", 5000);
+  await page.clickButton(closePanel!);
+  await panelClosed();
+  check(scrolledTop > 0 && await page.eval("scrollY") === scrolledTop && await page.eval(`(() => {
+    const active = document.activeElement;
+    const { top } = active.getBoundingClientRect();
+    return ${faceButtons}.includes(active) && top >= 0 && top < innerHeight;
+  })()`), "closing a hidden face restores the scrolled list and focuses a visible tile");
+  for (const w of [1280, 1920, 390]) {
+    await width(w);
+    await page.eval("Promise.all([...document.images].map(i => { i.loading = 'eager'; return i.decode(); })).then(() => true)");
+    await shot(`faces-mixed-states-${w}.png`);
+  }
+
+  await worker.faces.failWrites(false);
+  const recover = await worker.faces.unban("more-6");
+  must(recover === "done", "recover the unconfirmed face", JSON.stringify(recover));
+  must(await worker.faces.unban("more-5", ["sample", "official"]) === "done", "restore the taken-down face");
+  must(await worker.faces.changeOffering("more-4", "resume") === "done", "restore the stopped face");
+  must(await worker.faces.setCategory("sample", "範例", 1, sampleOrder) === "done", "restore the original category order");
+
+  let desktopColumns = 0;
+  for (const w of [1280, 1920, 390]) {
     await width(w);
     await page.goto(ORIGIN + "/admin/faces/list");
     await page.goto(facesUrl);
@@ -204,11 +294,44 @@ try {
     check(await page.eval('document.querySelector("input[type=search]").placeholder') === faceCopy[0], "search label matches design/copy");
     await page.eval("Promise.all([...document.images].map(i => i.decode())).then(() => true)");
     await shot(`faces-grid-${w}.png`);
+    if (w !== 390) {
+      const columns = await page.eval<number>(`(() => {
+        const tiles = ${faceButtons};
+        return tiles.filter(tile => tile.offsetTop === tiles[0].offsetTop).length;
+      })()`);
+      if (w === 1280) desktopColumns = columns;
+      else {
+        check(columns > desktopColumns, "more faces fit across a wide desktop");
+        await openFace("dark");
+        check(await page.eval(`${faceButtons}.every(tile =>
+          tile.getBoundingClientRect().right <= document.querySelector('[role="dialog"]').getBoundingClientRect().left)`),
+          "wide details sit beside the grid without covering it");
+        await page.waitFor('!!document.querySelector("#details-panel .history li")', "wide details show the history", 5000);
+        await page.eval("document.querySelector('#details-panel img').decode().then(() => true)");
+        await shot("faces-grid-and-details-1920.png");
+        await page.eval("history.back()");
+        await panelClosed();
+        check(await page.eval('document.activeElement.dataset.code === "dark"'), "browser Back closes details and restores the tile");
+        await page.resize(w, 460);
+        await page.eval('document.querySelector("button[data-code=more-6]").scrollIntoView({block:"center"})');
+        const before = await page.eval<number>("scrollY");
+        await openFace("more-6");
+        check(await page.eval(`(() => {
+          const tile = ${faceButtons}.at(-1).getBoundingClientRect();
+          return tile.bottom > 0 && tile.top < innerHeight;
+        })()`), "the last tile stays in view when the wide grid reflows");
+        await keyPress("Escape", 27);
+        await panelClosed();
+        check(await page.eval("scrollY") === before, "closing wide details restores the scrolled grid");
+        await width(w);
+      }
+    }
     if (w === 390) {
       await page.eval('document.querySelector("[data-code=more-6]").scrollIntoView({block:"center"})');
       const top = await page.eval<number>("scrollY");
       await openFace("more-6");
       await page.clickButton(closePanel!);
+      await panelClosed();
       check(top > 0 && await page.eval("scrollY") === top, "closing the last tile restores a scrolled grid");
     }
     await page.type("input[type=search]", "DS-7K");
@@ -224,7 +347,7 @@ try {
     check(await sideways() === 0 && await page.eval('document.querySelector("#details-panel").scrollWidth <= document.querySelector("#details-panel").clientWidth'), "the panel fits");
     await shot(`faces-preview-${w}.png`);
     await keyPress("Escape", 27);
-    await page.waitFor('!document.querySelector("#details-panel")', "back to the grid", 5000);
+    await panelClosed();
     check(await page.eval('document.activeElement.dataset.code === "more-6" && document.querySelector("input[type=search]").value === "DS-7K"') && await page.eval("scrollY") === scroll, "focus, search and position restored");
     await page.type("input[type=search]", "xxx");
     check((await page.text("main")).includes(noMatches!), "no matching faces");
@@ -235,11 +358,6 @@ try {
     await page.waitFor(`document.querySelector("#details-panel")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
   }
 
-  const pickFilter = (name: string, value: string) => page.eval(`(() => {
-    const select = document.querySelector('select[name="${name}"]');
-    select.value = ${JSON.stringify(value)};
-    select.dispatchEvent(new Event('change', {bubbles:true}));
-  })()`);
   await page.goto(ORIGIN + "/admin/faces/list");
   await page.send("Network.setBlockedURLs", { urls: [facesUrl + "/*/thumbnail", facesUrl + "/*/picture", facesUrl + "/history*"] });
   await page.goto(facesUrl + "#face-more-6");
@@ -1000,6 +1118,18 @@ try {
   await loads(page, () => page.clickButton(patrolCopy[14]!));
   check((await page.text("main")).includes(patrolCopy[17]!), "a changed listing is said, not recorded");
   await shot("patrol-changed-desktop.png");
+
+  await page.goto(`${patrolUrl}?case=dark#patrol-case`);
+  must(await worker.faces.takedown("dark") === "done", "the face is taken down after its patrol link was rendered");
+  await loads(page, () => page.click('#patrol-case a[href^="/admin/faces#"]'));
+  await page.waitFor(showsUnlisted("dark"), "the patrol link still opens the now-unlisted face", 5000);
+  await page.goto(`${ORIGIN}/admin/feedback/${reported}`);
+  await page.waitFor('!!document.querySelector("#face-report")', "the report about the now-unlisted face", 5000);
+  await loads(page, () => page.click('#face-report a[href^="/admin/faces#"]'));
+  await page.waitFor(showsUnlisted("dark"), "the feedback link opens the unlisted face", 5000);
+  await page.clickButton(closePanel!);
+  await panelClosed();
+  check(!(await gridCodes()).split(",").includes("dark"), "closing from feedback leaves the taken-down face hidden");
 
   // Inspect both switches, the confirmation, and the resulting public file.
   const switchPage = `${ORIGIN}/admin/card-proofs`;

@@ -13,7 +13,7 @@ import { OfficialListing, Relist } from "./official-listing.tsx";
 
 const states: Record<GridFace["status"], string> = { offered: "提供中", stopped: "停止提供", banned: "禁止使用", unlisted: "已下架", unknown: "狀態未知" };
 
-const orders = { original: "原有順序", name: "名稱", count: "選用數由多到少", status: "狀態", category: "分類", designer: "設計師" };
+const orders = { original: "代號升冪", name: "名稱", count: "選用數由多到少", status: "狀態", category: "分類", designer: "設計師" };
 const imageFailure = "無法載入卡面圖片。";
 const search = "搜尋卡面名稱、代號、設計師署名或編號";
 const designerId = (face: GridFace) => face.designer ?? "unrecorded";
@@ -24,14 +24,15 @@ const faces = Array.from(document.querySelectorAll<HTMLTemplateElement>("templat
 type Item = typeof faces[number];
 const designers = new Map(faces.map(f => [designerId(f), designerName(f)]));
 const categories = new Map(faces.flatMap(f => f.categories.map(c => [c.code, c.name] as const)));
-const blank = { query: "", status: "", category: "", designer: "", order: "original" };
+const defaults = { query: "", status: "not-unlisted", category: "", designer: "", order: "original" };
+const statuses = [[defaults.status, "不含已下架"], ["", "全部"], ...Object.entries(states)] as const;
 const gridPosition = "admin-faces-position";
-type Position = { filter: typeof blank; top: number; focus: string };
+type Position = { filter: typeof defaults; top: number; focus: string };
 
-function results({ query, status, category, designer, order }: typeof blank) {
+function results({ query, status, category, designer, order }: typeof defaults) {
   const term = query.trim().toLowerCase();
   const filtered = faces.filter(f =>
-    (!status || status === f.status) &&
+    (status === defaults.status ? f.status !== "unlisted" : !status || status === f.status) &&
     (!category || f.categories.some(c => c.code === category)) &&
     (!designer || designerId(f) === designer) &&
     [f.code, f.name, f.credit, designerId(f)].some(value => value.toLowerCase().includes(term)));
@@ -133,25 +134,34 @@ function Tile({ face, open }: { face: Item; open: () => void }) {
   </button></li>;
 }
 
+const tiles = () => Array.from(document.querySelectorAll<HTMLButtonElement>("#catalog button[data-code]"));
+function inView(element: HTMLElement): boolean {
+  const { top, bottom } = element.getBoundingClientRect();
+  return top >= 0 && top < innerHeight && bottom > top;
+}
+
 function Grid() {
   const [position] = useState<Position | null>(() => {
     const stored = sessionStorage.getItem(gridPosition);
     sessionStorage.removeItem(gridPosition);
     return stored ? JSON.parse(stored) as Position : null;
   });
-  const [filter, setFilter] = useState(position?.filter ?? blank);
+  const [filter, setFilter] = useState(position?.filter ?? defaults);
   const [hash, setHash] = useState(location.hash);
   const code = hash.startsWith("#face-") ? hash.slice(6) : null;
   const lastFace = useRef(code);
+  const gridTop = useRef(position?.top ?? scrollY);
   useEffect(() => {
-    const sync = () => setHash(location.hash);
+    const sync = () => {
+      if (!lastFace.current) gridTop.current = scrollY;
+      setHash(location.hash);
+    };
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
   useLayoutEffect(() => {
     if (!position) return;
-    const tile = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-code]"))
-      .find(button => button.dataset.code === position.focus);
+    const tile = tiles().find(button => button.dataset.code === position.focus);
     const upload = document.querySelector<HTMLAnchorElement>(".catalog-title a");
     if (!location.hash) (tile ?? upload)?.focus({ preventScroll: true });
     window.scrollTo(0, position.top);
@@ -159,30 +169,47 @@ function Grid() {
   useLayoutEffect(() => {
     const closed = lastFace.current;
     lastFace.current = code;
-    if (code || !closed) return;
-    const tile = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-code]"))
-      .find(button => button.dataset.code === closed);
-    (tile ?? document.querySelector<HTMLInputElement>("#catalog input[type=search]"))?.focus({ preventScroll: true });
+    const buttons = tiles();
+    if (code) {
+      // The wide grid reflows beside the panel; keep the selected tile in sight.
+      buttons.find(button => button.dataset.code === code)?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (!closed) return;
+    window.scrollTo(0, gridTop.current);
+    const tile = buttons.find(button => button.dataset.code === closed && inView(button));
+    const search = document.querySelector<HTMLInputElement>("#catalog input[type=search]")!;
+    (tile ?? (inView(search) ? search : buttons.find(inView) ?? search)).focus({ preventScroll: true });
   }, [code]);
   useEffect(() => {
     function remember(event: MouseEvent) {
       const link = (event.target as Element).closest<HTMLAnchorElement>(".catalog-title a, #details-panel a.press");
       if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-        sessionStorage.setItem(gridPosition, JSON.stringify({ filter, top: scrollY, focus: code ?? "" }));
+        sessionStorage.setItem(gridPosition, JSON.stringify({ filter, top: code ? gridTop.current : scrollY, focus: code ?? "" }));
       }
     }
     document.addEventListener("click", remember);
     return () => document.removeEventListener("click", remember);
   }, [code, filter]);
-  function show(target: string) {
-    history.replaceState(null, "", location.pathname + location.search + target);
+  function open(faceCode: string) {
+    gridTop.current = scrollY;
+    const target = "#face-" + faceCode;
+    history.pushState({ ...history.state, adminFace: target }, "", target);
     setHash(target);
   }
+  function close() {
+    if (history.state?.adminFace === hash) {
+      history.back();
+      return;
+    }
+    history.replaceState(history.state, "", location.pathname + location.search);
+    setHash("");
+  }
   const list = results(filter);
-  function select(key: keyof typeof blank, label: string, options: Iterable<[string, string]>) {
+  function select(key: keyof typeof defaults, label: string, options: Iterable<readonly [string, string]>) {
     return <Label className="grid gap-1 text-[13px] leading-normal font-normal text-muted-foreground">{label}
       <NativeSelect name={key} value={filter[key]} className={TOOL} onChange={e => setFilter({ ...filter, [key]: e.target.value })}>
-        {key !== "order" && <NativeSelectOption value="">全部</NativeSelectOption>}
+        {(key === "category" || key === "designer") && <NativeSelectOption value="">全部</NativeSelectOption>}
         {Array.from(options, ([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>)}
       </NativeSelect>
     </Label>;
@@ -191,15 +218,16 @@ function Grid() {
     <div className="controls">
       <Input type="search" aria-label={search} placeholder={search} value={filter.query} className={TOOL}
         onChange={e => setFilter({ ...filter, query: e.target.value })} />
-      {select("status", "狀態", Object.entries(states))}
+      {select("status", "狀態", statuses)}
       {select("category", "分類", categories)}
       {select("designer", "設計師", designers)}
       {select("order", "排序", Object.entries(orders))}
-      <Button type="button" variant="outline" size="sm" className={PRESS} onClick={() => setFilter(blank)}>清除篩選</Button>
+      <Button type="button" variant="outline" size="sm" className={PRESS} onClick={() => setFilter(defaults)}>清除篩選</Button>
     </div>
+    <p className="list-order-note">此排序只影響管理清單。持卡人仍會看到各分類原有的卡面順序。</p>
     <p role="status">{!faces.length ? "還沒有卡面。" : !list.length ? "沒有符合條件的卡面。" : `共 ${list.length} 張`}</p>
-    <ul className="tiles-grid">{list.map(face => <Tile key={face.code} face={face} open={() => show("#face-" + face.code)} />)}</ul>
-    {code !== null && <Panel key={code} face={faces.find(face => face.code === code)} close={() => show("")} />}
+    <ul className="tiles-grid">{list.map(face => <Tile key={face.code} face={face} open={() => open(face.code)} />)}</ul>
+    {code !== null && <Panel key={code} face={faces.find(face => face.code === code)} close={close} />}
   </>;
 }
 
