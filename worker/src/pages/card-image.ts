@@ -1,4 +1,4 @@
-// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
+// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, "授權").
 // The link preview's image of the page of a card (design/copy/proof-page.md,
 // section 7, 預覽圖; #694): the island proof card as the page shows it at
 // its top (proof-card.ts) and nothing else, but the amber line under it when

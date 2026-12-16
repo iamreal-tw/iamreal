@@ -1,4 +1,4 @@
-// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
+// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, "授權").
 // Writes site/favicon.ico again: the site's icon, the mark the pages' header
 // draws (src/pages/logo.ts, LOGO) in the colours of design/tokens.json,
 // at 16, 32 and 48 pixels (#356). Every page links to it, and it is at

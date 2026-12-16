@@ -1,4 +1,4 @@
-// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
+// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, "授權").
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
