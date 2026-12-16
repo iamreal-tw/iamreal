@@ -487,20 +487,11 @@ export const APP_DOMAINS: Readonly<Record<"production" | "test", { readonly host
 };
 
 /**
- * The apps whose signing key on Google Play is not written here yet: the
- * test app's. An app here must have no
- * fingerprint, and every other app at least one; taking it off this list is
- * the same change as writing its fingerprint into wrangler.jsonc.
- */
-export const APPS_NOT_ON_GOOGLE_PLAY_YET: readonly string[] = ["tw.iamreal.app.test"];
-
-/**
  * In every environment the app domain is the one of its kind of proof log
  * (`APP_DOMAINS`); its setting has the form
  * the Worker reads (src/app-domain-setting.ts, `appDomainProblem`): a team ID,
  * fingerprints written as Play Console writes them, each once; and it opens
- * exactly the apps of that site, each once, each with a signing key unless it
- * is not on Google Play yet (`APPS_NOT_ON_GOOGLE_PLAY_YET`). With another
+ * exactly the apps of that site, each once, each with a signing key. With another
  * setting the deployed app domain answers 500, or opens an app it should
  * not, or none, and that would only be seen after the deploy, on a phone.
  */
@@ -513,10 +504,7 @@ export function checkAppDomains(configured: Readonly<Record<string, ConfiguredAp
     const d = appDomain as AppDomain;
     assert.equal(d.host, want.host, `the app domain of the ${env} environment is ${want.host}`);
     assert.deepEqual(d.apps.map((app) => app.id).sort(), [...want.apps].sort(), `the app domain of the ${env} environment opens ${want.apps.join(" and ")}, no other`);
-    for (const app of d.apps) {
-      if (APPS_NOT_ON_GOOGLE_PLAY_YET.includes(app.id)) assert.equal(app.android_sha256.length, 0, `${app.id} is not on Google Play yet: no signing key of it in the ${env} environment's app domain (take it off APPS_NOT_ON_GOOGLE_PLAY_YET with its key)`);
-      else assert.ok(app.android_sha256.length > 0, `${app.id} has a signing key in the ${env} environment's app domain`);
-    }
+    for (const app of d.apps) assert.ok(app.android_sha256.length > 0, `${app.id} has a signing key in the ${env} environment's app domain`);
   }
 }
 

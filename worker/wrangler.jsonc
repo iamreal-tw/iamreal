@@ -203,14 +203,19 @@
         //   app; the production app connects to the production site and is on its app domain (the production
         //   environment, below); the development build never is.
         // - "android_sha256": the SHA-256 of the signing keys Google made for the app, as Play Console's App
-        //   signing page shows them, which assetlinks.json lists. The test app's is not written here yet: none
-        //   until it is, and until then it is in apple-app-site-association only (scripts/deploy-build-checks.ts,
-        //   APPS_NOT_ON_GOOGLE_PLAY_YET).
+        //   signing page shows them, which assetlinks.json lists: the key in use (the classic one, not the
+        //   post-quantum one) and the earlier one, both, as the production app's below (#534).
         "APP_DOMAIN": {
           "host": "test-app.iamreal.tw",
           "apple_team_id": "Z59T4S2753",
           "apps": [
-            { "id": "tw.iamreal.app.test", "android_sha256": [] }
+            {
+              "id": "tw.iamreal.app.test",
+              "android_sha256": [
+                "F4:93:42:D3:29:2F:31:B0:3F:B9:86:90:26:65:F8:9E:00:92:17:40:59:FF:DF:97:B2:BF:8E:99:5D:61:3B:42",
+                "FB:D4:77:BE:2F:05:07:01:43:78:8F:3D:DD:9F:B7:40:DD:51:1E:AD:D7:C5:CD:8F:C1:E4:21:28:05:43:B7:8C"
+              ]
+            }
           ]
         },
         // The admin (ADR-0041; README.md, "管理後台"): a third custom domain of this Worker, set in the dashboard,
