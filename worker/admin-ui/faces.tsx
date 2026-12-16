@@ -13,7 +13,7 @@ import { OfficialListing, Relist } from "./official-listing.tsx";
 
 const states: Record<GridFace["status"], string> = { offered: "提供中", stopped: "停止提供", banned: "禁止使用", unlisted: "已下架", unknown: "狀態未知" };
 
-const orders = { original: "代號升冪", name: "名稱", count: "選用數由多到少", status: "狀態", category: "分類", designer: "設計師" };
+const orders = { original: "代號由小到大", name: "名稱", count: "選用數由多到少", status: "狀態", category: "分類", designer: "設計師" };
 const imageFailure = "無法載入卡面圖片。";
 const search = "搜尋卡面名稱、代號、設計師署名或編號";
 const designerId = (face: GridFace) => face.designer ?? "unrecorded";
