@@ -437,6 +437,7 @@ try {
   await keyPress("Enter", 13);
   await caseReady(name);
   check(await page.eval('document.activeElement.id === "feedback-case" && document.querySelector("#feedback-list").getClientRects().length > 0'), "desktop: both panes present and focus moves to the detail");
+  check(await page.eval(`["#feedback-list", "#feedback-detail"].every(pane => document.querySelector(pane).getBoundingClientRect().bottom <= innerHeight)`), "desktop: each pane scrolls within the window, the list beside the feedback");
   await page.click('a[data-zoom]');
   await page.waitFor('document.querySelector("#feedback-image img")?.naturalWidth === 390', "screenshot zoomed", 5000);
   await shot("feedback-zoom-desktop.png");
@@ -452,6 +453,9 @@ try {
   await page.type(issueInput, "1542");
   must(await hasDraft(), "a pending issue warns before leaving");
   await shot("feedback-draft-desktop.png");
+  // So does a tick in the list, while the list is the same (#1862).
+  const tickOf = (id: string) => `ol.rows li:has(${row(id)}) [role="checkbox"]`;
+  await page.click(tickOf(spam[0]!));
   await page.click(row(spam[0]!));
   await caseReady(spam[0]!);
   check(await page.eval(`!document.querySelector(${JSON.stringify(issueInput)}).value`), "the other case has its own empty draft");
@@ -460,6 +464,8 @@ try {
   await page.click(row(name));
   await caseReady(name);
   check(await page.eval(`document.querySelector(${JSON.stringify(issueInput)}).value === "1542"`), "returning to the first case restores its draft");
+  check(await page.eval(`document.querySelector(${JSON.stringify(tickOf(spam[0]!))}).getAttribute("aria-checked") === "true"`), "the tick stays through other cases and saves");
+  await page.click(tickOf(spam[0]!));
   check(await state(name) === undefined, "typing the number does not write the first case");
   await page.eval(`document.querySelector(${JSON.stringify(issueInput)}).focus()`);
   await keyPress("Enter", 13);
@@ -509,6 +515,33 @@ try {
   await page.waitFor('document.querySelector("#feedback-image img")?.naturalWidth === 390', "screenshot retry", 5000);
   await page.send("Network.setCacheDisabled", { cacheDisabled: false });
   await keyPress("Escape", 27);
+
+  // 上一則 and 下一則 in a short window bring the row of the feedback moved to into the list's view (#1862).
+  await page.resize(DESKTOP, 420);
+  await page.goto(`${ORIGIN}/admin/feedback?show=all`);
+  await page.click("ol.rows li:first-child .row");
+  await page.waitFor('!!document.querySelector("#feedback-detail").dataset.name', "the newest feedback", 5000);
+  for (let n = 1; n < 5; n++) {
+    await page.click("#feedback-detail .steps .step:last-child");
+    await page.waitFor(`document.querySelector("ol.rows li:nth-child(${n + 1}) .row[aria-current]") !== null`, `feedback ${n + 1} of the list`, 5000);
+  }
+  check(await page.eval(`(() => {
+    const list = document.querySelector("#feedback-list").getBoundingClientRect();
+    const current = document.querySelector(".row[aria-current]").closest("li").getBoundingClientRect();
+    return current.top >= list.top && current.bottom <= list.bottom;
+  })()`), "下一則 keeps the current row in the list's view");
+  await shot("feedback-next-short.png");
+  // A wide window puts the message and what is done with it side by side; a phone's, one under the other.
+  for (const [w, beside] of [[1920, true], [PHONE, false]] as const) {
+    await page.resize(w, 900);
+    await page.waitFor(`innerWidth === ${w}`, `${w} wide`, 3000);
+    check(await page.eval(`(() => {
+      const message = document.querySelector("pre.message").getBoundingClientRect();
+      const side = document.querySelector(".feedback-side").getBoundingClientRect();
+      return ${beside} ? side.left >= message.right && side.top < message.bottom : side.top >= message.bottom;
+    })()`), `${w}: the state ${beside ? "beside" : "under"} the message`);
+    if (beside) await shot("feedback-case-wide.png");
+  }
 
   // Phone: the case occupies the screen, then returns focus and scroll to the same row.
   await width(PHONE);
@@ -1323,6 +1356,18 @@ try {
   check((await page.text("#account-panel")).includes(CARD_A), "an unset account lists its visible proof");
   check((await page.text("#account-panel")).includes(panel[7]!), "the panel explains the cache delay");
   await shot("accounts-unset-desktop.png");
+  // At an ordinary desktop's width and a wide one, the panel is beside the search and the list, and covers neither (#1862).
+  for (const w of [DESKTOP, 1920]) {
+    await width(w);
+    await page.waitFor(`innerWidth === ${w}`, `${w} wide`, 3000);
+    check(await page.eval(`(() => {
+      const panel = document.querySelector("#account-panel");
+      const left = panel.getBoundingClientRect().left;
+      return !panel.hasAttribute("aria-modal") && [".search button", ".list-title select", ".empty"].every(s => document.querySelector(s).getBoundingClientRect().right <= left);
+    })()`), `${w}: the account panel covers none of the list`);
+    await shot(`accounts-beside-${w}.png`);
+  }
+  await width(1440);
   await keyPress("Escape", 27);
   await page.waitForFocus("#username", "Escape returns focus to the search field");
 
