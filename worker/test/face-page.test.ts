@@ -74,8 +74,8 @@ test("a designer's face an older line put in a series is shown with the designer
   assert.ok(!String((await facePage(day, { faces, stopped: ["alice-night"], designerOrder }, false, null)).content).includes('class="face-related"'));
   assert.ok(page.includes('href="/faces/alice-night"') && !page.includes('href="/faces/alice-gone"'));
   const hers = faces.filter((f) => f.designer === ALICE && f.unlistedAt === null);
-  const portfolio = String((await designerPage({ threads: "alice", faces: hers, series: [{ code: old, designer: ALICE, name: "舊的系列" }] })).content);
-  assert.ok(!portfolio.includes("<h2>") && !portfolio.includes("舊的系列"));
+  const portfolio = String((await designerPage({ threads: "alice", faces: hers })).content);
+  assert.ok(!portfolio.includes("<h2>"));
   for (const code of ["alice-day", "alice-night"]) assert.ok(portfolio.includes(`href="/faces/${code}"`), code);
 });
 

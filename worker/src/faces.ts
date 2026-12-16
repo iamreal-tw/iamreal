@@ -557,8 +557,7 @@ export class Faces extends DurableObject<Env> {
       designer,
     ).toArray().map(faceOfRow);
     if (faces.length === 0) return null;
-    const series = sql.exec<SeriesRow>("SELECT code, designer, name FROM series WHERE designer = ? ORDER BY name, code", designer).toArray().map(seriesOfRow);
-    return { threads, faces, series };
+    return { threads, faces };
   }
 
   /** A designer's faces in their order (#1698): every one ever listed, and whether their page shows it now. Null for a closed designer. */

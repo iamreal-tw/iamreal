@@ -256,7 +256,6 @@ export interface Category {
 export interface DesignerWorks {
   readonly threads: string | null;
   readonly faces: readonly Face[];
-  readonly series: readonly Series[];
 }
 
 /** Everything the object keeps. */

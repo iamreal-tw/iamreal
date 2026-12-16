@@ -442,7 +442,7 @@ try {
     await page.waitFor(`document.querySelector("#details-panel")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
   }
 
-  await page.goto(facesUrl + "#face-dark");
+  await page.eval('location.hash = "#face-dark"');
   await page.waitFor(`!!document.querySelector('#details-panel a[href$="/dark/ban"]')`, "the existing official face opens", 5000);
   check(!(await page.text("#details-panel")).includes("系列"), "existing assignments stay out of the details");
   await page.goto(ORIGIN + "/admin/faces/list");
@@ -1114,7 +1114,7 @@ try {
   // The settings confirmed apart from the draft (#1550): each is checked, sent, told where it was asked, and sent again
   // after a lost answer; the draft is neither sent nor dropped, and saving or discarding it later undoes none of them.
   const [openTopic, closeTopic] = block("studio-topics.md", "分類和排列");
-  const [, apartNote, cancelLabel, retryLabel] = block("admin.md", "投稿開關和預設卡面");
+  const [defaultHeading, apartNote, cancelLabel, retryLabel] = block("admin.md", "投稿開關和預設卡面");
   const topicCopy = block("admin.md", "投稿開關和預設卡面", 1);
   const defaultCopy = block("admin.md", "投稿開關和預設卡面", 2);
   const topicButton = "#topic-switch";
@@ -1195,6 +1195,7 @@ try {
   await renameDraft("候鳥");
   const firstDefault = (await worker.faces.now()).defaultFace;
   const chosen = (await worker.faces.now()).faces.find((f) => f.code === "more-5")!.name;
+  check(await page.text("#other-settings summary") === defaultHeading, "the settings heading names only the default face");
   await page.click("#other-settings summary");
   check((await page.text("#other-settings")).includes(apartNote!), "the settings say they leave the draft as it is");
   await page.clickButton(defaultCopy[5]!);
