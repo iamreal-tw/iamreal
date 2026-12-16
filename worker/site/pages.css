@@ -4585,8 +4585,10 @@ body.why-page .tier h3 + p {
 }
 
 body.why-page .tier a {
-  display: inline-block;
-  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--min-target);
+  margin-top: 6px;
 }
 
 body.why-page .closing {
