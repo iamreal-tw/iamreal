@@ -6,7 +6,7 @@
 //   - src/review/review-assets.ts: the script of the two lists a maintainer
 //     decides on (review-ui/decisions.tsx), served at /admin/review.js
 //     after Access, never as a static asset.
-//   - src/ui-utilities.ts: the Tailwind utilities of the shared components
+//   - src/ui-utilities.ts: the shared field styles and Tailwind utilities of the shared components
 //     (design/ui) the studio's pages and that script use, and of the classes
 //     they and the admin's frame (worker/src/admin/frame.tsx) write. One build for
 //     both style sheets, /studio.css and /admin/admin.css: two builds side
@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { componentsOf, utilities } from "iamreal-ui/tailwind.ts";
+import { FIELD_CSS } from "../../design/ui/src/field-style.ts";
 
 const STUDIO = join(import.meta.dirname, "..");
 const FRAME = join(STUDIO, "..", "worker", "src", "admin", "frame.tsx");
@@ -28,7 +29,7 @@ export function studioSources(): string[] {
 
 export async function studioUtilities(): Promise<string> {
   const sources = studioSources();
-  return utilities([...sources, ...componentsOf(sources)]);
+  return (await utilities([...sources, ...componentsOf(sources)])) + FIELD_CSS;
 }
 
 async function script(entry: string): Promise<string> {
