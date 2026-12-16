@@ -73,6 +73,8 @@ final class FeedbackForm: ObservableObject {
     @Published private(set) var received = false
     /// The sentence above the button, or none.
     @Published private(set) var problem: Problem?
+    /// Whether 往來信件和 AI 業者的保存期限 is open to its two paragraphs: closed at first (feedback.md, "頁面").
+    @Published var keptOpen = false
     /// The text started with the request ID's line (opened from a card proof that stopped with one).
     let fromRequestID: Bool
 
@@ -125,10 +127,10 @@ final class FeedbackForm: ObservableObject {
         return problem.map(sentence(of:))
     }
 
-    /// The line above 送出, around its link 隱私權說明 (app.md, "意見回饋"):
-    /// what is sent of the device is not listed on the form; the privacy
-    /// page says it.
-    var privacyLine: (before: String, after: String) { Copy.around(appCopy("feedback.privacy_line"), "privacy") }
+    /// The last paragraph under 往來信件和 AI 業者的保存期限, around its link
+    /// 隱私權說明 (app.md, "意見回饋"): what is sent of the device is not
+    /// listed on the form; the privacy page says it.
+    var keptYours: (before: String, after: String) { Copy.around(appCopy("feedback.kept_yours"), "privacy") }
 
     /// What a screen reader reads of the cell at `index`: its place in the row, from 1, a cell being made counted.
     func names(of index: Int) -> Names {
@@ -145,7 +147,8 @@ final class FeedbackForm: ObservableObject {
         texts += [appCopy("feedback.email"), appCopy("feedback.email_note"), appCopy("feedback.screenshots"), appCopy("feedback.pick"), appCopy("feedback.screenshots_note")]
         // A cell says 處理中 until it is made; then it is its thumbnail, with 移除 under it.
         for shot in shots { texts.append(shot.isMade ? appCopy("feedback.remove") : appCopy("feedback.making")) }
-        texts.append(privacyLine.before + appCopy("feedback.privacy") + privacyLine.after)
+        texts += [appCopy("feedback.kept"), appCopy("feedback.kept_more")]
+        if keptOpen { texts += [appCopy("feedback.kept_ai"), keptYours.before + appCopy("feedback.privacy") + keptYours.after] }
         if let sentence { texts.append(sentence) }
         texts.append(sending ? appCopy("feedback.sending") : appCopy("feedback.send"))
         return texts

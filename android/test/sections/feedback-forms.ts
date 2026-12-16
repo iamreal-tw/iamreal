@@ -103,12 +103,13 @@ async function keptFeedback(): Promise<Kept[]> {
   return JSON.parse(res.text) as Kept[];
 }
 
-/** The form's sentences, as design/copy/app.md has them, top to bottom; the count's and the request ID's apart. */
+/** The form's sentences, as design/copy/app.md has them, top to bottom, 往來信件和 AI 業者的保存期限 closed; the count's and the request ID's apart. */
 const FORM = [
-  ...["title", "intro", "message", "message_note", "email", "email_note", "screenshots", "pick", "screenshots_note"].map((k) => app(`feedback.${k}`)),
-  app("feedback.privacy_line", { privacy: app("feedback.privacy") }),
-  app("feedback.send"),
+  ...["title", "intro", "message", "message_note", "email", "email_note", "screenshots", "pick", "screenshots_note", "kept", "kept_more", "send"].map((k) => app(`feedback.${k}`)),
 ];
+
+/** What 往來信件和 AI 業者的保存期限 opens to (design/copy/feedback.md, "頁面"). */
+const KEPT_OPENED = [app("feedback.kept_ai"), app("feedback.kept_yours", { privacy: app("feedback.privacy") })];
 
 /**
  * Slows the app's thread that makes screenshots anew (named `feedback`, made at the first choice), so that a cell is
@@ -184,6 +185,13 @@ export async function feedbackForms(): Promise<void> {
   {
     const s = await wholeScreen();
     await shows(s, "the feedback form", [...FORM, app("feedback.count", { count: 0 })]);
+    await check(!KEPT_OPENED.some((t) => s.includes(t)), "the feedback form: 往來信件和 AI 業者的保存期限 is closed");
+    await press(app("feedback.kept_more"));
+    await shows(await wholeScreen(), "the feedback form, 往來信件和 AI 業者的保存期限 opened,", KEPT_OPENED);
+    // Closed again: what follows wants 送出 near the cells.
+    await press(app("feedback.kept_more"));
+    const closed = await wholeScreen();
+    await check(!KEPT_OPENED.some((t) => closed.includes(t)), "the feedback form: 往來信件和 AI 業者的保存期限 closed again");
     // What is sent of the phone is not listed: the privacy page says it (app.md, "意見回饋").
     await check(!s.includes(model), `the feedback form: the phone's model is not shown (${model})`);
     await check(!s.includes(app("feedback.request_note")), "the feedback form, from the settings: no sentence of a request ID");
