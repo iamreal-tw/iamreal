@@ -1159,6 +1159,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   // The designer can withdraw on a phone and then submit the same work again.
   await width(PHONE);
   await page.goto(`${ORIGIN}${work}`);
+  await ctx.previewLoaded("short");
   const [designer, submittedOn] = block("studio.md", "唯讀投稿資料");
   const details = await page.text(".work-settings");
   check(await visible(".work-preview .previews") && [designer!, "@alice", submittedOn!, "2026-12-05", "植物"].every(part => details.includes(part)) &&
