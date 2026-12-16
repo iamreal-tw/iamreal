@@ -222,7 +222,7 @@ export function DeleteAccountBody({ confirmed, listed, problem }: { confirmed: b
   return <div className="account-flow">
     <AccountProblem text={problem?.text} />
     <p>刪除帳號後，你無法再登入設計師後台。你不能用同一個 Email 重新註冊。草稿會一併刪除，你無法自行復原。</p>
-    <p>你上架的卡面都會停止提供，其他持卡人不能再選用。已下架或被禁止使用的卡面維持原狀，其他卡面在已經選用的島民證明上照常顯示。公開的上架紀錄會保留設計師編號、歷次署名和上架、下架時間。即使另開帳號，你也無法再管理這些作品。</p>
+    <p>你上架的卡面都會停止提供，其他持卡人不能再選用。已下架或被禁止使用的卡面維持原狀，其他卡面在已經選用的島民證明上照常顯示。仍在架的卡面會繼續列在公開清單上，顯示你的設計師編號和目前的署名。即使另開帳號，你也無法再管理這些作品。</p>
     {listed.length === 0 ? null : <>
       <p>會停止提供的作品：</p>
       <ul>{listed.map((name, i) => <li key={i}>{name}</li>)}</ul>
@@ -262,7 +262,7 @@ export function ChangeThreadsBody({ site, current, revision, typed, pending, cha
         invalid={invalid} describedBy={invalid ? `threads-note ${ACCOUNT_PROBLEM}` : "threads-note"}
         note={<div className="note" id="threads-note">
           <p>請填寫有效島民證明上列出的 Threads 帳號。我們會先核對私訊的傳訊帳號和代碼。</p>
-          <p>更換署名時，新帳號會寫入公開的卡面清單。更換完成後，使用同一個設計師編號的卡面都會改用新帳號署名。清單上已公開的 Threads 帳號無法更改或刪除。任何人都能查到同一個設計師編號在清單上列過的帳號。</p>
+          <p>更換完成後，使用同一個設計師編號的卡面都會改用新帳號署名。公開清單只顯示目前上架卡面的署名。別人先前下載的清單可能仍有你的舊帳號。</p>
         </div>} />
       <Submit>{pending?.confirmed ? "重試更換" : "取得代碼"}</Submit>
     </form> : <>
@@ -272,7 +272,7 @@ export function ChangeThreadsBody({ site, current, revision, typed, pending, cha
         : <p>{notice}</p>}
       <p>{pending === undefined
         ? "確認前，你的卡面仍以目前的 Threads 帳號署名。"
-        : "公開的上架紀錄裡可能已有你先前更換的署名。取消只會作廢這次的代碼。"}</p>
+        : "取消後，只有這次的代碼會失效。先前已完成的署名變更不受影響。"}</p>
       <form className="account-actions" method="post" action="/threads/change">
         <Revision />
         <input type="hidden" name="threads" value={change.threads} />

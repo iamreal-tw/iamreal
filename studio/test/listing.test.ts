@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
-import { FACES_KEY, facePageCopyKey, facesOfLines } from "../../worker/src/face-list.ts";
+import { FACES_KEY, facePageCopyKey, faceSnapshot } from "../../worker/src/face-list.ts";
 import type { StudioListing } from "../../worker/src/studio-listing.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { block } from "../../worker/test/copy.ts";
@@ -145,6 +145,7 @@ describe("with the back end", () => {
   after(() => studio?.close());
   beforeEach(start);
   const listFile = async (): Promise<string> => new TextDecoder().decode((await backEnd.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
+  const rows = (text: string) => text.trimEnd().split("\n").filter(Boolean).map(line => JSON.parse(line));
   const everything = async (): Promise<unknown> => [(await backEnd.files("")).map((f) => [f.key, createHash("sha256").update(f.bytes).digest("hex")]), await backEnd.faces.now()];
 
   test("approved, the face is in the list, its picture is in the public data and the public file has one line more; the designer sees it is listed and gets the mail; the code the back end made is the one that is kept", async () => {
@@ -165,7 +166,6 @@ describe("with the back end", () => {
     assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "@alice", "https://www.threads.com/@alice", "deep", "face-terms", number, null]);
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
     assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces, [face.code]);
-    assert.deepEqual([face.series, now.series], [null, []], "a designer's work is in no series");
     assert.equal(face.sha256, createHash("sha256").update(whole).digest("hex"), "the picture the studio kept, byte for byte");
     assert.deepEqual((await backEnd.files("faces/")).map((f) => f.key).sort(), [`faces/${face.sha256}.png`, facePageCopyKey(face.sha256), FACES_KEY].sort());
     const raw = await listFile();
@@ -175,7 +175,7 @@ describe("with the back end", () => {
     const digest = async (response: Response) => createHash("sha256").update(new Uint8Array(await response.arrayBuffer())).digest("hex");
     assert.equal(await digest(published), await digest(preview));
     assert.match(raw, /"shade":"deep"/, "the appended public record writes the actual level");
-    assert.deepEqual(facesOfLines(raw), now.faces);
+    assert.equal(raw, faceSnapshot(now.faces));
     assert.ok(!(await listFile()).includes("alice@example.com"));
 
     const kept = await studio.stored();
@@ -199,7 +199,7 @@ describe("with the back end", () => {
     const second = await submit(alice);
     assert.equal((await approve(second, { code: "qx-night" })).status, 303);
     const later = await backEnd.faces.now();
-    assert.deepEqual([later.faces.length, later.faces.find((f) => f.code === "qx-night")?.series], [2, null]);
+    assert.equal(later.faces.length, 2);
   });
 
   test("refused: the review page says what did not pass, the work is in review, and the list and the public data have nothing more", async () => {
@@ -285,7 +285,7 @@ describe("with the back end", () => {
         }
       }
       const interrupted = await listFile();
-      if (failure === "lost reply") assert.equal(facesOfLines(interrupted).length, facesOfLines(before).length + 1);
+      if (failure === "lost reply") assert.equal(interrupted.split("\n").length, before.split("\n").length + 1);
       else assert.equal(interrupted, before);
       const action = `action="/admin${path}/list"`;
       const queue = await review("/admin/works");
@@ -312,12 +312,9 @@ describe("with the back end", () => {
       }
       assert.equal((await list(id)).status, 409);
       const published = await listFile();
-      assert.ok(published.startsWith(before));
       if (failure === "lost reply") assert.equal(published, interrupted);
-      const added = published.slice(before.length);
-      assert.equal(added.match(/"action":"list"/g)?.length, 1);
-      assert.ok(!added.includes(id) && !added.includes("alice@example.com"));
-      const faces = facesOfLines(added);
+      assert.ok(!published.includes(id) && !published.includes("alice@example.com"));
+      const faces = rows(published).filter(f => !rows(before).some(old => old.code === f.code));
       assert.equal(faces.length, 1);
       const face = faces[0]!;
       assert.equal(face.credit, "@alice");
@@ -393,8 +390,9 @@ describe("with the back end", () => {
       assert.ok((await retry.text()).includes(block("studio.md", "錯誤訊息")[8]!));
       assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
       interrupted = await listFile();
-      assert.ok(interrupted.startsWith(before));
-      assert.equal(JSON.parse(interrupted.slice(before.length)).threads, "carol");
+      const byDesigner = rows(interrupted).filter(f => f.designer === designerNumber);
+      assert.equal(byDesigner.length, rows(before).filter(f => f.designer === designerNumber).length);
+      assert.ok(byDesigner.length >= 2 && byDesigner.every(f => f.credit === "@carol" && f.credit_url === "https://www.threads.com/@carol"));
     } finally {
       await backEnd.faces.failWrites(false);
     }
@@ -420,9 +418,7 @@ describe("with the back end", () => {
     assert.equal(await listFile(), beforeFirstListing);
     assert.equal((await decideChange(await changeRequest(bob))).status, 303);
     assert.equal((await studio.mails()).at(-1)?.to, "bob@example.com");
-    const bobRecord = JSON.parse((await listFile()).slice(beforeFirstListing.length));
-    assert.equal(bobRecord.action, "designer");
-    assert.equal(bobRecord.threads, "dora");
+    assert.equal(await listFile(), beforeFirstListing, "no standalone attribution");
   });
 
   test("retrying a change cannot publish after proof withdrawal or overwrite a later change", async () => {
@@ -432,6 +428,7 @@ describe("with the back end", () => {
     await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_retry"), "threads first");
     await mustSubmit(backEnd, await sub(backEnd, otherCard, root, "threads:alice_alt"), "threads first");
     const alice = await designer();
+    assert.equal((await approve(await submit(alice))).status, 303);
     const before = await listFile();
     assert.equal((await changeThreads(alice, "alice_retry")).status, 303);
     const first = await changeRequest(alice);
@@ -515,8 +512,7 @@ describe("with the back end", () => {
       assert.equal((await decideChange(competing)).status, 409);
       assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
       assert.match(await page("/threads/change", alice), /已由另一個設計師帳號確認/);
-      const added = JSON.parse((await listFile()).slice(before.length));
-      assert.equal(added.threads, "carol");
+      assert.equal(await listFile(), before);
     } finally {
       await setStudioClock(START);
     }
@@ -549,6 +545,7 @@ describe("with the back end", () => {
 
   test("a write left pending by the old flow requires a code before retrying", async () => {
     const alice = await designer();
+    assert.equal((await approve(await submit(alice))).status, 303);
     const before = await listFile();
     await studio.beforeThreadsChangesRequiredConfirmation("alice@example.com", "carol");
     assert.match(await page("/threads/change", alice), /<input(?=[^>]*\svalue="@carol")(?=[^>]*\sreadonly)[^>]*>/i);
@@ -569,7 +566,8 @@ describe("with the back end", () => {
     assert.equal(retry.status, 502);
     assert.match(await retry.text(), /Threads 帳號已更換/);
     assert.match(await page("/account", alice), /<dd>@carol<\/dd>/);
-    assert.equal(JSON.parse((await listFile()).slice(before.length)).threads, "carol");
+    const number = (await studio.stored()).accounts[0]!.designer;
+    assert.equal(rows(await listFile()).find(f => f.designer === number)?.credit, "@carol");
   });
 
   test("renaming a topic changes only the label text in the autosave fragment and editor", async () => {
@@ -1192,7 +1190,7 @@ describe("with a stand-in for the back end", () => {
 
   test("each refusal has a sentence of its own or names the part that did not pass", async () => {
     const id = await submit(await designer());
-    const whys = ["unlisted", "picture_taken", "contrast", "size", "crop", "credit", "series", "official_only"] as const;
+    const whys = ["unlisted", "picture_taken", "contrast", "size", "crop", "credit", "official_only"] as const;
     for (const why of whys) {
       await studio.setBackEnd({ came: "refused", why } satisfies StudioListing);
       const res = await approve(id, { revision: String((await stored()).revision) });

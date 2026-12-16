@@ -75,7 +75,7 @@ try {
   if ((await worker.faces.setCategory("sample", "範例", 1, [])) !== "done") throw new Error("category");
   if ((await worker.faces.makeCategory("official", "島民證明")) !== "done") throw new Error("category");
   for (let i = 0; i < 12; i++) {
-    const listing = await worker.faces.list({ code: `face-${i}`, name: `範例的卡面 ${i}`, credit: "島民證明", creditUrl: "", ink: i % 2 ? "dark" : "light", shade: i % 2 === 0, licence: "repository", designer: "official", series: null }, i % 3 ? ["sample"] : ["sample", "official"], i % 2 ? await lightPicture() : await darkPicture());
+    const listing = await worker.faces.list({ code: `face-${i}`, name: `範例的卡面 ${i}`, credit: "島民證明", creditUrl: "", ink: i % 2 ? "dark" : "light", shade: i % 2 === 0, licence: "repository", designer: "official" }, i % 3 ? ["sample"] : ["sample", "official"], i % 2 ? await lightPicture() : await darkPicture());
     if (!listing.listed) throw new Error(`face ${i}: ${JSON.stringify(listing)}`);
   }
   const clock = new Date(START.getTime() + 3_600_000);

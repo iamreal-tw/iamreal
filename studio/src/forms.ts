@@ -30,9 +30,6 @@ async function bodyUpTo(request: Request, most: number): Promise<Uint8Array<Arra
 const isOf = (request: Request, type: string): boolean => (request.headers.get("Content-Type") ?? "").toLowerCase().startsWith(type);
 
 /** The form a page sent, or null if it is larger than `most` bytes or not a form. */
-/** Works have no series (#1697): a form of an earlier studio that still carries one is malformed. */
-export const hasSeriesField = (form: FormData | URLSearchParams): boolean => form.has("series") || form.has("series_name");
-
 export async function formOf(request: Request, most = MAX_FORM_BYTES): Promise<URLSearchParams | null> {
   if (!isOf(request, "application/x-www-form-urlencoded")) return null;
   const body = await bodyUpTo(request, most);
@@ -43,7 +40,7 @@ export interface PictureUpload {
   readonly picture: Uint8Array;
 }
 
-/** A bounded multipart upload. A form with the series fields of an earlier studio is malformed (#1697). */
+/** A bounded multipart upload. */
 export async function pictureUploadOf(request: Request, most: number): Promise<PictureUpload | "no_file" | "too_large" | null> {
   if (!isOf(request, "multipart/form-data")) return null;
   const body = await bodyUpTo(request, most + FILE_FORM_BYTES);
@@ -54,7 +51,6 @@ export async function pictureUploadOf(request: Request, most: number): Promise<P
   } catch {
     return null;
   }
-  if (hasSeriesField(form)) return null;
   const file = form.get("picture");
   if (file === null || typeof file === "string" || file.size === 0) return "no_file";
   if (file.size > most) return "too_large";

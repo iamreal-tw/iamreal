@@ -11,8 +11,8 @@ nothing else: it writes no record, and changes no account and no date
 holds a permit chooses with it: a device keeps it to itself.
 
 - Request: `{"scope_string":"…","scoped_id":"…","face_permit":"…","face":"black-bear"}`.
-  `face` is the code of a face of the list (`faces/index.jsonl`, "Public
-  files"). It is read as `card-state` reads its own, with these four keys.
+  `face` is the code of a face currently available for selection in `GET /api/v1/faces`.
+  It is read as `card-state` reads its own, with these four keys.
   With a signed permit the request may also be
   `{"face_permit":"…","face":"black-bear"}`, these two keys alone: the card
   is the one of the record the permit names. A request that names another

@@ -19,13 +19,11 @@ import { assertSameBytes } from "./same-bytes.ts";
 let worker: TestWorker;
 let dark: Uint8Array;
 let light: Uint8Array;
-/** The code of the series the two faces of glass are in; the one only the unlisted face is in and the one with no face are in no answer. */
-let glassSeries: string;
 /** A designer's account, as the list of faces says it (#919). */
 const DESIGNER = "ds-7k2q9fm4";
 
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-const fields = (code: string, name: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null, ...more });
+const fields = (code: string, name: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", ...more });
 /** The version of the link preview of a card drawn with the face `face` (worker/README.md, 每一張島民證明的預覽圖). */
 const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
 
@@ -46,18 +44,11 @@ before(async () => {
   await worker.setClock(new Date("2026-11-01T00:00:00Z"));
   assert.equal(await worker.faces.setCategory("glass", "海棠花玻璃", 1, []), "done");
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 2, []), "done");
-  const series: string[] = [];
-  for (const [designer, name] of [["official", "海棠花玻璃"], ["official", "只有下架的卡面"], ["official", "還沒有卡面"]] as const) {
-    const made = await worker.faces.makeSeries(designer, name);
-    assert.ok(made.made, name);
-    series.push(made.series.code);
-  }
-  glassSeries = series[0]!;
   for (const [f, categories, picture] of [
-    [fields("glass-night", "海棠花玻璃・夜晚", { series: glassSeries }), ["glass"], dark],
-    [fields("glass-white", "海棠花玻璃・白", { ink: "dark", shade: false, series: glassSeries }), ["glass"], light],
+    [fields("glass-night", "海棠花玻璃・夜晚"), ["glass"], dark],
+    [fields("glass-white", "海棠花玻璃・白", { ink: "dark", shade: false }), ["glass"], light],
     [fields("black-bear", "台灣黑熊", { credit: "島民證明", creditUrl: "https://example.com/bear", designer: DESIGNER }), ["animals", "glass"], dark],
-    [fields("gone", "下架的卡面", { series: series[1] }), ["animals"], dark],
+    [fields("gone", "下架的卡面"), ["animals"], dark],
   ] as const) assert.equal((await worker.faces.list(f, categories, picture)).listed, true, String(f.code));
   assert.equal(await worker.faces.setRow(["black-bear", "glass-white", "gone"]), "done");
   assert.equal(await worker.faces.ban("gone"), "done");
@@ -68,7 +59,7 @@ after(() => worker.close());
 const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
 
 describe("the list of faces", () => {
-  test("every listed face with its code, name, credit, thumbnail, designer and series; the series that have a listed face; the categories in order with their faces; the row; nothing unlisted; the category of the server first; kept by a cache", async () => {
+  test("every listed face with its code, name, credit, thumbnail, designer; the categories in order with their faces; the row; nothing unlisted; the category of the server first; kept by a cache", async () => {
     const res = await worker.fetch("/api/v1/faces");
     assert.equal(res.status, 200);
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
@@ -77,11 +68,10 @@ describe("the list of faces", () => {
     // Exactly these keys, of the answer and of each face: an app that was built while the answer had more reads it without them (#913).
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null, designer_sees_use: true },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, designer_sees_use: true },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", designer_sees_use: false },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", designer_sees_use: false },
       ],
-      series: [{ code: glassSeries, name: "海棠花玻璃", designer: "official" }],
       categories: [
         { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
         { code: "new-listings", name: NEW_LISTINGS_NAME(), faces: ["black-bear", "glass-night", "glass-white"] },
@@ -94,7 +84,7 @@ describe("the list of faces", () => {
 
   test("no `likes`, of the answer or of a face: the back end keeps none (#913)", async () => {
     const list = (await (await worker.fetch("/api/v1/faces")).json()) as { faces: Record<string, unknown>[] };
-    assert.deepEqual(Object.keys(list), ["faces", "series", "categories", "row"]);
+    assert.deepEqual(Object.keys(list), ["faces", "categories", "row"]);
     assert.ok(list.faces.length > 0);
     for (const face of list.faces) assert.equal(Object.hasOwn(face, "likes"), false, String(face.code));
   });

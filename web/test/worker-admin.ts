@@ -216,13 +216,10 @@ try {
   await page.goto(facesUrl);
   await gridReady();
   check((await page.text("main")).includes(emptyGrid!), "the empty catalog is distinct from no matches");
-  // Cover a ban and a face listed before the admin stopped assigning series.
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
-  const series = await worker.faces.makeSeries("official", "範例的系列");
-  if (!series.made) throw new Error(`the series is not made: ${series.why}`);
   await worker.setClock(new Date(clock.getTime() - 120_000));
   for (const [code, name, ink, picture] of [["light", "範例的卡面二", "dark", await lightPicture()], ["dark", "範例的卡面一", "light", await darkPicture()]] as const) {
-    const listing = await worker.faces.list({ code, name, credit: "島民證明", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
+    const listing = await worker.faces.list({ code, name, credit: "島民證明", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official" }, ["sample"], picture);
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
     await worker.setClock(new Date(clock.getTime() - 60_000));
   }
@@ -232,7 +229,7 @@ try {
   must((await worker.faces.makeCategory("official", "島民證明")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
   for (const [i, name] of ["範例的卡面四", "範例的卡面五", "範例的卡面六"].entries()) {
     const hers = i === 2;
-    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", designer: hers ? "ds-7k2q9fm4" : "official", series: null }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
+    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", designer: hers ? "ds-7k2q9fm4" : "official" }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
     must(listing.listed, `the face more-${i + 4} is listed`, JSON.stringify(listing));
   }
   // The one that is listed is the default face and in the row too: what asks before it is banned says both.
@@ -827,7 +824,7 @@ try {
   await page.waitFor('!document.querySelector(".official-confirmation").hidden', "preview with an available code", 10000);
   const competing = await worker.faces.list({
     code: "collision", name: "其他卡面", credit: "島民證明", creditUrl: "", ink: "light",
-    shade: "deep", licence: "repository", designer: "official", series: null,
+    shade: "deep", licence: "repository", designer: "official",
   }, ["official"], await darkPicture());
   must(competing.listed, "another window lists the same code first");
   await page.clickButton(official[3]!);

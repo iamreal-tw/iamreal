@@ -1,6 +1,5 @@
 // Adds one line to a public file of the data bucket that is only ever added
-// to: the file of when taking card proofs was stopped (card-proofs-switch.ts)
-// and the list file of faces (faces.ts). Whoever calls writes the line
+// to: the file of when taking card proofs was stopped (card-proofs-switch.ts). Whoever calls writes the line
 // first and changes what it keeps only once the line is written, so nothing
 // changes without its line.
 //

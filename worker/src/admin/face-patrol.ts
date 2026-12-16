@@ -1,11 +1,22 @@
-// ADR-0043: only the public picture and the two public names cross the
+// ADR-0043: only the public picture and work name cross the
 // service boundary. A licence kind alone does not identify the terms in force.
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { FACES_KEY, faceKey, facesOfLines, isFaceCode, seriesOfLines } from "../face-list.ts";
+import { faceKey, isFaceCode } from "../face-list.ts";
 import { taiwanDate } from "./time.ts";
 import { patrolService, type PatrolService, type Submission } from "./patrol-service.ts";
 
+export interface PatrolWork {
+  code: string;
+  name: string;
+  sha256: string;
+  version: string;
+  since: string;
+  licence: string;
+  terms: string | null;
+}
+
 interface PublicFiles {
+  listed(): Promise<PatrolWork[]>;
   get(key: string): Promise<{ text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> } | null>;
 }
 
@@ -71,51 +82,18 @@ async function loadAndPurge(store: Store, now: () => Date, ahead = 0): Promise<S
   throw new Error("patrol cleanup incomplete");
 }
 
-async function listed(data: PublicFiles) {
-  const text = await (await data.get(FACES_KEY))?.text() ?? "";
-  const series = new Map(seriesOfLines(text).map(s => [s.code, s.name]));
-  // Timestamps can tie. Index just the positions in the append-only file;
-  // face-list.ts still decides membership and which names are current.
-  const listing = new Map<string, number>();
-  const edits = new Map<string, { name: string; series: string | null; line: number }>();
-  const renames = new Map<string, { name: string; line: number }>();
-  // The time of each line, by its number: a version is as old as the latest of its lines.
-  const times: string[] = [];
-  text.split("\n").forEach((raw, i) => {
-    if (!raw) return;
-    const { action, code, name, series = null, time } = JSON.parse(raw);
-    times[i + 1] = time;
-    if (action === "list") {
-      // An uncertain append can repeat a list line without a withdrawal.
-      if (!listing.has(code)) listing.set(code, i + 1);
-      if (!edits.has(code)) edits.set(code, { name, series, line: 0 });
-    } else if (action === "unlist") {
-      listing.delete(code);
-    } else if (action === "update") {
-      const last = edits.get(code);
-      if (last?.name !== name || last?.series !== series) edits.set(code, { name, series, line: i + 1 });
-    } else if (action === "series" && renames.get(code)?.name !== name) {
-      renames.set(code, { name, line: i + 1 });
-    }
-  });
-  return facesOfLines(text, false).filter(f => f.unlistedAt === null).map(f => {
-    const line = listing.get(f.code)!;
-    const lines = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line];
-    const version = lines.join("-");
-    // When this version went up: the listing, or a later rename of the work or its series.
-    const since = times[Math.max(...lines)]!;
-    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)!, since };
-  });
+export function patrolSource(data: Pick<PublicFiles, "get">, catalog: { patrolWorks(): Promise<PatrolWork[]> }): PublicFiles {
+  return { get: key => data.get(key), listed: () => catalog.patrolWorks() };
 }
 
-type Work = Awaited<ReturnType<typeof listed>>[number];
+type Work = PatrolWork;
 
 async function current(data: PublicFiles, { code, version }: Pick<Work, "code" | "version">) {
-  return (await listed(data)).some(w => w.code === code && w.version === version);
+  return (await data.listed()).some(w => w.code === code && w.version === version);
 }
 
 async function check(data: PublicFiles, work: Work, service: PatrolService): Promise<Concern["parts"] | null> {
-  if (!service.authorized(work.code, work.line)) return ["terms"];
+  if (!service.authorized(work.licence, work.terms)) return ["terms"];
   if (!/^[0-9a-f]{64}$/.test(work.sha256)) throw new Error("invalid picture key");
   const image = await (await data.get(faceKey(work.sha256)))?.arrayBuffer();
   if (!image || hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", image))) !== work.sha256) throw new Error("missing or incorrect picture");
@@ -129,9 +107,9 @@ async function check(data: PublicFiles, work: Work, service: PatrolService): Pro
         reject(new Error("patrol timeout"));
       }, 10_000);
     });
-    const input = { image: new Uint8Array(image), name: work.name, series: work.series };
+    const input = { image: new Uint8Array(image), name: work.name };
     const parts = await Promise.race([service.inspect(input, controller.signal), timeout]);
-    if (!Array.isArray(parts) || parts.some(p => p !== "image" && p !== "name" && p !== "series")) throw new Error("invalid patrol reply");
+    if (!Array.isArray(parts) || parts.some(p => p !== "image" && p !== "name")) throw new Error("invalid patrol reply");
     return [...new Set(parts)];
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -158,19 +136,20 @@ export async function runPatrol(data: PublicFiles, store: Store, now: () => Date
   let snapshot = await loadAndPurge(store, now, SWEEP_AHEAD);
   const day = taiwanDate(now().getTime());
   if (!service || snapshot.state.day === day) return;
-  for (const work of await listed(data)) {
+  for (const work of await data.listed()) {
     if (!isFaceCode(work.code)) continue;
     const previous = snapshot.state.checked[work.code];
     if (previous?.version === work.version && (!previous.failedOn || previous.failedOn === day)) continue;
     let parts;
     try {
       parts = await check(data, work, service);
-      if (!parts || !await current(data, work)) continue;
+      if (!parts) continue;
     } catch {
       // Leave this version outstanding for tomorrow. Never log a provider
       // response (even an error), and let the rest of the round proceed.
       parts = null;
     }
+    if (!await current(data, work)) continue;
     const concern = parts?.length ? { parts, created: now().getTime(), result: null } : undefined;
     snapshot = await recordCheck(store, now, snapshot, work.code, { version: work.version, concern, failedOn: parts ? undefined : day });
   }
@@ -183,7 +162,7 @@ export async function runPatrol(data: PublicFiles, store: Store, now: () => Date
 function checkQueueState({ checked }: Progress) {
   if (!checked || typeof checked !== "object" || Array.isArray(checked)) throw new Error("invalid patrol progress");
   for (const { version, concern } of Object.values(checked)) {
-    if (typeof version !== "string" || !/^[1-9][0-9]*-[0-9]+-[0-9]+$/.test(version)) throw new Error("invalid patrol version");
+    if (typeof version !== "string" || !/^[1-9][0-9]*$/.test(version)) throw new Error("invalid patrol version");
     if (concern === undefined) continue;
     if (!Number.isSafeInteger(concern.created) || !Array.isArray(concern.parts) || !concern.parts.length ||
         (concern.result !== null && concern.result !== "dismissed" && concern.result !== "handled")) {
@@ -194,11 +173,12 @@ function checkQueueState({ checked }: Progress) {
 
 async function currentCases(data: PublicFiles, state: Progress) {
   if (!Object.values(state.checked).some(item => item.concern)) return [];
-  const works = await listed(data);
+  const works = await data.listed();
   return works.flatMap(work => {
     const checked = state.checked[work.code];
     if (checked?.version !== work.version || !checked.concern) return [];
-    return [{ ...work, ...checked.concern, expires: checked.concern.created + LIFETIME }];
+    const { terms, licence, ...visible } = work;
+    return [{ ...visible, ...checked.concern, expires: checked.concern.created + LIFETIME }];
   });
 }
 

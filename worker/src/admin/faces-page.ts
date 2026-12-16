@@ -57,7 +57,7 @@ export const LISTING_COPY = {
   recheck: "查詢上架結果",
   checkedListed: "卡面清單已有這個代號。",
   checkedAbsent: "卡面清單目前沒有這個代號。",
-  checkedPartial: "公開清單已有這個代號，後台尚未確認。",
+  checkedPartial: "這個代號的上架結果尚未確認。",
   resend: "重送同一份資料",
   scriptRequired: "請啟用 JavaScript，再檢查卡面。",
   missingPicture: "沒有選圖檔。",
@@ -87,7 +87,6 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     shade: "沒有選加不加漸層。",
     licence: "沒有選授權。",
     designer: "沒有設計師編號，或格式不對。",
-    series: "沒有上架。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
     official_only: OFFICIAL_ONLY,
     picture_taken: "這個圖檔已經有別的卡面用了（下架的也算）。",
@@ -114,7 +113,7 @@ export const designerLabel = (designer: string): Html | string => (designer === 
 export const thumbnail = (face: Face): Html => html`<img src="/admin/faces/${face.code}/thumbnail" alt="" width="240" height="151" loading="lazy">`;
 
 /** The categories a maintainer may put a face of `designer`'s into, for the forms that list a face and list one again (admin-ui/official-listing.tsx). */
-export const categoriesFor = (now: FacesNow, designer: string | null): Category[] =>
+export const categoriesFor = (now: FacesNow, designer: string): Category[] =>
   now.categories.filter((c) => mayBeIn(c.code, designer)).map((c) => ({ code: c.code, name: visibleText(c.name) }));
 
 /** Why a face was not listed again, as the page says it. */

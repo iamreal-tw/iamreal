@@ -5,12 +5,13 @@
 import { runPatrol } from "../src/admin/face-patrol.ts";
 import type { TestWorker } from "./harness.ts";
 
-type Part = "image" | "name" | "series";
+type Part = "image" | "name";
 
 /** Runs one patrol round at `now` over the faces listed now; `flag` says the parts flagged in a work by its name, or `"offline"` to fail. */
 export async function patrol(worker: TestWorker, now: Date, flag: (name: string) => readonly Part[] | "offline"): Promise<void> {
   const files = await worker.files();
   const data = {
+    listed: worker.faces.patrolWorks,
     async get(key: string) {
       const file = files.find(f => f.key === key);
       return file ? new Response(new Uint8Array(file.bytes)) : null;

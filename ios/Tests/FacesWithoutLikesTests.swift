@@ -14,10 +14,9 @@ final class FacesWithoutLikesTests: XCTestCase {
         let ofAnswer = likes ? #","likes":{"date":"2026-12-10","days":30}"# : ""
         return Data(#"""
         {"faces":[
-          {"code":"black-bear","name":"台灣黑熊","credit":"島民證明","credit_url":null,"thumbnail":"\#(thumb("a"))"\#(ofFace),"designer":"official","series":"s-x3p8d0qa"},
-          {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明","credit_url":null,"thumbnail":"\#(thumb("c"))"\#(ofFace),"designer":"official","series":"s-x3p8d0qa"}
+          {"code":"black-bear","name":"台灣黑熊","credit":"島民證明","credit_url":null,"thumbnail":"\#(thumb("a"))"\#(ofFace),"designer":"official"},
+          {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明","credit_url":null,"thumbnail":"\#(thumb("c"))"\#(ofFace),"designer":"official"}
         ],
-        "series":[{"code":"s-x3p8d0qa","name":"海棠花玻璃","designer":"official"}],
         "categories":[
           {"code":"popular","name":"熱門","faces":["black-bear","glass-white"]},
           {"code":"animals","name":"台灣的動物","faces":["black-bear"]}

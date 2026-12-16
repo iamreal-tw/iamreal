@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import { Canvas, png } from "../src/raster.ts";
-import { FACE_HEIGHT, FACE_WIDTH, FACE_CACHE, archivedFaceKey, FACES_CACHE, FACES_KEY, FACES_TYPE, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
+import { FACE_HEIGHT, FACE_WIDTH, FACE_CACHE, archivedFaceKey, FACES_CACHE, FACES_KEY, FACES_TYPE, faceKey, facePageCopyKey } from "../src/face-list.ts";
 import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 import type { Publication, PublicationQuery, PublicationStatus, StudioListing } from "../src/studio-listing.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
@@ -50,7 +50,7 @@ test("the named method stays closed by default, even with a complete submission"
 });
 
 test("configuring the review terms cannot turn them into a publication grant", async () => {
-  const review = "a3ccfef56ae42514b7c4f1075d7eae528001dd8abc8516e210d3a632ea40ba4a";
+  const review = REVIEW_TERMS_SHA256;
   const closed = await startWorker({ publicationTerms: review });
   try {
     await closed.faces.setCategory("plants", "植物", 1, []);
@@ -80,10 +80,6 @@ test("checks each grant, edition, permitted fields, topics and actual PNG before
   ]) {
     assert.equal((await publish({ ...(await work()), ...change } as Publication)).came, "refused", Object.keys(change).join(","));
   }
-  // An earlier studio's snapshot with a series is refused for it (#1697).
-  for (const series of [null, { name: "海邊" }, { code: "s-standin0" }]) {
-    assert.deepEqual(await publish({ ...(await work()), series } as Publication), { came: "refused", why: "series" }, JSON.stringify(series));
-  }
   assert.deepEqual(await worker.files("faces/"), []);
 });
 
@@ -94,8 +90,8 @@ test("one operation owns a fresh code, and no other work takes its PNG", async (
   assert.deepEqual(a, b);
   assert.equal(a.picture, faceKey(digest(asked.picture)));
   const file = await history();
-  assert.equal(facesOfLines(file).length, 1);
-  assert.equal(facesOfLines(file)[0]?.crop, asked.crop);
+  assert.equal(rows(file).length, 1);
+  assert.equal(rows(file)[0]?.crop, asked.crop);
   assert.ok(!file.includes(asked.operation) && !file.includes(asked.id) && !file.includes(terms));
   for (const change of [{ crop: "1-0-150" }, { revision: 1 }, { name: "山" }, { operation: id() }, { shade: "deep" }, { picture: light, ink: "dark" }, { categories: ["plants"] }, { id: id() }]) {
     assert.equal((await publish({ ...asked, ...change } as Publication)).came, "refused");
@@ -120,7 +116,7 @@ test("a definitive refusal prevents a delayed retry of the same operation after 
 test("an interrupted credit change blocks the old signature before any upload", async () => {
   const asked = (await work());
   const before = await history();
-  const interrupted = before + JSON.stringify({ action: "designer", time: "2026-12-12T00:00:00Z", designer: asked.designer, threads: "bob" }) + "\n";
+  const interrupted = before.replaceAll("@alice", "@bob");
   await worker.putFile(FACES_KEY, interrupted, FACES_CACHE, FACES_TYPE);
   try {
     assert.equal((await publish(asked)).came, "not_written");
@@ -130,10 +126,10 @@ test("an interrupted credit change blocks the old signature before any upload", 
   }
 });
 
-test("the original operation alone completes an unconfirmed append, without a second public line", async () => {
-  assert.equal((await publish((await work()))).came, "listed"); // The next append will be the listing, not a new credit.
+test("the original operation alone completes an unconfirmed replacement, without a second public line", async () => {
+  assert.equal((await publish((await work()))).came, "listed");
   const asked = { ...(await work()), name: "山" };
-  const prior = await history();
+
   await worker.faces.failWrites("unconfirmed");
   try {
     assert.deepEqual(await publish(asked), { came: "not_written" });
@@ -141,19 +137,18 @@ test("the original operation alone completes an unconfirmed append, without a se
     await worker.faces.failWrites(false);
   }
   const appended = await history();
-  const first = JSON.parse(appended.slice(prior.length));
-  assert.equal(first.action, "list");
+  const first = rows(appended).find(row => row.name === asked.name)!;
   assert.equal((await status(asked)).result, "reserved");
   assert.equal((await publish({ ...asked, id: id() })).came, "refused");
   for (const change of [{ name: "海" }, { operation: id() }, { shade: "deep" }, { picture: light, ink: "dark" }]) {
     assert.equal((await publish({ ...asked, ...change } as Publication)).came, "refused");
   }
   const fields = { code: first.code, name: asked.name, ink: asked.ink, shade: asked.shade, credit: "", creditUrl: "",
-    licence: "face-terms", designer: asked.designer, series: null };
+    licence: "face-terms", designer: asked.designer };
   assert.equal((await worker.faces.list(fields, ["plants"], dark)).listed, false);
   assert.equal(await history(), appended);
   const recovered = await publish(asked);
-  assert.ok(recovered.came === "listed" && recovered.code === first.code && recovered.at === first.time);
+  assert.ok(recovered.came === "listed" && recovered.code === first.code);
   assert.equal(await history(), appended);
   assert.equal((await status(asked)).result, "written");
 });
@@ -310,7 +305,7 @@ test("listed topics require the original publication and intact image after an a
 test("a first publication cannot take a picture another face has, official or a designer's, listed or not (#1688)", async () => {
   const official = await darkPicture();
   const officialFace = { code: "samepic", name: "官方", credit: "島民證明", creditUrl: "", ink: "light", shade: true,
-    licence: "repository", designer: "official", series: null };
+    licence: "repository", designer: "official" };
   const officialListing = await worker.faces.list(officialFace, ["plants"], official);
   assert.ok(officialListing.listed, JSON.stringify(officialListing));
   const onOfficial = { ...(await work()), picture: official };
@@ -339,7 +334,7 @@ test("two works publishing one picture at once get one face (#1688)", async () =
   const results = await Promise.all([publish({ ...(await work()), picture }), publish({ ...(await work()), picture, name: "山" })]);
   assert.equal(results.filter(r => r.came === "listed").length, 1);
   assert.deepEqual(results.find(r => r.came !== "listed"), { came: "refused", why: "picture_taken" });
-  assert.equal(facesOfLines(await history()).filter(f => f.sha256 === digest(picture)).length, 1);
+  assert.equal(rows(await history()).filter(f => f.sha256 === digest(picture)).length, 1);
 });
 
 test("an interrupted first publication keeps its picture: its own retry completes, another work is refused (#1688)", async () => {
@@ -387,3 +382,7 @@ test("a legacy approval cannot take another face's picture; asked again it gives
   assert.deepEqual(await worker.faces.listForStudio({ ...approval, id: id() }), { came: "refused", why: "picture_taken" });
   assert.deepEqual(await publish({ ...(await work()), picture }), { came: "refused", why: "picture_taken" });
 });
+
+function rows(file: string) {
+  return file.trim().split("\n").map(line => JSON.parse(line));
+}

@@ -68,7 +68,7 @@ export const ROW = ["black-bear", "glass-white", "glass-day", "glass-red"];
   for (const f of FACES) {
     const { categories, light: isLight, ...fields } = f;
     // A picture of its own each: a new code cannot take another face's (#1688).
-    const listing = await worker.faces.list({ ...fields, licence: "repository", series: null }, categories, await (isLight ? lightPicture() : darkPicture()));
+    const listing = await worker.faces.list({ ...fields, licence: "repository" }, categories, await (isLight ? lightPicture() : darkPicture()));
     if (!listing.listed) throw new Error(`listing ${f.code}: ${JSON.stringify(listing)}`);
   }
   if ((await worker.faces.setRow(ROW)) !== "done") throw new Error("the row");

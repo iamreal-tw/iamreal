@@ -39,11 +39,9 @@ before(async () => {
   await list("fox", "狐狸", 5, { designer: EMPTY, threads: "bob" });
   assert.equal(await worker.faces.ban("hare"), "done");
   assert.equal(await worker.faces.ban("fox"), "done");
-  const flowers = await worker.faces.makeSeries("official", "花草");
-  assert.ok(flowers.made, JSON.stringify(flowers));
-  for (const [code, name, series] of [["orchid", "蝴蝶蘭", flowers.series.code], ["lily", "台灣百合", null]] as const) {
+  for (const [code, name] of [["orchid", "蝴蝶蘭"], ["lily", "台灣百合"]] as const) {
     const listed = await worker.faces.list({
-      code, name, designer: "official", series,
+      code, name, designer: "official",
       credit: official, creditUrl: "https://example.com/lily", ink: "light", shade: "standard", licence: "repository",
     }, ["animals"], await darkPicture());
     assert.ok(listed.listed, JSON.stringify(listed));

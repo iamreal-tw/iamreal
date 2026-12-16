@@ -24,7 +24,7 @@ export const PROBLEMS = {
   code: "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。",
   change_unavailable: "目前無法確認更換結果。請再次送出同一個 Threads 帳號。",
   change_stale: "這份表單已過期。請確認要更換的 Threads 帳號後再送出。",
-  change_choose_other: "這個 Threads 帳號先前已送出。目前無法確認新的署名是否已記入公開的上架紀錄，請填寫另一個帳號。",
+  change_choose_other: "這個 Threads 帳號先前已送出。目前無法確認署名是否已更換，請填寫另一個帳號。",
 } as const;
 export type Problem = keyof typeof PROBLEMS;
 
