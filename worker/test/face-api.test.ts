@@ -48,9 +48,10 @@ before(async () => {
     [fields("glass-night", "海棠花玻璃・夜晚"), ["glass"], dark],
     [fields("glass-white", "海棠花玻璃・白", { ink: "dark", shade: false }), ["glass"], light],
     [fields("black-bear", "台灣黑熊", { credit: "島民證明", creditUrl: "https://example.com/bear", designer: DESIGNER }), ["animals", "glass"], dark],
+    [fields("early", "千島醬", { maxOrdinal: 2 }), ["animals"], dark],
     [fields("gone", "下架的卡面"), ["animals"], dark],
   ] as const) assert.equal((await worker.faces.list(f, categories, picture)).listed, true, String(f.code));
-  assert.equal(await worker.faces.setRow(["black-bear", "glass-white", "gone"]), "done");
+  assert.equal(await worker.faces.setRow(["black-bear", "glass-white", "early", "gone"]), "done");
   assert.equal(await worker.faces.ban("gone"), "done");
   await pagesWorld(worker, TODAY, [r("2026-11-06", SCOPED_A, "threads:alice"), r("2026-11-07", SCOPED_C, "threads:carol"), r("2026-11-08", SCOPED_C), r(TODAY, SCOPED_B, "threads:bob"), r(TODAY, SCOPED_B, "threads:bob")], { dailyLimit: "3" });
 });
@@ -59,6 +60,22 @@ after(() => worker.close());
 const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
 
 describe("the list of faces", () => {
+  test("the cacheable limited list has only offered limited faces", async () => {
+    const response = await worker.fetch("/api/v1/limited-faces");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Cache-Control"), "public, max-age=300");
+    assert.deepEqual(await response.json(), { faces: [{
+      code: "early", name: "千島醬", credit: "以 AI 繪製", credit_url: null,
+      thumbnail: `/face-img/${sha256(dark)}.360.png`, designer: "official", designer_sees_use: false, max_ordinal: 2,
+    }] });
+    assert.equal(await worker.faces.changeOffering("early", "stop"), "done");
+    assert.deepEqual(await (await worker.fetch("/api/v1/limited-faces")).json(), { faces: [] });
+    assert.equal(await worker.faces.changeOffering("early", "resume"), "done");
+    assert.equal(await worker.faces.ban("early"), "done");
+    assert.deepEqual(await (await worker.fetch("/api/v1/limited-faces")).json(), { faces: [] });
+    assert.equal(await worker.faces.unban("early"), "done");
+  });
+
   test("every listed face with its code, name, credit, thumbnail, designer; the categories in order with their faces; the row; nothing unlisted; the category of the server first; kept by a cache", async () => {
     const res = await worker.fetch("/api/v1/faces");
     assert.equal(res.status, 200);

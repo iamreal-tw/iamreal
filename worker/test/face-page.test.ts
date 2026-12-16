@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
+import { CARD_A, CARD_B, cardStarting, pagesWorld, r } from "./pages.ts";
 import { designerPage } from "../src/pages/designer.tsx";
 import { facePage } from "../src/pages/face-page.tsx";
 
@@ -199,5 +200,30 @@ test("an unlisted face still has its page without a picture or preview, while a 
     const body = await absent.text();
     assert.ok(body.includes(missing!));
     assert.ok(!body.includes('data-page="face"'));
+  }
+});
+
+test("the limited page counts withdrawn cards too and always links home", async () => {
+  await worker.setVerifier("stand-in");
+  const listing = await worker.faces.list({
+    code: "early", name: "千島醬", credit: "島民證明", creditUrl: "", designer: "official",
+    ink: "light", shade: "standard", licence: "iamreal-only", maxOrdinal: 2,
+  }, ["animals"], await darkPicture());
+  assert.ok(listing.listed);
+  const [remaining, full, story, home] = block("face-page.md", "限定卡面");
+  const card = cardStarting(CARD_A);
+  const first = r("2026-11-06", card, "threads:alice");
+  const withdrawn = r("2026-11-07", card);
+  const second = r("2026-11-08", cardStarting(CARD_B), "threads:alice");
+  for (const records of [[first, withdrawn], [first, withdrawn, second]]) {
+    await pagesWorld(worker, "2026-11-08", records);
+    for (const agent of ["iPhone", "Macintosh"]) {
+      const page = await (await worker.fetch("/faces/early", { headers: { "User-Agent": agent } })).text();
+      const status = records.length === 2 ? remaining!.replace("{剩餘}", "1") : full!;
+      assert.ok(page.includes(status.replace("{上限}", "2")));
+      assert.ok(page.includes(story!));
+      assert.ok(page.includes(`href="/">${home}</a>`));
+      assert.ok(!page.includes(use!));
+    }
   }
 });

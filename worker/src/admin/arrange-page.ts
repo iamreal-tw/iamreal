@@ -11,6 +11,7 @@ export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>
   code_taken: "這個代號已經有分類用了。",
   name: `分類的名稱要填，最多 ${CATEGORY_NAME_MOST} 個字。`,
   unknown_face: "有一張卡面不在清單上。",
+  limited_face: "限定卡面不能當預設卡面。",
   unlisted_face: "這張卡面已經下架了，不能當預設的卡面。",
   unknown_category: "這個分類已經不在了。",
   face_without_category: "有一張上架中的卡面只屬於這個分類。先把它放進別的分類。",

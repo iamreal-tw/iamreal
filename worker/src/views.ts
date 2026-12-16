@@ -385,7 +385,9 @@ export function counts(sql: SqlStorage, scopeString: string, platform: string, t
   return { declared: row.declared, recent: row.recent };
 }
 
-function findOrdinal(sql: SqlStorage, scopeString: string, scopedId: string): number | undefined {
+export const MISSING_ORDINAL = "views: a card without an ordinal";
+
+export function findOrdinal(sql: SqlStorage, scopeString: string, scopedId: string): number | undefined {
   return sql.exec<{ ordinal: number }>("SELECT ordinal FROM view_ordinals INDEXED BY view_ordinals_card WHERE scope_string = ? AND scoped_id = ?", scopeString, scopedId).toArray()[0]?.ordinal;
 }
 
@@ -396,7 +398,7 @@ function findOrdinal(sql: SqlStorage, scopeString: string, scopedId: string): nu
  */
 export function ordinalOf(sql: SqlStorage, scopeString: string, scopedId: string): number {
   const ordinal = findOrdinal(sql, scopeString, scopedId);
-  if (ordinal === undefined) throw new Error("views: a card without an ordinal");
+  if (ordinal === undefined) throw new Error(MISSING_ORDINAL);
   return ordinal;
 }
 

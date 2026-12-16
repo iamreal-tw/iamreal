@@ -53,7 +53,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyList, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
-import type { FaceAvailability } from "./face-list.ts";
+import { eligibleForFace, type FaceAvailability } from "./face-list.ts";
 import { dropRetiredTables } from "./retired-tables.ts";
 import { REDACTION_SHARDS_TABLE, SHARD_READS_PER_ROLLOVER, type ShardSummaries, prefixAccounts } from "./redaction-shards.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
@@ -87,7 +87,7 @@ import type { RedactionLog, RedactionKind } from "iamreal-protocol/redactions.ts
 import { REDACTION_LINES_TABLE, bucketHistory, deferredLines, localHistory, savedHistoryDigest, PUBLISHED_REDACTIONS_TABLE, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
 import type { FaceProof } from "./studio-listing.ts";
-import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
+import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, findOrdinal, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
 
 /**
  * A challenge can be used for less than this long after it is issued
@@ -440,7 +440,7 @@ export interface Accepted {
 export type AcceptAnswer = { readonly outcome: "written"; readonly record: Accepted } | { readonly outcome: "refused"; readonly code: RecordRefusal };
 
 /** Why a face is not chosen (docs/api/card-proof.md, `card-face`). `permit_card` is an unsigned permit's alone. */
-export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown";
+export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown" | "not_eligible";
 
 /** A card as a request names it. */
 export interface CardNamed {
@@ -1150,6 +1150,14 @@ export class ProofLog extends DurableObject<Env> {
     return counts(this.ctx.storage.sql, scopeOf(this.settings.kind), platform, taiwanDay(now().getTime()));
   }
 
+  /** Withdrawals do not free an ordinal. Do not advertise unused places while ordinals are missing. */
+  lastOrdinal(): number {
+    this.#checkViews();
+    const sql = this.ctx.storage.sql;
+    if (ordinalsOwed(sql)) throw new Error(VIEWS_BEHIND);
+    return sql.exec<{ last: number }>("SELECT COALESCE(MAX(ordinal), 0) AS last FROM view_ordinals").one().last;
+  }
+
   /** The cards of a short ID in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */
   pageCards(shortId: string): CardsOfShortId {
     this.#checkViews();
@@ -1269,7 +1277,8 @@ export class ProofLog extends DurableObject<Env> {
    * `permit_expired`, whether or not its row was deleted (and whether or not
    * this object gave it); one this object does not have, `permit_unknown`;
    * one of another card, `permit_card`; a face the card may not choose,
-   * `face_unknown`.
+   * `face_unknown`. For either permit, a missing or excessive ordinal for a
+   * limited face then gives `not_eligible`, before changing the choice.
    */
   async chooseFace(card: CardNamed | null, permit: string, face: string, availability: FaceAvailability): Promise<FaceChoice> {
     this.#checkTables();
@@ -1308,9 +1317,13 @@ export class ProofLog extends DurableObject<Env> {
       chooses = card;
     }
     if (availability === "none") return { chosen: false, why: "face_unknown" };
-    if (availability === "kept") {
+    if (availability.state === "kept") {
       const has = sql.exec<{ face: string }>("SELECT face FROM card_faces WHERE scope_string = ? AND scoped_id = ?", chooses.scopeString, chooses.scopedId).toArray()[0]?.face;
       if (has !== face) return { chosen: false, why: "face_unknown" };
+    }
+    if (availability.maxOrdinal !== undefined) {
+      const ordinal = this.#viewsAtLastRecord ? findOrdinal(sql, chooses.scopeString, chooses.scopedId) : undefined;
+      if (!eligibleForFace(availability.maxOrdinal, ordinal)) return { chosen: false, why: "not_eligible" };
     }
     this.#checkViews();
     sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", chooses.scopeString, chooses.scopedId, face);

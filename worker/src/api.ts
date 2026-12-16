@@ -33,15 +33,16 @@ import { cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
-import { facesOf, isSelectableFace } from "./faces.ts";
+import { facesOf, isOfferedFace, isSelectableFace } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
-import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, VIEWS_BEHIND, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
-import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
+import { MISSING_ORDINAL } from "./views.ts";
+import { eligibleForFace, type FaceAvailability, type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { isPicture } from "./pages/proof-card.ts";
@@ -371,7 +372,7 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
   if (fields === null) return MALFORMED;
   if (named !== null && (!lookupScope(kind, named.scope_string) || parseScopedId(named.scoped_id) === null)) return MALFORMED;
   const card = named === null ? null : { scopeString: named.scope_string, scopedId: named.scoped_id };
-  const availability = await askFaces(() => facesOf(env).choosable(fields.face));
+  const availability = await askFaces<FaceAvailability>(() => facesOf(env).choosable(fields.face));
   const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, availability));
   if (!choice.chosen) return fail(400, choice.why);
   return ok({ card_image_version: await previewVersion(env, choice.page) });
@@ -598,16 +599,29 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({
-        ...faceJson(f),
-        thumbnail: faceThumbnailPath(f.sha256),
-        designer: f.designer,
-        designer_sees_use: f.designer !== OFFICIAL,
-      })),
+      faces: listed.map(listedFaceJson),
       categories: [popular, newListings, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(catalog.row),
     },
   };
+}
+
+function listedFaceJson(f: Face) {
+  return {
+    ...faceJson(f),
+    thumbnail: faceThumbnailPath(f.sha256),
+    designer: f.designer,
+    designer_sees_use: f.designer !== OFFICIAL,
+    ...(f.maxOrdinal !== undefined && { max_ordinal: f.maxOrdinal }),
+  };
+}
+
+async function getLimitedFaces(_request: Request, env: Env): Promise<Reply> {
+  settings(env);
+  const catalog = await askFaces(() => cardFacesOf(env).now());
+  const stopped = new Set(catalog.stopped);
+  const faces = catalog.faces.filter(f => f.maxOrdinal !== undefined && isOfferedFace(f, stopped));
+  return { status: 200, cache: FACES_LIST_CACHE, body: { faces: faces.map(listedFaceJson) } };
 }
 
 /** A face of the list as the API gives it (`faces`, `card-page`): its code, name and credit, and where the credit leads or null. */
@@ -639,9 +653,15 @@ async function postFacePreview(request: Request, env: Env): Promise<Reply> {
   const faces = cardFacesOf(env);
   const face = await askFaces(() => faces.listed(fields.face));
   if (face === null) return fail(404, "face_unknown");
-  const page = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id));
+  const { maxOrdinal } = face.listed;
+  const page = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id).catch((e: unknown) => {
+    if (maxOrdinal !== undefined && e instanceof Error && (e.message === MISSING_ORDINAL || e.message === VIEWS_BEHIND)) return null;
+    throw e;
+  }));
+  if (page === null) return fail(400, "not_eligible");
   const preview = cardImageOf(page);
   if (preview === null) return fail(404, "proof_unknown");
+  if (maxOrdinal !== undefined && !eligibleForFace(maxOrdinal, preview.words.ordinal)) return fail(400, "not_eligible");
   const image = await askFaces(() => withPicture(faces, { ...preview, face }));
   return { status: 200, body: undefined, image: await cardImagePng(image) };
 }
@@ -787,6 +807,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/rebuild", { method: "GET", rate: "public_reads", handle: getRebuild }],
   ["/api/v1/counts", { method: "POST", rate: "counts", handle: postCount }],
   ["/api/v1/feedback", { method: "POST", rate: "feedback", handle: postFeedback }],
+  ["/api/v1/limited-faces", { method: "GET", rate: "public_reads", handle: getLimitedFaces }],
   ["/api/v1/faces", { method: "GET", rate: "public_reads", handle: getFaces }],
   ["/api/v1/face-preview", { method: "POST", rate: "face_previews", handle: postFacePreview }],
   ["/api/v1/card-page", { method: "POST", rate: "card_pages", handle: postCardPage }],

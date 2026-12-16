@@ -1447,6 +1447,27 @@ describe("the pages of faces", () => {
   const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
   before(() => readyFaces("GET /admin/faces"));
 
+  test("the optional ordinal limit is fixed at confirmation, public and excluded from defaults", async () => {
+    const [label, invalid, limit, message] = block("admin.md", "官方卡面上架與重新上架", 4);
+    assert.ok(drawnListing(await listPage()).includes(label!));
+    for (const max_ordinal of ["0", "-1", "1.5", "9007199254740992"]) {
+      const response = await list({ max_ordinal });
+      assert.equal(response.status, 400);
+      assert.ok((await response.text()).includes(invalid!));
+    }
+    const fields = { code: "early", max_ordinal: "2" };
+    const { confirm, preview } = await (await list(fields)).json() as { confirm: string; preview: string };
+    assert.ok(preview.includes(limit!.replace("{上限}", "2")));
+    assert.equal((await list({ ...fields, confirm, max_ordinal: "3" })).status, 409);
+    assert.equal((await list({ ...fields, confirm })).status, 303);
+    assert.deepEqual(await setApart("default", "face=early"), [400, { result: "limited_face", message }]);
+    assert.equal((await list({ ...fields, max_ordinal: "3" })).status, 409);
+    assert.equal(await worker.faces.ban("early"), "done");
+    assert.equal(await worker.faces.unban("early"), "done");
+    const line = (await listFile()).split("\n").find(l => l.includes('"code":"early"'))!;
+    assert.equal(JSON.parse(line).max_ordinal, 2);
+  });
+
   test("checking an official face previews it without publishing, and confirmation binds the checked fields", async () => {
     const before = await dataFiles();
     const check = await list({ code: "", name: "預覽卡面" });
@@ -1654,7 +1675,7 @@ describe("the pages of faces", () => {
     const namesIn = (part: string): string[] => [...new Set([...part.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]!))];
     assert.deepEqual(namesIn(page.slice(later, never)), ["category"]);
     // The picture is the last field: those before it are read even when it is too large.
-    assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "credit", "credit_url", "ink", "shade", "licence", "picture"]);
+    assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "credit", "max_ordinal", "credit_url", "ink", "shade", "licence", "picture"]);
     const shade = page.match(/<select[^>]* name="shade" required="">(.*?)<\/select>/s)![1]!;
     const options = [...shade.matchAll(/<option[^>]* value="([^"]+)"( selected="")?>([^<]*)<\/option>/g)];
     assert.deepEqual(options.map((m) => [m[1], Boolean(m[2])]), [["none", false], ["light", false], ["standard", true], ["deep", false]]);

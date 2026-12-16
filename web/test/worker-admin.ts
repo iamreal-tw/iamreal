@@ -801,7 +801,7 @@ try {
   await page.clickButton(official[0]!);
   await page.waitFor('document.querySelector(".wrong")?.textContent.includes("圖檔超過 12 MB。")', "an oversized picture is refused", 10000);
   const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
-  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["credit", "島民證明"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"]];
+  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["credit", "島民證明"], ["max_ordinal", ""], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"]];
   check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);

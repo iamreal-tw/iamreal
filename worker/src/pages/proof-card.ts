@@ -45,7 +45,7 @@ export interface DrawnFace extends FaceOfAnyKind {
 /** A face that is a picture: one of the list of faces (src/faces.ts). */
 export interface PictureFace extends FaceOfAnyKind {
   /** Its name, current attribution and designer number (src/faces.ts), shown under the card (face-credit.tsx). */
-  readonly listed: Pick<Face, "name" | "credit"> & { readonly designer: string | null };
+  readonly listed: Pick<Face, "name" | "credit" | "maxOrdinal"> & { readonly designer: string | null };
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
   readonly crop?: string;
@@ -54,7 +54,7 @@ export interface PictureFace extends FaceOfAnyKind {
 }
 
 /** A face of the list as a card is drawn with it. */
-export const pictureFaceOf = (f: Pick<Face, "code" | "name" | "credit" | "designer" | "ink" | "shade" | "crop"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ...(f.crop && { crop: f.crop }), ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, designer: f.designer } });
+export const pictureFaceOf = (f: Pick<Face, "code" | "name" | "credit" | "designer" | "ink" | "shade" | "crop" | "maxOrdinal"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ...(f.crop && { crop: f.crop }), ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { ...(f.maxOrdinal !== undefined && { maxOrdinal: f.maxOrdinal }), name: f.name, credit: f.credit, designer: f.designer } });
 
 /** A face of the card. */
 export type CardFace = DrawnFace | PictureFace;

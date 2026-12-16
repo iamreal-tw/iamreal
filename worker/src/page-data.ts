@@ -98,6 +98,7 @@ export interface LogPart {
 export interface PageData {
   /** The numbers of the home page for a platform. */
   counts(platform: string): Promise<Counts>;
+  lastOrdinal(): Promise<number>;
   /** The cards whose scoped ID starts with this short ID (in its one spelling); none is an empty list. */
   cards(shortId: string): Promise<CardsOfShortId>;
   /** The cards whose account on a platform is this username now (in its one spelling); none is an empty list. */
@@ -115,6 +116,7 @@ export function pageDataOfProofLog(env: Env): PageData {
   const decisions = (declarations: readonly { scopedId: string; username: string }[]) =>
     declarations.length === 0 ? Promise.resolve([]) : displayStopsOf(env).decisions(declarations);
   return {
+    lastOrdinal: () => proofLogOf(env).lastOrdinal(),
     counts: (platform) => proofLogOf(env).pageCounts(platform),
     cards: async (shortId) => {
       const found = await proofLogOf(env).pageCards(shortId);

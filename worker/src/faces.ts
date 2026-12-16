@@ -59,9 +59,13 @@ import type { Pixels } from "./raster.ts";
 import { offeringOperation, type Offering, type OfferingChange, type OfferingChanged, type OfferingNow, type OfferingStatus, publicationEdition, topicOperation } from "./studio-listing.ts";
 import type { CurrentListing, DesignerOrder, DesignerThreadsChange, ListingQuery, OrderChange, OrderResult, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
 
-/** Whether the face is offered in the public picker. */
-export function isSelectableFace(face: Face, stopped: ReadonlySet<string>): boolean {
+export function isOfferedFace(face: Face, stopped: ReadonlySet<string>): boolean {
   return face.unlistedAt === null && !stopped.has(face.code);
+}
+
+/** Whether the face appears in the general picker. */
+export function isSelectableFace(face: Face, stopped: ReadonlySet<string>): boolean {
+  return face.maxOrdinal === undefined && isOfferedFace(face, stopped);
 }
 
 // A null setting belongs to a category from before #1497. Match by stable
@@ -84,6 +88,7 @@ interface FaceRow extends Record<string, SqlStorageValue> {
   credit_url: string;
   ink: string;
   shade: number;
+  max_ordinal: number | null;
   crop: string | null;
   sha256: string;
   licence: string;
@@ -127,10 +132,11 @@ const removes = (change: FaceChange): change is Exclude<FaceChange, { categories
 
 type FirstListing = { initialThreads?: string; code: string; face: Face; work: string | null; categories: readonly string[]; terms: string | null };
 type Pending = FirstListing | FaceChange | { designer: string; threads: string; code?: never };
-const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: storedShade(r.shade)!, ...(r.crop && { crop: r.crop }), licence: r.licence as Licence, designer: r.designer, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+const faceOfRow = (r: FaceRow): Face => ({ code: r.code, ...(r.max_ordinal !== null && { maxOrdinal: r.max_ordinal }), name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: storedShade(r.shade)!, ...(r.crop && { crop: r.crop }), licence: r.licence as Licence, designer: r.designer, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
-function originalOf({ code, designer, ink, shade, crop, sha256, licence }: Face): string {
-  return JSON.stringify([code, designer, ink, shade, crop, sha256, licence]);
+// Keep receipts for faces listed before ordinal limits byte-for-byte unchanged.
+function originalOf({ code, designer, ink, shade, crop, sha256, licence, maxOrdinal }: Face): string {
+  return JSON.stringify([code, designer, ink, shade, crop, sha256, licence, ...(maxOrdinal === undefined ? [] : [maxOrdinal])]);
 }
 
 /** What a maintainer reads before changing a face's offering or ban (`FaceCatalog.handling`). */
@@ -235,6 +241,9 @@ export class FaceCatalog extends DurableObject<Env> {
 
   /** Category descriptions are seeded only when the column is created. */
   protected addColumns(): void {
+    if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = 'max_ordinal'").toArray().length) {
+      this.#sql.exec("ALTER TABLE faces ADD COLUMN max_ordinal INTEGER");
+    }
     if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('categories') WHERE name = 'submissions'").toArray().length) {
       this.#sql.exec("ALTER TABLE categories ADD COLUMN submissions INTEGER");
     }
@@ -545,7 +554,7 @@ export class FaceCatalog extends DurableObject<Env> {
   choosable(code: string): FaceAvailability {
     const face = this.#face(code);
     if (face === null || face.unlistedAt !== null) return "none";
-    return this.offering(code).current.state === "offered" ? "offered" : "kept";
+    return { state: this.offering(code).current.state === "offered" ? "offered" : "kept", maxOrdinal: face.maxOrdinal };
   }
 
   /** Only a designer's currently listed face has a usage list in the studio. */
@@ -592,6 +601,10 @@ export class FaceCatalog extends DurableObject<Env> {
   }
 
   async #add(fields: FaceFields, picture: ListingPicture, categories: readonly string[], work: string | null, terms: string | null = null, initialThreads?: string): Promise<Listing> {
+    // Never publish an invalid limit to the bucket before the SQL receipt is written.
+    if (fields.maxOrdinal !== undefined && (!Number.isSafeInteger(fields.maxOrdinal) || fields.maxOrdinal < 1)) {
+      throw new Error("Invalid face ordinal limit");
+    }
     if (this.#reserved(fields.code) && (!work || this.#publication(work)?.code !== fields.code)) return { listed: false, why: "code_taken" };
     const { sha256 } = picture;
     const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.designer, categories);
@@ -599,7 +612,7 @@ export class FaceCatalog extends DurableObject<Env> {
     const time = thisSecond();
     const { code, name, ink, shade, licence, designer } = fields;
     const { credit, creditUrl } = work === null ? fields : withoutCredit(fields);
-    const face: Face = { code, name, credit, creditUrl, ink, shade, ...(fields.crop && { crop: fields.crop }), licence, designer, sha256, listedAt: time, unlistedAt: null };
+    const face: Face = { code, name, credit, creditUrl, ink, shade, ...(fields.maxOrdinal !== undefined && { maxOrdinal: fields.maxOrdinal }), ...(fields.crop && { crop: fields.crop }), licence, designer, sha256, listedAt: time, unlistedAt: null };
     // A work's own reservation of this code passed the check when it was made, or was made before it: its retry is no new face.
     const reserved = work !== null && this.#publication(work)?.code === code;
     if (!reserved && this.pictureTaken(sha256, code, work)) return { listed: false, why: "picture_taken" };
@@ -612,9 +625,9 @@ export class FaceCatalog extends DurableObject<Env> {
   #commitListing({ face, work, categories, terms, initialThreads }: FirstListing): void {
     const { code, name, credit, creditUrl, ink, shade, sha256, licence, designer, listedAt } = face;
     if (initialThreads) this.#sql.exec("INSERT OR IGNORE INTO designers (designer, threads) VALUES (?, ?)", designer, initialThreads);
-    this.#sql.exec(`INSERT INTO faces (code, name, credit, credit_url, ink, shade, crop, sha256, licence, designer, work, listed_at, first_at, original, designer_position)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(designer_position), 0) + 1 FROM faces WHERE designer = ?))`,
-      code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, face.crop ?? null, sha256, licence, designer, work, listedAt, listedAt, originalOf(face), designer);
+    this.#sql.exec(`INSERT INTO faces (code, name, credit, credit_url, ink, shade, crop, sha256, licence, designer, work, listed_at, first_at, original, max_ordinal, designer_position)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(designer_position), 0) + 1 FROM faces WHERE designer = ?))`,
+      code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, face.crop ?? null, sha256, licence, designer, work, listedAt, listedAt, originalOf(face), face.maxOrdinal ?? null, designer);
     if (work) this.#sql.exec("UPDATE face_publications SET first_at = ? WHERE work = ? AND code = ?", listedAt, work, code);
     if (terms !== null) this.#sql.exec("INSERT INTO face_terms (code, terms) VALUES (?, ?)", code, terms);
     for (const category of categories) this.#append(category, code);
@@ -1292,6 +1305,7 @@ export class FaceCatalog extends DurableObject<Env> {
         official: mayBeIn(OFFICIAL_CATEGORY, f.designer), listed: f.unlistedAt === null,
         available: f.unlistedAt === null && !frozen.has(f.code),
         selectable: isSelectableFace(f, stopped),
+        ...(f.maxOrdinal !== undefined && { limited: true }),
       })),
       lists: [...now.categories.filter(c => !isServerCategory(c.code)).map(c => ({
         code: c.code, name: visibleText(c.name), description: visibleText(c.description), topic: now.openTopics.includes(c.code), faces: [...c.faces],
@@ -1487,7 +1501,9 @@ export class FaceCatalog extends DurableObject<Env> {
       if (code === null) this.#sql.exec("DELETE FROM default_face");
       else {
         this.checkFaces([code], null);
-        if (this.#face(code)?.unlistedAt !== null) throw new NotSet("unlisted_face");
+        const face = this.#face(code);
+        if (face?.unlistedAt !== null) throw new NotSet("unlisted_face");
+        if (face.maxOrdinal !== undefined) throw new NotSet("limited_face");
         this.#sql.exec("INSERT INTO default_face (id, face) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET face = excluded.face", code);
       }
     });
