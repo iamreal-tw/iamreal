@@ -24,12 +24,18 @@ final class FacePictures {
         guard let listAt, clock().timeIntervalSince(listAt) < Self.listLifetime else { return nil }
         return list
     }
-    private var limited: [FaceList.Face] = []
+    private var limited: [FaceList.Face]?
     private var limitedAt: Date?
     private var listingLimited: Task<Void, Never>?
 
     func list(for ordinal: Int?) -> FaceList? {
-        list?.includingLimited(limited, ordinal: ordinal)
+        list?.includingLimited(limited ?? [], ordinal: ordinal)
+    }
+
+    /// An absent face is only known to have stopped once both public lists are known.
+    func stoppedOffering(_ code: String) -> Bool {
+        guard let list, let limited else { return false }
+        return list.face(code) == nil && !limited.contains { $0.code == code }
     }
 
     private(set) var listFailed = false
@@ -81,8 +87,14 @@ final class FacePictures {
         guard let backend else { return }
         if let limitedAt, clock().timeIntervalSince(limitedAt) < Self.listLifetime { return }
         let asking = Task {
-            let body = try? await backend.limitedFaces()
-            limited = body.flatMap { FaceList($0, limited: true) }?.faces ?? []
+            do {
+                limited = FaceList(try await backend.limitedFaces(), limited: true)?.faces
+            } catch let failure as BackendFailure where failure.status == 404 {
+                // A site from before limited faces only has the regular list.
+                limited = []
+            } catch {
+                limited = nil
+            }
             limitedAt = clock()
             listingLimited = nil
             changed()
@@ -105,7 +117,7 @@ final class FacePictures {
     }
 
     private func thumbnailPath(_ code: String) -> String? {
-        list?.face(code)?.thumbnail ?? limited.first { $0.code == code }?.thumbnail
+        list?.face(code)?.thumbnail ?? limited?.first { $0.code == code }?.thumbnail
     }
 
     private func fetchMore() {

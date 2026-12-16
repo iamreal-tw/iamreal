@@ -1980,6 +1980,7 @@ final class CardProofModel: ObservableObject {
         }
         // Chosen before its preview came: never the card with the face before under the name of the new one.
         if state.image == nil { state.image = state.face.flatMap { pictures.previews[$0.code] } }
+        state.currentStopped = state.face.map { pictures.stoppedOffering($0.code) } ?? false
         state.today = faceToday
         state.category = faceCategory
         state.goingOn = goingOn
@@ -1992,7 +1993,7 @@ final class CardProofModel: ObservableObject {
         let at = list.categories.firstIndex { $0.code == faceCategory } ?? 0
         // Those beside it after it: they come into sight as the list is slid.
         let nearby = [at, at + 1, at - 1].filter(list.categories.indices.contains).flatMap { list.categories[$0].faces }
-        let row = finished != nil && after == .yours && at == 0 ? list.limitedRecommendations : []
+        let row = finished != nil && after == .yours ? list.limitedRecommendations : []
         pictures.show(row + nearby.filter { !row.contains($0) })
     }
 

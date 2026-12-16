@@ -27,7 +27,7 @@ extension CardProofTests {
         XCTAssertEqual(picker.pages.first?.map(\.code), ["glass-white", "glass-night", "black-bear"])
         await Snapshot.save(model, as: "limited-faces-first-picker")
         let limited = try XCTUnwrap(picker.categories.last)
-        XCTAssertEqual(limited.label, "限定")
+        XCTAssertEqual(limited.label, Copy.bundled()("faces.limited"))
         model.perform(limited.action)
         XCTAssertEqual(model.screen.faces?.tiles.map(\.code), ["chishima"])
         await Snapshot.save(model, as: "limited-faces-category")

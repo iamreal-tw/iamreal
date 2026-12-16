@@ -246,6 +246,7 @@ final class FacesTests: XCTestCase {
         var state = try state()
         XCTAssertNil(screens.facesPage(state).faces?.currentStopped, "the card's face is listed")
         state.face = Self.frog
+        state.currentStopped = true
         for screen in [screens.facesPage(state), screens.firstFace(state)] {
             XCTAssertEqual(screen.faces?.currentStopped, copy("faces.current_stopped"))
             XCTAssertTrue(screen.texts.contains(copy("faces.current_stopped")))
@@ -258,6 +259,7 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(screens.facesPage(state).faces?.currentStopped, copy("faces.current_stopped"))
         state.picked = nil
         state.list = nil
+        state.currentStopped = false
         XCTAssertNil(screens.facesPage(state).faces?.currentStopped, "the list is still asked for")
         state.listFailed = true
         XCTAssertNil(screens.facesPage(state).faces?.currentStopped, "the list could not be had")
@@ -426,6 +428,7 @@ final class FacesTests: XCTestCase {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
         var state = try eightFaces(image: try Repository.data("design/screens/proof-og-image.png"), permit: true)
         state.face = Self.frog
+        state.currentStopped = true
         state.picked = nil
         state.preview = nil
         let screen = screens.facesPage(state)
@@ -538,6 +541,7 @@ final class FacesTests: XCTestCase {
         var list = FacesTests.listBody
         var limitedList: Data?
         var askedForLimited = false
+        var limitedFailure = BackendFailure(code: "http_404", requestID: nil, status: 404)
         /// A preview asked for waits until `held` is resumed.
         var holdsPreviews = false
         /// The card as the server draws it with a face; by default no picture at all, the face's code.
@@ -553,7 +557,7 @@ final class FacesTests: XCTestCase {
 
         func limitedFaces() async throws -> Data {
             askedForLimited = true
-            guard let limitedList else { throw BackendFailure(code: "http_404", requestID: nil) }
+            guard let limitedList else { throw limitedFailure }
             return limitedList
         }
 
@@ -679,7 +683,7 @@ final class FacesTests: XCTestCase {
                 try await until("the limited category") { model.screen.faces?.categories.count == 3 }
             }
             let picker = try XCTUnwrap(model.screen.faces)
-            let limited = picker.categories.firstIndex { $0.label == "限定" }
+            let limited = picker.categories.firstIndex { $0.label == copy("faces.limited") }
             XCTAssertEqual(limited.map { picker.pages[$0].map(\.code) } ?? [], expected)
             XCTAssertEqual(picker.pages.flatMap { $0.map(\.code) }.filter { $0 == "chishima" }, expected)
         }
@@ -727,6 +731,30 @@ final class FacesTests: XCTestCase {
         XCTAssertNil(model.screen.faces?.unavailable)
         model.perform(.pickFace("glass-white"))
         try await until("the regular preview") { model.screen.faces?.image == Data("glass-white".utf8) }
+    }
+
+    func testTheCurrentLimitedFaceIsNotReportedStoppedWhenItsOfferingIsUnknown() async throws {
+        let faces = Faces()
+        faces.limitedFailure = BackendFailure(code: "network", requestID: nil)
+        let pages = Pages(proofsToday: 1)
+        pages.offline = true
+        let current = KeptProof.Face(code: "chishima", name: "千島醬", credit: "島民證明", creditURL: nil)
+        let store = MemoryKeptProofStore(KeptProof(
+            shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: nil,
+            lastCardProof: "2026-11-06", face: current))
+        let clock = Clock()
+        let model = model(faces, pages, store: store, clock: clock)
+        model.perform(.allFaces)
+        try await until("the general catalog") { faces.askedForLimited && model.screen.faces?.tiles.count == 3 }
+        XCTAssertNil(model.screen.faces?.currentStopped)
+        model.perform(.back)
+
+        clock.now.addTimeInterval(FacePictures.listLifetime + 1)
+        faces.limitedList = Self.limitedListBody
+        model.perform(.allFaces)
+        try await until("the second catalog request") { faces.asked.filter { $0 == "faces" }.count == 2 }
+        XCTAssertNil(model.screen.faces?.currentStopped)
+        XCTAssertEqual(model.screen.faces?.categories.count, 2, "the ordinal is still unknown")
     }
 
     func testFromTheHomeScreenThePageAsksTodayAndPreviewsWithoutChoosing() async throws {
@@ -1429,6 +1457,6 @@ final class FacesTests: XCTestCase {
 
 extension FaceBackend {
     func limitedFaces() async throws -> Data {
-        throw BackendFailure(code: "http_404", requestID: nil)
+        throw BackendFailure(code: "http_404", requestID: nil, status: 404)
     }
 }

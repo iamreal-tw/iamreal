@@ -46,7 +46,7 @@ struct FaceList: Equatable {
     }
 
     var limitedRecommendations: [String] {
-        categories.last?.code == Self.limitedCategory && categories.count > 1 ? row : []
+        categories.contains { $0.code == Self.limitedCategory } ? row : []
     }
 
     func face(_ code: String) -> Face? {
