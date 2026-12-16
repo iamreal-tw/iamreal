@@ -152,11 +152,11 @@ enum Home: Equatable {
         }
     }
 
-    /// Under the buttons: what is needed and the picture of the introduction;
+    /// Under the buttons: the introduction's requirements and picture;
     /// the rows of a kept island proof, each label and the value after it.
     var rowTexts: [String] {
         switch self {
-        case .intro(let intro): return [intro.need, intro.picture.description]
+        case .intro(let intro): return [intro.need, intro.citizensOnly, intro.picture.description]
         case .kept(let kept): return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.expires.map { [$0] } ?? [])
         }
     }
@@ -189,6 +189,7 @@ struct HomeIntro: Equatable {
     var lead: String
     /// What is needed, in one line under the button.
     var need: String
+    var citizensOnly: String
     /// Under the questions, only while the reminder is on: after every
     /// account was withdrawn or the phone forgot the island proof, it is
     /// changed and turned off here all the same.

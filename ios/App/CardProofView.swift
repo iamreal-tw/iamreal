@@ -177,6 +177,7 @@ struct ScreenView: View {
                 ForEach(Array(screen.blocks.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
                 buttonRows
                 small(intro.need, color: Theme.text, centred: true).padding(.top, 12)
+                small(intro.citizensOnly, centred: true).padding(.top, 10)
                 // Turned, the card is a little wider than the profile: it stays clear of the screen's edges.
                 IntroPictureView(picture: intro.picture)
                     .padding(.horizontal, 8)
