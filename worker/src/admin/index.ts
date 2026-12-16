@@ -47,9 +47,10 @@ import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { type FaceHandling, checkFaceListing, facesOf, publishFaceListing } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { workspaceHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
+import { workspaceHeaders, ADMIN_ASSET_CACHE, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
+import { type AssetPath, assetAddress, assetFor } from "./assets.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, changeMarks, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BAN_REASON_MOST, isSubmission } from "../face-hold.ts";
@@ -58,10 +59,6 @@ import { AUTHORIZATION_REQUIRED, type FaceForm, LISTING_COPY, RELIST_PROBLEMS, c
 import { taiwanDate, taiwanTimeWithZone } from "./time.ts";
 import { type Account, type Review, type Row, lookupName } from "./account-lookup.ts";
 import type { Order } from "../arrangement.ts";
-import arrangementAssets from "./arrangement-assets.ts";
-import faceAssets from "./face-assets.ts";
-import feedbackAssets from "./feedback-assets.ts";
-import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.tsx";
 import { type ListItem, type ListShown, type Switches, cardProofsOf, cardProofsPage, cardWarning, confirmSwitchPage, deletion, feedbackPage, feedbackUnavailablePage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
@@ -78,8 +75,6 @@ import { officialDonePage, officialPreviewPage, officialStopsPage } from "./disp
 import { changeFromReply, proofId } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
-import { ADMIN_CSS } from "./style.ts";
-import { ADMIN_UTILITIES } from "./utilities.ts";
 import { DEFAULT_FILTER, OVERVIEW, STATE_NAMES, type View, type FeedbackCursor, aroundIn, feedbackAddress, feedbackCursor, feedbackListAddress, inView, viewAddress, viewOf } from "./views.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
@@ -133,6 +128,14 @@ const text = (status: number, body: string): Response => answer(status, { "Conte
 const page = async (status: number, body: string | Promise<string>): Promise<Response> => answer(status, { "Content-Type": "text/html; charset=utf-8" }, await body);
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
 const json = (status: number, body: unknown): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, `${JSON.stringify(body)}\n`);
+/** One of the admin's style sheets or scripts at the version its pages ask for (assets.ts), which the browser keeps; 400 at any other query. */
+const asset = (path: AssetPath) => async ({ url }: Asking): Promise<Response> => {
+  const found = assetFor(path, url.search);
+  if (found === null) return text(400, "bad request\n");
+  const res = answer(200, { "Content-Type": found.type }, found.body);
+  res.headers.set("Cache-Control", ADMIN_ASSET_CACHE);
+  return res;
+};
 
 /** The setting CARD_PROOFS_PAUSED as it is, not checked: the admin says what the API does with a value it does not take. */
 function pausedSettingOf(env: Env): unknown {
@@ -174,7 +177,7 @@ async function frameOf({ env, setting, url, who }: Asking, known: { readonly lis
   ]);
   return {
     account: who.kind === "maintainer" ? who.email : undefined,
-    host: setting.host, section: sectionOf(url.pathname), readAt: now().toISOString(),
+    host: setting.host, section: sectionOf(url.pathname), readAt: now().toISOString(), stylesheet: assetAddress("/admin/admin.css"),
     newFeedback: listed?.filter(l => l.marks.state === "new").length ?? null,
     pendingFeedback: listed?.filter(l => l.marks.state === "pending").length ?? null,
     patrol: { enabled: patrolService !== null, pending },
@@ -699,7 +702,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     ]);
     return page(200, overviewPage(frame, { open: items === null ? null : open?.length ?? null, items: items ?? [], switches, singleChoiceStops, marked: markedOf(url.searchParams) }, now()));
   },
-  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + ADMIN_UTILITIES),
+  "GET /admin/admin.css": asset("/admin/admin.css"),
   "GET /admin/accounts": async asked => {
     // Allow bookmarks and links from the studio. Subresources below require same-origin.
     const site = asked.request.headers.get("Sec-Fetch-Site");
@@ -708,11 +711,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (asked.url.search) return text(400, "bad request\n");
     const body = await layout("帳號顯示管理", await frameOf(asked),
       html`<div id="accounts"><p>讀取中…</p></div>`,
-      html`<link rel="stylesheet" href="/admin/accounts/app.css"><script defer src="/admin/accounts/app.js"></script>`);
+      html`<link rel="stylesheet" href="${assetAddress("/admin/accounts/app.css")}"><script defer src="${assetAddress("/admin/accounts/app.js")}"></script>`);
     return new Response(body, { headers: { ...workspaceHeaders(asked.url.origin, "accounts"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" } });
   },
-  "GET /admin/accounts/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, assets.script),
-  "GET /admin/accounts/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, assets.css),
+  "GET /admin/accounts/app.js": asset("/admin/accounts/app.js"),
+  "GET /admin/accounts/app.css": asset("/admin/accounts/app.css"),
   "GET /admin/accounts/data": async ({ env, url }) => {
     const query = url.searchParams;
     if (!url.search) {
@@ -768,8 +771,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const [frame, list] = await Promise.all([frameOf(asked, { listed }), feedbackList(env, listed, filter, cursor, markedOf(url.searchParams))]);
     return feedbackWorkspace(url.origin, listPage(frame, list, now()));
   },
-  "GET /admin/feedback/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, feedbackAssets.script),
-  "GET /admin/feedback/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, feedbackAssets.css),
+  "GET /admin/feedback/app.js": asset("/admin/feedback/app.js"),
+  "GET /admin/feedback/app.css": asset("/admin/feedback/app.css"),
   "POST /admin/feedback/data": async ({ request, url, env }) => {
     const form = await formOf(request);
     const name = form?.get("name") ?? "";
@@ -951,8 +954,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       headers: { ...workspaceHeaders(url.origin, "faces"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
     });
   },
-  "GET /admin/faces/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, faceAssets.script),
-  "GET /admin/faces/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, faceAssets.css),
+  "GET /admin/faces/app.js": asset("/admin/faces/app.js"),
+  "GET /admin/faces/app.css": asset("/admin/faces/app.css"),
   "GET /admin/faces/history": async ({ env, url }) => {
     const code = url.searchParams.get("code");
     if (url.searchParams.size !== 1 || !isCode(code)) return json(400, {});
@@ -993,8 +996,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       headers: { ...workspaceHeaders(asked.url.origin, "face-settings"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
     });
   },
-  "GET /admin/face-settings/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, arrangementAssets.script),
-  "GET /admin/face-settings/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, arrangementAssets.css),
+  "GET /admin/face-settings/app.js": asset("/admin/face-settings/app.js"),
+  "GET /admin/face-settings/app.css": asset("/admin/face-settings/app.css"),
   "GET /admin/face-settings/data": async ({ url, env }) => url.search ? json(400, {}) : json(200, await facesOf(env).arrangement()),
   "POST /admin/face-settings/data": saveArrangement,
   "POST /admin/face-settings/category/submissions": async (asked) => {

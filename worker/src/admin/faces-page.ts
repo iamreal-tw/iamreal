@@ -27,6 +27,7 @@ import { proofCard, pictureFaceOf, shadeUnderWords } from "../pages/proof-card.t
 import type { WordBlock } from "../pages/card-image.ts";
 import { type Frame, layout } from "./frame.tsx";
 import { taiwanTimeWithZone } from "./time.ts";
+import { assetAddress } from "./assets.ts";
 
 /** What each licence is called. */
 const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款", "iamreal-only": "只供島民證明使用" };
@@ -42,7 +43,7 @@ const UNLIST_REASON_NAMES: Readonly<Record<UnlistReason, string>> = {
   other_content: "其他內容問題",
 };
 export const AUTHORIZATION_REQUIRED = "投稿卡面不能從管理後台重新上架。";
-export const FACE_WORKSPACE_ASSETS = html`<link rel="stylesheet" href="/admin/faces/app.css"><script defer src="/admin/faces/app.js"></script>`;
+export const FACE_WORKSPACE_ASSETS = html`<link rel="stylesheet" href="${assetAddress("/admin/faces/app.css")}"><script defer src="${assetAddress("/admin/faces/app.js")}"></script>`;
 export const LISTING_COPY = {
   check: "檢查並預覽",
   checking: "正在檢查卡面…",

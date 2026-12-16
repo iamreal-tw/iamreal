@@ -181,3 +181,11 @@ export const PROOF_LOG_PAGE_REVALIDATE = `${PROOF_LOG_PAGE_CACHE}, must-revalida
  * what is kept is nobody's secret.
  */
 export const ADMIN_THUMBNAIL_CACHE = "private, max-age=86400";
+
+/**
+ * The admin's style sheets and scripts (src/admin/assets.ts), kept by the
+ * maintainer's own browser for as long as it likes: the address names the
+ * version, and a deploy that changes one changes its address. The code of the
+ * admin's pages is in the public repository; no case is in it.
+ */
+export const ADMIN_ASSET_CACHE = "private, max-age=31536000, immutable";

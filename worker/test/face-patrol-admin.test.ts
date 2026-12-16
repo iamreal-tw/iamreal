@@ -150,7 +150,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
 });
 
 test("the page says whether the patrol runs, apart from what it found; a decision too late says it expired", async () => {
-    const frame = (enabled: boolean) => ({ host: ADMIN.host, section: null, newFeedback: null, pendingFeedback: null, readAt: START.toISOString(), patrol: { enabled, pending: 0 }, cardProofs: "taken" } as const);
+    const frame = (enabled: boolean) => ({ host: ADMIN.host, section: null, newFeedback: null, pendingFeedback: null, readAt: START.toISOString(), stylesheet: "/admin/admin.css?v=00000000000000", patrol: { enabled, pending: 0 }, cardProofs: "taken" } as const);
   const work = { code: "bear", version: "3-0-0", line: 3, sha256: "0".repeat(64), name: "黑熊", series: null, since: START.toISOString(), parts: ["image"] as const, created: START.getTime(), result: null, expires: START.getTime() + 90 * 86_400_000 };
   for (const enabled of [true, false]) {
     for (const cases of [[], [work]]) {

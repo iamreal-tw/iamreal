@@ -33,6 +33,8 @@ export interface Frame {
   readonly pendingFeedback: number | null;
   readonly patrol: { readonly enabled: boolean; readonly pending: number | null };
   readonly readAt: string;
+  /** The address of the admin's style sheet, with its version (assets.ts, `assetAddress`). */
+  readonly stylesheet: string;
   readonly cardProofs: CardProofs;
   readonly cardWarning?: Html;
   /** No report yet is undefined. Failure to read one is null. */
@@ -209,7 +211,7 @@ export async function layout(title: string, frame: Frame | StudioReviewFrame, bo
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${title} · ${frame.host}</title>
-<link rel="stylesheet" href="/admin/admin.css">
+<link rel="stylesheet" href="${frame.section === "review" ? "/admin/admin.css" : frame.stylesheet}">
 ${resources}
 </head>
 <body>

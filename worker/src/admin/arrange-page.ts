@@ -3,6 +3,7 @@ import { CATEGORY_NAME_MOST, type Setting } from "../face-list.ts";
 import { html } from "../pages/html.ts";
 import { OFFICIAL_ONLY } from "./faces-page.ts";
 import { type Frame, layout } from "./frame.tsx";
+import { assetAddress } from "./assets.ts";
 
 /** Why a setting was not taken, as the page says it. */
 export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>> = {
@@ -28,6 +29,6 @@ export function arrangePage(frame: Frame): Promise<string> {
     html`<div class="head"><h1>分類和排列</h1>
 </div>
 <div id="arrangement"><p>讀取中…</p></div>`,
-    html`<link rel="stylesheet" href="/admin/face-settings/app.css"><script defer src="/admin/face-settings/app.js"></script>`,
+    html`<link rel="stylesheet" href="${assetAddress("/admin/face-settings/app.css")}"><script defer src="${assetAddress("/admin/face-settings/app.js")}"></script>`,
   );
 }
