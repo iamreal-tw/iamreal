@@ -241,11 +241,6 @@ export interface Face extends Omit<FaceFields, "designer"> {
 /** Which cards can choose a face now (`Faces.choosable`): any, only the one that has it, or none. */
 export type FaceAvailability = "offered" | "kept" | "none";
 
-/** Whether the face is offered in the public picker. */
-export function isSelectableFace(face: Face, stopped: ReadonlySet<string>): boolean {
-  return face.unlistedAt === null && !stopped.has(face.code);
-}
-
 /** A category: its faces in the order they are shown. */
 export interface Category {
   readonly code: string;

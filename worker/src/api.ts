@@ -33,7 +33,7 @@ import { cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
-import { facesOf } from "./faces.ts";
+import { facesOf, isSelectableFace } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
@@ -41,7 +41,7 @@ import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinS
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
-import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isSelectableFace, isServerCategory, isThreadsUsername } from "./face-list.ts";
+import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { isPicture } from "./pages/proof-card.ts";
