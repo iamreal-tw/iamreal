@@ -98,22 +98,17 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   assert.ok(await visible('.appearance-option [value="ink"]:checked'));
   const previous = await page.eval('document.querySelector("#picture-before img.face").src');
   assert.match(previous, /^blob:/);
-  const guidelines = '.work-toolbar a[href="/guidelines"]';
+  const guidelines = '#desk-nav a[href="/guidelines"]';
   await page.eval(`document.querySelector(${JSON.stringify(guidelines)}).focus()`);
   await ctx.keyPress("Enter", 13);
-  await page.waitForFocus("#work-guidelines-drawer[open] button");
-  const [guidelinesTitle] = block("studio.md", "畫布的規範抽屜");
-  assert.equal(await page.text("#work-guidelines-title"), guidelinesTitle);
-  assert.ok(await visible('#work-guidelines-drawer a[href="/trial#guidelines"][target="_blank"]'));
-  assert.ok(await page.eval(`(() => {
-    const drawer = document.querySelector("#work-guidelines-drawer").getBoundingClientRect();
-    return drawer.right === innerWidth && drawer.left > innerWidth / 2;
-  })()`));
-  await page.click('#work-guidelines-drawer .guideline-outline a[href="/guidelines#content"]');
-  await page.waitForFocus("#work-guidelines-drawer #content");
-  await ctx.keyPress("Escape", 27);
+  await page.waitForFocus(".desk-guidelines h1");
+  assert.equal(await page.eval("location.pathname"), "/guidelines");
+  assert.ok(await visible('.desk-guidelines a[href="/trial#guidelines"][target="_blank"]'));
+  await page.click('.guideline-outline a[href="#content"]');
+  await page.waitForFocus("#content");
+  await page.click("[data-resume]");
   await page.waitForFocus(guidelines);
-  assert.ok(!await visible("#work-guidelines-drawer"));
+  assert.ok(!await visible(".desk-guidelines"));
   assert.equal(await page.eval("location.href"), url);
   assert.deepEqual(await viewPosition(), position);
   assert.equal(await page.eval('document.querySelector("#picture-before img.face").src'), previous);
@@ -260,7 +255,7 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   assert.deepEqual(await measurements(), light);
   await loads(page, () => page.click(guidelines));
   assert.equal(await page.eval("location.pathname"), "/guidelines");
-  assert.equal(await page.text("h1"), guidelinesTitle);
+  assert.equal(await page.text("h1"), block("studio.md", "每一頁")[1]!.split("]")[0]!.slice(1));
   assert.ok(await visible("#content"));
 }
 

@@ -242,7 +242,7 @@ async function exercise(ctx: StudioBrowser) {
   for (const [i, expected] of ["none", "ink"].entries()) {
     const editor = await studio.fetch(links[i]!, { headers });
     const html = await editor.text();
-    assert.match(html, /<h1>還沒有名稱的作品<\/h1>/);
+    assert.match(html, /<h1><button [^>]+>還沒有名稱的作品<\/button><\/h1>/);
     // The radio button of the expected appearance is the checked one, whatever the order of its attributes.
     assert.match(html, new RegExp('<input(?=[^>]*name="appearance")(?=[^>]*value="' + expected + '")(?=[^>]*form="work-editor")(?=[^>]* checked)[^>]*>'));
   }

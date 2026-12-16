@@ -976,9 +976,9 @@ async function editorLayout(ctx: Workspace) {
       const frame = document.querySelector(".preview-card-window").getBoundingClientRect();
       const inspector = document.querySelector(".work-settings").getBoundingClientRect();
       return card.width > 0 && card.left >= frame.left && card.right <= frame.right + 1
-        && card.top >= frame.top && card.bottom <= frame.bottom + 1 && frame.right <= inspector.left;
-    })()`, w + ": the entire card fits beside the inspector");
-    check(!await sideways() && !await visible(".work-list, .work-menu"), w + ": no sidebar or document overflow");
+        && card.top >= frame.top && card.bottom <= frame.bottom + 1 && (innerWidth < 1100 ? frame.bottom <= inspector.top : frame.right <= inspector.left);
+    })()`, w + ": the entire card fits without overlapping the inspector");
+    check(!await sideways() && await visible("#desk-nav") && !await visible("#new-picture-form"), w + ": desk navigation without upload or document overflow");
   }
   await width(DESKTOP);
   const comparisonResults = block("studio.md", "組合的對比").slice(0, 2).map((line) => line.split("N"));
@@ -1004,8 +1004,7 @@ async function editorLayout(ctx: Workspace) {
   await baseline("work", { focus: "#work-submit button" });
   await width(PHONE);
   await page.goto(await here());
-  await markAtTopLeft(ctx, "phone: work");
-  await tabTo("a.home-mark", 3);
+  await tabTo(".desk > .drawer-toggle", 3);
   check(await visible(".phone-only") && await visible("[data-back]") && !await visible("input[type=file], .work-preview, .work-settings, #work-submit, #work-save-status"), "phone: the return link and desktop notice are visible, with no upload or editor");
   await width(DESKTOP);
   await loads(page, () => page.click("[data-back]"));
@@ -1254,13 +1253,12 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   const canvasURL = await page.eval("location.href");
   await page.eval(`document.querySelector(${JSON.stringify(citation)}).focus()`);
   await ctx.keyPress("Enter", 13);
-  await page.waitForFocus("#work-guidelines-drawer[open] #text-contrast");
+  await page.waitForFocus("#text-contrast a");
   check(await page.eval<boolean>(`(() => {
-    const reading = document.querySelector(".work-guidelines-reading").getBoundingClientRect();
     const rule = document.activeElement.getBoundingClientRect();
-    return rule.top >= reading.top && rule.top < reading.bottom;
-  })()`), "the cited rule is in view in the drawer");
-  await ctx.keyPress("Escape", 27);
+    return rule.top >= 0 && rule.top < innerHeight;
+  })()`), "the cited rule is in view in the reader");
+  await page.eval("history.back(); void 0");
   await page.waitForFocus(citation);
   check(await page.eval("location.href") === canvasURL, "the canvas URL stays in place");
   check(await page.eval<boolean>(`document.querySelector("#preview-account").value === "alice.preview"
@@ -1268,9 +1266,9 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await width(PHONE);
   check(await plainReasonShown(curation!) && !await visible(".work-guidelines, #work-editor"), "phone: the curation reason stays visible with the editor hidden");
   await page.click(citation);
-  await page.waitForFocus("#work-guidelines-drawer[open] #text-contrast");
-  check(await page.eval<boolean>(`document.querySelector("#work-guidelines-drawer").getBoundingClientRect().width === innerWidth`), "phone: the drawer fits the viewport");
-  await page.click("#work-guidelines-drawer button");
+  await page.waitForFocus("#text-contrast a");
+  check(!await ctx.sideways(), "phone: the reader fits the viewport");
+  await page.click("[data-resume]");
   await page.waitForFocus(citation);
   await submit(ctx, work, false, true);
   await width(DESKTOP);
@@ -1320,9 +1318,9 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await page.click('input[name="preview-context"][value="phone"]');
   check(await page.eval<boolean>(`!document.querySelector("#preview-zoom").checked
     && document.querySelector("#preview-zoom-choice").hidden`), "the listed detail resets zoom when switching previews");
-  check(await page.eval<boolean>(`document.scripts.length === 1 && document.scripts[0].getAttribute("src") === "/editor.js"
-    && document.querySelector("#picture-form, #work-editor") === null && document.querySelector("#new-picture-form") !== null`),
-  "the listed work page can start a new work and cannot edit the listed work");
+  check(await page.eval<boolean>(`document.querySelector('#desk-nav nav a[href="/"]') !== null
+    && document.querySelector("#picture-form, #work-editor, #new-picture-form") === null`),
+  "the listed page links to work management without upload or editing controls");
 
   // The designers, then disabling Alice.
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {

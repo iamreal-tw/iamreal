@@ -38,6 +38,13 @@ export const DESK_SCRIPT = String.raw`
   });
 
   if (!work) return;
+  // Carry the wall's original selection through switches, including across
+  // filters. The fragment stays in this tab and never reaches the Worker.
+  const back = work.querySelector(".work-identity > a");
+  if (back) {
+    if (/^#work-[0-9a-f]{32}$/.test(location.hash)) back.hash = location.hash;
+    for (const link of work.querySelectorAll("#work-switcher a[data-leave]")) link.hash = back.hash;
+  }
   const workLink = nav.querySelector('a[aria-current="page"]');
   const readingLink = nav.querySelector('a[href="/guidelines"]');
 
@@ -62,8 +69,14 @@ export const DESK_SCRIPT = String.raw`
     if (!reading) {
       const fragment = template.content.cloneNode(true);
       reading = fragment.firstElementChild;
+      // Following a resource must not replace a work with unconfirmed edits.
+      if (reading.querySelector("[data-resume]")) {
+        for (const link of reading.querySelectorAll('.guidelines a:not([href^="#"])')) link.target = "_blank";
+      }
       template.after(fragment);
     }
+    const resume = reading.querySelector("[data-resume]");
+    if (resume) resume.href = workUrl;
     work.hidden = true;
     reading.hidden = false;
     markCurrent(workLink, false);
@@ -80,7 +93,7 @@ export const DESK_SCRIPT = String.raw`
     markCurrent(readingLink, false);
     markCurrent(workLink, true);
     document.title = workTitle;
-    const focus = drawer.getClientRects().length ? drawer : trigger ?? workLink;
+    const focus = drawer.getClientRects().length && nav.contains(trigger) ? drawer : trigger ?? workLink;
     focus.focus({ preventScroll: true });
     if (restore) window.scrollTo(0, workScroll);
   }
@@ -106,7 +119,8 @@ export const DESK_SCRIPT = String.raw`
       history.replaceState({ ...history.state, deskScroll: window.scrollY }, "");
       history.pushState(null, "", url);
       showReading(url.hash);
-    } else if (work.hidden && nav.contains(link) && url.pathname === workLink.pathname) {
+    } else if (work.hidden && (link.hasAttribute("data-resume") ||
+        (nav.contains(link) && url.pathname === workLink.pathname && !reading.querySelector("[data-resume]")))) {
       event.preventDefault();
       if (nav.matches(":popover-open")) nav.hidePopover();
       const address = new URL(workUrl);

@@ -42,7 +42,7 @@ import { deskNavigation } from "./desk.tsx";
 import { DESK_SCRIPT } from "./desk-script.ts";
 import { ASSURANCE, GUIDELINES_CONTENT, GUIDELINES_TITLE, LOW_CONTRAST } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
-import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { trialPage } from "./trial.tsx";
 import { topicsPage } from "./listed-topics.ts";
 import { TRIAL_CSS } from "./trial-style.ts";
@@ -261,7 +261,7 @@ async function showWork(
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
   const [works, initial, choices] = await Promise.all([
-    mayChange(work) ? [] : accounts.works(token, time),
+    accounts.works(token, time, "modified"),
     checked ?? (work.state === "listed" || work.state === "approved" ? listingStatus(asked.env, work.id, { token, time }) : undefined),
     mayChange(work) ? null : readTopics(asked.env.BACK_END),
   ]);
@@ -299,10 +299,10 @@ async function showWork(
       previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works, statuses, mailFailed,
       listing, proofs, selfUnlist,
     });
-    return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
+    return answer(status, { ...COPY_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body);
   }
-  const body = await workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, listing, statuses });
-  const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS;
+  const body = await workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, designer: asked.designer, topics: choices, works, listing, statuses });
+  const headers = mayChange(work) ? EDITOR_HEADERS : COPY_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
