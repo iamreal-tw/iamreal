@@ -501,7 +501,6 @@ main.desk {
   min-width: var(--min-target);
   min-height: var(--min-target);
   padding: 0;
-  font-size: 20px;
 }
 .wall-actions {
   position-area: block-end span-inline-start;

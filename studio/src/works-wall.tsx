@@ -63,7 +63,13 @@ function DeleteWork({ work, filter }: { work: Work; filter: Filter }) {
 function WorkActions({ work, filter, href }: { work: Work; filter: Filter; href: string }) {
   const actions = `actions-${work.id}`;
   return <div className="wall-more">
-    <Button type="button" variant="outline" size="sm" popoverTarget={actions} aria-label={`${nameOf(work)}：更多操作`}>⋯</Button>
+    <Button type="button" variant="outline" size="sm" popoverTarget={actions} aria-label={`${nameOf(work)}：更多操作`}>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+        <circle cx="5" cy="12" r="1.5" />
+        <circle cx="12" cy="12" r="1.5" />
+        <circle cx="19" cy="12" r="1.5" />
+      </svg>
+    </Button>
     <div popover="auto" id={actions} className="wall-actions">
       {work.state === "in_review" ? <Withdraw work={work} wallFilter={filter} />
         : mayDelete(work) ? <DeleteWork work={work} filter={filter} />

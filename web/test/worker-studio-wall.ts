@@ -74,7 +74,7 @@ await withStudio("worker-studio-wall", async ctx => {
   await shot("studio-wall-desktop.png", 1440);
   const wall = await ctx.here();
   await page.click(moreButton(submitted));
-  const [, withdrawLabel] = block("studio.md", "設計師的作品", 6);
+  const [withdrawLabel] = block("studio.md", "設計師的作品", 6);
   assert.equal(await page.text(`${actions(submitted)} button`), withdrawLabel);
   assert.equal(await ctx.here(), wall);
   await menuFits(submitted);
