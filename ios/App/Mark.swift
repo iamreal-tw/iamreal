@@ -1,3 +1,4 @@
+// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
 import SwiftUI
 
 /// The mark: a card set at a slant, the island standing up from behind it.

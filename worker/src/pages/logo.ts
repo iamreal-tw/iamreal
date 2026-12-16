@@ -1,3 +1,4 @@
+// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
 // The mark (web/src/ui/logo.tsx) as the visitors' pages draw it: the bar of
 // every page (site-frame.tsx), the island proof card (proof-card.ts) and the
 // link preview of a card (card-image.ts).

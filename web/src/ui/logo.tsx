@@ -1,3 +1,4 @@
+// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
 // The mark: a card set at a slant, the island standing up from behind it.
 // Drawn with React; its colours are in style.css. The
 // outline of the main island is from Natural Earth's public-domain map data

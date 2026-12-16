@@ -1,3 +1,4 @@
+// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;

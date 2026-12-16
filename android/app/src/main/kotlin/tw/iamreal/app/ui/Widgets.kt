@@ -1,3 +1,4 @@
+// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
 package tw.iamreal.app.ui
 
 import androidx.compose.animation.core.LinearEasing

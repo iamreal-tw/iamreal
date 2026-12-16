@@ -1,3 +1,4 @@
+// The mark drawn here is not under the Apache License 2.0 (README.md, "授權").
 // The site's shared preview (#1533). Like favicon.ts, this is run by hand,
 // never during a deploy. See design/screens/README.md for the two commands.
 import assert from "node:assert/strict";
