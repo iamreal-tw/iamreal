@@ -64,7 +64,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   assert.equal(await page.text('.side a[href="https://test-admin.iamreal.tw/admin/"][rel=noreferrer]'), back);
   assert.equal(await page.eval("document.querySelector('.side [aria-current]').pathname"), registrations);
   await screenshots("navigation");
-  await page.click(".side .menu");
+  await page.click(".side .close-menu");
   await page.eval(`document.querySelector('${action("change")}').focus()`);
   await keyPress("Enter", 13);
   assert.equal(await page.text("#decision-title"), changeTitle);

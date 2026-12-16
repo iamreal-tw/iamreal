@@ -2,7 +2,7 @@
 // header, the groups, their labels and the menu, with the classes as they are
 // but for the changes README.md lists. No SidebarProvider, Sheet, Tooltip,
 // useIsMobile, nor the state it keeps in the browser: the frame is written on the server, with no script,
-// and its menu on a phone opens by CSS (the admin's style sheet).
+// and its menu on a phone opens as a native popover.
 import * as React from "react"
 import * as Slot from "@radix-ui/react-slot"
 import { cva, type VariantProps } from "class-variance-authority"
@@ -89,6 +89,7 @@ const sidebarMenuButtonVariants = cva(
     variants: {
       variant: {
         default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        desk: "text-foreground no-underline hover:bg-background hover:text-foreground hover:underline data-[active=true]:bg-background data-[active=true]:font-bold data-[active=true]:text-primary data-[active=true]:shadow-[inset_3px_0_var(--color-primary)]",
       },
       size: {
         default: "h-8 text-sm",

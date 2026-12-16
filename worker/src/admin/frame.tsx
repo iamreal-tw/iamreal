@@ -6,7 +6,7 @@
 // This file holds no code of the Worker's runtime and reads no binding: what
 // the sidebar says is handed to it (index.ts, `frameOf`). The sidebar is the
 // shared components' (design/ui: shadcn/ui's sidebar layout and Badge),
-// written on the server; its menu on a phone opens by CSS (style.ts).
+// written on the server; its menu on a phone is a native popover.
 import { Badge } from "iamreal-ui/badge.tsx";
 import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "iamreal-ui/sidebar.tsx";
 import type { ReactNode } from "react";
@@ -23,6 +23,7 @@ export type CardProofs = "taken" | "stopped" | "unknown";
 
 /** What the frame of one page says. */
 export interface Frame {
+  readonly account?: string;
   /** The admin's domain. */
   readonly host: string;
   /** The item the page is under, null for none. */
@@ -99,6 +100,23 @@ function Count({ value, alert = false }: { value: number | string | null; alert?
   return <Badge variant={loud ? "default" : "secondary"} className={loud ? "rounded-md border-0 px-1.5 py-0" : "rounded-md border-0 bg-line px-1.5 py-0"}>{value ?? "讀不到"}</Badge>;
 }
 
+const icons = {
+  overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  feedback: "M3 4h18v13H9l-6 4zM7 9h10M7 13h6",
+  accounts: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
+  faces: "M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h1",
+  arrange: "M4 5h2m4 0h10M4 12h2m4 0h10M4 19h2m4 0h10",
+  patrol: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
+  review: "M3 13l4-9h10l4 9v7H3zM3 13h5l2 3h4l2-3h5",
+  designers: "M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5",
+  works: "M6 3h15v14H6zM3 7v14h14M6 14l5-5 5 5 2-2 3 3",
+  registrations: "M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20q0-6 6-6h3m3 2h8m-4-4v8",
+  "card-proofs": "M2 5h20v14H2zM2 10h20M6 15h4",
+  "display-stops": "M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h6",
+  redactions: "M3 3l18 18M9 6q7-2 13 6l-3 4M6 7l-4 5q6 8 14 5",
+  task: "M5 5v9h13m-4-4 4 4-4 4",
+};
+
 /** One group of the sidebar: its heading, if any, and its items; an item with no address is left out. */
 function Group({ name, items, current }: { name?: string; items: readonly Item[]; current: string | null }) {
   return (
@@ -107,8 +125,11 @@ function Group({ name, items, current }: { name?: string; items: readonly Item[]
       <SidebarMenu className="gap-0">
         {items.filter((i) => i.href !== null).map(({ key, href, name, says }) => (
           <SidebarMenuItem key={href}>
-            <SidebarMenuButton asChild isActive={key === current} className="h-auto min-h-[34px] max-narrow:min-h-(--min-target) flex-wrap justify-between gap-x-1 gap-y-0 px-2 py-0 text-foreground no-underline data-[active=true]:bg-foreground data-[active=true]:text-background hover:text-foreground data-[active=true]:hover:text-background">
-              <a href={href!} rel={href!.startsWith("/") ? undefined : "noreferrer"} aria-current={key === current ? "true" : undefined}>{says === undefined || says === null ? name : <>{`${name} `}{says}</>}</a>
+            <SidebarMenuButton variant="desk" asChild isActive={key === current} className="h-auto min-h-[34px] max-narrow:min-h-(--min-target) flex-wrap gap-y-0 px-2 py-1">
+              <a href={href!} rel={href!.startsWith("/") ? undefined : "noreferrer"} aria-current={key === current ? "true" : undefined}>
+                <span className="item-name"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={icons[key]} /></svg>{name}</span>
+                {says == null ? null : <>{" "}{says}</>}
+              </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
         ))}
@@ -135,34 +156,40 @@ function Sidebar({ frame }: { frame: Frame | StudioReviewFrame }) {
     <nav className="side" aria-label={place}>
       <div className="place"><div>{`${place} `}{environment === undefined ? null : <span className="environment">{environment.site === "iamreal.tw" ? "正式" : "測試"}</span>}<span className="host">{frame.host}</span></div>
         {!managing(frame) || frame.cardProofs === "taken" ? null : <a className="quick" href="/admin/card-proofs">過卡{cardProofs}</a>}
-        <label className="menu"><input type="checkbox" aria-controls="sections" />選單</label></div>
-      <div id="sections">
-        <Group current={current} items={[{ key: "overview", href: adminLink("/admin/"), name: reviewing ? "返回管理後台" : "總覽" }]} />
-        <Group name="日常處理" current={current} items={[
-          { key: "feedback", href: adminLink("/admin/feedback"), name: "回饋" },
-          ...(managing(frame) ? [
-            { key: "task", href: "/admin/feedback?show=new", name: "新的回饋", says: <Count value={frame.newFeedback} /> },
-            { key: "task", href: "/admin/feedback?show=pending", name: "待處理的回饋", says: <Count value={frame.pendingFeedback} /> },
-          ] satisfies Item[] : []),
-          { key: "accounts", href: adminLink("/admin/accounts"), name: "帳號顯示管理" },
-        ]} />
-        <Group name="卡面管理" current={current} items={[
-          { key: "faces", href: adminLink("/admin/faces"), name: "卡面" },
-          { key: "arrange", href: adminLink("/admin/face-settings"), name: "分類和排列" },
-          { key: "patrol", href: adminLink("/admin/patrol"), name: "作品巡查", says: patrol },
-        ]} />
-        {review === null ? null : <>
-          <Group name="設計師管理" current={current} items={reviewing
-            ? REVIEW_LISTS.map(({ destination, name }) => ({ key: destination, href: `/admin/${destination}`, name }))
-            : [{ key: "review", href: review, name: "審核" }, ...reviewTask("registrations", "待確認的 Threads 帳號"), ...reviewTask("works", "待審的作品")]} />
-          {managing(frame) && frame.reviewCounts ? <ReceivedTime at={frame.reviewCounts.receivedAt} /> : null}
-        </>}
-        <Group name="系統管理" current={current} items={[
-          { key: "card-proofs", href: adminLink("/admin/card-proofs"), name: "過卡", says: cardProofs },
-          { key: "display-stops", href: adminLink("/admin/display-stops"), name: "公文處置" },
-          { key: "redactions", href: adminLink("/admin/redactions"), name: "遮蔽帳號名稱" },
-        ]} />
-        {managing(frame) ? <time dateTime={frame.readAt}>{`讀取時間 ${taiwanTimeWithZone(frame.readAt)}`}</time> : null}
+        <button type="button" className="menu" popoverTarget="sections">選單</button></div>
+      <div id="sections" popover="">
+        <button type="button" className="close-menu" popoverTarget="sections" autoFocus aria-label="關閉導覽">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path d="M5 5l14 14M19 5 5 19" /></svg>
+        </button>
+        <div className="links">
+          <Group current={current} items={[{ key: "overview", href: adminLink("/admin/"), name: reviewing ? "返回管理後台" : "總覽" }]} />
+          <Group name="日常處理" current={current} items={[
+            { key: "feedback", href: adminLink("/admin/feedback"), name: "回饋" },
+            ...(managing(frame) ? [
+              { key: "task", href: "/admin/feedback?show=new", name: "新的回饋", says: <Count value={frame.newFeedback} /> },
+              { key: "task", href: "/admin/feedback?show=pending", name: "待處理的回饋", says: <Count value={frame.pendingFeedback} /> },
+            ] satisfies Item[] : []),
+            { key: "accounts", href: adminLink("/admin/accounts"), name: "帳號顯示管理" },
+          ]} />
+          <Group name="卡面管理" current={current} items={[
+            { key: "faces", href: adminLink("/admin/faces"), name: "卡面" },
+            { key: "arrange", href: adminLink("/admin/face-settings"), name: "分類和排列" },
+            { key: "patrol", href: adminLink("/admin/patrol"), name: "作品巡查", says: patrol },
+          ]} />
+          {review === null ? null : <>
+            <Group name="設計師管理" current={current} items={reviewing
+              ? REVIEW_LISTS.map(({ destination, name }) => ({ key: destination, href: `/admin/${destination}`, name }))
+              : [{ key: "review", href: review, name: "審核" }, ...reviewTask("registrations", "待確認的 Threads 帳號"), ...reviewTask("works", "待審的作品"), { key: "designers", href: reviewAddress(frame.host, "designers"), name: "所有設計師" }]} />
+            {managing(frame) && frame.reviewCounts ? <ReceivedTime at={frame.reviewCounts.receivedAt} /> : null}
+          </>}
+          <Group name="系統管理" current={current} items={[
+            { key: "card-proofs", href: adminLink("/admin/card-proofs"), name: "過卡", says: cardProofs },
+            { key: "display-stops", href: adminLink("/admin/display-stops"), name: "公文處置" },
+            { key: "redactions", href: adminLink("/admin/redactions"), name: "遮蔽帳號名稱" },
+          ]} />
+          {managing(frame) ? <time dateTime={frame.readAt}>{`讀取時間 ${taiwanTimeWithZone(frame.readAt)}`}</time> : null}
+        </div>
+        {managing(frame) && frame.account ? <footer>{frame.account}</footer> : null}
       </div>
     </nav>
   );

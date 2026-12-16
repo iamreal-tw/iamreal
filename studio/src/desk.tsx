@@ -20,11 +20,11 @@ function Icon({ name }: { name: keyof typeof paths }) {
   </svg>;
 }
 
-const itemStyle = "h-auto min-h-(--min-target) px-3 py-1 text-[length:inherit] text-foreground no-underline hover:bg-background hover:text-foreground hover:underline data-[active=true]:bg-background data-[active=true]:font-bold data-[active=true]:text-primary data-[active=true]:shadow-[inset_3px_0_var(--color-primary)]";
+const itemStyle = "h-auto min-h-(--min-target) px-3 py-1 text-[length:inherit]";
 
 function NavItem({ href, icon, current = false, children }: { href: string; icon: keyof typeof paths; current?: boolean; children: string }) {
   return <SidebarMenuItem>
-    <SidebarMenuButton asChild isActive={current} className={itemStyle}>
+    <SidebarMenuButton variant="desk" asChild isActive={current} className={itemStyle}>
       <a href={href} aria-current={current ? "page" : undefined}><Icon name={icon} />{children}</a>
     </SidebarMenuButton>
   </SidebarMenuItem>;
@@ -50,7 +50,7 @@ export function deskNavigation(host: string, account: Account, current: "/" | "/
           <NavItem icon="settings" href="/account" current={current === "/account"}>帳號設定</NavItem>
           <SidebarMenuItem>
             <form method="post" action="/logout">
-              <SidebarMenuButton type="submit" className={itemStyle}><Icon name="logout" />登出</SidebarMenuButton>
+              <SidebarMenuButton variant="desk" type="submit" className={itemStyle}><Icon name="logout" />登出</SidebarMenuButton>
             </form>
           </SidebarMenuItem>
         </SidebarMenu>

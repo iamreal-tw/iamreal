@@ -31,7 +31,7 @@ pnpm --dir design/ui test
   - `dialog` 的遮罩改用墨色（`bg-foreground/50`，原本 `bg-black/50`），`badge` 的 `destructive` 字改用白（`text-primary-foreground`，原本 `text-white`）：顏色都從 `design/tokens.json` 來
   - `dialog` 的關閉按鈕（右上角的叉、`DialogFooter` 的按鈕）要頁面傳進字（`closeLabel`）才出現：畫面上的字都從 `design/copy/` 來，元件不寫字
   - 顏色、圓角、字型對到 `design/tokens.json` 的變數（`src/theme.css`）。shadcn 用到的其他名字（`card`、`secondary`、`border`、`destructive`、`sidebar-*`）也對到 token；`destructive` 是墨色：紅色是該做的事，不用來表示錯誤（`design/DESIGN.md`「顏色」）。字只有兩種粗細，shadcn 的 `font-medium`、`font-semibold` 都是標題的粗體。圓角只有一種
-  - `sidebar` 只抄頁首、群組、群組標題、選單和選單的按鈕，不抄 `SidebarProvider`、`Sheet`、`Tooltip`、`useIsMobile` 和記住開合的 cookie：外框在伺服器上輸出，不送程式；手機的選單照舊用 CSS 打開（`worker/src/admin/style.ts`）
+  - `sidebar` 只抄頁首、群組、群組標題、選單和選單的按鈕，不抄 `SidebarProvider`、`Sheet`、`Tooltip`、`useIsMobile` 和記住開合的 cookie：外框在伺服器上輸出，不送程式；手機選單用瀏覽器的 popover，讓鍵盤可關閉選單並把焦點還給開關。兩站共用 `desk` 的選取與滑過樣式，各自設定按鈕尺寸
   - 沒有抄 `spinner`：讀取中用文字說，不放會轉的圖示
 - `button`、`input-group` 從 shadcn 改得比較多：
   - 按鈕拿掉 shadcn 的焦點樣式，沿用三站 3px 墨色的焦點框（`design/DESIGN.md`「無障礙」）

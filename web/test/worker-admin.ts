@@ -282,7 +282,7 @@ try {
   const lookHere = async (which: string, [path, heading, item, file]: (typeof PAGES)[number]): Promise<void> => {
     if (file === "arrange") await page.waitFor('!!document.querySelector(".placements")', "arrangement", 5000);
     must((await page.text(file === "feedback" ? "#feedback-case" : "h1")).endsWith(heading), `${which}: ${path} opens`, await page.text("body"));
-    const current = await page.eval<string | null>(`document.querySelector(".side a[aria-current]")?.firstChild.textContent.trim() ?? null`);
+    const current = await page.eval<string | null>(`document.querySelector(".side a[aria-current]")?.firstElementChild.textContent.trim() ?? null`);
     check(current === item, `${which}: ${path} is under ${item ?? "no item"}`, String(current));
     check((await sideways()) === 0, `${which}: ${path} does not scroll sideways`, String(await sideways()));
     await page.eval(`Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); })).then(() => 0)`);
@@ -309,6 +309,20 @@ try {
   }
 
   // Missing reports, a real zero and a failed read are different states.
+  await look(1920, "wide", PAGES[0]!);
+  const overviewWidth = () => page.eval<number>('document.querySelector(".tiles").getBoundingClientRect().width');
+  const wide = await overviewWidth();
+  check(await page.eval('document.querySelector("main").getBoundingClientRect().right === document.documentElement.clientWidth'), "wide: the workspace fills the remaining width");
+  await page.resize(DESKTOP, 540);
+  check(wide - await overviewWidth() === 1920 - DESKTOP, "wide: the overview uses the extra width");
+  await page.eval(`document.querySelector('.side a[href="/admin/redactions"]').focus()`);
+  check(await page.eval(`(() => {
+    const account = document.querySelector(".side footer");
+    const last = document.activeElement.getBoundingClientRect();
+    return account?.textContent === "maintainer@example.com" && account.getBoundingClientRect().bottom === innerHeight
+      && last.bottom <= account.getBoundingClientRect().top && last.top >= document.querySelector(".place").getBoundingClientRect().bottom;
+  })()`), "short desktop: keyboard reaches the last item above the signed-in account");
+  writeFileSync(join(screens, "overview-short.png"), await page.capturePng("overview-short.png"));
   const tasks = block("admin.md", "總覽與待辦數");
   const sizes = [[1440, "desktop"], [390, "phone"]] as const;
   for (const [w, which] of sizes) {
@@ -337,9 +351,22 @@ try {
       check((await page.text(link)).includes(label!) && (await page.text(link + " strong")).startsWith(value), which + ": separate queues for " + label);
     }
     if (w === 390) {
-      await page.click(".side .menu");
+      await page.eval('document.querySelector(".side .menu").focus()');
+      await keyPress("Enter", 13);
+      await page.waitForFocus(".side .close-menu");
+      check(await page.eval('document.activeElement.getAttribute("aria-label")') === block("studio.md", "作品管理側欄", 1)[1], "phone: the close button has a name");
+      await keyPress("Tab", 9);
+      await page.waitForFocus('.side a[href="/admin/"]');
       await shot("overview-menu-phone.png");
-      await page.click(".side .menu");
+      await keyPress("Escape", 27);
+      await page.waitForFocus(".side .menu");
+      await keyPress("Enter", 13);
+      await keyPress("Tab", 9);
+      await keyPress("Tab", 9);
+      await page.waitForFocus('.side a[href="/admin/feedback"]');
+      await keyPress("Enter", 13);
+      await page.waitFor('location.pathname === "/admin/feedback" && !!document.querySelector("ol.rows")', "keyboard opens feedback", 5000);
+      await page.goto(ORIGIN + "/admin/");
     }
     await page.eval(`document.querySelector('${task("/admin/feedback?show=new")}').focus()`);
     await keyPress("Tab", 9);
@@ -1259,7 +1286,7 @@ try {
       await page.click(".side .menu");
       check((await page.text(".side")).includes(block("admin.md", "分組導覽")[4]!), "phone: expand navigation");
       await shot("accounts-menu-phone.png");
-      await page.click(".side .menu");
+      await page.click(".side .close-menu");
     }
     await filter("none");
     check((await page.text()).includes(list[13]!), "filter excludes the single selection");

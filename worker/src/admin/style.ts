@@ -46,7 +46,6 @@ export const ADMIN_CSS = `:root {
   --font-body: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --weight-heading: 700;
-  --max-width: 1280px;
   --radius: 4px;
   --min-target: 44px;
   --button-height: 56px;
@@ -57,7 +56,7 @@ export const ADMIN_CSS = `:root {
   --tool-size-number: 22px;
   --tool-size-input-phone: 16px;
   --tool-leading: 1.5;
-  --tool-side: 212px;
+  --tool-side: 252px;
   --tool-gutter: 24px;
   --tool-gutter-phone: 12px;
   --tool-control: 34px;
@@ -99,21 +98,25 @@ h2 { font-size: var(--tool-size); margin: 0 0 8px; }
 p { margin: 0 0 6px; }
 
 /* The sidebar, and the page beside it. */
-.side { position: sticky; top: 0; height: 100dvh; overflow: auto; border-right: 1px solid var(--line); background: var(--soft); }
+.side { display: flex; flex-direction: column; position: sticky; top: 0; height: 100dvh; overflow: auto; border-right: 1px solid var(--line); background: var(--soft); }
 .place { display: flex; align-items: center; justify-content: space-between; padding: 24px 20px 16px; font-weight: var(--weight-heading); font-size: 17px; }
 .environment { padding: 2px 6px; border: 1px solid var(--mute); border-radius: var(--radius); font-size: var(--tool-size-small); vertical-align: middle; }
 .side .host { margin-top: 6px; }
-.side .menu, .side .quick { display: none; }
+.side .menu, .side .close-menu, .side .quick { display: none; }
 .side ul { list-style: none; margin: 0; padding: 0; }
-#sections { padding-bottom: 16px; }
+#sections { display: flex; flex-direction: column; position: static; flex: 1; min-height: 0; width: 100%; margin: 0; padding: 0; border: 0; background: var(--soft); color: inherit; }
+.side .links { flex: 1; overflow: auto; padding-block: 4px 16px; scroll-padding-block: 6px; }
+.side .item-name { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.side .item-name svg { flex: none; }
+.side footer { padding: 14px 20px; border-top: 1px solid var(--line); overflow-wrap: anywhere; max-height: 25dvh; overflow: auto; }
 .host { display: block; color: var(--mute); font-family: var(--font-mono); font-size: var(--tool-size-small); font-weight: normal; }
-#sections > time { display: block; margin: 4px 20px; word-break: keep-all; }
-#sections > time, .side .hint { color: var(--mute); font-size: var(--tool-size-small); }
+.side .links > time { display: block; margin: 4px 20px; word-break: keep-all; }
+.side .links > time, .side .hint { color: var(--mute); font-size: var(--tool-size-small); }
 .side .hint { margin-left: auto; }
 .side [aria-current] .hint { color: inherit; }
 /* Read out, not drawn. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-main { width: 100%; max-width: var(--max-width); padding: 16px var(--tool-gutter) 48px; }
+main { width: 100%; min-width: 0; padding: 16px var(--tool-gutter) 48px; }
 
 /* Put the switches above the four queues, with the two other links below. */
 .tiles { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 24px; padding: 0; }
@@ -312,7 +315,7 @@ legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--to
 }
 .choices > label:has(:checked) { border-color: var(--ink); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
 input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
-.field { display: block; margin-bottom: 12px; }
+.field { display: block; max-width: 40rem; margin-bottom: 12px; }
 .field > span { display: block; margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); }
 input[type="text"]:where(:not([data-slot])), select:where(:not([data-slot])) {
   width: 100%;
@@ -393,12 +396,11 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   .side { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--line); }
   .place { padding: 6px 16px; font-size: var(--tool-size); }
   .side .host { margin: 0; }
-  .side .quick, .side .menu { display: flex; align-items: center; gap: 4px; min-height: var(--min-target); cursor: pointer; }
-  .side .menu { position: relative; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
-  .side .menu input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-  .side .menu:has(:focus-visible) { outline: var(--focus-ring) solid var(--ink); }
-  .side .menu:has(:checked) { background: var(--ink); color: var(--bg); }
-  .side:not(:has(:checked)) #sections { display: none; }
+  .side .quick, .side .menu, .side .close-menu { display: flex; align-items: center; gap: 4px; min-height: var(--min-target); cursor: pointer; }
+  .side button:is(.menu, .close-menu) { width: auto; min-width: var(--min-target); padding: 0 10px; border-color: var(--line); background: var(--bg); color: var(--ink); }
+  .side .close-menu { align-self: flex-end; margin: 8px 12px 4px; }
+  #sections { position: fixed; inset: 0 auto 0 0; width: min(320px, 100%); height: 100dvh; border-right: 1px solid var(--line); }
+  #sections:not(:popover-open) { display: none; }
   main { padding: 12px var(--tool-gutter-phone) 40px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* The buttons of a row are under it, as wide as it is. */
