@@ -61,7 +61,9 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
     const overview = await response.text();
     const tasks = block("admin.md", "總覽與待辦數");
     assert.ok(overview.includes(`${tasks[5]}</span> <strong>${tasks[11]!.replace("{N}", String(n))}</strong>`));
-    assert.match(overview, new RegExp(`href="/admin/patrol"[^>]*>[^<]*<span[^>]*>[^<]*</span> <span[^>]*>${n}</span>`));
+    const sidebar = overview.split("</nav>")[0]!;
+    const link = /<a\b[^>]* href="\/admin\/patrol"[^>]*>(.*?)<\/a>/.exec(sidebar);
+    assert.equal(link?.[1]?.replace(/<[^>]+>/g, ""), `${title} ${tasks[6]} ${n}`);
   };
   await checkPending(2);
   // A report of the face, and one of another: only the first is related.
