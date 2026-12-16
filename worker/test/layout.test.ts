@@ -51,9 +51,10 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
                   ? /^(\.\.?|\.\.\/pages)\/[a-z0-9-]+\.ts$|^\.\/(frame|face-actions|display-stops-page|redactions-page)\.tsx$/
                   : /^\.\/[a-z0-9-]+\.ts$|^\.\.\/src\/[a-z0-9-]+\.ts$/;
         const faceContract = specifier.startsWith("../") && join(dir, specifier) === "../design/face-contract.json";
+        const fieldStyle = dir === "src/admin" && file === "style.ts" && specifier === "../../../design/ui/src/field-style.ts";
         // The visitors' pages write React on the server (src/pages/react.ts), with design/ui's components; nothing else runs React.
         const shared = ui(dir, file) && (/^iamreal-ui\/[a-z0-9-]+\.tsx$/.test(specifier) || specifier === "react" || specifier === "react-dom/static");
-        assert.ok(shared || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
+        assert.ok(shared || faceContract || fieldStyle || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
       }
     }
   }
