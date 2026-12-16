@@ -8,7 +8,6 @@ import { Alert, AlertDescription } from "iamreal-ui/alert.tsx";
 import { Button } from "iamreal-ui/button.tsx";
 import { Input } from "iamreal-ui/input.tsx";
 import { Label } from "iamreal-ui/label.tsx";
-import { TOOL } from "../../admin-ui/controls.tsx";
 import type { ActiveStop, OfficialReview, Shown } from "../display-stops.ts";
 import { fromReact } from "../pages/react.ts";
 import { DISPLAY_STOPS_PATH, DISPLAY_STOPS_TITLE, NO_FIELDS, OFFICIAL_PROBLEMS, type OfficialProblem, type Places, STOP_FIELDS, type StopFields, type StopForm } from "./display-stops.ts";
@@ -29,7 +28,7 @@ function Problem({ problem }: { problem: OfficialProblem | undefined }) {
 function TextField({ name, label, value, max }: { name: keyof StopFields; label: string; value: string; max: number }) {
   return <div className="field">
     <Label htmlFor={name} className="mb-1.5">{label}</Label>
-    <Input id={name} name={name} type="text" className={TOOL} required maxLength={max} defaultValue={value} autoComplete="off" spellCheck={false} />
+    <Input id={name} name={name} type="text" required maxLength={max} defaultValue={value} autoComplete="off" spellCheck={false} />
   </div>;
 }
 
