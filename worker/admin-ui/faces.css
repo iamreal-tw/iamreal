@@ -105,7 +105,7 @@
 #details-panel .history li { margin: 6px 0; }
 #details-panel .failure, #catalog .failure { margin: 12px 0; }
 #official-listing [hidden] { display: none; }
-#official-listing [aria-invalid=true] { outline: 2px solid var(--ink); }
+#official-listing [aria-invalid=true]:not(:focus:is(input[type="text"], select)) { outline: 2px solid var(--ink); }
 :is(#official-listing, #relist) legend { margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); font-weight: normal; }
 #official-listing .wrong { max-width: 40rem; margin-bottom: 16px; border-color: var(--ink); }
 /* What went wrong is in ink, as before, not in the shared Alert's grey. */
