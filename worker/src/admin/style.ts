@@ -27,10 +27,11 @@
 //
 // The shared components (design/ui) draw themselves with the Tailwind
 // utilities that follow this sheet in /admin/admin.css (utilities.ts): the
-// rules here for every button, text box and select leave out an element of
-// theirs (`[data-slot]`), and the sidebar's items and counts are theirs.
+// sizing rules for buttons, text boxes and selects leave out their controls
+// (`[data-slot]`), and the sidebar's items and counts are theirs.
 
 /** The style sheet of the admin. */
+import { FIELD_CSS, NON_TEXT_INPUT_FOCUS } from "../../../design/ui/src/field-style.ts";
 import { CARD_RADIUS_CSS, CARD_RATIO_CSS } from "../face-geometry.ts";
 
 export const ADMIN_CSS = `:root {
@@ -85,13 +86,12 @@ a:hover { color: var(--you-hover); }
 
 a:focus-visible,
 button:focus-visible,
-select:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
+${NON_TEXT_INPUT_FOCUS},
 summary:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
 }
+${FIELD_CSS}
 
 h1, h2 { color: var(--ink); font-weight: var(--weight-heading); }
 h1 { font-size: var(--tool-size-title); margin: 0 0 8px; }
@@ -291,7 +291,7 @@ input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit
 .review dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 12px 0; }
 .review dd { margin: 0; }
 .review section { margin: 16px 0; padding-top: 12px; border-top: 1px solid var(--line); }
-.review textarea { display: block; width: 100%; padding: 6px 10px; border: 1px solid var(--mute); border-radius: var(--radius); font: inherit; resize: vertical; }
+.review textarea { display: block; width: 100%; padding: 6px 10px; border-radius: var(--radius); font: inherit; resize: vertical; }
 .review button.quiet { background: var(--bg); border-color: var(--ink); color: var(--ink); }
 .review button.quiet:hover { background: var(--soft); }
 .review button + .note { margin-top: 6px; }
@@ -318,7 +318,6 @@ input[type="text"]:where(:not([data-slot])), select:where(:not([data-slot])) {
   width: 100%;
   min-height: var(--tool-control);
   padding: 0 10px;
-  border: 1px solid var(--mute);
   border-radius: var(--radius);
   background: var(--bg);
   color: var(--ink);
