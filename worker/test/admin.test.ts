@@ -283,13 +283,27 @@ test("the admin's table of routes is the one this test goes through", () => {
 });
 
 describe("the frame every page is in", () => {
+  test("the account belongs to this request's maintainer only", async () => {
+    const email = "alice@example.com";
+    const jwt = await accessJwt(key, { ...maintainerClaims(time), email });
+    const path = "/admin/feedback";
+    const body = await (await ask(path, { jwt })).text();
+    assert.ok(body.includes(email));
+    const other = await (await ask(path)).text();
+    assert.ok(other.includes("maintainer@example.com") && !other.includes(email));
+    const ai = await accessJwt(key, serviceTokenClaims(time));
+    const list = await ask(path, { jwt: ai });
+    assert.equal(list.status, 200);
+    assert.doesNotMatch(await list.text(), /(?:alice|maintainer)@example\.com/);
+  });
+
   test("the frame names the environment and links only to its own studio", async () => {
     const [production, testSite, ...navigation] = block("admin.md", "分組導覽");
     for (const [host, label, studio] of [["admin.iamreal.tw", production, "studio.iamreal.tw"], [ADMIN.host, testSite, "test-studio.iamreal.tw"]] as const) {
       await worker.setSettings({ ADMIN: { ...ADMIN, host } });
       const body = await (await ask("/admin/", { host: `https://${host}` })).text();
       assert.ok(body.includes(`>${label}</span>`));
-      for (const path of ["", "registrations", "works"]) assert.ok(body.includes(`href="https://${studio}/admin/${path}"`));
+      for (const path of ["", "registrations", "works", "designers"]) assert.ok(body.includes(`href="https://${studio}/admin/${path}"`));
       assert.ok(!body.includes(`https://${studio.startsWith("test-") ? "studio" : "test-studio"}.iamreal.tw/`));
       const log = await (await ask("/admin/card-proofs", { host: `https://${host}` })).text();
       const data = host === ADMIN.host ? "test-data" : "data";
@@ -320,6 +334,7 @@ describe("the frame every page is in", () => {
       [REVIEW, STUDIO],
       [`${REGISTRATIONS} ${NO_COUNTS}`, STUDIO + "registrations"],
       [`${PENDING_WORKS} ${NO_COUNTS}`, STUDIO + "works"],
+      [block("admin.md", "分組導覽")[9]!, STUDIO + "designers"],
       [`${CARD_PROOFS} ${TAKEN}`, "/admin/card-proofs"],
       [block("display-stops.md", "管理後台")[0]!, "/admin/display-stops"],
       [block("admin.md", "分組導覽")[8]!, "/admin/redactions"],
@@ -367,7 +382,7 @@ describe("the frame every page is in", () => {
       const feedbackWorkspace = status === 200 && init?.method !== "POST" && path.startsWith("/admin/feedback");
       const policy = init?.method === "POST" ? undefined : workspacePolicies.get(path);
       assert.equal(res.headers.get("content-security-policy"), feedbackWorkspace ? FEEDBACK_CSP : policy ?? ADMIN_CSP, which);
-      assert.equal(sidebar(body).length, 14, which);
+      assert.equal(sidebar(body).length, 15, which);
       assert.deepEqual(current(body), marked, which);
       assert.doesNotMatch(body, /<a [^>]*>停止收過卡<\/a>/, which);
     }
@@ -964,7 +979,7 @@ describe("a feedback is shown as text", () => {
       assert.ok(!/<style|\sstyle=|\son[a-z]+=/i.test(body), path);
       assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/faces" ? ['<script defer src="/admin/faces/app.js"></script>'] : path.startsWith("/admin/feedback") ? ['<script defer src="/admin/feedback/app.js"></script>'] : []);
       const addresses = [...body.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]!);
-      for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works|registrations)?$|https:\/\/test-data\.iamreal\.tw\/card-proof-pauses\.jsonl$)/, `${path}: ${a}`);
+      for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works|registrations|designers)?$|https:\/\/test-data\.iamreal\.tw\/card-proof-pauses\.jsonl$)/, `${path}: ${a}`);
     }
   });
 });

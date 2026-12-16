@@ -165,7 +165,7 @@ const publicFaceAddress = (env: Env, code: string): string | null => {
 const switchesOf = async (env: Env): Promise<Switches> => ({ admin: await orNull("card_proofs_switch", async () => cardProofsSwitchOf(env).state()), setting: pausedSettingOf(env) });
 
 /** What the frame of the page that answers `asked` says (frame.tsx), from what the route read already (`known`) and the rest read now. */
-async function frameOf({ env, setting, url }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches; readonly patrolPending?: number } = {}): Promise<Frame> {
+async function frameOf({ env, setting, url, who }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches; readonly patrolPending?: number } = {}): Promise<Frame> {
   const [listed, switches, reviewCounts, pending] = await Promise.all([
     known.listed === undefined ? listedOrNull(env) : known.listed,
     known.switches ?? switchesOf(env),
@@ -173,6 +173,7 @@ async function frameOf({ env, setting, url }: Asking, known: { readonly listed?:
     known.patrolPending ?? orNull("patrol", () => pendingPatrolCount(env.DATA, env.CONNECTION_LOG, now)),
   ]);
   return {
+    account: who.kind === "maintainer" ? who.email : undefined,
     host: setting.host, section: sectionOf(url.pathname), readAt: now().toISOString(),
     newFeedback: listed?.filter(l => l.marks.state === "new").length ?? null,
     pendingFeedback: listed?.filter(l => l.marks.state === "pending").length ?? null,

@@ -545,7 +545,7 @@ test("review lists share the admin sidebar, stylesheet and current section", asy
     const [studioName, back] = block("admin.md", "設計師後台導覽");
     const side = body.split("</nav>")[0]!;
     assert.ok(side.includes(`aria-label="${studioName}"`));
-    assert.match(side, new RegExp(`href="https://test-admin\\.iamreal\\.tw/admin/" rel="noreferrer"[^>]*>${back}</a>`));
+    assert.match(side, new RegExp(`href="https://test-admin\\.iamreal\\.tw/admin/" rel="noreferrer"[^>]*>(?:<[^>]+>)*${back}</span></a>`));
     assert.deepEqual([...side.matchAll(/href="([^"]+)" aria-current="true"/g)].map(m => m[1]), [path]);
     for (const local of ["/admin/registrations", "/admin/works", "/admin/designers"]) assert.ok(side.includes(`href="${local}"`));
     assert.doesNotMatch(side, /data-slot="badge"|<time/);
