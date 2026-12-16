@@ -147,6 +147,7 @@ extension Screens {
             title: [appCopy("home.title_1"), appCopy("home.title_2")],
             lead: appCopy("home.lede"),
             need: appCopy("home.need"),
+            citizensOnly: copy("before.citizens_only"),
             remind: state.reminder.on ? remindRow(state.reminder) : nil,
             notOfficial: appCopy("home.not_official"),
             pages: [
