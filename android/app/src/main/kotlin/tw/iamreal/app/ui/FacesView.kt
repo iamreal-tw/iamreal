@@ -159,8 +159,8 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
         marked = shown,
         inUse = s.face?.code,
         inUseLabel = c.say("faces.in_use"),
-        unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
-        currentStopped = if (s.list != null && s.face != null && s.list.face(s.face.code) == null &&
+        unavailable = if (s.listFailed && s.list == null) c.say("faces.unavailable") else null,
+        currentStopped = if (!s.listFailed && s.list != null && s.face != null && s.list.face(s.face.code) == null &&
             s.offeredLimitedCodes?.contains(s.face.code) == false) c.say("faces.current_stopped") else null,
         // What the update changes besides the face is said on its screens: here, only what stops it.
         stops = stops,

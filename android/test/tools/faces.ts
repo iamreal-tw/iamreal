@@ -29,10 +29,11 @@ export async function limitedCategory(face: string, screen: string): Promise<voi
   const tab = await waitNode((n) => n.id === "faces-category-:limited", "the limited category", 20_000);
   await check(tab.description === say("faces.limited"), "the limited category uses the shared copy");
   await emulator.tap(tab);
-  await waitUntil(async () => {
+  await check(await waitUntil(async () => {
     const nodes = await visible();
-    return nodes.some((n) => n.id === `face-${face}`) && !nodes.some((n) => n.id === `face-${FACES.dark.code}`);
-  });
+    return nodes.some((n) => n.id === `face-${face}`) &&
+      !nodes.some((n) => n.id === `face-${FACES.dark.code}` || n.id === `face-${FACES.light.code}`);
+  }), "the limited category contains only the limited face");
   await shot(`${screen}-limited-category`);
 }
 

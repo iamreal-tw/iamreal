@@ -20,7 +20,9 @@ data class Face(
 /** A category of the page of faces: its name, and its faces in the order they are shown. */
 data class Category(val code: String, val name: String, val faces: List<Face>)
 
-internal data class LimitedFace(val face: Face, val maxOrdinal: Long)
+internal data class LimitedFace(val face: Face, val maxOrdinal: Long) {
+    fun appliesTo(ordinal: Long?): Boolean = ordinal != null && ordinal in 1..maxOrdinal
+}
 
 /** The faces, categories and recommendations in the server's order. */
 class FaceList(val faces: List<Face>, val categories: List<Category>, val row: List<Face> = emptyList()) {

@@ -76,5 +76,11 @@ export async function firstProof(): Promise<void> {
   await waitText(faceLine(FACES.dark.name), "the original card face after refusal");
   await press(say("common.back"));
   await atHome("the home screen after closing the picker");
+  const previewsBeforeLink = asked.get("POST /api/v1/face-preview");
+  await openFaceLink(limited.code);
+  await waitText(faceLine(limited.name), "an eligible card can preview the linked limited face");
+  await check(asked.get("POST /api/v1/face-preview") === previewsBeforeLink, "the limited link sends no card preview request");
+  await press(say("common.back"));
+  await atHome("the home screen after closing the linked face");
   server.limitedFace = null;
 }

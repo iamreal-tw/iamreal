@@ -178,8 +178,7 @@ class FaceChoice(
         }
     }
 
-    fun limited() {
-        val list = lists.limited()
+    internal fun limited(list: List<LimitedFace>? = lists.limited()) {
         synchronized(this) {
             limitedList = list
             updateList()
@@ -187,9 +186,10 @@ class FaceChoice(
     }
 
     private fun updateList(listFailed: Boolean = state.listFailed) {
-        val eligible = limitedList.orEmpty().filter { ordinal != null && ordinal in 1..it.maxOrdinal }.map { it.face }
+        val eligible = limitedList.orEmpty().filter { it.appliesTo(ordinal) }.map { it.face }
+        val base = regularList ?: if (eligible.isEmpty()) null else FaceList(emptyList(), emptyList())
         state = state.copy(
-            list = regularList?.withLimited(eligible),
+            list = base?.withLimited(eligible),
             listFailed = listFailed,
             offeredLimitedCodes = limitedList?.map { it.face.code }?.toSet(),
         )

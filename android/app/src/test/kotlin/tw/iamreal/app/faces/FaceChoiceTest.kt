@@ -21,6 +21,7 @@ class FaceChoiceTest {
     private var clock = 1_000_000L
     private val card = CardKey("iamreal.tw/threads/v1", "0123abcd")
     private val own = byteArrayOf(1)
+    private val limitedFace = """{"code":"chishima","name":"千島醬","credit":"島民證明","thumbnail":"/face-img/chishima.png","max_ordinal":1000}"""
     private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明")
 
     private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L), ordinal: Long? = 128) =
@@ -49,7 +50,7 @@ class FaceChoiceTest {
     @Test
     fun `only eligible limited faces are offered and lead the recommendations`() {
         server.limitedAnswer = """{"faces":[
-            {"code":"chishima","name":"千島醬","credit":"島民證明","thumbnail":"/face-img/chishima.png","max_ordinal":1000},
+            $limitedFace,
             {"code":"early","name":"early","credit":"","thumbnail":"/face-img/early.png","max_ordinal":999},
             {"code":"invalid","name":"invalid","credit":"","thumbnail":"/face-img/invalid.png","max_ordinal":1000.5}
         ]}"""
@@ -79,6 +80,17 @@ class FaceChoiceTest {
         c.limited()
         assertFalse(c.state.listFailed)
         assertEquals(listOf("black-bear"), c.state.list?.faces?.map { it.code })
+    }
+
+    @Test
+    fun `eligible limited faces are available when the ordinary catalog fails`() {
+        server.listFails = true
+        server.limitedAnswer = """{"faces":[$limitedFace]}"""
+        val c = choice()
+        c.limited()
+        c.list()
+        assertEquals(listOf("chishima"), c.state.list?.faces?.map { it.code })
+        assertEquals(listOf("chishima"), c.state.list?.categories?.first()?.faces?.map { it.code })
     }
 
     @Test

@@ -1,6 +1,7 @@
 package tw.iamreal.app.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -173,8 +175,11 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 categories.indexOfFirst { category -> category.faces.any { it.code == target.code } }
             } ?: -1
             var shownLink by rememberSaveable { mutableIntStateOf(0) }
+            var browsed by rememberSaveable { mutableStateOf(false) }
+            val dragging by pages.interactionSource.collectIsDraggedAsState()
+            LaunchedEffect(dragging) { if (dragging) browsed = true }
             LaunchedEffect(categories.first().code) {
-                if (categories.first().code == FaceList.RECOMMENDED && categoryOfLink < 0) {
+                if (categories.first().code == FaceList.RECOMMENDED && categoryOfLink < 0 && !browsed && s.picked == null) {
                     pages.scrollToPage(0)
                     tabs.scrollToItem(0)
                 }
@@ -192,7 +197,10 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                     val chosen = i == pages.currentPage
                     // As tall to press as any button, drawn lower: the line takes less of the page.
                     Box(
-                        Modifier.heightIn(min = Type.minTarget).clickable(interactionSource = null, indication = null, role = Role.Tab) { across.launch { pages.animateScrollToPage(i) } }.clearAndSetSemantics {
+                        Modifier.heightIn(min = Type.minTarget).clickable(interactionSource = null, indication = null, role = Role.Tab) {
+                                browsed = true
+                                across.launch { pages.animateScrollToPage(i) }
+                            }.clearAndSetSemantics {
                             contentDescription = c.name
                             role = Role.Tab
                             selected = chosen
