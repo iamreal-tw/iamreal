@@ -47,7 +47,7 @@ export async function loadFaceChoices(
   return {
     faces: [...eligible, ...regular.faces],
     row: [...codes, ...regular.row],
-    categories: [...regular.categories, { code: "limited", name: limitedName, faces: codes }],
+    categories: [...regular.categories, { code: "local:limited", name: limitedName, faces: codes }],
     offeredLimited,
   };
 }
@@ -59,13 +59,13 @@ export function categoryOfFace(list: FaceList, code: string): number | null {
 }
 
 /**
- * Whether the card has a face the list leaves out: one no longer offered
- * (#1690), which the card cannot choose back once it changes away. Not the
- * face the server draws itself (`current` null), and not before the list.
+ * What to warn before changing away from the card's current face (#1690).
+ * If the limited list failed, an absent face might still be offered there.
  */
-export function hasStoppedFace(list: FaceChoices | null | "unavailable", current: CardFace | null | undefined): boolean {
-  return list !== null && list !== "unavailable" && list.offeredLimited !== null && !!current
-    && !list.offeredLimited.includes(current.code) && !list.faces.some((f) => f.code === current.code);
+export function currentFaceWarning(list: FaceChoices | null | "unavailable", current: CardFace | null | undefined): "stopped" | "unknown" | null {
+  if (list === null || list === "unavailable" || !current || list.faces.some((f) => f.code === current.code)) return null;
+  if (list.offeredLimited === null) return "unknown";
+  return list.offeredLimited.includes(current.code) ? null : "stopped";
 }
 
 /** Why the face pressed is not the card's: the permit is over, or there was none; or the server's code and its request ID. */

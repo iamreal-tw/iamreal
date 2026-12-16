@@ -60,7 +60,7 @@ import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
-import { categoryOfFace, type FaceChoices, FaceChoosing, hasStoppedFace, loadFaceChoices } from "./face-choosing.ts";
+import { categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, loadFaceChoices } from "./face-choosing.ts";
 import { OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { Logo } from "./logo.tsx";
@@ -1687,9 +1687,12 @@ export function startApp(o: AppOptions): void {
     return st.list !== null && st.list !== "unavailable" ? st.list.faces.find((f) => f.code === code) : undefined;
   }
 
-  /** Before the card changes away from a face no longer offered: it cannot choose it back (#1690). */
-  const stoppedNote = (st: Faces): ReactNode =>
-    hasStoppedFace(st.list, st.choosing.current) ? <p className="small" data-face-stopped="">{COPY.faces.current_stopped}</p> : null;
+  function faceOfferingNote(st: Faces): ReactNode {
+    const warning = currentFaceWarning(st.list, st.choosing.current);
+    if (warning === "stopped") return <p className="small" data-face-stopped="">{COPY.faces.current_stopped}</p>;
+    if (warning === "unknown") return <p className="small">{COPY.faces.current_offering_unknown}</p>;
+    return null;
+  }
 
   /**
    * The image of the card with the face `code`, drawn by the server
@@ -2098,7 +2101,7 @@ export function startApp(o: AppOptions): void {
           <div className="face-row" data-face-row="">
             {all.row.map((code) => all.faces.find((x) => x.code === code)!).map((x) =>
               thumb(st, x, (code) => {
-                if (x.designerSeesUse) facesPage(st, { preview: code });
+                if (x.designerSeesUse || currentFaceWarning(all, st.choosing.current) !== null) facesPage(st, { preview: code });
                 else pick(code);
               }),
             )}
@@ -2198,7 +2201,7 @@ export function startApp(o: AppOptions): void {
           {linkedCategory !== undefined && view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{COPY.done.kinds_unreadable}</p> : null}
           <h1>{f.page_title}</h1>
           <div className="face-top">{card.view()}</div>
-          {st.list === "unavailable" ? <p className="small" data-faces-unavailable="">{f.unavailable}</p> : stoppedNote(st)}
+          {st.list === "unavailable" ? <p className="small" data-faces-unavailable="">{f.unavailable}</p> : faceOfferingNote(st)}
           <div className="face-tabs" data-face-tabs="">
             {list.categories.map((c, i) => (
               <button

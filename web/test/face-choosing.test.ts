@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, mock, test } from "node:test";
 import { type CardFace, type CardPage, type FaceList, ServerError } from "../src/api.ts";
-import { categoryOfFace, type FaceChoices, FaceChoosing, hasStoppedFace, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
+import { categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
 
 const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明", creditUrl: null });
 const flush = async (): Promise<void> => {
@@ -422,12 +422,14 @@ describe("choosing a face by pressing it", () => {
 test("the card's face is called stopped only when the list it came with leaves it out (#1690)", () => {
   const item = (code: string) => ({ ...face(code), thumbnail: `/faces/${code}.png`, designerSeesUse: true });
   const list: FaceChoices = { faces: [item("bear"), item("glass")], categories: [{ code: "popular", name: "熱門", faces: ["bear", "glass"] }], row: ["bear"], offeredLimited: ["thousand-island"] };
-  assert.equal(hasStoppedFace(list, face("fox")), true, "the card has a face the list leaves out");
-  assert.equal(hasStoppedFace(list, face("bear")), false, "a face still offered");
-  assert.equal(hasStoppedFace(list, null), false, "the face the server draws itself");
-  assert.equal(hasStoppedFace(list, undefined), false, "before the card's page tells its face");
-  assert.equal(hasStoppedFace(null, face("fox")), false, "before the list");
-  assert.equal(hasStoppedFace("unavailable", face("fox")), false, "no list to tell by");
-  assert.equal(hasStoppedFace(list, face("thousand-island")), false, "a limited face still offered");
-  assert.equal(hasStoppedFace({ ...list, offeredLimited: null }, face("thousand-island")), false, "the limited list did not answer");
+  assert.equal(currentFaceWarning(list, face("fox")), "stopped", "the card has a face the lists leave out");
+  assert.equal(currentFaceWarning(list, face("bear")), null, "a face still offered");
+  assert.equal(currentFaceWarning(list, null), null, "the face the server draws itself");
+  assert.equal(currentFaceWarning(list, undefined), null, "before the card's page tells its face");
+  assert.equal(currentFaceWarning(null, face("fox")), null, "before the list");
+  assert.equal(currentFaceWarning("unavailable", face("fox")), null, "no list to tell by");
+  assert.equal(currentFaceWarning(list, face("thousand-island")), null, "a limited face still offered");
+  const missingLimited = { ...list, offeredLimited: null };
+  assert.equal(currentFaceWarning(missingLimited, face("thousand-island")), "unknown", "the limited list did not answer");
+  assert.equal(currentFaceWarning(missingLimited, face("bear")), null, "a face still normally offered");
 });
