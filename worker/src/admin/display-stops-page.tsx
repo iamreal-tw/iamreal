@@ -28,7 +28,7 @@ function Problem({ problem }: { problem: OfficialProblem | undefined }) {
 function TextField({ name, label, value, max }: { name: keyof StopFields; label: string; value: string; max: number }) {
   return <div className="field">
     <Label htmlFor={name} className="mb-1.5">{label}</Label>
-        <Input id={name} name={name} type="text" required maxLength={max} defaultValue={value} autoComplete="off" spellCheck={false} />
+    <Input id={name} name={name} type="text" required maxLength={max} defaultValue={value} autoComplete="off" spellCheck={false} />
   </div>;
 }
 
@@ -38,36 +38,38 @@ export async function officialStopsPage(frame: Frame, stops: readonly ActiveStop
   const content = await fromReact(<>
     <h1>{DISPLAY_STOPS_TITLE}</h1>
     <p>依公文停止顯示一張島民證明上的一個 Threads 帳號。帳號擁有者自己的要求，請到「<a href="/admin/accounts">帳號顯示管理</a>」處理。</p>
-    <section className="panel" id="stop" tabIndex={-1}>
-      <h2>停止顯示</h2>
-      <Problem problem={form.problem} />
-      <form method="post" action={`${DISPLAY_STOPS_PATH}/stop`}>
-        <TextField name="proof" label="島民證明的連結或島民編號" value={fields.proof} max={256} />
-        <TextField name="username" label="Threads 帳號" value={fields.username} max={32} />
-        {form.ordinals && <fieldset>
-          <legend>第幾張島民證明</legend>
-          <div className="choices">
-            {form.ordinals.map(n => <label key={n}><input type="radio" name="ordinal" value={String(n)} required defaultChecked={fields.ordinal.trim() === String(n)} />{`第 ${n} 張島民證明`}</label>)}
-          </div>
-        </fieldset>}
-        <TextField name="authority" label="機關" value={fields.authority} max={100} />
-        <TextField name="reference" label="文號" value={fields.reference} max={100} />
-        <Button type="submit" size="sm">預覽</Button>
-      </form>
-    </section>
-    <section className="panel" id="current" tabIndex={-1}>
-      <h2>生效中的公文處置</h2>
-      <p><a className="next" href={places.log} rel="noreferrer">查看公開紀錄</a></p>
-      {stops.length === 0 ? <p>目前沒有依公文停止顯示的帳號。</p> : <ul className="grid gap-1 p-0">{stops.map(stop =>
-        <li key={stop.stopId} id={`stop-${stop.stopId}`} tabIndex={-1} className="list-none bg-accent px-3 py-2.5">
-          <p><code>{stop.shortId}</code>{` · 第 ${stop.ordinal} 張島民證明 · @${stop.username} · ${stop.date}`}</p>
-          <p>{`機關 ${stop.authority} · 文號 ${stop.reference}`}</p>
-          <form method="post" action={`${DISPLAY_STOPS_PATH}/resume`}>
-            <input type="hidden" name="stop_id" value={stop.stopId} />
-            <Button type="submit" size="sm" variant="outline">預覽恢復顯示</Button>
-          </form>
-        </li>)}</ul>}
-    </section>
+    <div className="operation-layout">
+      <section className="panel" id="stop" tabIndex={-1}>
+        <h2>停止顯示</h2>
+        <Problem problem={form.problem} />
+        <form method="post" action={`${DISPLAY_STOPS_PATH}/stop`}>
+          <TextField name="proof" label="島民證明的連結或島民編號" value={fields.proof} max={256} />
+          <TextField name="username" label="Threads 帳號" value={fields.username} max={32} />
+          {form.ordinals && <fieldset>
+            <legend>第幾張島民證明</legend>
+            <div className="choices">
+              {form.ordinals.map(n => <label key={n}><input type="radio" name="ordinal" value={String(n)} required defaultChecked={fields.ordinal.trim() === String(n)} />{`第 ${n} 張島民證明`}</label>)}
+            </div>
+          </fieldset>}
+          <TextField name="authority" label="機關" value={fields.authority} max={100} />
+          <TextField name="reference" label="文號" value={fields.reference} max={100} />
+          <div className="operation-actions"><Button type="submit" size="sm">預覽</Button></div>
+        </form>
+      </section>
+      <section className="panel" id="current" tabIndex={-1}>
+        <h2>生效中的公文處置</h2>
+        <p><a className="next" href={places.log} rel="noreferrer">查看公開紀錄</a></p>
+        {stops.length === 0 ? <p>目前沒有依公文停止顯示的帳號。</p> : <ul className="grid gap-1 p-0">{stops.map(stop =>
+          <li key={stop.stopId} id={`stop-${stop.stopId}`} tabIndex={-1} className="list-none bg-accent px-3 py-2.5">
+            <p><code>{stop.shortId}</code>{` · 第 ${stop.ordinal} 張島民證明 · @${stop.username} · ${stop.date}`}</p>
+            <p>{`機關 ${stop.authority} · 文號 ${stop.reference}`}</p>
+            <form method="post" action={`${DISPLAY_STOPS_PATH}/resume`}>
+              <input type="hidden" name="stop_id" value={stop.stopId} />
+              <Button type="submit" size="sm" variant="outline">預覽恢復顯示</Button>
+            </form>
+          </li>)}</ul>}
+      </section>
+    </div>
   </>);
   return layout(DISPLAY_STOPS_TITLE, frame, content);
 }
@@ -125,23 +127,25 @@ export async function officialPreviewPage(frame: Frame, review: OfficialReview, 
   const content = await fromReact(<>
     <h1>{title}</h1>
     <Problem problem={problem} />
-    <Facts review={review} places={places} />
-    <section className="panel">
-      <h2>會公開的內容</h2>
-      <p>{`公開處置紀錄會新增一行：${lineWords(review)}。`}</p>
-      <p>機關和文號不會公開。</p>
-      <p>{`證明紀錄和宣告總覽不受影響，仍留有 @${review.target.username}。`}</p>
-    </section>
-    <form method="post" action={path} className="panel">
-      {kept.map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
-      <input type="hidden" name="version" value={review.version} />
-      <label className="check"><input type="checkbox" name="checked" value="yes" required />我已核對公文載明的對象、機關和文號。</label>
-      <p>
-        <Button type="submit" size="sm">{`確認${ACTION[review.action]}`}</Button>
-        {fields !== null && <>{" "}<Button type="submit" size="sm" variant="outline" name="edit" value="yes" formNoValidate>修改</Button></>}
-      </p>
-    </form>
-    <p><a className="back" href={back}>{BACK}</a></p>
+    <div className="operation-stack">
+      <Facts review={review} places={places} />
+      <section className="panel">
+        <h2>會公開的內容</h2>
+        <p>{`公開處置紀錄會新增一行：${lineWords(review)}。`}</p>
+        <p>機關和文號不會公開。</p>
+        <p>{`證明紀錄和宣告總覽不受影響，仍留有 @${review.target.username}。`}</p>
+      </section>
+      <form method="post" action={path} className="panel">
+        {kept.map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
+        <input type="hidden" name="version" value={review.version} />
+        <label className="check"><input type="checkbox" name="checked" value="yes" required />我已核對公文載明的對象、機關和文號。</label>
+        <div className="operation-actions">
+          <Button type="submit" size="sm">{`確認${ACTION[review.action]}`}</Button>
+          {fields !== null && <Button type="submit" size="sm" variant="outline" name="edit" value="yes" formNoValidate>修改</Button>}
+        </div>
+      </form>
+      <p><a className="back" href={back}>{BACK}</a></p>
+    </div>
   </>);
   return layout(title, frame, content);
 }

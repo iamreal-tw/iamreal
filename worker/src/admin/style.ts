@@ -356,6 +356,12 @@ button:where(:not([data-slot])):hover { background: var(--you-hover); border-col
 }
 .press:hover { background: var(--soft); color: var(--ink); }
 
+/* Place operations beside current facts when both have enough room. */
+.operation-layout, .operation-stack { display: grid; align-items: start; gap: 20px; }
+.operation-layout { max-width: 72rem; margin-top: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.operation-layout > *, .operation-stack > * { min-width: 0; }
+.operation-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
 /* Management-only switch warning and the review of a public entry. */
 .switch-alert {
   display: flex;
@@ -386,6 +392,8 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   main:not(:has(#ticked)) > .switch-alert { position: static; }
   html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 0; }
   .switch-alert a, .switches .next, .switch-check .next { min-height: var(--min-target); }
+  .switches button, .switch-check form > :is(a, button) { width: 100%; }
+  .operation-layout { grid-template-columns: minmax(0, 1fr); }
   body { display: block; }
   .side { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--line); }
   .place { padding: 6px 16px; font-size: var(--tool-size); }
