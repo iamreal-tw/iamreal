@@ -639,12 +639,6 @@ try {
       await shot(`arrange-${state}-${w}.png`);
     }
   };
-  const dragFace = (code: string, target: string) => page.eval(`(() => {
-    const dataTransfer = new DataTransfer();
-    for (const [type, selector] of [["dragstart", '[data-place="${code}"]'], ["dragover", '${target}'], ["drop", '${target}']]) {
-      document.querySelector(selector).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
-    }
-  })()`);
   await worker.faces.setCategory("plants", "植物", 8, []);
   await worker.faces.setCategory("animals", "動物", 9, []);
   await page.goto(settingsUrl);
@@ -654,6 +648,44 @@ try {
   const controls = await page.eval<string[]>('Array.from(document.querySelectorAll("[data-place=more-5] [data-slot=button]"), b => b.getAttribute("aria-label"))');
   const cardTitle = await page.text("[data-place=more-5] strong");
   check(controls.length === 2 && controls.every((text, i) => text === moveLabels[i]!.replace("{卡面名稱}", cardTitle)), "movement buttons identify their face");
+  await page.resize(1440, 1250);
+  const dragRow = async (from: string, to: string, after: boolean, options: { screen?: string; cancel?: boolean; hint?: string } = {}) => {
+    const point = (selector: string, fraction: number) => page.eval<{ x: number; y: number }>(`(() => {
+      const r = document.querySelector('${selector}').getBoundingClientRect();
+      return { x: r.left + 14, y: r.top + r.height * ${fraction} };
+    })()`);
+    const start = await point(from, 0.5);
+    const end = await point(to, after ? 0.8 : 0.2);
+    const mouse = (type: string, x: number, y: number) =>
+      page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await mouse("mousePressed", start.x, start.y);
+    await mouse("mouseMoved", start.x + 10, start.y);
+    await mouse("mouseMoved", end.x, end.y);
+    await mouse("mouseMoved", end.x + 1, end.y);
+    await waitForScroll();
+    if (options.hint) await waitMessage(options.hint);
+    if (options.screen) await shot(`arrange-${options.screen}.png`);
+    if (options.cancel) await page.send("Input.cancelDragging");
+    await mouse("mouseReleased", end.x + 1, end.y);
+    await waitForScroll();
+  };
+  const visibleOrder = () => page.eval<string>('Array.from(document.querySelectorAll("[data-place]"), item => item.dataset.place).join()');
+  const groupOrder = () => page.eval<string>('Array.from(document.querySelectorAll("[data-group]"), item => item.dataset.group).join()');
+  const initialGroups = await groupOrder();
+  await waitMessage(placement[7]!);
+  await shot("arrange-before.png");
+  await dragRow("[data-group=animals]", "[data-group=sample]", false, { cancel: true, screen: "category-cancel" });
+  check(await groupOrder() === initialGroups && await page.eval('document.querySelector("#save").disabled'), "cancelling leaves the draft untouched");
+  await dragRow("[data-group=animals]", "[data-group=sample]", false);
+  check((await groupOrder()).startsWith("animals,sample,"), "drag the last category to the front");
+  await dragRow("[data-group=animals]", "[data-group=plants]", true);
+  check(await groupOrder() === initialGroups, "drag back to the end before the independent row");
+  await dragRow("[data-place=dark]", "[data-place=more-6]", false, { screen: "during" });
+  check(await page.eval('document.querySelector("[data-place=more-6]").previousElementSibling.dataset.place === "dark"'), "drop above the target inserts before it");
+  await dragRow("[data-place=dark]", "[data-place=third]", true);
+  check((await visibleOrder()).endsWith("third,dark"), "drop below the final face");
+  await dragRow("[data-place=dark]", "[data-place=more-4]", false);
+  check(await page.eval('document.querySelector("#save").disabled'), "return to the first position without changing the draft");
   await width(390);
   const scrolled = await page.eval<number>('window.scrollTo(0, 180); window.scrollY');
   await page.eval('document.querySelector("[data-group=plants]").click()');
@@ -665,13 +697,15 @@ try {
   const dirtyWarning = () => page.eval<boolean>('!window.dispatchEvent(new Event("beforeunload", {cancelable:true}))');
   await page.eval('document.querySelector("[data-place=more-5] [data-slot=button]").focus()');
   await keyPress("Enter", 13);
-  const visibleOrder = () => page.eval<string>('Array.from(document.querySelectorAll("[data-place]"), item => item.dataset.place).join()');
   check(await visibleOrder() === "dark,more-5,more-4,more-6,third", "keyboard moves past the visible face only");
   await page.waitFor('document.activeElement.closest("[data-place]")?.dataset.place === "more-5"', "keyboard focus follows the moved face", 5000);
   check(await dirtyWarning() && JSON.stringify(await inSample()) === originalOrder, "leaving warns before any changes are published");
-  await dragFace("more-5", "[data-place=more-4]");
+  await page.resize(1440, 1250);
+  await waitForScroll();
+  await dragRow("[data-place=more-5]", "[data-place=more-4]", true);
   check(!await dirtyWarning(), "dragging back clears the change count");
-  await dragFace("more-6", "[data-group=plants]");
+  await dragRow("[data-place=more-6]", "[data-group=plants]", false, { screen: "join", hint: placement[16]!.replace("{分類名稱}", "植物") });
+  await waitMessage(placement[17]!.replace("{分類名稱}", "植物"));
   await waitMessage(messages[0]!.replace("{項數}", "1"));
   check(await visibleOrder() === "more-6", "drop onto another category adds the face");
   await clickAndWaitForScroll("#discard");
@@ -730,7 +764,8 @@ try {
     await clickAndWaitForScroll('.category-edit button[type="submit"]');
     await page.waitFor('document.activeElement.dataset.group === "birds"', "new category receives focus", 5000);
     await group("sample");
-    await dragFace("more-6", '[data-group="birds"]');
+    await page.resize(1440, 1250);
+    await dragRow("[data-place=more-6]", "[data-group=birds]", false);
     // Dropping onto a category also switches tabs and restores its scroll position.
     await waitForScroll();
   };
@@ -758,6 +793,37 @@ try {
   await waitMessage(messages[8]!);
   const savedBirds = (await worker.faces.now()).categories;
   check(savedBirds.at(-2)?.code === "birds" && savedBirds.at(-2)?.name === "候鳥" && savedBirds.at(-2)?.faces[0] === "more-6", "category and card placement save in the selected order");
+  await page.resize(1440, 1250);
+  await group("sample");
+  await dragRow("[data-group=animals]", "[data-group=official]", false, { screen: "category" });
+  await dragRow("[data-place=third]", "[data-place=dark]", false);
+  for (let step = 0; step < 2; step++) {
+    await page.eval('document.querySelector("[data-place=more-5] button:last-child[data-slot=button]").focus()');
+    await keyPress("Enter", 13);
+    await waitForScroll();
+  }
+  await dragRow("[data-place=dark]", "[data-group=plants]", false);
+  await waitMessage(placement[17]!.replace("{分類名稱}", "植物"));
+  await shot("arrange-complete.png");
+  const plantsUp = categoryCopy[6]!.replace("{分類名稱}", "植物");
+  for (let step = 0; step < 2; step++) {
+    await page.eval(`document.querySelector('button[aria-label=' + JSON.stringify(${JSON.stringify(plantsUp)}) + ']').focus()`);
+    await keyPress("Enter", 13);
+    await waitForScroll();
+  }
+  await page.click("#save");
+  await waitMessage(messages[8]!);
+  await page.goto(settingsUrl);
+  await page.waitFor('!!document.querySelector("[data-place=third]")', "reopened arrangement", 5000);
+  check((await groupOrder()).includes("animals,plants,official") && await visibleOrder() === "third,dark,more-4,more-6,more-5", "both orders and the source membership survive reopening");
+  await dragRow("[data-place=dark]", "[data-group=plants]", false, { screen: "duplicate", hint: placement[18]!.replace("{分類名稱}", "植物") });
+  await tick("dark");
+  await tick("more-5");
+  await dragRow("[data-place=dark]", "[data-group=sample]", false, { hint: placement[19]!.replace("{分類名稱}", "範例") });
+  check(await page.eval('document.querySelector("#save").disabled'), "a duplicate drop creates no draft");
+  await group("plants");
+  check(await visibleOrder() === "dark", "the destination contains exactly one copy");
+  await group("birds");
   await page.clickButton(categoryCopy[8]!);
   check((await page.text(".category-edit")).includes(categoryCopy[10]!) && (await page.text(".category-edit")).includes("more-6") &&
     await page.eval('document.querySelector(".category-edit [data-slot=button]").disabled'), "removal names the listed card and requires moving it out first");
