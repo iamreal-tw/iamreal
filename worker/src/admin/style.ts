@@ -395,6 +395,7 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   main:not(:has(#ticked)) > .switch-alert { position: static; }
   html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 0; }
   .switch-alert a, .switches .next, .switch-check .next { min-height: var(--min-target); }
+  .switches button, .switch-check form > :is(a, button) { width: 100%; }
   .operation-layout { grid-template-columns: minmax(0, 1fr); }
   body { display: block; }
   .side { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--line); }

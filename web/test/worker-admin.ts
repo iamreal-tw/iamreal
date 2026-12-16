@@ -1074,11 +1074,17 @@ try {
   await page.goto(switchPage);
   await captureSwitch("ready");
   const refreshSwitch = block("admin.md", "過卡開關")[6]!;
+  const switchRequests = browser.requests;
+  const recheckSwitch = async (device: string) => {
+    const before = await paused();
+    const from = switchRequests.length;
+    await loads(page, () => page.clickButton(refreshSwitch));
+    const rechecked = switchRequests.slice(from).some(req => req.method === "GET" && new URL(req.url).pathname === "/admin/card-proofs");
+    check(rechecked && JSON.stringify(await paused()) === JSON.stringify(before), `${device}: rechecking leaves the switch unchanged`);
+  };
   for (const [w, device] of workAreaSizes) {
     await width(w);
-    const before = await paused();
-    await loads(page, () => page.clickButton(refreshSwitch));
-    check(await page.eval("location.pathname === '/admin/card-proofs'") && JSON.stringify(await paused()) === JSON.stringify(before), `${device}: rechecking leaves the switch unchanged`);
+    await recheckSwitch(device);
     check(await page.eval<boolean>(`(() => {
       const refresh = document.querySelector('form[method=get][action="/admin/card-proofs"] button');
       const status = refresh.closest('section').getBoundingClientRect();
@@ -1113,7 +1119,7 @@ try {
       await captureSwitch("other-stop");
     }
     if (action === "pause") {
-
+      await recheckSwitch("while stopped");
       for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
         await look(w, which, ["/admin/", "總覽", "總覽", "overview-paused"]);
         check((await page.text(".tiles .stopped")).includes(reason), `${which}: the overview says why`, await page.text(".tiles"));

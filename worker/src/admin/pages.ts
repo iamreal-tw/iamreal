@@ -345,8 +345,8 @@ const SETTING_INVALID = "Cloudflare 設定值無效，過卡介面會回傳 500�
 const UNREADABLE = "無法讀取管理後台的開關狀態。";
 const OTHER_STOP = "Cloudflare 設為停止，即使恢復管理後台的開關也無法收過卡。";
 const CHECK = "重新查詢開關";
-const SWITCH_PRIMARY = buttonVariants({ size: "sm", className: "max-narrow:w-full" });
-const SWITCH_SECONDARY = buttonVariants({ size: "sm", variant: "secondary", className: "max-narrow:w-full" });
+const SWITCH_PRIMARY = buttonVariants({ size: "sm" });
+const SWITCH_SECONDARY = buttonVariants({ size: "sm", variant: "secondary" });
 const WARNINGS = {
   stale: "開關狀態或送出的內容已變動，請重新核對。",
   uncertain: "無法確認結果，請先核對開關和公開紀錄。",
@@ -385,13 +385,14 @@ const settingState = (setting: PauseReason | null | undefined): Html => setting 
 
 function switchForm(turn: Turn, admin: CardProofsSwitchState): Html {
   const { path, name } = ACTIONS[turn];
+  const button = turn === "change_reason" ? SWITCH_SECONDARY : SWITCH_PRIMARY;
   return html`<section class="panel" id="${path}" tabindex="-1">
 <h2>${name}</h2>
 ${turn === "change_reason" ? html`<p>更改原因期間會維持停止收過卡。</p>` : html``}
 <form method="post" action="/admin/card-proofs/${path}">
 ${turn === "resume" ? html`` : pauseReasonField(admin.pauseReason)}
 ${publicReasonField}
-<button data-slot="button" class="${SWITCH_PRIMARY}" type="submit">核對${name}</button>
+<button data-slot="button" class="${button}" type="submit">核對${name}</button>
 </form>
 </section>`;
 }
