@@ -1495,7 +1495,7 @@ export class FaceCatalog extends DurableObject<Env> {
 }
 
 /** The one object of the environment. */
-export const facesOf = (env: Env): DurableObjectStub<FaceCatalog> => env.FACES.get(env.FACES.idFromName(FACES_OBJECT));
+export const facesOf = (env: Env): DurableObjectStub<FaceCatalog> => env.FACE_CATALOG.get(env.FACE_CATALOG.idFromName(FACES_OBJECT));
 
 async function samePagePixels(stored: Uint8Array, fresh: Uint8Array): Promise<boolean> {
   const a = await readPng(stored, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);

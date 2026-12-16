@@ -227,7 +227,7 @@ const testEnv = (env: Env): Env => ({
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
   FEEDBACK_MAIL: feedbackMail,
-  ...(facesOverloaded && { FACES: overloadedNamespace(env.FACES) as Env["FACES"] }),
+  ...(facesOverloaded && { FACE_CATALOG: overloadedNamespace(env.FACE_CATALOG) as Env["FACE_CATALOG"] }),
   ...(cardProofsSwitchOverloaded && { CARD_PROOFS_SWITCH: overloadedNamespace(env.CARD_PROOFS_SWITCH) as Env["CARD_PROOFS_SWITCH"] }),
 });
 
