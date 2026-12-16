@@ -200,7 +200,7 @@ function SmallCardPreview({ work, at }: { work: Work; at: string }) {
   const thumb = (path: string, name: string, current = false) =>
     <Marked key={path} classes="preview-thumbnail" content={html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`} />;
   const comment = <>
-    <p className="note">網頁的留言旁會顯示這種裁切後的小卡。</p>
+    <p className="note">供外掛使用，島民證明的用戶留言旁會顯示這種裁切後的小卡。</p>
     <Marked classes="preview-comment-face" content={html`<img data-crop-value="${work.crop ?? ""}" src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`} />
   </>;
   return <>
