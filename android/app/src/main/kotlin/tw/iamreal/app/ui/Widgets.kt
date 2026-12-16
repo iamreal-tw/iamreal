@@ -1,3 +1,4 @@
+// The mark drawn here (Logo; not the list's Mark) is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, the licence section).
 package tw.iamreal.app.ui
 
 import androidx.compose.animation.core.LinearEasing

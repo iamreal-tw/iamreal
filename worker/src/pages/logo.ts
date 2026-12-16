@@ -1,3 +1,4 @@
+// The mark drawn here is the project's mark: Apache License 2.0 section 6 grants no permission to use it as a trademark (README.md, the licence section).
 // The mark (web/src/ui/logo.tsx) as the visitors' pages draw it: the bar of
 // every page (site-frame.tsx), the island proof card (proof-card.ts) and the
 // link preview of a card (card-image.ts).
