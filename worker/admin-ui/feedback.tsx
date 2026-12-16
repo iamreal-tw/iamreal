@@ -26,11 +26,7 @@ function dataOf(page: ParentNode): WorkspaceData | null {
 function replaceFrameParts(source: DocumentFragment) {
   const oldSide = document.querySelector(".side");
   const newSide = source.querySelector(".side");
-  if (oldSide && newSide) {
-    const menu = newSide.querySelector<HTMLInputElement>(".menu input");
-    if (menu) menu.checked = !!oldSide.querySelector<HTMLInputElement>(".menu input")?.checked;
-    oldSide.replaceWith(newSide);
-  }
+  if (oldSide && newSide) oldSide.replaceWith(newSide);
   const warning = source.querySelector("main > .switch-alert");
   document.querySelector("main > .switch-alert")?.remove();
   if (warning) root.before(warning);
@@ -130,7 +126,9 @@ function Workspace({ initial }: { initial: WorkspaceData }) {
       setData(next);
       setUi(u => ({
         ...u, image: null, marks: null,
-        ticked: sameList && move === "refresh" ? u.ticked : new Set(),
+        // Ticks are kept while the same list is shown, as a draft is (#1543): those of rows still on it.
+        // A list that could not be read keeps them all, for when it is read again.
+        ticked: !sameList ? new Set() : next.list.rows === null ? u.ticked : new Set([...u.ticked].filter(ticked => next.list.rows!.some(row => row.name === ticked))),
         ...(sameCase ? {} : { status: null, deleteStatus: null, copyStatus: null, confirmed: false, broken: new Set() }),
       }));
       afterDrawing(() => {
@@ -142,7 +140,11 @@ function Workspace({ initial }: { initial: WorkspaceData }) {
         const returned = !isReading && restoreList && place?.caseId
           ? list.querySelector<HTMLElement>(`.row[data-case="${CSS.escape(place.caseId)}"]`) : null;
         (focus ? root.querySelector<HTMLElement>(focus) ?? title : returned || title)?.focus({ preventScroll: true });
-        if (!onePane) list.scrollTop = place?.scroll ?? 0;
+        if (!onePane) {
+          list.scrollTop = place?.scroll ?? 0;
+          // The row of another feedback moved to (上一則, 下一則, history), with its buttons, if it is out of view; a save keeps the list where it was.
+          if (isReading && !sameCase) list.querySelector(".row[aria-current]")?.closest("li")?.scrollIntoView({ block: "nearest" });
+        }
         if (!isReading && onePane) window.scrollTo(0, place?.scroll ?? 0);
         if (isReading) {
           if (url.hash === "#face-report" && move !== "refresh") detail.querySelector("#face-report")?.scrollIntoView();
@@ -191,6 +193,9 @@ function Workspace({ initial }: { initial: WorkspaceData }) {
           for (const key of ["state", "marked", "missing"]) current.searchParams.set(key, updated.searchParams.get(key)!);
           await visit(current.href, "refresh", focus);
         } else await visit(back, "back", focus);
+        // The rows marked are no longer ticked; the others stay as they were.
+        const marked = body.getAll("name");
+        setUi(u => ({ ...u, ticked: new Set([...u.ticked].filter(ticked => !marked.includes(ticked))) }));
       } else if (deleting) {
         if (await visit(now.current.data.list.address, "back")) change({ notice: { message: COPY.deleted } });
       } else if (await visit(location.href, "refresh", focus)) change({ status: { message: COPY.saved } });

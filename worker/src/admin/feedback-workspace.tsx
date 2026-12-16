@@ -190,54 +190,57 @@ function Case({ data, names, ui, act, onDraft }: { data: CaseData; names: Worksp
         <h2>內文</h2>
         <pre className="message">{data.message}</pre>
       </section>
-      <section className="panel">
-        <h2>處理狀態</h2>
-        <fieldset>
-          <legend>狀態</legend>
-          <RadioGroup className="grid-cols-2 gap-1.5" value={marks.state} disabled={ui.busy} onValueChange={value => act({ type: "state", state: value as State })}>
-            {STATES.map(s => <FieldLabel key={s} htmlFor={`state-${s}`} className={CHOICE}>
-              <Field orientation="horizontal" className="min-h-[34px] items-center gap-1.5 max-narrow:min-h-(--min-target)">
-                <RadioGroupItem id={`state-${s}`} value={s} />
-                {names[s]}
-              </Field>
-            </FieldLabel>)}
-          </RadioGroup>
-        </fieldset>
-        <Field orientation="horizontal" className="check w-fit gap-2">
-          <Checkbox id="replied" checked={marks.replied} disabled={ui.busy}
-            onCheckedChange={on => act({ type: "replied", replied: on === true })} />
-          <Label htmlFor="replied" className="font-normal">已回覆</Label>
-        </Field>
-        <form id="feedback-issue" onSubmit={event => { event.preventDefault(); act({ type: "issue" }); }}>
-          <Field className="w-auto gap-1 max-narrow:w-full">
-            <FieldLabel htmlFor="issue" className="font-normal text-muted-foreground">{COPY.issue}</FieldLabel>
-            <Input id="issue" type="text" name="issue" inputMode="numeric" maxLength={8} required autoComplete="off" aria-describedby="feedback-draft"
-              value={ui.draft} disabled={ui.busy} onChange={onDraft}
-              className="h-[34px] w-48 text-sm max-narrow:h-(--min-target) max-narrow:text-base" />
+      {/* Beside the message when the pane is wide (admin-ui/feedback.css), so the state stays in reach of a long one. */}
+      <div className="feedback-side">
+        <section className="panel">
+          <h2>處理狀態</h2>
+          <fieldset>
+            <legend>狀態</legend>
+            <RadioGroup className="grid-cols-2 gap-1.5" value={marks.state} disabled={ui.busy} onValueChange={value => act({ type: "state", state: value as State })}>
+              {STATES.map(s => <FieldLabel key={s} htmlFor={`state-${s}`} className={CHOICE}>
+                <Field orientation="horizontal" className="min-h-[34px] items-center gap-1.5 max-narrow:min-h-(--min-target)">
+                  <RadioGroupItem id={`state-${s}`} value={s} />
+                  {names[s]}
+                </Field>
+              </FieldLabel>)}
+            </RadioGroup>
+          </fieldset>
+          <Field orientation="horizontal" className="check w-fit gap-2">
+            <Checkbox id="replied" checked={marks.replied} disabled={ui.busy}
+              onCheckedChange={on => act({ type: "replied", replied: on === true })} />
+            <Label htmlFor="replied" className="font-normal">已回覆</Label>
           </Field>
-          <Button type="submit" size="sm" className={WIDE} disabled={ui.busy}>{COPY.add}</Button>
-          <p id="feedback-draft" className="due" hidden={!ui.draft.trim()}>{COPY.draft}</p>
-        </form>
-        <div id="feedback-save-status" aria-live="polite"><Saying said={ui.status} busy={ui.busy} /></div>
-      </section>
-      {data.report !== null && <Report report={data.report} />}
-      <section className="panel">
-        <h2>Email</h2>
-        {data.email !== null ? <p>{data.email}</p> : <p className="none">沒有填</p>}
-      </section>
-      <section className="panel">
-        <h2>裝置</h2>
-        {data.device.length > 0 ? <table className="device"><tbody>
-          {data.device.map(([label, value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}
-        </tbody></table> : <p className="none">沒有帶</p>}
-      </section>
-      <section className="panel">
-        <h2>截圖</h2>
-        {data.screenshots.length > 0 ? <p className="screenshots">{data.screenshots.map(n => {
-          const src = `/admin/feedback/${data.name}/screenshots/${n}`;
-          return <a key={n} href={src} data-zoom={n} aria-label={COPY.zoom.replace("{N}", String(n))}><img src={src} alt={altOf(n, ui.broken)} onError={() => act({ type: "thumbnailFailed", n })} /></a>;
-        })}</p> : <p className="none">沒有附</p>}
-      </section>
+          <form id="feedback-issue" onSubmit={event => { event.preventDefault(); act({ type: "issue" }); }}>
+            <Field className="w-auto gap-1 max-narrow:w-full">
+              <FieldLabel htmlFor="issue" className="font-normal text-muted-foreground">{COPY.issue}</FieldLabel>
+              <Input id="issue" type="text" name="issue" inputMode="numeric" maxLength={8} required autoComplete="off" aria-describedby="feedback-draft"
+                value={ui.draft} disabled={ui.busy} onChange={onDraft}
+                className="h-[34px] w-48 text-sm max-narrow:h-(--min-target) max-narrow:text-base" />
+            </Field>
+            <Button type="submit" size="sm" className={WIDE} disabled={ui.busy}>{COPY.add}</Button>
+            <p id="feedback-draft" className="due" hidden={!ui.draft.trim()}>{COPY.draft}</p>
+          </form>
+          <div id="feedback-save-status" aria-live="polite"><Saying said={ui.status} busy={ui.busy} /></div>
+        </section>
+        {data.report !== null && <Report report={data.report} />}
+        <section className="panel">
+          <h2>Email</h2>
+          {data.email !== null ? <p>{data.email}</p> : <p className="none">沒有填</p>}
+        </section>
+        <section className="panel">
+          <h2>裝置</h2>
+          {data.device.length > 0 ? <table className="device"><tbody>
+            {data.device.map(([label, value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}
+          </tbody></table> : <p className="none">沒有帶</p>}
+        </section>
+        <section className="panel">
+          <h2>截圖</h2>
+          {data.screenshots.length > 0 ? <p className="screenshots">{data.screenshots.map(n => {
+            const src = `/admin/feedback/${data.name}/screenshots/${n}`;
+            return <a key={n} href={src} data-zoom={n} aria-label={COPY.zoom.replace("{N}", String(n))}><img src={src} alt={altOf(n, ui.broken)} onError={() => act({ type: "thumbnailFailed", n })} /></a>;
+          })}</p> : <p className="none">沒有附</p>}
+        </section>
+      </div>
     </div>
     <details className="more delete">
       <summary>{COPY.more}</summary>
