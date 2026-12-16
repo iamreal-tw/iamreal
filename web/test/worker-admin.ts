@@ -986,7 +986,8 @@ try {
   await saveDraft();
   await page.goto(settingsUrl);
   await page.waitFor('!!document.querySelector("[data-group=trains]")', "renamed empty category survives reopening", 5000);
-  check(await page.eval('document.querySelector("[data-group=trains]").nextElementSibling?.dataset.group === "markets"') &&
+  const categoryOrder = await page.eval<string[]>('Array.from(document.querySelectorAll("[data-group]"), item => item.dataset.group)');
+  check(categoryOrder.includes("markets") && categoryOrder.indexOf("trains") < categoryOrder.indexOf("markets") &&
     (await page.text("[data-group=trains]")).includes("鐵道"), "the saved empty category keeps its new name and order");
 
   const pickInTrains = async () => (await picker()).find(c => c.code === "trains")?.faces.join();

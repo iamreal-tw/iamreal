@@ -9,7 +9,11 @@ export interface Order {
   removed?: true;
 }
 export interface Arrangement {
-  cards: { code: string; name: string; credit: string; official: boolean; available: boolean; listed: boolean; selectable: boolean }[];
+  cards: {
+    code: string; name: string; credit: string; official: boolean; available: boolean; listed: boolean;
+    /** Offered in the public picker. A stopped face can still be arranged. */
+    selectable: boolean;
+  }[];
   lists: Order[];
   /** The settings set apart from the draft, each confirmed on its own: the default face (null for the drawn one) and the series. */
   defaultFace: string | null;
