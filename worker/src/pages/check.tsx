@@ -54,7 +54,13 @@ export async function checkPage(site: Site): Promise<Document> {
     <>
       <section className="intro">
         <h1 className="title">如何檢查島民證明</h1>
-        <p className="lead">看到一張島民證明，檢查三件事。</p>
+        <p>看到一張島民證明時，請留意以下幾種情況：</p>
+        <ul className="dots">
+          <li>有人可能仿冒本網站，製作假的島民證明。</li>
+          <li>有人可能把別人的島民證明放在自己的 Threads 個人檔案上，冒充自己有島民證明。</li>
+          <li>有人可能在帳號擁有者不知情的情況下，替別人的帳號取得島民證明。</li>
+        </ul>
+        <p className="lead">因此，請檢查以下三件事。</p>
       </section>
       <ol className="things">
         <Thing
