@@ -1,7 +1,7 @@
 // Rebuild from the locked packages. The Worker serves these bytes after Access,
 // never through the visitor site's Static Assets.
 //
-// Besides each page's script and style sheet, the admin's Tailwind utilities
+// Besides each page's script and style sheet, the admin's shared field styles and Tailwind utilities
 // (src/admin/utilities.ts): the classes of the frame (src/admin/frame.tsx),
 // of every page here and of the shared components they use (design/ui),
 // built with design/ui's theme. They follow the admin's own style sheet in
@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { componentsOf, utilities } from "iamreal-ui/tailwind.ts";
+import { FIELD_CSS } from "../../design/ui/src/field-style.ts";
 import { faceCss } from "./face-css.ts";
 
 const dir = join(import.meta.dirname, "..", "admin-ui");
@@ -29,10 +30,10 @@ export function adminSources(): string[] {
   return [join(dir, "..", "src", "admin", "frame.tsx"), join(dir, "..", "src", "admin", "feedback-workspace.tsx"), join(dir, "..", "src", "admin", "face-actions.tsx"), join(dir, "..", "src", "admin", "display-stops-page.tsx"), join(dir, "..", "src", "admin", "redactions-page.tsx"), ...readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).map((f) => join(dir, f))];
 }
 
-/** The admin's utilities: the classes of its own files and of the shared components they import. */
+/** The admin's utilities and the shared rules for native fields. */
 export async function adminUtilities(): Promise<string> {
   const sources = adminSources();
-  return utilities([...sources, ...componentsOf(sources)]);
+  return (await utilities([...sources, ...componentsOf(sources)])) + FIELD_CSS;
 }
 
 /** Use the site's card rules and the same shade contract on the admin domain.

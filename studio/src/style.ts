@@ -98,9 +98,7 @@ a:hover { color: var(--you-hover); }
 
 a:focus-visible,
 button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
+input:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
 }
@@ -258,14 +256,13 @@ h2 { margin: 0 0 12px; color: var(--ink); font-size: var(--size-body); font-weig
 
 form { margin: 0 0 32px; }
 label:where(:not([data-slot])) { display: block; margin: 24px 0 6px; color: var(--ink); font-weight: var(--weight-heading); }
-textarea:where(:not([data-slot])) { display: block; width: 100%; padding: 12px 14px; border: 1px solid var(--mute); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
+textarea:where(:not([data-slot])) { display: block; width: 100%; padding: 12px 14px; border-radius: var(--radius); background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
 textarea + .note { margin: 6px 0 0; }
 input[type="email"]:where(:not([data-slot])), input[type="text"]:where(:not([data-slot])) {
   display: block;
   width: 100%;
   min-height: var(--button-height);
   padding: 0 14px;
-  border: 1px solid var(--mute);
   border-radius: var(--radius);
   background: var(--bg);
   color: var(--ink);
