@@ -27,13 +27,17 @@ export const CONFIRM_BUTTON = buttonVariants({ size: "sm" });
 export const SUBMIT_BUTTON = cn(buttonVariants({ size: "sm" }), "mt-3 min-h-9 text-[length:inherit] max-narrow:min-h-(--min-target)");
 
 /** A work in review can be withdrawn, even at phone widths. */
-export function Withdraw({ work, wallFilter }: { work: Work; wallFilter?: Filter }) {
+export function Withdraw({ work, wallFilter, showDeleteHelp = wallFilter === undefined }: {
+  work: Work;
+  wallFilter?: Filter;
+  showDeleteHelp?: boolean;
+}) {
   return <>
     <form method="post" action={`/works/${work.id}/withdraw`}>
       <input type="hidden" name="revision" value={work.revision} />
       {wallFilter === undefined ? null : <input type="hidden" name="state" value={wallFilter} />}
       <Button type="submit" variant="outline" size="sm" autoFocus={wallFilter !== undefined}>撤回</Button>
     </form>
-    {wallFilter === undefined ? <p className="note">要刪除這件作品，請先撤回，再刪除草稿。</p> : null}
+    {showDeleteHelp ? <p className="note">要刪除這件作品，請先撤回，再刪除草稿。</p> : null}
   </>;
 }

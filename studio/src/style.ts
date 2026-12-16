@@ -677,6 +677,27 @@ main.desk {
 .work-list a[href="/guidelines"] { min-block-size: var(--button-height); }
 .work-return { padding: 10px; background: var(--soft); border-inline-start: 3px solid var(--ink); }
 .work-return .reason { white-space: pre-line; }
+.submission-panel { display: grid; gap: 12px; }
+.submission-panel :is(p, h2, dl) { margin: 0; }
+.submission-progress, .submission-metadata, .submission-metadata dl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.submission-panel :is(dl, dd) { border: 0; }
+.submission-panel dt { margin: 0; }
+.submission-panel dd { padding: 0; overflow-wrap: anywhere; }
+.submission-metadata dl { gap: 4px 8px; }
+.submission-progress h2 { font-size: 18px; }
+.submission-checks > summary {
+  cursor: pointer;
+  align-content: center;
+  min-block-size: var(--min-target);
+}
+.submission-panel form button { min-block-size: var(--min-target); min-inline-size: var(--min-target); }
+.submission-checks > dl { display: grid; gap: 8px; padding-block: 4px; }
+.submission-checks dt { font-weight: 600; }
 .work-rules { list-style: none; padding: 0; margin: 0 0 12px; }
 #work-automatic-rules { margin-bottom: 0; }
 #work-manual-heading { margin: 10px 0 4px; font-size: 13px; }
