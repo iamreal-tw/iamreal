@@ -105,6 +105,7 @@ extension CardProofTests {
             appSay("home.lede"),
             "取得我的島民證明",
             "需要自然人憑證的實體卡片和 PIN 碼",
+            Copy.bundled()("before.citizens_only"),
             appSay("home.picture_told"),
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
