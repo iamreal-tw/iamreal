@@ -1529,6 +1529,12 @@ final class ScreensTests: XCTestCase {
         return CGFloat(longest)
     }
 
+    static func finishedHome(_ screens: Screens) throws -> Screen {
+        var finished = Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true))
+        finished.finished = Screens.JustFinished(did: .got, on: Day(2026, 11, 6))
+        return screens.home(try keptAlice(), finished)
+    }
+
     func testTheScreensAsTheAppDrawsThem() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
         let submitting = placed(screens.progress(reached: 1, stop: nil, proofTime: proofTimeAtFiveSeconds), route(.get, nil, .changed))
@@ -1546,8 +1552,6 @@ final class ScreensTests: XCTestCase {
         // screen with the reminder off and on; and the settings.
         var storeScreens: Screens = screens
         storeScreens.storePage = true
-        var finished = Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true))
-        finished.finished = Screens.JustFinished(did: .got, on: Day(2026, 11, 6))
         let reminderScreens: [(String, Screen)] = [
             ("app-reminder-4-from-notification-phone", screens.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil)))),
             // The lowest version, as the production app shows it: with the button to its page in the
@@ -1558,7 +1562,7 @@ final class ScreensTests: XCTestCase {
             // The first time back from a card proof: the reminder asked about, in the place of its row.
             ("app-home-ask-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true)))),
             // Right after a card proof, once the card is put down.
-            ("app-home-finished-phone", screens.home(try Self.keptAlice(), finished)),
+            ("app-home-finished-phone", try Self.finishedHome(screens)),
             ("app-home-stale-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2027, 2, 14)))),
             ("app-update-required-phone", storeScreens.tooOld(from: "2027-03-01")),
             ("app-no-nfc-phone", screens.noNFC()),
