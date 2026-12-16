@@ -80,6 +80,9 @@ describe("which face goes where", () => {
     assert.ok(line.includes("由左到右二十七張"));
     // In the list's own order, not the categories': the same row from categories the other way round.
     const all = [...ROW_FACES];
+    const catalog = listOf({ all });
+    const mixed = { ...catalog, faces: catalog.faces.map((f, i) => i % 2 ? f : { ...f, series: "s-7k2q9fm4" }) };
+    assert.deepEqual(names(exampleFaces(mixed).endRow(27)), all, "old assignments do not affect the home page");
     const ways: Readonly<Record<string, readonly string[]>>[] = [{ a: all }, { b: all.toReversed().slice(0, 9), a: all.toReversed().slice(9) }];
     for (const categories of ways) {
       for (const count of [1, 13, 40]) assert.deepEqual(names(exampleFaces(listOf(categories, { usual: "lily" })).endRow(count)), all);

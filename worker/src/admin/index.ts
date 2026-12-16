@@ -370,7 +370,6 @@ const fieldsOf = (form: FormData): FaceForm => ({
   ink: typed(form, "ink"),
   shade: typed(form, "shade"),
   licence: typed(form, "licence"),
-  series: typed(form, "series"),
   categories: (form.getAll("category") as unknown[]).filter((c): c is string => typeof c === "string"),
 });
 
@@ -386,7 +385,7 @@ function listingField(why: ListRefusal): string {
   if (why === "code_taken") return "code";
   if (why === "categories" || why === "official_only") return "category";
   if (why === "contrast") return "ink shade picture";
-  if (["name", "code", "credit", "credit_url", "ink", "shade", "licence", "series"].includes(why)) return why;
+  if (["name", "code", "credit", "credit_url", "ink", "shade", "licence"].includes(why)) return why;
   if (["too_large", "not_png", "size", "format", "transparent", "damaged", "picture_taken"].includes(why)) return "picture";
   return "";
 }
@@ -409,13 +408,13 @@ async function listFromForm(asked: Asked): Promise<Response> {
       : before === null ? problem(asked, 413, listProblem("too_large"), LIST_FACE) : refused(413, listProblem("too_large"), fieldsOf(before));
   }
   const form = await formData(bytes, type);
-  if (form === null) return notForm(asked, LIST_FACE);
+  if (form === null || form.has("series")) return notForm(asked, LIST_FACE);
   const filled = fieldsOf(form);
   const picture = form.get("picture") as unknown;
   if (picture === null || typeof picture === "string") return refused(400, LISTING_COPY.missingPicture, filled, "picture");
   const { categories, ...fields } = filled;
   const file = new Uint8Array(await (picture as Blob).arrayBuffer());
-  const checked = await checkFaceListing(env, { ...fields, designer: OFFICIAL, series: filled.series || null }, categories, file);
+  const checked = await checkFaceListing(env, { ...fields, designer: OFFICIAL, series: null }, categories, file);
   if ("why" in checked) {
     const { why, contrasts } = checked;
     return refused(why === "code_taken" || why === "picture_taken" ? 409 : why === "too_large" ? 413 : 400, listProblem(why, contrasts), filled, listingField(why));
@@ -1029,16 +1028,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       (form) => facesOf(asked.env).dropFace(categoryOf(form), typed(form, "face")),
       (form) => placeOf(categoryOf(form)),
     ),
-  "POST /admin/face-settings/series": async (asked) => {
-    const form = await formOf(asked.request);
-    if (form === null || form.getAll("code").length !== 1 || form.getAll("name").length !== 1) return json(400, { result: "form" });
-    const code = typed(form, "code");
-    const name = typed(form, "name");
-    // The admin makes and names the series, all of them the official faces' (#1697).
-    const made = code === "" ? await facesOf(asked.env).makeSeries(OFFICIAL, name) : await facesOf(asked.env).nameSeries(code, name);
-    if (made.made) return json(200, { result: "done", series: made.series });
-    return json(made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, { result: made.why });
-  },
   "POST /admin/face-settings/default": async (asked) => {
     const form = await formOf(asked.request);
     if (form === null || form.getAll("face").length !== 1) return json(400, { result: "form" });

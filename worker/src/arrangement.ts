@@ -15,9 +15,8 @@ export interface Arrangement {
     selectable: boolean;
   }[];
   lists: Order[];
-  /** The settings set apart from the draft, each confirmed on its own: the default face (null for the drawn one) and the series. */
+  /** Confirmed independently of the draft. Null selects the drawn face. */
   defaultFace: string | null;
-  series: { code: string; name: string; faces: number }[];
 }
 export type Conflict =
   // A "name" conflict is the category's text: [name, description], each field merged on its own first.

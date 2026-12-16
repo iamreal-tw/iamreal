@@ -76,7 +76,6 @@ const ALICE = "7K2Q9FM4XD";
 const MISSING = "7K2Q9FM4XE";
 const PROOF = `/p/${ALICE}`;
 const FACE = "/faces/black-bear";
-const RELATED_FACE = { code: "sika-deer", name: "台灣梅花鹿" };
 const PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /** What the proof logs are made with: the Worker, and the tools of its tests, loaded only when the pages are taken. */
@@ -132,16 +131,14 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       const alice = await example(tools);
       const category = await worker.faces.setCategory("animals", "動物", 1, []);
       if (category !== "done") throw new Error(`the face's category was not made: ${JSON.stringify(category)}`);
-      const series = await worker.faces.makeSeries("official", "動物");
-      if (!series.made) throw new Error(`the series was not made: ${JSON.stringify(series)}`);
-      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", designer: "official", series: series.series.code };
+      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", designer: "official", series: null };
       const listing = await worker.faces.list(face, ["animals"], await facePicture());
       if (!listing.listed) throw new Error(`the face was not listed: ${JSON.stringify(listing)}`);
-      const related = await worker.faces.list({ ...face, ...RELATED_FACE, creditUrl: "", ink: "dark", shade: "none" }, ["animals"], await lightFacePicture());
-      if (!related.listed) throw new Error(`the related face was not listed: ${JSON.stringify(related)}`);
+      const deer = await worker.faces.list({ ...face, code: "sika-deer", name: "台灣梅花鹿", creditUrl: "", ink: "dark", shade: "none" }, ["animals"], await lightFacePicture());
+      if (!deer.listed) throw new Error(`the second official face was not listed: ${JSON.stringify(deer)}`);
       await worker.faces.choose(alice, face.code);
     },
-    shots: [{ name: "proof-face", path: PROOF }, { name: "face-listed", path: FACE, faceState: "listed" }],
+    shots: [{ name: "proof-face", path: PROOF }, { name: "official-works", path: "/designers/official" }, { name: "face-listed", path: FACE, faceState: "listed" }],
   },
   {
     make: async ({ worker }) => {
@@ -250,10 +247,10 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
   }
   if (faceState !== undefined) {
     await page.waitFor(`(() => {
-      const name = document.querySelector('.face-related a[href="/faces/${RELATED_FACE.code}"] span');
+      const credit = document.querySelector('.face-credit a[href="/designers/official"]');
       const action = document.querySelector(${JSON.stringify(faceState === "unlisted" ? ".face-status" : kind === "phone" ? ".face-stores" : ".face-use a")});
-      return name?.checkVisibility() && name.innerText === ${JSON.stringify(RELATED_FACE.name)} && action?.checkVisibility();
-    })()`, "the related face name and the action or status to be visible", 5_000);
+      return credit?.checkVisibility() && !document.querySelector(".face-related") && action?.checkVisibility();
+    })()`, "the official credit and action or status without recommendations", 5_000);
   }
   await new Promise((r) => setTimeout(r, 400));
   const { cssContentSize } = await page.send("Page.getLayoutMetrics");

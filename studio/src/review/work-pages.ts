@@ -39,7 +39,7 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "pict
   crop: "留言小卡的取景",
   licence: "授權",
   designer: "設計師編號",
-  series: "系列",
+  series: "作品資料",
   official_only: "分類",
   too_large: "圖檔的大小",
   not_png: "圖檔的格式",

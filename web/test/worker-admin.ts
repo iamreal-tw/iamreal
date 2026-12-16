@@ -216,7 +216,7 @@ try {
   await page.goto(facesUrl);
   await gridReady();
   check((await page.text("main")).includes(emptyGrid!), "the empty catalog is distinct from no matches");
-  // Two faces, one of them banned and one in a series, so that the page of faces has what it shows.
+  // Cover a ban and a face listed before the admin stopped assigning series.
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
   const series = await worker.faces.makeSeries("official", "範例的系列");
   if (!series.made) throw new Error(`the series is not made: ${series.why}`);
@@ -442,6 +442,9 @@ try {
     await page.waitFor(`document.querySelector("#details-panel")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
   }
 
+  await page.goto(facesUrl + "#face-dark");
+  await page.waitFor(`!!document.querySelector('#details-panel a[href$="/dark/ban"]')`, "the existing official face opens", 5000);
+  check(!(await page.text("#details-panel")).includes("系列"), "existing assignments stay out of the details");
   await page.goto(ORIGIN + "/admin/faces/list");
   await page.send("Network.setBlockedURLs", { urls: [facesUrl + "/*/thumbnail", facesUrl + "/*/picture", facesUrl + "/history*"] });
   await page.goto(facesUrl + "#face-more-6");
@@ -801,7 +804,7 @@ try {
   await page.clickButton(official[0]!);
   await page.waitFor('document.querySelector(".wrong")?.textContent.includes("圖檔超過 12 MB。")', "an oversized picture is refused", 10000);
   const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
-  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"]];
+  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["credit", "島民證明"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"]];
   check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
@@ -1111,10 +1114,9 @@ try {
   // The settings confirmed apart from the draft (#1550): each is checked, sent, told where it was asked, and sent again
   // after a lost answer; the draft is neither sent nor dropped, and saving or discarding it later undoes none of them.
   const [openTopic, closeTopic] = block("studio-topics.md", "分類和排列");
-  const [, apartNote, cancelLabel, retryLabel] = block("admin.md", "投稿開關、預設卡面與系列");
-  const topicCopy = block("admin.md", "投稿開關、預設卡面與系列", 1);
-  const defaultCopy = block("admin.md", "投稿開關、預設卡面與系列", 2);
-  const seriesCopy = block("admin.md", "投稿開關、預設卡面與系列", 3);
+  const [, apartNote, cancelLabel, retryLabel] = block("admin.md", "投稿開關和預設卡面");
+  const topicCopy = block("admin.md", "投稿開關和預設卡面", 1);
+  const defaultCopy = block("admin.md", "投稿開關和預設卡面", 2);
   const topicButton = "#topic-switch";
   const told = (line: string) => page.waitFor(`[...document.querySelectorAll(".setting-told")].some(e => e.innerText.includes(${JSON.stringify(line)}) && e.contains(document.activeElement))`, line, 5000);
   const focused = (what: string, on: string) => page.waitFor(on, what, 5000);
@@ -1189,7 +1191,7 @@ try {
   check(!await birdsOpen() && await page.text(topicButton) === openTopic && (await worker.faces.now()).faces.find((f) => f.code === "more-6")?.unlistedAt === null,
     "discarding the draft does not reopen the topic, and its face stays listed");
 
-  // The default face and the series, beside the draft (a draft that differs from what is saved: 候鳥類 is).
+  // The default face is independent of the unsaved draft.
   await renameDraft("候鳥");
   const firstDefault = (await worker.faces.now()).defaultFace;
   const chosen = (await worker.faces.now()).faces.find((f) => f.code === "more-5")!.name;
@@ -1216,53 +1218,10 @@ try {
   await focused("cancel returns to the default's button", `document.activeElement.textContent === ${JSON.stringify(defaultCopy[5])}`);
   check((await worker.faces.now()).defaultFace === "more-5", "cancelling keeps the default face");
 
-  await page.clickButton(seriesCopy[4]!);
-  await page.clickButton(cancelLabel!);
-  await focused("cancel returns to the new series' button", `document.activeElement.textContent === ${JSON.stringify(seriesCopy[4])}`);
-  await page.clickButton(seriesCopy[4]!);
-  await focused("the new series' name has focus", 'document.activeElement.name === "name" && !!document.activeElement.closest(".series-edit")');
-  await page.send("Input.insertText", { text: "測試系列" });
-  // The public list file cannot be written: told so, and nothing is made.
-  await worker.faces.failWrites("before");
-  try {
-    await page.clickButton(seriesCopy[7]!);
-    await told(seriesCopy[13]!);
-  } finally {
-    await worker.faces.failWrites(false);
-  }
-  check((await page.text(".series-edit")).includes(seriesCopy[6]!), "the check says the name is public for good");
-  await settingScreens("series-check", ".series-edit");
-  await blocked("series");
-  await page.clickButton(seriesCopy[7]!);
-  await told(seriesCopy[14]!);
-  check(!(await worker.faces.now()).series.some((x) => x.name === "測試系列"), "a failure makes no series");
-  await unblocked();
-  await page.clickButton(retryLabel!);
-  await told(seriesCopy[9]!.replace("{系列名稱}", "測試系列"));
-  const testSeries = (await worker.faces.now()).series.find((x) => x.name === "測試系列");
-  must(testSeries !== undefined, "the series is made once it is sent again");
-  await page.click(`[data-series="${testSeries!.code}"] .series-name button`);
-  await focused("the series' name has focus", 'document.activeElement.name === "name"');
-  await page.eval("document.activeElement.select()");
-  await page.send("Input.insertText", { text: "測試系列二" });
-  await page.clickButton(seriesCopy[8]!);
-  await told(seriesCopy[10]!.replace("{系列名稱}", "測試系列二"));
-  // A name another series has is not sent: making it would give that one back, naming one so would make two of a name.
-  const seriesBefore = JSON.stringify((await worker.faces.now()).series);
-  await page.click(`[data-series="${testSeries!.code}"] .series-name button`);
-  await focused("the series' name has focus", 'document.activeElement.name === "name"');
-  await page.eval("document.activeElement.select()");
-  await page.send("Input.insertText", { text: "範例的系列" });
-  await page.clickButton(seriesCopy[8]!);
-  await told(seriesCopy[16]!);
-  check(JSON.stringify((await worker.faces.now()).series) === seriesBefore, "a name another series has changes nothing");
-  await page.clickButton(cancelLabel!);
-  await focused("cancel returns to the series' button", `document.activeElement.closest("[data-series]")?.dataset.series === ${JSON.stringify(testSeries!.code)}`);
-  check((await worker.faces.now()).series.find((x) => x.code === testSeries!.code)?.name === "測試系列二" && await dirtyWarning(), "the series is named again and the draft waits");
-  await settingScreens("settings-done", "#series");
+  await settingScreens("settings-done", "#default");
   await page.click("#save");
   await waitMessage(messages[8]!);
-  check((await worker.faces.now()).defaultFace === "more-5" && (await worker.faces.now()).series.some((x) => x.name === "測試系列二"), "saving the draft keeps the default face and the series");
+  check((await worker.faces.now()).defaultFace === "more-5", "saving the draft keeps the default face");
   must(await worker.faces.setDefault(firstDefault) === "done", "the default face is put back");
 
   // A face whose category was taken away while it was banned is lifted into one that is chosen first.

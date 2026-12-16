@@ -1513,7 +1513,6 @@ export class Faces extends DurableObject<Env> {
         code: c.code, name: visibleText(c.name), description: visibleText(c.description), topic: now.openTopics.includes(c.code), faces: [...c.faces],
       })), { code: "", name: "", description: "", topic: false, faces: [...now.row] }],
       defaultFace: now.defaultFace,
-      series: now.series.map(s => ({ code: s.code, name: visibleText(s.name), faces: now.faces.filter(f => f.series === s.code).length })),
     };
   }
 

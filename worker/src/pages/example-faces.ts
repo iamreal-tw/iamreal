@@ -18,9 +18,8 @@ export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "is
 
 /**
  * The row at the end of the home page, from left to right: every face
- * listed at the launch (#925, #1587), in the order the maintainer gave them, the
- * series mixed: no two neighbours are of one series but the posters. The row
- * begins at its middle.
+ * listed at launch (#925, #1587), in the order the maintainer gave them.
+ * The row begins at its middle.
  */
 export const ROW_FACES = [
   "island-line", "p-bear-face", "lily-night", "p-hsr", "p-magpie", "glass-night", "p-cloudpeak",

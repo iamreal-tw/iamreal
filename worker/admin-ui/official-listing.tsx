@@ -188,13 +188,6 @@ export function OfficialListing({ start }: { start: ListingStart }) {
         <Text name="name" label={`名稱（最多 ${NAME_MOST} 個字）`} value={typed.name} invalid={wrong("name")} required maxLength={NAME_MOST} />
         <Text name="code" label={`代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空時，伺服器會在檢查時產生代號）`} value={typed.code} invalid={wrong("code")} maxLength={MAX_FACE_ID_LENGTH} />
         <p className="field"><span>設計師</span>{start.official}</p>
-        <Field className="field gap-1">
-          <FieldLabel htmlFor="listing-series" className={CAPTION}>系列（限官方卡面的系列）</FieldLabel>
-          <NativeSelect id="listing-series" name="series" defaultValue={typed.series} aria-invalid={wrong("series") || undefined} className={TOOL}>
-            <NativeSelectOption value="">不屬於任何系列</NativeSelectOption>
-            {start.series.map(s => <NativeSelectOption key={s.code} value={s.code}>{s.name}</NativeSelectOption>)}
-          </NativeSelect>
-        </Field>
         <Text name="credit" label={`署名（最多 ${CREDIT_MOST} 個字）`} value={typed.credit} invalid={wrong("credit")} required maxLength={CREDIT_MOST} />
         <Text name="credit_url" label="署名的連結（https:// 開頭，可以留空）" value={typed.creditUrl} invalid={wrong("credit_url")} inputMode="url" />
         <FieldSet className="gap-0">

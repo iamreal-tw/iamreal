@@ -15,7 +15,7 @@ const [openInApp] = block("face-page.md", "在 app 中開啟");
 const [viewFace] = block("app-domain.md", "單張卡面連結");
 const [unlisted] = block("face-page.md", "已下架");
 const [stopped] = block("face-page.md", "停止提供");
-const [otherFaces, designerFaces] = block("face-page.md", "其他卡面");
+const [designerFaces] = block("face-page.md", "其他卡面");
 const [missing] = block("not-found.md", "頁面");
 const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iamreal.app";
 const APP_STORE = "https://apps.apple.com/app/id6837606453";
@@ -56,7 +56,6 @@ after(() => worker?.close());
 test("a designer's face links to the designer's other listed faces, and to no series", async () => {
   const page = await (await worker.fetch("/faces/alice-day")).text();
   assert.ok(page.includes(`<h2>${designerFaces}</h2>`));
-  assert.ok(!page.includes(`<h2>${otherFaces}</h2>`));
   assert.ok(page.includes('href="/faces/alice-night"'));
   for (const code of ["alice-day", "alice-gone", "bob-only", FACE, "sika-deer", "leopard"]) assert.ok(!page.includes(`href="/faces/${code}"`), code);
   // A designer with one listed face: no list of others.
@@ -70,7 +69,7 @@ test("a designer's face an older line put in a series is shown with the designer
   const { designerOrder } = now;
   const day = faces.find((f) => f.code === "alice-day")!;
   const page = String((await facePage(day, { faces, stopped: [], designerOrder }, false, null)).content);
-  assert.ok(page.includes(`<h2>${designerFaces}</h2>`) && !page.includes(`<h2>${otherFaces}</h2>`));
+  assert.ok(page.includes(`<h2>${designerFaces}</h2>`));
   // A stopped face is not one to choose: with the designer's only other one stopped, none is listed (#1690).
   assert.ok(!String((await facePage(day, { faces, stopped: ["alice-night"], designerOrder }, false, null)).content).includes('class="face-related"'));
   assert.ok(page.includes('href="/faces/alice-night"') && !page.includes('href="/faces/alice-gone"'));
@@ -80,7 +79,7 @@ test("a designer's face an older line put in a series is shown with the designer
   for (const code of ["alice-day", "alice-night"]) assert.ok(portfolio.includes(`href="/faces/${code}"`), code);
 });
 
-test("a listed face has its own preview and links to the other listed faces of its series", async () => {
+test("an official face has its own preview and only its credit links to the portfolio", async () => {
   const response = await worker.fetch(`/faces/${FACE}`);
   assert.equal(response.status, 200);
   const page = await response.text();
@@ -88,8 +87,7 @@ test("a listed face has its own preview and links to the other listed faces of i
   assert.ok(page.includes(`${credit!.replace("繪：", '繪：<a href="/designers/official">')}</a></p>`));
   assert.ok(!page.includes("https://example.com/bear"), "the credit goes to the portfolio");
   assert.ok(!page.includes("card-account") && !page.includes("card-signed"));
-  assert.ok(page.includes(`<h2>${otherFaces}</h2>`));
-  assert.ok(page.includes('href="/faces/sika-deer"'));
+  assert.doesNotMatch(page, /class="face-related"|href="\/faces\/sika-deer"/);
   for (const code of [FACE, "hare", "leopard"]) assert.ok(!page.includes(`href="/faces/${code}"`));
   assert.ok(page.includes('src="/count.js" defer data-page="face"'));
   assert.ok(!page.includes("data-short-id"));
@@ -173,7 +171,7 @@ test("the mobile entry follows the configured app domain and the store links wor
   }
 });
 
-test("a face whose offering is stopped keeps its page and picture, offers no way to use it, and leaves the other pages of its series (#1690)", async () => {
+test("a face whose offering is stopped keeps its page and picture, offers no way to use it, and leaves the official portfolio (#1690)", async () => {
   assert.equal(await worker.faces.changeOffering("sika-deer", "stop"), "done");
   try {
     for (const agent of ["iPhone", "Macintosh"]) {
@@ -181,13 +179,13 @@ test("a face whose offering is stopped keeps its page and picture, offers no way
       assert.ok(page.includes("<h1>台灣梅花鹿</h1>") && page.includes(stopped!));
       assert.match(page, /property="og:image" content="[^"]+\/face-img\/[a-f0-9]{64}\.png"/, "the cards that have it still show it, and so does its page");
       assert.ok(!page.includes('class="face-use') && !page.includes("/proof#face=") && !page.includes(GOOGLE_PLAY) && !page.includes(`${APP}/faces/`), agent);
-      assert.ok(page.includes('href="/faces/black-bear"'), "the faces that are offered are still related to it");
+      assert.doesNotMatch(page, /class="face-related"/);
     }
-    assert.ok(!(await (await worker.fetch(`/faces/${FACE}`)).text()).includes('href="/faces/sika-deer"'), "nor is it among the others of its series");
+    assert.ok(!(await (await worker.fetch("/designers/official")).text()).includes('href="/faces/sika-deer"'));
   } finally {
     assert.equal(await worker.faces.changeOffering("sika-deer", "resume"), "done");
   }
-  assert.ok((await (await worker.fetch(`/faces/${FACE}`)).text()).includes('href="/faces/sika-deer"'));
+  assert.ok((await (await worker.fetch("/designers/official")).text()).includes('href="/faces/sika-deer"'));
 });
 
 test("an unlisted face still has its page without a picture or preview, while a missing code gets the existing 404", async () => {
@@ -196,8 +194,7 @@ test("an unlisted face still has its page without a picture or preview, while a 
   const page = await response.text();
   assert.ok(page.includes("<h1>山兔</h1>"));
   assert.ok(page.includes(unlisted!));
-  assert.ok(page.includes('href="/faces/sika-deer"'));
-  assert.ok(!page.includes('href="/faces/black-bear"'), "the withdrawn picture does not appear as a related thumbnail");
+  assert.doesNotMatch(page, /class="face-related"|href="\/faces\//);
   assert.ok(page.includes('data-page="face"'));
   assert.doesNotMatch(page, /property="og:|class="face-picture|\/face-img\/[a-f0-9]{64}\.png/);
   assert.equal((await (await worker.fetch("/faces/hare", { headers: { "User-Agent": "Macintosh" } })).text()), page);

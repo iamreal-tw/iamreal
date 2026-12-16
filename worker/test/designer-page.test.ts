@@ -13,7 +13,6 @@ const ALICE = "ds-7k2q9fm4";
 const EMPTY = "ds-00000000";
 const DESIGNER = `/designers/${ALICE}`;
 const [account, proof, official] = block("designer-page.md", "署名");
-const [other] = block("designer-page.md", "卡面");
 const [missing] = block("not-found.md", "頁面");
 const [, faceCredit] = block("face-page.md", "卡面");
 const creditLabel = faceCredit!.slice(0, faceCredit!.indexOf("：") + 1);
@@ -42,7 +41,7 @@ before(async () => {
   assert.equal(await worker.faces.ban("fox"), "done");
   const flowers = await worker.faces.makeSeries("official", "花草");
   assert.ok(flowers.made, JSON.stringify(flowers));
-  for (const [code, name, series] of [["lily", "台灣百合", flowers.series.code], ["orchid", "蝴蝶蘭", null]] as const) {
+  for (const [code, name, series] of [["orchid", "蝴蝶蘭", flowers.series.code], ["lily", "台灣百合", null]] as const) {
     const listed = await worker.faces.list({
       code, name, designer: "official", series,
       credit: official, creditUrl: "https://example.com/lily", ink: "light", shade: "standard", licence: "repository",
@@ -76,12 +75,13 @@ test("a designer's public page links to Threads, the account page and every list
   assert.doesNotMatch(page, /data-short-id|data-designer/);
 });
 
-test("official work has its own page by series without account links; unknown and empty portfolios get the usual 404", async () => {
+test("official work is one list by code without account links; unknown and empty portfolios get the usual 404", async () => {
   const response = await worker.fetch("/designers/official");
   assert.equal(response.status, 200);
   const page = await response.text();
   assert.ok(page.includes(`<h1>${official}</h1>`));
-  assert.match(page, new RegExp(`<h2>花草</h2>[^]*href="/faces/lily"[^]*<h2>${other}</h2>[^]*href="/faces/orchid"`));
+  assert.doesNotMatch(page, /<h2>|花草/);
+  assert.deepEqual([...page.matchAll(/href="\/faces\/([^"]+)"/g)].map(m => m[1]), ["lily", "orchid"]);
   assert.doesNotMatch(page, /href="(?:https:\/\/www\.threads\.com|\/threads\/|\/faces\/black-bear)/);
   for (const path of ["/designers/ds-00000001", `/designers/${EMPTY}`, "/designers/%ZZ", `${DESIGNER}/extra`]) {
     const response = await worker.fetch(path);
