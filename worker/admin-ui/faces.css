@@ -4,7 +4,6 @@
   --mark-light-card: #D94A72;
   --mark-light-chip: #1B1B1F;
   --mark-light-island: #F4F1EA;
-  --face-details-width: 540px;
 }
 #catalog { padding: 16px; overflow-wrap: anywhere; }
 main:has(> #catalog) { max-width: none; }
@@ -67,7 +66,7 @@ main:has(> #catalog) { max-width: none; }
   translate: none;
   transform: none;
   display: block;
-  width: min(100%, var(--face-details-width));
+  width: min(100%, 540px);
   max-width: none;
   height: 100dvh;
   overflow: auto;
@@ -117,7 +116,8 @@ main:has(> #catalog) { max-width: none; }
 .official-confirmation .preview { margin-bottom: 12px; }
 .listing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (width >= 1440px) {
-  body:has(#details-panel) #catalog { margin-inline-end: var(--face-details-width); }
+  /* Reserve the panel's width so it does not cover any tile. */
+  body:has(#details-panel) #catalog { margin-inline-end: 540px; }
   body:has(#details-panel) [data-slot=dialog-overlay] { background: transparent; }
 }
 @media (width < 760px) {
