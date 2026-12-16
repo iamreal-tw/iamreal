@@ -38,6 +38,7 @@ struct ScreenView: View {
     var refresh: (() async -> Void)?
     /// The whole screen, not scrolled: for pictures of it.
     var unscrolled = false
+    var onTestSite = AppEnvironment.onTestSite
     /// Told where the home screen's main button is, in the screen's content: for tests.
     var mainButtonFrame: ((CGRect) -> Void)?
     /// Drawn again when the phone's text size changes (Theme's sizes follow it).
@@ -144,7 +145,7 @@ struct ScreenView: View {
     }
 
     private var header: some View {
-        AppHeader(name: copy("common.service_name"), link: screen.settings.map { button in (button.label, { perform(button.action) }) })
+        AppHeader(name: copy("common.service_name"), link: screen.settings.map { button in (button.label, { perform(button.action) }) }, onTestSite: onTestSite)
     }
 
     /// The content in a scroll view; the home screen with a kept island

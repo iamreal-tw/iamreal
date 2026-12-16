@@ -9,10 +9,12 @@ struct AppHeader: View {
     var back: (label: String, action: () -> Void)?
     var link: (label: String, action: () -> Void)?
 
+    var onTestSite = AppEnvironment.onTestSite
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             // The production app talks to the production site and has no mark (AppEnvironment).
-            if AppEnvironment.onTestSite {
+            if onTestSite {
                 Text(ScreenCopy.testSite)
                     .font(Theme.body(Theme.sizeSmall, Theme.weightHeading))
                     .foregroundColor(Theme.ink.color)
