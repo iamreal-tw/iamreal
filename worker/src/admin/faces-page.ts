@@ -87,7 +87,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     shade: "沒有選加不加漸層。",
     licence: "沒有選授權。",
     designer: "沒有設計師編號，或格式不對。",
-    series: "沒有這個系列，或它不是官方卡面的系列。",
+    series: "沒有上架。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
     official_only: OFFICIAL_ONLY,
     picture_taken: "這個圖檔已經有別的卡面用了（下架的也算）。",
@@ -104,7 +104,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
 }
 
 /**
- * Who made a face or has a series, as the page says it: 島民證明 for `official`, which is no designer, or a designer number.
+ * Who made a face, as the page says it: 島民證明 for `official`, which is no designer, or a designer number.
  * The same words are the credit a new official face starts with (`NEW_FACE`, #1778): the name the pages give this project.
  */
 const OFFICIAL_LABEL = "島民證明";
@@ -204,7 +204,6 @@ export interface GridFace {
  * maintainer opens it. The server owns the card layout and action forms. */
 function faceItem(face: Face, count: number | null, now: Grid, activeDefault: string | null): Html {
   const handling = now.handling[face.code] ?? { offering: { state: "offered" }, banned: false };
-  const inSeries = now.series.find((s) => s.code === face.series);
   const designer = face.designer === null ? "未記錄設計師編號" : designerLabel(face.designer);
   const categories = now.categories.filter(c => c.faces.includes(face.code)).map(c => ({ code: c.code, name: visibleText(c.name) }));
   const pending = now.pending.includes(face.code);
@@ -223,7 +222,7 @@ ${pending ? html`<p role="status">尚未確認上次操作的結果。請稍後�
 <div class="preview">${proofCard(checkWords("alice"), { face: pictureFaceOf(face), picturePath })}</div>
 <p class="sample">範例島民編號 7K2Q9FM4XD 開頭</p>
 <p>繪：${credit}</p>
-<p>${designer}${inSeries === undefined ? html`` : html` · 系列「${visibleText(inSeries.name)}」`}</p>
+<p>${designer}</p>
 <p>${categories.length === 0 ? "不屬於任何分類" : `分類：${categories.map(c => c.name).join("、")}`}</p>
 <p>授權：${LICENCE_NAMES[face.licence]}</p>
 <p class="usage">${count === null ? "目前無法讀取選用數。" : `有 ${count} 張島民證明選用這張卡面。`}</p>
@@ -262,15 +261,13 @@ export interface FaceForm {
   readonly ink: string;
   readonly shade: string;
   readonly licence: string;
-  readonly series: string;
   readonly categories: readonly string[];
 }
 
 /** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
-const NEW_FACE: FaceForm = { code: "", name: "", credit: OFFICIAL_LABEL, creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, series: "", categories: [] };
+const NEW_FACE: FaceForm = { code: "", name: "", credit: OFFICIAL_LABEL, creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, categories: [] };
 
 export function officialPreview(face: FaceFields & { sha256: string }, now: FacesNow, categories: readonly string[]): string {
-  const series = now.series.find(s => s.code === face.series);
   const names = now.categories.filter(c => categories.includes(c.code)).map(c => visibleText(c.name)).join("、");
   return html`<h2 tabindex="-1">${LISTING_COPY.confirm}</h2>
 <div class="preview">${proofCard(checkWords("alice"), { face: pictureFaceOf(face), picturePath: "about:blank" })}</div>
@@ -278,7 +275,6 @@ export function officialPreview(face: FaceFields & { sha256: string }, now: Face
 <h3>上架後不能改</h3>
 <p>${visibleText(face.name)} <code>${face.code}</code> · ${designerLabel(OFFICIAL)}</p>
 <p>繪：${visibleText(face.credit)}${face.creditUrl ? html` · ${face.creditUrl}` : ""}</p>
-<p>${series ? html`系列「${visibleText(series.name)}」` : "不屬於任何系列"}</p>
 <p>授權：${LICENCE_NAMES[face.licence]}</p>
 <p>${face.ink === "light" ? "白色的字" : "墨色的字"} · 字後面的漸層（只在字色為白色時套用）：${SHADE_LEVELS[face.shade].label}</p>
 <p>圖檔：<span data-picture-name></span></p>
@@ -299,8 +295,6 @@ export interface ListingStart {
   /** Why the face that was sent was not listed, null if none was. */
   readonly problem: string | null;
   readonly categories: readonly Category[];
-  /** This project's series, the only ones a face of its own may be in. */
-  readonly series: readonly Category[];
   readonly licences: Readonly<Record<Licence, string>>;
   /** Who made the face: this project. */
   readonly official: string;
@@ -323,7 +317,6 @@ export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_F
     form: { ...form, shade: isShade(form.shade) ? form.shade : DEFAULT_SHADE },
     problem,
     categories: categoriesFor(now, OFFICIAL),
-    series: now.series.filter((s) => s.designer === OFFICIAL).map((s) => ({ code: s.code, name: visibleText(s.name) })),
     licences: LICENCE_NAMES,
     official: OFFICIAL_LABEL,
   };

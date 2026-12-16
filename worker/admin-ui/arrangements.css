@@ -66,18 +66,13 @@
 #arrangement .topic-switch { margin-top: 12px; }
 #arrangement .topic-switch > .buttons { align-items: center; }
 #arrangement .topic-switch p { margin: 0; }
-#arrangement :is(.setting-check, .series-edit) { display: grid; justify-items: start; gap: 8px; padding: 12px; margin-top: 8px; background: var(--soft); }
-#arrangement :is(.setting-check, .series-edit) p { margin: 0; }
-#arrangement .series-edit label { display: grid; width: min(100%, 24rem); gap: 4px; }
+#arrangement .setting-check { display: grid; justify-items: start; gap: 8px; padding: 12px; margin-top: 8px; background: var(--soft); }
+#arrangement .setting-check p { margin: 0; }
 #arrangement .setting-told { margin-top: 8px; scroll-margin: 90px 0 12px; }
 #arrangement .setting-told p { margin: 0 0 8px; }
 #arrangement .setting-told p:last-child { margin: 0; }
-#arrangement :is(.default-pick, .series-list) { border: none; padding: 0; margin: 0; min-inline-size: 0; display: grid; gap: 8px; justify-items: start; }
+#arrangement .default-pick { border: none; padding: 0; margin: 0; min-inline-size: 0; display: grid; gap: 8px; justify-items: start; }
 #arrangement .default-pick .pick { width: 100%; max-height: 60dvh; overflow: auto; margin: 0; }
-#arrangement .series-list ul { list-style: none; padding: 0; margin: 0; width: 100%; border-top: 1px solid var(--line); }
-#arrangement .series-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
-#arrangement .series-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#arrangement .series-name code { font-size: var(--tool-size-small); }
 /* The sections beside the draft lay out in a grid (admin.css, .arrange): a button keeps its own width there. */
 #other-settings .arrange > section > [data-slot=button] { justify-self: start; }
 @media (width < 760px) {

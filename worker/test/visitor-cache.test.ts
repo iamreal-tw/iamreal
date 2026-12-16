@@ -105,6 +105,10 @@ test("a missing card, a changed account, a changed face and a withdrawal reach v
   const changed = await (await get()).text();
   assert.match(changed, /<title>[^<]*@bob/);
   assert.match(changed, /\/face-img\//);
+  assert.ok(changed.includes('href="/designers/official"'));
+  const facePage = await worker.fetch("/faces/glass-night");
+  assert.equal(facePage.headers.get("Cache-Control"), "no-store");
+  assert.doesNotMatch(await facePage.text(), /class="face-related"/);
 
   await clock(121);
   await mustSubmit(worker, await sub(worker, card, root), "threads withdraw");

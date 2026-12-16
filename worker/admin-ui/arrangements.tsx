@@ -11,7 +11,7 @@ import {
 } from "../src/arrangement.ts";
 import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isDescription, isServerCategory, isWords } from "../src/face-list.ts";
 import { visibleText } from "../src/visible-text.ts";
-import { DefaultFace, SeriesList, TopicSwitch, withSeries } from "./arrangement-settings.tsx";
+import { DefaultFace, TopicSwitch } from "./arrangement-settings.tsx";
 import { QUIET, TOOL, WAITING } from "./controls.tsx";
 
 const endpoint = "/admin/face-settings/data";
@@ -132,7 +132,7 @@ function Editor({ initial }: { initial: Arrangement }) {
   const [notice, tell] = useState("");
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [adopted, setAdopted] = useState<Conflict[]>([]);
-  const [settingsAsked] = useState(() => /^#(default|series)$/.test(location.hash));
+  const [settingsAsked] = useState(() => location.hash === "#default");
   const [categoryAction, setCategoryAction] = useState<"add" | "name" | "remove" | null>(null);
   const positions = useRef(new Map<string, number>());
   const [drag, setDrag] = useState<Row | null>(null);
@@ -496,11 +496,10 @@ function Editor({ initial }: { initial: Arrangement }) {
     </fieldset>
     {dirty && <p className="due">離開後，尚未儲存的排列會消失。</p>}
     <details id="other-settings" className="more" open={settingsAsked || undefined}>
-      <summary>管理預設卡面和系列</summary>
-      <p className="due">這些設定各自確認後立即生效，排列草稿維持原狀。</p>
+      <summary>管理預設卡面</summary>
+      <p className="due">更換預設卡面後立即生效，排列草稿維持原狀。</p>
       <div className="arrange">
         <DefaultFace cards={current.cards} face={current.defaultFace} done={defaultFace => setCurrent(latest => ({ ...latest, defaultFace }))} />
-        <SeriesList series={current.series} done={made => setCurrent(latest => ({ ...latest, series: withSeries(latest.series, made) }))} />
       </div>
     </details>
   </>;

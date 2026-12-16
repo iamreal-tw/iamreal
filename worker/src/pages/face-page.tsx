@@ -34,20 +34,16 @@ function UseFace({ face, showStores, appHost }: { face: Face; showStores: boolea
   return <p className="face-use"><a className={BUTTON} href={`/proof#face=${face.code}`} data-count="start_card_proof">我也要用這張</a></p>;
 }
 
-/**
- * A designer's face: the designer's other faces (#1697), in the order the designer set, as their page has them (#1698).
- * The project's: the others of its series, by code. Only those a card can choose: listed, and not stopped (#1690).
- */
+/** Only submissions recommend other works, in the designer's order. */
 function RelatedFaces({ face, now: { faces, stopped, designerOrder } }: { face: Face; now: Pick<FacesNow, "faces" | "stopped" | "designerOrder"> }): ReactElement | null {
-  const submission = isSubmission(face);
+  if (!isSubmission(face)) return null;
   const byCode = new Map(faces.map((f) => [f.code, f]));
-  const candidates = submission ? designerOrder.map((code) => byCode.get(code)!).filter((other) => other.designer === face.designer)
-    : faces.filter((other) => face.series !== null && other.series === face.series);
+  const candidates = designerOrder.map((code) => byCode.get(code)!).filter((other) => other.designer === face.designer);
   const others = candidates.filter((other) => other.unlistedAt === null && !stopped.includes(other.code) && other.code !== face.code && (face.unlistedAt === null || other.sha256 !== face.sha256));
   if (others.length === 0) return null;
   return (
     <section className="face-related">
-      <h2>{submission ? "這位設計師的其他卡面" : "同系列的其他卡面"}</h2>
+      <h2>這位設計師的其他卡面</h2>
       <FaceThumbnails faces={others} />
     </section>
   );

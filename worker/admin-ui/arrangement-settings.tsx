@@ -1,30 +1,23 @@
 // The settings kept apart from the arrangement's draft (design/copy/admin.md,
-// "投稿開關、預設卡面與系列"): a topic's submissions, the default face and the
-// series. Each is confirmed on its own and takes effect at once; the draft is
+// "投稿開關和預設卡面"): topic submissions and the default face. Each
+// is confirmed on its own and takes effect at once; the draft is
 // neither sent nor dropped, and the result is told where it was asked.
 // Setting one again is the same setting, so a lost answer is sent again.
 import { Alert, AlertDescription } from "iamreal-ui/alert.tsx";
 import { Button } from "iamreal-ui/button.tsx";
-import { Input } from "iamreal-ui/input.tsx";
-import { Label } from "iamreal-ui/label.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Arrangement, Order } from "../src/arrangement.ts";
-import { SERIES_NAME_MOST, isWords } from "../src/face-list.ts";
 import { mayOpenTopic } from "../src/studio-topics.ts";
-import { visibleText } from "../src/visible-text.ts";
-import { QUIET, TOOL, WAITING } from "./controls.tsx";
+import { QUIET, WAITING } from "./controls.tsx";
 
 type Card = Arrangement["cards"][number];
-type Series = Arrangement["series"][number];
 
 const CONFIRM = { type: "button", size: "sm", className: WAITING } as const;
 const UNKNOWN = {
   topic: "無法確認投稿設定是否已變更。排列草稿仍在這一頁，請再試一次。",
   default: "無法確認預設卡面是否已更換。排列草稿仍在這一頁，請再試一次。",
-  series: "無法確認系列是否已儲存。排列草稿仍在這一頁，請再試一次。",
 };
 const DRAWN = "程式繪製的卡面（點排成的台灣）";
-const SERIES_NAME = `系列名稱要填，最多 ${SERIES_NAME_MOST} 個字，不能換行。`;
 
 /** What a setting's path answered: its status and JSON, or null when no answer was read. */
 async function send<T>(path: string, fields: Record<string, string>): Promise<{ status: number; body: T } | null> {
@@ -155,62 +148,6 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
           {chosen !== face && <Button {...CONFIRM} id="confirm-default" onClick={change}>確認更換預設卡面</Button>}
         </div>
       </fieldset>}
-    <Told step={step} />
-  </section>;
-}
-
-/** The series with one made or named again (SeriesList's `done`): a new one has no face yet. */
-export const withSeries = (series: Series[], made: { code: string; name: string }): Series[] => series.some(s => s.code === made.code)
-  ? series.map(s => s.code === made.code ? { ...s, name: made.name } : s) : [...series, { code: made.code, name: made.name, faces: 0 }];
-
-/** The series, all of them the official faces' (#1697): made and named again, each a line of the public list file. */
-export function SeriesList({ series, done }: { series: Series[]; done: (made: { code: string; name: string }) => void }) {
-  const [step, go] = useState<Step>({ at: "idle" });
-  /** The series being named (its code), a new one (""), or none. */
-  const [editing, edit] = useState<string | null>(null);
-  const [name, type] = useState("");
-  const triggers = useRef(new Map<string, HTMLButtonElement | null>());
-  const start = (code: string) => { edit(code); type(series.find(s => s.code === code)?.name ?? ""); go({ at: "idle" }); };
-  const stop = (code: string) => { edit(null); requestAnimationFrame(() => triggers.current.get(code)?.focus()); };
-  async function save(code: string, wanted: string) {
-    if (!isWords(wanted, SERIES_NAME_MOST)) { go({ at: "told", message: SERIES_NAME }); return; }
-    // makeSeries gives back the one of that name, and nameSeries would make two of one name: neither is what was asked.
-    if (series.some(s => s.name === wanted && s.code !== code)) { go({ at: "told", message: "已經有名稱相同的系列。" }); return; }
-    go({ at: "busy" });
-    const answer = await send<{ result: string; series?: { code: string; name: string } }>("series", { code, name: wanted });
-    const made = answer?.status === 200 ? answer.body.series : undefined;
-    if (made && made.name === wanted && (code === "" || made.code === code)) {
-      done(made);
-      edit(null);
-      go({ at: "told", message: code === "" ? `已新增系列「${made.name}」。` : `已將系列改名為「${made.name}」。` });
-    } else if (answer?.status === 400) go({ at: "told", message: SERIES_NAME });
-    else if (answer?.status === 404) go({ at: "told", message: "找不到這個系列。" });
-    else if (answer?.status === 503) go({ at: "told", message: "暫時無法寫入公開的卡面清單，系列沒有變更。請稍後再試。" });
-    else go({ at: "told", message: UNKNOWN.series, retry: () => save(code, wanted) });
-  }
-  const form = (code: string) => <form className="series-edit" onSubmit={e => { e.preventDefault(); save(code, visibleText(name).trim()); }}>
-    <Label className="font-normal leading-normal">系列名稱（最多 {SERIES_NAME_MOST} 個字）
-      <Input name="name" required autoFocus autoComplete="off" value={name} onChange={e => type(e.target.value)} className={TOOL} />
-    </Label>
-    <p>系列名稱會寫進公開的卡面清單。改名後，舊名稱仍會留在清單裡，任何人都查得到。</p>
-    <div className="buttons">
-      <Button {...QUIET} onClick={() => stop(code)}>取消</Button>
-      <Button {...CONFIRM} type="submit">{code === "" ? "確認新增系列" : "確認改名"}</Button>
-    </div>
-  </form>;
-  return <section className="panel" id="series" aria-labelledby="series-title">
-    <h2 id="series-title">系列</h2>
-    <p className="due">一套官方卡面。卡面的系列在上架時選定，之後不能改。</p>
-    <fieldset className="series-list" disabled={step.at === "busy"}>
-      {!series.length && <p>目前沒有系列。</p>}
-      <ul>{series.map(s => <li key={s.code} data-series={s.code}>
-        <div className="series-name"><span><strong id={`series-name.${s.code}`}>{s.name}</strong><small><code>{s.code}</code> · {s.faces} 張（含已下架）</small></span>
-          <Button {...QUIET} ref={b => { triggers.current.set(s.code, b); }} aria-describedby={`series-name.${s.code}`} disabled={editing !== null} onClick={() => start(s.code)}>改名</Button>
-        </div>
-        {editing === s.code && form(s.code)}
-      </li>)}</ul>
-      {editing === "" ? form("") : <Button {...QUIET} ref={b => { triggers.current.set("", b); }} disabled={editing !== null} onClick={() => start("")}>新增系列</Button>}
-    </fieldset>
     <Told step={step} />
   </section>;
 }
