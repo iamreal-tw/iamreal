@@ -29,12 +29,6 @@ extension CardProofTests {
             }
             let image = try XCTUnwrap(UIImage(contentsOfFile: png.path))
             XCTAssertEqual(image.size, CGSize(width: 1320, height: 2868))
-            // simctl writes RGBA. Keep the native pixels and drop the alpha channel.
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            format.opaque = true
-            let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
-            try renderer.pngData { _ in image.draw(at: .zero) }.write(to: png, options: .atomic)
         }
 
         try await start(.get, in: model)

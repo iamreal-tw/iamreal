@@ -35,10 +35,13 @@ try:
                         raise SystemExit(f"Test ended before {name}")
                     time.sleep(0.1)
                 subprocess.run([*simctl, "io", device, "screenshot", str(shots / "screen.png")], check=True)
-                (shots / "screen.png").rename(shots / f"{name}.png")
+                # A complete RGB file signals the test to advance to the next screen.
+                subprocess.run(["magick", str(shots / "screen.png"), "-alpha", "off",
+                                f"PNG24:{shots / 'rgb.png'}"], check=True)
+                (shots / "rgb.png").rename(shots / f"{name}.png")
             if test.wait():
                 raise SystemExit("Store screenshot test failed")
-        for image in shots.glob("*.png"):
-            image.replace(output / image.name)
+        for name in names:
+            (shots / f"{name}.png").replace(output / f"{name}.png")
 finally:
     subprocess.run([*simctl, "delete", device], check=True)
