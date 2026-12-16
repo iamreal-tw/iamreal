@@ -182,7 +182,7 @@ main:has(> .guidelines), .desk-guidelines, .work-guidelines-reading {
 }
 .guideline-outline > ul > li > a { font-weight: var(--weight-heading); }
 .guideline-outline a:hover, .guideline-outline a:focus-visible { background: var(--soft); text-decoration: underline; }
-.guideline-content { min-width: 0; max-width: 40em; container: guideline-content / inline-size; }
+.guideline-content { min-width: 0; max-width: 40em; container-type: inline-size; }
 .guideline-date { color: var(--mute); font-size: var(--size-small); }
 .guideline-chapter { margin: 36px 0 0; padding-block-start: 24px; border-block-start: 1px solid var(--line); }
 .guideline-chapter:first-of-type { margin: 0; }
@@ -246,17 +246,9 @@ a[href="/guidelines"] {
   width: ${100 * card.widthUnits / cropUnits.width}%;
   max-width: none;
 }
+.guideline-quick-start p { max-width: none; }
 .guideline-quick-start figure:only-child { max-width: none; }
 .guideline-quick-start h3 { margin: 16px 0 8px; }
-@container guideline-content (min-width: 610px) {
-  .guideline-quick-start {
-    display: grid;
-    grid-template-columns: minmax(290px, 1fr) minmax(0, 1.12fr);
-    align-items: center;
-    gap: var(--guideline-gap);
-  }
-  .guideline-quick-start .guideline-examples { margin: 0; }
-}
 
 /* What is wrong with a form, above it: a line of ink on the soft grey, never red. */
 .problem { margin: 0 0 24px; padding: 12px 16px; border-left: 4px solid var(--ink); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
