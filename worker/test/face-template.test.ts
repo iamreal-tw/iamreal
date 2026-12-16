@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { inflateSync } from "node:zlib";
 import { type CardImage, TOKENS, cardBox, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
 import { CARD_VIEW, ISLAND_FACE } from "../src/pages/proof-card.ts";
-import { ACCOUNTS, CHECKED_ON, DPI, HEIGHT, NAMES, ORDINAL, OVERLAYS, SMALL_BOX, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
+import { ACCOUNTS, CHECKED_ON, DPI, HEIGHT, NAMES, ORDINAL, OVERLAYS, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
 import { packBits } from "../scripts/psd.ts";
 import { assertSameBytes } from "./same-bytes.ts";
 
@@ -134,7 +134,6 @@ test("the PSD keeps artwork and guides in separate groups, with text bounds off 
   const want = [
     { name: NAMES.guide, visible: true, group: true, depth: 0 },
     { name: "文字佔用範圍", visible: false, group: false, depth: 1 },
-    { name: NAMES.small, visible: true, group: false, depth: 1 },
     { name: NAMES.corners, visible: true, group: false, depth: 1 },
     { name: W.ink.short, visible: true, group: false, depth: 1 },
     { name: W.ink.long, visible: false, group: false, depth: 1 },
@@ -152,19 +151,11 @@ test("the PSD keeps artwork and guides in separate groups, with text bounds off 
   assert.deepEqual(svgLayers, [draw, want[0]!, ...want.slice(2, -2).reverse()].map(({ name, visible }) => ({ name, visible })));
 });
 
-test("the part of a face a small card shows is marked, in the SVG and in every overlay, where the site cuts it", () => {
-  const { x, y, width, height } = SMALL_BOX;
-  // src/face-list.ts, SMALL_PART, in the template's pixels: a part of the card 856 by 540.
-  assert.deepEqual([x, y, width, height].map(Math.round), [862, 298, 1160, 733]);
-  const svg = new TextDecoder().decode(files["face-template.svg"]);
-  const rect = /<g id="small-card"[^>]*><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="none" stroke="#BF2150" stroke-width="5"\/><\/g>/.exec(svg);
-  assert.ok(rect !== null);
-  for (const [i, want] of [x + 2.5, y + 2.5, width - 5, height - 5].entries()) assert.ok(Math.abs(Number(rect[i + 1]) - want) < 0.001);
+test("the PNG overlays omit the former comment crop frame", () => {
   for (const file of Object.keys(OVERLAYS)) {
     const { rgba } = readRgbaPng(files[file]!);
     const at = (px: number, py: number): string => rgba.subarray((py * WIDTH + px) * 4, (py * WIDTH + px) * 4 + 4).toString("hex");
-    for (const [px, py] of [[865, 600], [2019, 600], [1500, 301], [1500, 1028]] as const) assert.equal(at(px, py), "bf2150ff", `${file} at ${px}, ${py}`);
-    assert.notEqual(at(1500, 600), "bf2150ff", "a line around it, not a field");
+    for (const [px, py] of [[865, 600], [2019, 600], [1500, 301], [1500, 1028]] as const) assert.notEqual(at(px, py), "bf2150ff", `${file} at ${px}, ${py}`);
   }
 });
 
