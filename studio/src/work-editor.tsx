@@ -21,7 +21,6 @@ import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
 import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
-import { GUIDELINES_LINK, HOME_MARK } from "./pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { APPEARANCES, type Appearance, type Work, appearanceOf, wordsForAppearance } from "./work.ts";
@@ -401,8 +400,7 @@ export interface BenchPieces {
   readonly returnedForContrast: boolean;
   /** The automatic and manual checks (work-pages.ts, guidelineChecks). */
   readonly checks: Html;
-  /** Of a work that cannot change: the list of works beside it, and what was submitted. */
-  readonly list: Html | null;
+  readonly switcher: Html;
   readonly submitted: Html | null;
   /** The lowest contrast of each appearance, as the choices say it. */
   readonly results: Readonly<Record<Appearance, string>>;
@@ -416,27 +414,25 @@ const PHONE_NOTE = <p className="phone-only">請用電腦上傳和編輯</p>;
 /**
  * A work's page that is not listed: the editor of a draft or a returned
  * work (a large canvas with the previews, the settings beside it), or the
- * read-only view of one in review with the designer's list.
+ * read-only view of one in review.
  */
 function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; pieces: BenchPieces & { readonly previews: Html } }) {
-  const { state, statePart, problem, returned, returnedForContrast, checks, list, submitted, results, owner, words } = pieces;
+  const { state, statePart, problem, returned, returnedForContrast, checks, switcher, submitted, results, owner, words } = pieces;
   return <>
     <header className="work-toolbar">
-      {raw(HOME_MARK)}
       <div className="work-identity">
         {editable ? <a href={`/#work-${work.id}`} data-back="">回到作品管理</a> : <a href={`/#work-${work.id}`}>回到設計師後台</a>}
-        <h1>{nameOf(work)}</h1>
+        {raw(switcher)}
         <p className="note" id="current-work-state">{state}</p>
       </div>
       {editable ? <SaveStatus problem={null} failed={words.failed} /> : null}
-      {raw(GUIDELINES_LINK)}
       {editable ? <form className="desktop-only" id="work-submit" method="get" action={`/works/${work.id}/submit`}>
         <input type="hidden" name="revision" value={work.revision} />
         <Tool type="submit">填寫投稿資料</Tool>
       </form> : null}
     </header>
     <div className={`workspace${editable ? " canvas" : " readonly-work"}`}>
-      {editable ? returned ? null : PHONE_NOTE : <aside className="work-list">{list ? raw(list) : null}</aside>}
+      {editable && !returned ? PHONE_NOTE : null}
       <div className={`work-preview${editable ? " desktop-only" : ""}`}>
         {editable ? <div id="picture-feedback">
           <p className="note" id="picture-drop-hint" hidden>放開即可換圖。</p>

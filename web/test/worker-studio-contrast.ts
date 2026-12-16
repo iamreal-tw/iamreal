@@ -91,6 +91,11 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   const copy = block("studio-contrast.md", "固定帳號的對比");
   assert.equal(await page.text("[data-preview-hint]"), block("studio-contrast.md", "暫看外觀")[0]);
   await page.click("#work-contrast summary");
+  const problem = '#work-contrast a[href="/guidelines#text-contrast"]';
+  await page.click(problem);
+  await page.waitForFocus("#text-contrast a");
+  await page.eval("history.back(); void 0");
+  await page.waitForFocus(problem);
   const table = await page.text("#work-contrast table");
   for (const line of copy.slice(0, 4)) assert.ok(table.includes(line));
   assert.equal(await page.text("[data-jump-hint]"), copy[4]);
@@ -156,14 +161,14 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await shots("checking");
   assert.ok(!await ctx.visible("#work-contrast summary"));
   assert.ok(await page.eval('!!document.querySelector("#work-contrast summary[data-guideline-rules]")'), "a superseded response never replaces the last displayed check");
-  await page.click('.work-toolbar a[href="/guidelines"]');
-  await page.waitForFocus("#work-guidelines-drawer[open] button");
+  await page.click('#desk-nav a[href="/guidelines"]');
+  await page.waitForFocus(".desk-guidelines h1");
   await page.send("Fetch.continueRequest", { requestId: latest });
   await page.send("Fetch.disable");
   await waitForWorkSave(page, beforeApply + 2, "latest result");
-  assert.ok(await ctx.visible("#work-guidelines-drawer[open]"), "the save completes while reading the guidelines");
-  await page.click("#work-guidelines-drawer button");
-  await page.waitForFocus('.work-toolbar a[href="/guidelines"]');
+  assert.ok(await ctx.visible(".desk-guidelines"), "the save completes while reading the guidelines");
+  await page.click("[data-resume]");
+  await page.waitForFocus('#desk-nav a[href="/guidelines"]');
 
   await loads(page, () => page.click("#work-submit button"));
   const detailsRevision = await workRevision(page);
@@ -259,6 +264,22 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
     await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "left", buttons: 1 });
   }
   await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x + 1500, y: point.y + 900, button: "left" });
+  const beforeReading = posts();
+  const pending = await page.eval('document.querySelector(".picture-crop input").value');
+  const guide = '#desk-nav a[href="/guidelines"]';
+  await page.click('[name=preview-context][value=small]');
+  for (const back of [false, true]) {
+    await page.click(guide);
+    await page.waitForFocus(".desk-guidelines h1");
+    if (back) await page.eval("history.back(); void 0");
+    else await page.click("[data-resume]");
+    await page.waitForFocus(guide);
+    assert.ok(await ctx.visible(".preview-thumbnails"));
+    await page.click('[name=preview-context][value=comment]');
+    assert.equal(await page.eval('document.querySelector(".picture-crop input").value'), pending);
+    assert.equal(posts(), beforeReading);
+    if (!back) await page.click('[name=preview-context][value=small]');
+  }
   await page.click("[data-crop-confirm]");
   await waitForWorkSave(page, previous + 2, "save comment crop");
   await page.goto(url);

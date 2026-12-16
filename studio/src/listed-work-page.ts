@@ -3,7 +3,7 @@ import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
 import { CONFIRM_BUTTON, CONFIRM_FORM, CONFIRM_POPOVER, QUIET_BUTTON } from "./controls.tsx";
 import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
-import { GUIDELINES_LINK, HOME_MARK, WORK_GUIDELINES_DRAWER, page } from "./pages.ts";
+import { page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { addressesOf, type StudioSetting } from "./setting.ts";
 import type { Work } from "./work.ts";
@@ -37,7 +37,8 @@ interface Details {
   result: Html;
   state: string;
   problem: Html;
-  sidebar: Html;
+  desk: Html;
+  switcher: Html;
   preview: Html;
   fields: Html;
 }
@@ -94,12 +95,10 @@ ${offering(work, details)}` : ""}
 export function listedWorkPage(setting: StudioSetting, work: ListedWork, details: Details): string {
   const { owner, designer, active, latest } = details;
   return page(setting, work.name, html`<header class="work-toolbar listed-toolbar">
-${HOME_MARK}
 <div class="work-identity">
 <a href="${details.returnAddress}#work-${work.id}">回到設計師後台</a>
-<h1>${work.name}</h1>
+${details.switcher}
 </div>
-${GUIDELINES_LINK}
 ${active ? html`<div class="listed-share">
 <p id="face-page"><a href="${addressesOf(setting, work.listed).facePage}">查看公開卡面</a></p>
 <button id="copy-face" type="button" hidden data-copied="已複製。" data-failed="無法自動複製，請手動複製。">複製卡面頁連結</button>
@@ -108,7 +107,6 @@ ${active ? html`<div class="listed-share">
 </div>` : ""}
 </header>
 <div class="workspace listed-work">
-<aside class="work-list">${details.sidebar}</aside>
 <div class="work-preview">
 <div class="listed-card desktop-only">${details.preview}</div>
 <div class="listed-details">
@@ -124,8 +122,7 @@ ${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics$
 ${active ? publicDetails(setting, work, details) : html`<p class="note">${details.state}</p>`}
 </div>
 </div>
-</div>
-${WORK_GUIDELINES_DRAWER}`, { workspace: true, editor: true });
+</div>`, { desk: details.desk, workspace: true, editor: true });
 }
 
 // Part of /editor.js. The listed view has neither an editor form nor autosave.
@@ -208,14 +205,12 @@ if (document.querySelector(".listed-work")) {
 }
 
 export const LISTED_CSS = `
-.workspace.listed-work { grid-template-columns: clamp(180px, 16vw, 240px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.listed-work .work-list { grid-column: 1; max-height: none; border-bottom: 0; border-inline-end: 1px solid var(--line); }
 .listed-toolbar h1 { font-size: 24px; }
 .listed-toolbar .work-identity > a { font-size: 13px; }
 .listed-work .work-preview {
   display: grid;
-  grid-column: 2 / -1;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 400px);
+  grid-column: 1 / -1;
+  grid-template-columns: inherit;
   padding: 0;
 }
 .listed-work .listed-card, .listed-details { min-width: 0; overflow: auto; padding: 20px; }

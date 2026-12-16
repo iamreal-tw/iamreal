@@ -211,12 +211,10 @@ test("every page starts with the main site's mark, linked to the studio's first 
   const mark = (page: string): string | undefined => /<a class="home(?:-mark)?" href="\/"(?: aria-label="([^"]+)")?[^>]*><svg class="logo"/.exec(page)?.[1];
   const barred = [await loginPage(SETTING), await deskPage(SETTING, ALICE, [work()]), contactNoticePage(SETTING)];
   for (const page of barred) assert.ok(page.includes(`<a class="home" href="/"><svg class="logo"`) && page.includes(`</svg>${brand}</a>`));
-  const works = [await workPage(SETTING, work()), await workPage(SETTING, work({ state: "in_review" })), await submitPage(SETTING, work()), await workPage(SETTING, work(LISTED_WORK))];
-  for (const page of works) {
-    const toolbar = /<header class="work-toolbar[^"]*">\n?([\s\S]*?)<\/header>/.exec(page)![1]!;
-    assert.ok(toolbar.startsWith('<a class="home-mark"'));
-    assert.equal(mark(toolbar), brand);
+  for (const page of [await workPage(SETTING, work()), await workPage(SETTING, work({ state: "in_review" })), await workPage(SETTING, work(LISTED_WORK))]) {
+    assert.ok(page.includes(`</svg>${brand}</a>`));
   }
+  assert.equal(mark((await submitPage(SETTING, work())).split('class="work-toolbar"')[1]!), brand);
 });
 
 test("the canvas opens work details even before the name and topics are chosen", async () => {
@@ -224,7 +222,7 @@ test("the canvas opens work details even before the name and topics are chosen",
   const canvas = await workPage(SETTING, draft, null, { topics: originalTopics });
   assert.ok(!/work-list|work-menu|work-manual-rules|name="subject"|id="name"|new-picture-form/.test(canvas));
   const next = block(COPY, "一件作品").at(-2)!;
-  assert.equal(/<button [^>]*type="submit"[^>]*>([^<]+)<\/button>/.exec(canvas)?.[1], shown([next]));
+  assert.equal(/<button [^>]*type="submit"[^>]*>([^<]+)<\/button>/.exec(canvas.split('id="work-submit"')[1]!)?.[1], shown([next]));
   const details = await submitPage(SETTING, draft);
   assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
   assert.ok(details.includes('class="preview-mark"') && details.includes('disabled="">送審'));
@@ -243,8 +241,8 @@ test("the submission action gives the actual topic problem", async () => {
   }
 });
 
-test("the guidelines drawer is available from the toolbar in every work state", async () => {
-  const [guidelines] = block(COPY, "畫布的規範抽屜");
+test("every work state uses the desk reader and switches works without an upload form", async () => {
+  const [, guidelines] = block(COPY, "作品管理側欄");
   const listed = work(LISTED_WORK);
   const inReview = work({ state: "in_review" });
   const works = Array.from({ length: WORKS_MOST }, (_, i) => work({ id: i.toString(16).padStart(32, "0") }));
@@ -258,9 +256,11 @@ test("the guidelines drawer is available from the toolbar in every work state", 
     ["unlisted", await workPage(SETTING, listed, null, { statuses: new Map([[listed.id, "unlisted"]]) })],
   ] as const;
   for (const [state, page] of pages) {
-    const toolbar = /<header class="work-toolbar[^"]*">([\s\S]*?)<\/header>/.exec(page)?.[1];
-    assert.ok(toolbar?.includes(`href="/guidelines">${shown([guidelines!])}</a>`), state);
-    assert.match(page, /<template id="work-guidelines-template">\s*<dialog id="work-guidelines-drawer"/, state);
+    assert.equal(page.match(/href="\/guidelines"/g)?.length, 1, state);
+    assert.ok(page.includes(`</svg>${shown([guidelines!])}</a>`), state);
+    assert.match(page, /<template id="desk-guidelines">/, state);
+    assert.doesNotMatch(page, /new-picture-form|work-guidelines-drawer/, state);
+    assert.match(page, /href="\/works\/[^"]+" aria-current="page"/, state);
     assert.ok(page.includes('<script src="/editor.js" defer>'), state);
   }
 });
@@ -271,11 +271,8 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const toolbar = /<header class="work-toolbar">([\s\S]*?)<\/header>/.exec(editor)![1]!;
   assert.ok(toolbar.includes(`data-failed="${failed}" data-pending="${pending}" data-saved="${saved}">${saved}</p>`));
   assert.match(toolbar, new RegExp(`id="work-save-retry" hidden="">${shown([retry!])}</button>`));
-  const [guidelines, closeGuidelines] = block(COPY, "畫布的規範抽屜");
-  assert.ok(toolbar.includes(`href="/guidelines">${shown([guidelines!])}</a>`));
-  const guidelinesDrawer = /<dialog id="work-guidelines-drawer"[\s\S]*?<\/dialog>/.exec(editor)?.[0];
-  assert.ok(guidelinesDrawer);
-  assert.ok(textOf(guidelinesDrawer).includes(shown([guidelines!, closeGuidelines!])));
+  const [resume] = block(COPY, "從作品查閱規範");
+  assert.ok(editor.includes(`>${shown([resume!])}</a>`));
   const words = block(COPY, "一件作品");
   const text = textOf(editor);
   for (const line of words) assert.ok(text.includes(shown([line])), line);
@@ -436,15 +433,15 @@ test("what is wrong with an upload is the copy file's list, each line once", asy
   assert.ok(textOf(await workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
 
-test("work forms and drawers load the local editor script; work pages have no inline style and load only studio pictures", async () => {
+test("work forms and previews load the local editor script; work pages have no inline style and load only studio pictures", async () => {
   for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), await workPage(SETTING, work(LISTED_WORK)), await workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), await submitPage(SETTING, work({ name: "<script>" }))]) {
     const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     assert.deepEqual(scripts, [
       ...(page.includes('id="desk-nav"') ? ['<script src="/desk.js" defer>'] : []),
-      ...(/id="(?:work-editor|new-picture-form|work-guidelines-template)"/.test(page) ? ['<script src="/editor.js" defer>'] : []),
+      ...(/id="(?:work-editor|new-picture-form|work-switcher)"/.test(page) ? ['<script src="/editor.js" defer>'] : []),
     ]);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
-    const shownPage = page.replace(/<template id="(?:desk-guidelines|work-guidelines-template)">[\s\S]*?<\/template>/g, "");
+    const shownPage = page.replace(/<template id="desk-guidelines">[\s\S]*?<\/template>/g, "");
     assert.ok([...shownPage.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
       src === "/editor.js" || src === "/desk.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle-2|p-temple|p-hsr|lily)$/.test(src!)));
     const others = [...shownPage.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));

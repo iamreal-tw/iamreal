@@ -192,14 +192,13 @@ await withStudio("worker-studio-publish", async ctx => {
   assert.ok((await page.text("#offering-stop")).includes(stopEffect!));
   await loads(page, () => page.clickButton(confirmStop!));
   assert.equal(await page.text("#offering [role=status]"), stoppedLine);
-  const guidelines = '.work-toolbar a[href="/guidelines"]';
+  const guidelines = '#desk-nav a[href="/guidelines"]';
   const stoppedWork = await ctx.here();
   await page.eval(`document.querySelector(${JSON.stringify(guidelines)}).focus()`);
   await ctx.keyPress("Enter", 13);
-  await page.waitForFocus("#work-guidelines-drawer[open] button");
-  const [guidelinesTitle] = block("studio.md", "畫布的規範抽屜");
-  assert.equal(await page.text("#work-guidelines-title"), guidelinesTitle);
-  await ctx.keyPress("Escape", 27);
+  await page.waitForFocus(".desk-guidelines h1");
+  assert.equal(await page.eval("location.pathname"), "/guidelines");
+  await page.click("[data-resume]");
   await page.waitForFocus(guidelines);
   assert.equal(await ctx.here(), stoppedWork);
   await page.clickButton(resumeButton!);

@@ -14,14 +14,15 @@ import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
 import { BANNED, banNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
-import { GUIDELINES_LINK, WORK_GUIDELINES_DRAWER, page } from "./pages.ts";
+import { deskNavigation } from "./desk.tsx";
+import { page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
 import { Withdraw } from "./controls.tsx";
-import { CHECK_BUTTONS, MAX_MIB, UploadForm, appearanceName, nameOf, previews, workBench } from "./work-editor.tsx";
+import { CHECK_BUTTONS, MAX_MIB, appearanceName, nameOf, previews, workBench } from "./work-editor.tsx";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
 import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, mayChange, missingOf } from "./work.ts";
 
@@ -136,44 +137,24 @@ ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">${curat
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-/** The form that uploads a work (work-editor.tsx), as a piece of a page. */
-const uploadForm = (setting: StudioSetting, full: boolean, batch = false): Promise<Html> =>
-  fromReact(createElement(UploadForm, { full, batch, fullProblem: batch ? problemOf(setting, "studio_full") : undefined }));
-
-/** The compact list in the editor. */
-async function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, WallStatus> = new Map()): Promise<Html> {
-  const wasListed = (work: Work) => work.state === "listed" ||
-    ["listed", "unlisted", "banned"].some(state => statuses.get(work.id) === state);
-  const [listed, others] = [works.filter(wasListed), works.filter(work => !wasListed(work))];
-  const full = !hasNewPictureForm(works);
-  const withdraws = new Map(await Promise.all(works.filter((w) => w.state === "in_review" && w.id !== selected)
-    .map(async (w) => [w.id, await fromReact(createElement(Withdraw, { work: w }))] as const)));
-  const list = (these: readonly Work[]): Html => html`<ul class="works">
-${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114" loading="lazy"><span>${nameOf(w)}</span></a>
-<p class="note work-state">${listingState(w, statuses.get(w.id))}</p>
-${withdraws.get(w.id) ?? new Html("")}</li>`)}
-</ul>`;
-  const uploadProblem = problemOf(setting, full ? "works" : problem);
-  const library = html`
-<section id="works">
-<h2>你的作品</h2>
-${works.some((work) => work.id === selected && work.state === "approved") ? "" : html`<p>還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p>`}
-${others.length === 0 ? new Html("") : list(others)}
-</section>
-${([
-  ["已上架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "listed")],
-  ["已下架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "unlisted")],
-  ["曾上架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "unknown")],
-] as const).map(([title, works]) => works.length === 0 ? html`` : html`<section>
-<h2>${title}</h2>
-${list(works)}
-</section>`)}`;
-  return html`${PHONE_NOTE}
-${library}
-<div class="desktop-only">${uploadProblem}
-<details class="work-upload"><summary>上傳卡面</summary>${await uploadForm(setting, full)}</details>
-</div>
-<p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
+function workSwitcher(work: Work, works: readonly Work[], statuses?: ReadonlyMap<string, WallStatus>): Html {
+  const groups = new Map<string, Work[]>();
+  for (const item of works) {
+    const state = wallState(item, statuses?.get(item.id));
+    const title = state === "listed" || state === "unlisted" ? FILTERS[state] : item.listed ? "曾上架的作品" : "你的作品";
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title)!.push(item);
+  }
+  return html`<h1><button type="button" popovertarget="work-switcher">${nameOf(work)}</button></h1>
+<div id="work-switcher" popover>
+${[...groups].map(([title, items]) => html`<h2>${title}</h2>
+<ul class="works">
+${items.map(w => html`<li><a href="/works/${w.id}"${w.id === work.id ? html` aria-current="page"` : html` data-leave`}>
+<img src="/works/${w.id}/thumbnail.png" alt="" width="52" height="33" loading="lazy">
+<span>${nameOf(w)}<span class="note">${listingState(w, statuses?.get(w.id))}</span></span>
+</a></li>`)}
+</ul>`)}
+</div>`;
 }
 
 export const FILTERS = {
@@ -245,7 +226,11 @@ ${contrastTable(work)}
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
 <p>下列的字或記號不清楚，在固定帳號的預覽上用紅框標示：</p>
 <ul>
-${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrastRules.mark : contrastRules.text}">${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
+${faint.map((c) => {
+    const rule = c.block === "mark" ? contrastRules.mark : contrastRules.text;
+    const problem = `${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。`;
+    return html`<li data-guideline-rule="${rule}">${expandable ? html`<a href="/guidelines#${rule}">${problem}</a>` : problem}</li>`;
+  })}
 </ul>
 ${expandable ? "" : html`<p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>`}
 </div>`;
@@ -419,6 +404,10 @@ export async function workPage(
     mailFailed = false,
   }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; selfUnlist?: boolean; mailFailed?: boolean } = {},
 ): Promise<string> {
+  const publicPage = designer && works.some(w => wallState(w, statuses?.get(w.id)) === "listed")
+    ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
+  const desk = await deskNavigation(setting.host, { threads: previewAccount }, "/", { publicPage });
+  const switcher = workSwitcher(work, works, statuses);
   const listed = work.listed ?? (listing?.result === "written" ? { ...listing.first, at: Date.parse(listing.first.at) } : null);
   if (listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
@@ -432,7 +421,7 @@ export async function workPage(
       result: listing?.result === "written" ? listingResult(listing, state === "unlisted" || state === "banned" ? setting : undefined) : html``,
       state: listingState(work, state === "unlisted" || state === "banned" ? state : "unknown"),
       problem: mailFailed ? html`<p role="alert">${MAIL_FAILED}</p>` : problemOf(setting, problem),
-      sidebar: await workList(setting, works, null, work.id, statuses),
+      desk, switcher,
       preview: await previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
       fields: submittedPart(work, topics, editableTopics),
       canEditTopics: !!editableTopics,
@@ -447,7 +436,7 @@ export async function workPage(
     returnedForContrast: work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark),
     problem: problem === "save_changed" ? html`<p class="problem" role="alert"><a href="/works/${work.id}">${WORK_PROBLEMS.save_changed}</a></p>` : problemOf(setting, problem),
     checks: guidelineChecks(work),
-    list: editable ? null : await workList(setting, works, null, work.id, statuses),
+    switcher,
     submitted: editable ? null : html`${submittedPart(work, topics)}
       <dl>
       ${previewAccount ? html`<dt>設計師</dt><dd>@${previewAccount}</dd>` : ""}
@@ -458,7 +447,7 @@ export async function workPage(
     owner: previewAccount,
     words: { failed: WORK_PROBLEMS.save_failed, changed: WORK_PROBLEMS.save_changed },
   });
-  return page(setting, nameOf(work), html`${body}${WORK_GUIDELINES_DRAWER}`, { workspace: true, editor: true });
+  return page(setting, nameOf(work), body, { desk, workspace: true, editor: true });
 }
 
 export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "refused_picture" | "not_mailed", query?: string): string {

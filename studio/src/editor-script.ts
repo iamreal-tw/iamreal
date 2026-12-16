@@ -26,47 +26,6 @@ if (reloadWork) history.replaceState(null, "", reloadWork.href);
 const newPictureForm = document.querySelector("#new-picture-form");
 if (newPictureForm && !batchUpload(newPictureForm)) newPicturePicker(newPictureForm);
 ${listedWorkScript(accountWidths, sizesByLength)}
-const guidelinesDrawer = document.querySelector("#work-guidelines-template")?.content.firstElementChild;
-if (typeof guidelinesDrawer?.showModal === "function") {
-  const drawer = guidelinesDrawer;
-  const reading = drawer.querySelector(".work-guidelines-reading");
-  for (const link of reading.querySelectorAll("a[href]")) {
-    const href = link.getAttribute("href");
-    // Keep chapter links shareable and linked resources from replacing the canvas.
-    if (href.startsWith("#")) link.setAttribute("href", "/guidelines" + href);
-    else link.target = "_blank";
-  }
-  let opener;
-  const usesCurrentPage = event => !event.defaultPrevented && event.button === 0
-    && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-  const goToSection = hash => {
-    const target = reading.querySelector("#" + CSS.escape(hash.slice(1)));
-    if (!target) return;
-    target.tabIndex = -1;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: "start" });
-  };
-  for (const link of document.querySelectorAll('.work-toolbar a[href="/guidelines"], .canvas .work-return a[href^="/guidelines#"]')) {
-    link.setAttribute("aria-haspopup", "dialog");
-    link.addEventListener("click", event => {
-      if (!usesCurrentPage(event)) return;
-      event.preventDefault();
-      opener = link;
-      if (!drawer.isConnected) document.body.append(drawer);
-      drawer.showModal();
-      if (link.hash) goToSection(link.hash);
-      else reading.scrollTop = 0;
-    });
-  }
-  reading.addEventListener("click", event => {
-    const link = event.target.closest('a[href^="/guidelines#"]');
-    if (!link || !usesCurrentPage(event)) return;
-    event.preventDefault();
-    goToSection(link.hash);
-  });
-  drawer.addEventListener("close", () => opener.focus({ preventScroll: true }));
-}
-
 const commentFrame = ${JSON.stringify(contract.smallCard.cropUnits)};
 function commentSize(percent) {
   return [commentFrame.width * 100 / percent, commentFrame.height * 100 / percent];
@@ -277,8 +236,9 @@ if (document.querySelector("#work-editor")) {
       if (replacing || !artwork.naturalWidth) return;
       const field = editor.elements.namedItem("crop");
       const crop = await framePicture(artwork, 1, ${contract.card.widthUnits}, ${contract.card.heightUnits}, null, {
-        ...commentFrame, ...${JSON.stringify(contract.smallCard.zoomPercent)}, position: commentPosition(field.value), size: commentSize, show: showComment,
+        container: adjust.parentElement, ...commentFrame, ...${JSON.stringify(contract.smallCard.zoomPercent)}, position: commentPosition(field.value), size: commentSize, show: showComment,
       });
+      if (adjust.getClientRects().length) adjust.focus({ preventScroll: true });
       if (crop === null || crop === field.value) return;
       field.value = crop;
       for (const image of dropTarget.querySelectorAll("img[data-crop-value]")) showComment(image, ...commentPosition(crop));
@@ -305,7 +265,7 @@ if (document.querySelector("#work-editor")) {
         after.append(...parts);
         before.append(...parts.map(part => part.cloneNode(true)));
         for (const element of before.querySelectorAll("[id]")) element.removeAttribute("id");
-        for (const frame of before.querySelectorAll(".contrast-frames, [data-comment-crop]")) frame.remove();
+        for (const frame of before.querySelectorAll(".contrast-frames, [data-comment-crop], .picture-crop")) frame.remove();
         displayPicture(before, previousUrl);
         previousViewport = before.querySelector(".preview-card-window");
         previousViewport.addEventListener("scroll", syncScroll);
@@ -548,6 +508,7 @@ if (document.querySelector("#work-editor")) {
 
     async function replacePicture(file, restoring = false) {
       if (!file || replacing) return;
+      dropTarget.querySelector(".picture-crop[open]")?.close();
       replacing = true;
       preview();
       const generation = pageGeneration;
@@ -720,7 +681,7 @@ if (document.querySelector("#work-editor")) {
     if (target === submit) submit.requestSubmit();
     else location.assign(target.href);
   }
-  for (const link of document.querySelectorAll("[data-back], [data-leave]")) link.addEventListener("click", leave);
+  for (const link of document.querySelectorAll('[data-back], [data-leave], #desk-nav a:not([href="/guidelines"])')) link.addEventListener("click", leave);
   if (!confirmation) submit.addEventListener("submit", leave);
   if (edit !== savedEdit) {
     retry.hidden = false;

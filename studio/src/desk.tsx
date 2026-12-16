@@ -30,7 +30,7 @@ function NavItem({ href, icon, current = false, children }: { href: string; icon
   </SidebarMenuItem>;
 }
 
-export function deskNavigation(host: string, account: Account, current: "/" | "/account" | "/guidelines",
+export function deskNavigation(host: string, account: Pick<Account, "threads">, current: "/" | "/account" | "/guidelines",
   { publicPage }: { publicPage?: string } = {}) {
   return fromReact(<>
     <button className="drawer-toggle" type="button" popoverTarget="desk-nav" popoverTargetAction="show" aria-label="開啟導覽"><Icon name="menu" /></button>
