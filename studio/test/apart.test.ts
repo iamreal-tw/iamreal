@@ -89,6 +89,8 @@ describe("the studio's paths", () => {
     const paths = [...new Set(REVIEW_ROUTES.map(pathOf))];
     const work = `/admin/works/${"0".repeat(32)}`;
     assert.deepEqual(paths, ["/admin/", "/admin/admin.css", "/admin/review.js", "/admin/designers", "/admin/designers/disable", "/admin/registrations", "/admin/registrations/confirm", "/admin/registrations/reject", "/admin/works", work, `${work}/picture.png`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, `${work}/small.png`, `${work}/approve`, `${work}/list`, `${work}/return`]);
+    /** The back end's own style sheet, at the version its overview writes (worker/src/admin/assets.ts). */
+    let stylesheet = "";
     for (const route of REVIEW_ROUTES) {
       const init = { method: route.method, headers: { "Cf-Access-Jwt-Assertion": jwt, "Sec-Fetch-Site": "same-origin", ...(route.method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }) }, ...(route.method === "POST" && { body: "email=alice@example.com&confirm=yes" }) };
       for (const origin of [SITE, APP]) {
@@ -101,8 +103,15 @@ describe("the studio's paths", () => {
       if (route.path === "/admin/") {
         const overview = await onAdmin.text();
         assert.ok(overview.includes("<h1>總覽</h1>") && !overview.includes("/admin/signups/") && !overview.includes("等待核准"));
+        stylesheet = /<link rel="stylesheet" href="(\/admin\/admin\.css\?v=[0-9a-f]+)">/.exec(overview)?.[1] ?? "";
       }
-      else assert.equal(onAdmin.status, route.path === "/admin/admin.css" ? 200 : 404, `${route.method} ${route.path} on the admin's domain`);
+      else if (route.path === "/admin/admin.css") {
+        // Only at the version the back end's pages write: the bare path is 400, the versioned one is its own sheet.
+        assert.equal(onAdmin.status, 400, `${route.method} ${route.path} on the admin's domain`);
+        assert.ok(stylesheet !== "", "the overview links its own style sheet at a version");
+        assert.equal((await backEnd.fetch(`${ADMIN_ORIGIN}${stylesheet}`, init)).status, 200, `${route.method} ${stylesheet} on the admin's domain`);
+      }
+      else assert.equal(onAdmin.status, 404, `${route.method} ${route.path} on the admin's domain`);
     }
     // The studio trusts the same key here, and its review pages have an Access application of their own: the JWT a maintainer sends the admin is refused.
     await studio.setAccessCerts(certsOf(key));
