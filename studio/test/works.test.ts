@@ -716,9 +716,15 @@ describe("how many", () => {
   test(`an account has ${WORKS_MOST} works at the most: no form for another, and one that is sent is refused; deleting one makes room`, async () => {
     const alice = await designer();
     const paths: string[] = [];
-    for (let i = 0; i < WORKS_MOST; i++) paths.push(await add(alice, dark));
+    const submitted = await workInReview(studio, dark, { ...SAME, ...cookie(alice) });
+    for (let i = 1; i < WORKS_MOST; i++) paths.push(await add(alice, dark));
     const desk = await (await get("/", alice)).text();
     assert.ok(desk.includes(WORK_PROBLEMS.works) && !desk.includes('type="file"'));
+    const readOnly = await get(`/works/${submitted}`, alice);
+    assert.equal(readOnly.status, 200);
+    const csp = readOnly.headers.get("Content-Security-Policy") ?? "";
+    assert.match(csp, /; script-src 'self'/);
+    assert.doesNotMatch(csp, /blob:|connect-src/);
     const more = await upload("/works", dark, alice);
     assert.equal(more.status, 409);
     assert.ok((await more.text()).includes(WORK_PROBLEMS.works));
@@ -1298,9 +1304,10 @@ describe("a maintainer", () => {
     assert.ok(work.includes(faceLink));
     // The inert guidelines include public wording about political propaganda.
     // They must never expose a work's code, either.
-    assert.doesNotMatch(home, /qx-night|代號/);
-    assert.doesNotMatch(home.replace(/<template id="desk-guidelines">[\s\S]*?<\/template>/, ""), /政治/);
-    assert.doesNotMatch(work.replace(faceLink, ""), /qx-night|代號|政治/);
+    for (const page of [home, work.replace(faceLink, "")]) {
+      assert.doesNotMatch(page, /qx-night|代號/);
+      assert.doesNotMatch(page.replace(/<template id="(?:desk-guidelines|work-guidelines-template)">[\s\S]*?<\/template>/, ""), /政治/);
+    }
     assert.equal((await post(path, { name: "x", ink: "light" }, alice)).status, 409);
   });
 

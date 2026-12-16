@@ -302,7 +302,7 @@ async function showWork(
     return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
   }
   const body = await workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, listing, statuses });
-  const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
+  const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 

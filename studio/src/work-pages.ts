@@ -13,8 +13,8 @@ import { fromReact } from "../../worker/src/pages/react.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
 import { BANNED, banNotice } from "./hold-notice.ts";
-import { GUIDELINE_RULES, GUIDELINES_CONTENT, GUIDELINES_TITLE } from "./guidelines.ts";
-import { GUIDELINES_LINK, page } from "./pages.ts";
+import { GUIDELINE_RULES } from "./guidelines.ts";
+import { GUIDELINES_LINK, WORK_GUIDELINES_DRAWER, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
@@ -458,16 +458,7 @@ export async function workPage(
     owner: previewAccount,
     words: { failed: WORK_PROBLEMS.save_failed, changed: WORK_PROBLEMS.save_changed },
   });
-  const drawer = editable ? html`<template id="work-guidelines-template">
-<dialog id="work-guidelines-drawer" aria-labelledby="work-guidelines-title">
-  <header>
-    <h2 id="work-guidelines-title">${GUIDELINES_TITLE}</h2>
-    <form method="dialog"><button class="quiet" autofocus>關閉</button></form>
-  </header>
-  <div class="work-guidelines-reading">${GUIDELINES_CONTENT}</div>
-</dialog>
-</template>` : "";
-  return page(setting, nameOf(work), html`${body}${drawer}`, { workspace: true, editor: editable || hasNewPictureForm(works) });
+  return page(setting, nameOf(work), html`${body}${WORK_GUIDELINES_DRAWER}`, { workspace: true, editor: true });
 }
 
 export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "refused_picture" | "not_mailed", query?: string): string {

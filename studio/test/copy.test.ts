@@ -13,7 +13,7 @@ import { ACCOUNT_PROBLEMS, accountSettingsPage, deleteAccountPage, emailChangeCo
 import { mailOf } from "../src/mails.ts";
 import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, completeThreadsPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
-import type { Work } from "../src/work.ts";
+import { WORKS_MOST, type Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
 import { submitPage } from "../src/submit-page.tsx";
@@ -243,6 +243,28 @@ test("the submission action gives the actual topic problem", async () => {
   }
 });
 
+test("the guidelines drawer is available from the toolbar in every work state", async () => {
+  const [guidelines] = block(COPY, "畫布的規範抽屜");
+  const listed = work(LISTED_WORK);
+  const inReview = work({ state: "in_review" });
+  const works = Array.from({ length: WORKS_MOST }, (_, i) => work({ id: i.toString(16).padStart(32, "0") }));
+  works[0] = inReview;
+  const pages = [
+    ["draft", await workPage(SETTING, work())],
+    ["returned", await workPage(SETTING, work({ state: "returned" }))],
+    ["in review at the work limit", await workPage(SETTING, inReview, null, { works })],
+    ["approved", await workPage(SETTING, work({ state: "approved" }))],
+    ["listed", await workPage(SETTING, listed)],
+    ["unlisted", await workPage(SETTING, listed, null, { statuses: new Map([[listed.id, "unlisted"]]) })],
+  ] as const;
+  for (const [state, page] of pages) {
+    const toolbar = /<header class="work-toolbar[^"]*">([\s\S]*?)<\/header>/.exec(page)?.[1];
+    assert.ok(toolbar?.includes(`href="/guidelines">${shown([guidelines!])}</a>`), state);
+    assert.match(page, /<template id="work-guidelines-template">\s*<dialog id="work-guidelines-drawer"/, state);
+    assert.ok(page.includes('<script src="/editor.js" defer>'), state);
+  }
+});
+
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", async () => {
   const editor = await workPage(SETTING, work(), null, { topics: originalTopics });
   const [pending, saved, failed, retry] = block(COPY, "自動儲存的狀態");
@@ -414,12 +436,12 @@ test("what is wrong with an upload is the copy file's list, each line once", asy
   assert.ok(textOf(await workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
 
-test("only pages with work forms load the local editor script; work pages have no inline style and load only studio pictures", async () => {
+test("work forms and drawers load the local editor script; work pages have no inline style and load only studio pictures", async () => {
   for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), await workPage(SETTING, work(LISTED_WORK)), await workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), await submitPage(SETTING, work({ name: "<script>" }))]) {
     const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     assert.deepEqual(scripts, [
       ...(page.includes('id="desk-nav"') ? ['<script src="/desk.js" defer>'] : []),
-      ...(/id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []),
+      ...(/id="(?:work-editor|new-picture-form|work-guidelines-template)"/.test(page) ? ['<script src="/editor.js" defer>'] : []),
     ]);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     const shownPage = page.replace(/<template id="(?:desk-guidelines|work-guidelines-template)">[\s\S]*?<\/template>/g, "");

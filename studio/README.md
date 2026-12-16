@@ -87,7 +87,7 @@ pnpm typecheck   # 型別檢查
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |
 | `GET /works/:work/thumbnail.png` | 縮圖 | |
 | `GET /studio.css` | 樣式表 | |
-| `GET /editor.js` | 作品管理和編輯頁載入的同源程式 | |
+| `GET /editor.js` | 作品管理和作品頁載入的同源程式 | |
 
 `:work` 是作品的代號：32 個十六進位的字，隨機產生。`/works` 底下的每一條都要登入（沒有登入 `303` 到 `/login`）、帳號要確認 Threads（未確認時 `303` 到 `/`），而且只答自己的作品：別人的和不存在的都是同一個 `404`。
 
@@ -404,6 +404,8 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | `Cross-Origin-Opener-Policy` | `same-origin` | 打開這一頁的頁面、這一頁打開的頁面都碰不到它 |
 | `X-Content-Type-Options` | `nosniff` | 回應照它寫的型別讀 |
 | `X-Robots-Tag` | `noindex` | 只有正式網站的卡面設計規範可供搜尋引擎收錄 |
+
+唯讀作品頁用 `script-src 'self'` 載入 `/editor.js`，讓設計師留在原作品頁查閱規範。作品數達上限、頁上沒有上傳表單時，這些頁面只需開放同源程式。
 
 為了在原清單核對對象、失聯後先查詢而不重送，只有 `/admin/registrations` 和 `/admin/designers` 的清單允許載入同源的 `/admin/review.js`。`connect-src` 只列出該頁的清單和表單位址，無須讀取另一頁或另一個後台。回應格式與通知失敗的處理見 [審核頁](src/review/index.ts)和[瀏覽器測試](../web/test/worker-studio-decisions.ts)。
 
