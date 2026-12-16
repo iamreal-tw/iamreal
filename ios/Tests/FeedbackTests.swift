@@ -169,12 +169,21 @@ final class FeedbackTests: XCTestCase {
             "截圖（選填）", "選擇截圖",
             "最多三張，PNG 或 JPEG。截圖中的個資，介意的話請先自行打上馬賽克。",
             "移除",
-            "回饋怎麼保存、誰看得到，見隱私權說明。",
+            "回饋和截圖會在本站後台保存 90 天。",
+            "往來信件和 AI 業者的保存期限",
+            "送出",
+        ])
+        // 往來信件和 AI 業者的保存期限 opened: its two paragraphs under it, the second's 隱私權說明 the link (feedback.md, "頁面").
+        form.keptOpen = true
+        XCTAssertEqual(Array(form.texts.drop { $0 != "往來信件和 AI 業者的保存期限" }), [
+            "往來信件和 AI 業者的保存期限",
+            "處理回饋時，我們可能將文字、電子郵件地址、送出時自動附上的裝置與軟體資訊和收到的時間交給 Anthropic 的 Claude，不會傳送截圖。Anthropic 依其條款保存收到的資料。我們與你在 Gmail 中的往來信件，以及維護者電腦上的 Claude 對話，不適用這 90 天的保存期限。",
+            "文字和截圖裡有你自行提供的個人資料時，我們也會一併收到。送出前，請先確認其中沒有你不想提供的資料。完整說明見隱私權說明。",
             "送出",
         ])
         // What is sent of the device is not listed on the form: the privacy page says it (#634).
         XCTAssertFalse(form.texts.contains { $0.contains("iPhone15,2") || $0.contains("2026.11.21") || $0.contains("1000042") })
-        XCTAssertEqual(form.privacyLine.before + "{privacy}" + form.privacyLine.after, appCopy("feedback.privacy_line"))
+        XCTAssertEqual(form.keptYours.before + "{privacy}" + form.keptYours.after, appCopy("feedback.kept_yours"))
         // What a screen reader reads of the thumbnail and of its 移除 (feedback.md, "選好的截圖"): not on the screen.
         XCTAssertEqual(form.names(of: 0), FeedbackForm.Names(thumbnail: "截圖 1", remove: "移除截圖 1"))
         let values = Set(try Self.values(of: "design/copy/app.json"))
