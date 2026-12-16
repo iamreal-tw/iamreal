@@ -1,10 +1,14 @@
 ## `GET /api/v1/faces`
 
-The faces a card can be drawn with (#687), as the screens of choosing one
-show them: every face of the list, the categories and the row under
+The faces offered without an ordinal limit (#687, #1904), as the screens of
+choosing one show them: the faces, the categories and the row under
 "你的島民證明" (#736, 定了的, 19 and 20). Which categories there are, in what order, and
 which faces the row has are data the server gives, so they change without a
 new app.
+
+Faces with `max_ordinal` appear in no part of the response, including the
+row and the `popular` and `new-listings` categories. Clients fetch them
+through [`limited-faces`](limited-faces.md).
 
 - Response `200`:
 
@@ -16,8 +20,8 @@ new app.
    "row":["black-bear"]}
   ```
 
-  - `faces`: every face listed now that a card can choose, in ascending
-    order of `code`. A face whose offering is stopped (`GLOSSARY.md`,
+  - `faces`: every listed face that is offered and has no ordinal limit,
+    in ascending order of `code`. A face whose offering is stopped (`GLOSSARY.md`,
     停止提供) is in no part of the answer: the cards that have it are
     still drawn with it (`card-state`, the card's page and its link
     preview), and no other card can choose it (`card-face`). `code` is

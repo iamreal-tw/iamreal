@@ -39,7 +39,7 @@
   itself and an IPv6 address by its /64, and counts them apart in ten
   classes, so that being over one's limit does not stop the others
   (ADR-0026): `challenges`; `card-state`; `records`; `card-face`; the public reads `config`, `fingerprint`,
-  `rebuild`, `faces` and `account-display` together; `counts`; `feedback`
+  `rebuild`, `faces`, `limited-faces` and `account-display` together; `counts`; `feedback`
   ([`feedback.md`](../feedback.md)); `face-preview` and `card-image`
   together; `card-page`; and the visitors' pages.
   A request that is answered `429` was not read: it does not count towards
@@ -77,7 +77,7 @@
     it takes to reproduce a failed verification.
 
   Nothing is written for any other request: a page, a static file,
-  `config`, `challenges`, `card-state`, `card-face`, `fingerprint`, `faces`,
+  `config`, `challenges`, `card-state`, `card-face`, `fingerprint`, `faces`, `limited-faces`,
   `face-preview`, `card-page`, `card-image`, a count (`counts`,
   which is kept elsewhere and without an address: see there), a feedback
   (`feedback.md`, kept elsewhere and without an address too), and a
