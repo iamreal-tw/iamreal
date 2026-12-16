@@ -210,6 +210,7 @@ test("the limited page counts withdrawn cards too and always links home", async 
     ink: "light", shade: "standard", licence: "iamreal-only", maxOrdinal: 2,
   }, ["animals"], await darkPicture());
   assert.ok(listing.listed);
+  const [remaining, full, story, home] = block("face-page.md", "限定卡面");
   const card = cardStarting(CARD_A);
   const first = r("2026-11-06", card, "threads:alice");
   const withdrawn = r("2026-11-07", card);
@@ -218,9 +219,10 @@ test("the limited page counts withdrawn cards too and always links home", async 
     await pagesWorld(worker, "2026-11-08", records);
     for (const agent of ["iPhone", "Macintosh"]) {
       const page = await (await worker.fetch("/faces/early", { headers: { "User-Agent": agent } })).text();
-      assert.ok(page.includes(records.length === 2 ? "前 2 張島民證明限定。還剩 1 張。" : "前 2 張島民證明限定，已經發完。"));
-      assert.ok(page.includes("千島醬是醬料，也是最早的一千個島民。「醬」，是對熟悉的人的叫法。謝謝你在島民證明剛起步的時候就來了。"));
-      assert.ok(page.includes('href="/">我也要一張</a>'));
+      const status = records.length === 2 ? remaining!.replace("{剩餘}", "1") : full!;
+      assert.ok(page.includes(status.replace("{上限}", "2")));
+      assert.ok(page.includes(story!));
+      assert.ok(page.includes(`href="/">${home}</a>`));
       assert.ok(!page.includes(use!));
     }
   }

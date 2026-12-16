@@ -9,6 +9,7 @@ import { DesignerCredit } from "./face-credit.tsx";
 import { APP_STORE, GOOGLE_PLAY } from "./face.ts";
 import { facePagePath, findFaceInApp } from "./face-links.ts";
 import { FaceThumbnails } from "./face-thumbnails.tsx";
+import { thousands } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
 import { fromReact, raw } from "./react.ts";
@@ -18,11 +19,11 @@ const BUTTON = buttonVariants({ size: "lg" });
 
 function UseFace({ face, showStores, appHost, lastOrdinal }: { face: Face; showStores: boolean; appHost: string | null; lastOrdinal?: number }): ReactElement {
   if (face.maxOrdinal !== undefined && lastOrdinal !== undefined) {
-    const limit = face.maxOrdinal.toLocaleString("en-US");
+    const limit = thousands(face.maxOrdinal);
     const remaining = face.maxOrdinal - lastOrdinal;
     return (
       <div className="face-use">
-        <p>{remaining > 0 ? `前 ${limit} 張島民證明限定。還剩 ${remaining.toLocaleString("en-US")} 張。` : `前 ${limit} 張島民證明限定，已經發完。`}</p>
+        <p>{remaining > 0 ? `前 ${limit} 張島民證明限定。還剩 ${thousands(remaining)} 張。` : `前 ${limit} 張島民證明限定，已經發完。`}</p>
         {face.name === "千島醬" && <p>千島醬是醬料，也是最早的一千個島民。「醬」，是對熟悉的人的叫法。謝謝你在島民證明剛起步的時候就來了。</p>}
         <p><a className={BUTTON} href="/">我也要一張</a></p>
       </div>
