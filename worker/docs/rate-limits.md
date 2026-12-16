@@ -22,7 +22,7 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 
 ### 全站的總量上限
 
-ADR-0026 的「全站的總量上限」：不照 IP，數的是**每分鐘開始過卡的次數**（`src/rate-limit.ts` 的 `withinStarts`，起始值寫在 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，正式上線前照量測重定，[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
+ADR-0026 的「全站的總量上限」：不照 IP，數的是**每分鐘開始過卡的次數**（`src/rate-limit.ts` 的 `withinStarts`，起始值寫在 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，上線時沿用起始值，上線後照被擋的量調整，[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
 
 現在做的事在 [`src/rate-limit.ts`](../src/rate-limit.ts) 的 `withinStarts` 和 [`src/starts.ts`](../src/starts.ts)，測試在 [`test/busy.test.ts`](../test/busy.test.ts)。
 
