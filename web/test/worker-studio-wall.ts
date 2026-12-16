@@ -89,11 +89,20 @@ await withStudio("worker-studio-wall", async ctx => {
     const work = document.querySelector('${link(second)}');
     if (!work || location.search !== "?state=draft") return false;
     const box = work.getBoundingClientRect();
-    return box.bottom > 0 && box.top < innerHeight && getComputedStyle(work).outlineWidth === "2px";
+    const card = getComputedStyle(work.querySelector(".proof-card"));
+    return box.bottom > 0 && box.top < innerHeight
+      && card.outlineColor === "rgb(191, 33, 80)" && card.outlineStyle === "solid" && card.outlineWidth === "2px"
+      && getComputedStyle(work).outlineStyle === "none";
   })()`, "browser Back highlights the work even after a save can move it");
 
   const open = deleteButton(second);
+  await keyPress("Tab", 9);
   await page.eval(`document.querySelector('${link(second)}').focus()`);
+  await page.waitForFocus(link(second) + ":focus-visible");
+  assert.deepEqual(await page.eval(`(() => {
+    const { outlineColor, outlineStyle, outlineWidth } = getComputedStyle(document.querySelector('${link(second)} .proof-card'));
+    return { outlineColor, outlineStyle, outlineWidth };
+  })()`), { outlineColor: "rgb(26, 26, 26)", outlineStyle: "solid", outlineWidth: "3px" });
   await keyPress("Tab", 9);
   await page.waitForFocus(open + ":focus-visible");
   await keyPress("Enter", 13);
