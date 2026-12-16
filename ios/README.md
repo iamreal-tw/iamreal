@@ -65,3 +65,7 @@
 ## 一次感應裡做的事
 
 列出每一次感應裡 app 對卡片做的事。見 [`docs/card-reading.md`](docs/card-reading.md)。
+
+## App Store 的 iPhone 截圖
+
+說明如何用假卡片重拍四張商店截圖。見 [`docs/store-images.md`](docs/store-images.md)。
