@@ -7,6 +7,12 @@ import { fromReact } from "./react.ts";
 const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md";
 const TEST_SUMMARY = "https://test-data.iamreal.tw/summary/latest.jsonl";
 
+const PROMPT = `請先閱讀 https://iamreal.tw/llms.txt 和其中的開發者文件，了解島民證明的公開資料、使用方式及注意事項。
+
+請優先採用下載公開資料並在本機查詢的方式，避免對島民證明網站發送大量請求，並考量未來可能新增或調整的請求頻率限制。
+
+接下來，請協助我開發以下服務：`;
+
 export async function developersPage(): Promise<Document> {
   const content = await fromReact(
     <>
@@ -54,7 +60,7 @@ export async function developersPage(): Promise<Document> {
         <p>完整的資料格式、下載方式、程式範例及我們對開發者的承諾，請見<a href={DEVELOPER_DOCUMENT}>開發者文件</a>。</p>
         <p>如果你使用 AI 程式開發工具，也可以複製下面的提示詞，再告訴它你想做什麼。</p>
         <div className="prompt-box">
-          <pre className="prompt" id="prompt">請先閱讀 https://iamreal.tw/llms.txt 和其中的開發者文件，了解島民證明的公開資料、使用方式及注意事項，再協助我開發以下服務：</pre>
+          <pre className="prompt" id="prompt">{PROMPT}</pre>
           <p className="copy-row"><Button variant="secondary" type="button" data-copy="prompt" data-copied="已複製" hidden>複製提示詞</Button></p>
         </div>
       </section>
@@ -67,6 +73,31 @@ export async function developersPage(): Promise<Document> {
 export const LLMS_TXT = `# 島民證明 iamreal.tw
 
 > 島民證明讓自然人憑證的持卡人，把一張卡片在 Threads 的名額公開宣告給一個帳號，並用零知識證明保護持卡人的身分。證明紀錄、廢止清冊的存檔和每天的宣告總覽都公開在 data.iamreal.tw，任何人都可以下載這些檔案，自己重算每張卡片的現況。
+
+## 請求限制（Rate Limits）
+
+島民證明是一項免費提供的公共服務。為了維持服務的穩定性及控制營運成本，我們可能隨時新增或調整網站及 API 的請求頻率限制。
+
+請勿假設目前沒有請求限制的介面，未來仍可無限制使用。
+
+本網站的 \`/api/v1/\` 介面供官方網站和 App 使用，不保證對外相容性。開發第三方服務時，請優先使用 \`data.iamreal.tw\` 提供的公開資料，並在自己的程式中完成查詢及分析。
+
+**請將減少對島民證明網站的請求次數，列為設計服務架構時的基本原則。**
+
+## 如何有效率地使用公開資料
+
+開發瀏覽器外掛、留言區分析工具或其他需要查詢大量帳號的服務時，請遵循以下建議：
+
+- 請勿針對每個帳號向島民證明網站發送查詢請求，也不要爬取網站的 HTML。
+- 請下載宣告總覽（\`summary/latest.jsonl\`），在自己的程式中建立索引，並在本機查詢帳號。
+- 宣告總覽通常每天更新一次。請將下載的資料保存在本機，每天更新一次即可，不必在每次開啟頁面或重新啟動程式時下載。
+- 如果你的服務有自己的伺服器，建議由伺服器統一下載及更新資料，供所有使用者查詢。
+- 顯示個別帳號的島民證明時，請另外取得並套用最新的帳號擁有者顯示設定（\`account-owner-settings.jsonl\`）。
+- 下載檔案時請使用 \`ETag\` 和 \`If-None-Match\`，避免重複下載相同的內容。
+- 如果只需要提供查詢連結，直接連到查詢頁即可，等使用者點擊後再開啟，不要預先載入。
+- 收到 HTTP 429 或 503 時，請遵循 \`Retry-After\` 指示，避免立即重試。
+
+以上做法可以減少不必要的網路請求、加快查詢速度，也有助於降低島民證明的維運成本。
 
 證明紀錄裡的紀錄，不一定都由同一份電路檢查。一筆紀錄的證明檢查了什麼，以它的 \`circuit\` 欄位為準：這個欄位是驗證金鑰的 SHA-256 雜湊值，格式寫在 [spec/record.md](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/record.md)；每一份電路檢查的項目，列在 [spec/proof-verification.md](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/proof-verification.md)。你寫的程式讀取資料或重新驗證時，只接受能辨識的 \`circuit\`；遇到不能辨識的 \`circuit\`，不要把這一筆紀錄的證明當成已經驗證過。
 

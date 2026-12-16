@@ -800,7 +800,8 @@ describe("for developers", () => {
     const page = await res.text();
     assert.equal(res.status, 200);
     checkVisitorHeaders("/developers", res, { cache: "public, max-age=60", script: true });
-    const want = ["1. ", "2. ", "3. ", "4. "].flatMap((heading) => copyLines(block("developers.md", heading)));
+    const want = ["1. ", "2. ", "3. ", "4. "].flatMap((heading) =>
+      codeBlocks(copySection("developers.md", heading)).flatMap((lines) => copyLines(lines)));
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last sentence and the foot");
@@ -815,11 +816,11 @@ describe("for developers", () => {
     ]);
     assert.ok(main.includes(`<a href="${summaryURL}"><code>${summaryURL}</code></a>`));
     assert.ok(existsSync(join(REPO_DIR, "docs", "developers.md")));
-    const start = copyLines(block("developers.md", "4. "));
+    const button = block("developers.md", "4. ", 2);
     const prompt = /<pre class="prompt" id="prompt">(.*?)<\/pre>/s.exec(main);
-    assert.equal(prompt === null ? null : unescapeHtml(prompt[1]!), start.at(-2));
+    assert.equal(prompt === null ? null : unescapeHtml(prompt[1]!), block("developers.md", "4. ", 1).join("\n"));
     assert.equal(main.match(/<button\b/g)?.length, 1);
-    assert.ok(main.includes(`data-copy="prompt" data-copied="${copiedWord("developers.md")}" hidden="">${start.at(-1)}</button>`));
+    assert.ok(main.includes(`data-copy="prompt" data-copied="${copiedWord("developers.md")}" hidden="">${button[0]}</button>`));
     assert.ok(page.includes('<script src="/copy.js" defer></script>'));
     const { title, site, summary } = previewOf("developers.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
