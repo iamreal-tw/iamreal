@@ -2032,7 +2032,7 @@ internal class Model(
         val revealFirstLink = {
             // A link lookup can finish while the proof is being recorded, or before its catalog arrives.
             val link = firstFaceLink
-            if (!messages.hadAccount(d) && (step == Step.FACES || step == Step.RECORDED) &&
+            if (!messages.hadAccount(d) && !facesBusy && (step == Step.FACES || step == Step.RECORDED) &&
                 link != null && link.request == faceLinkRequest && c.state.list?.face(link.code) != null) {
                 firstFaceLink = null
                 revealFace(link)
@@ -2080,6 +2080,9 @@ internal class Model(
     fun pickFace(code: String) {
         val c = faceChoice ?: return
         if (facesBusy) return
+        // A link lookup still on the network cannot replace a newer pick.
+        faceLinkRequest = ++nextFaceLinkRequest
+        if (step == Step.FACES) firstFaceLink = null
         c.pick(code, keeps = facesPage)
         faces = c.state
         askLimitOnce(c)
@@ -2136,11 +2139,9 @@ internal class Model(
         show(c)
         facesPage = true
         if (limited == null) withFaces(c, on = limitedFacesWorker, run = { c.limited() })
-        // One after the other, so that the faces do not wait for the limit to be answered.
-        if (list == null) {
-            withFaces(c, run = { c.list() })
-            askLimitOnce(c)
-        }
+        if (list == null) withFaces(c, run = { c.list() })
+        // An outside link only previews the public thumbnail until the holder uses the picker.
+        if (list == null && limited == null) askLimitOnce(c)
     }
 
     /** Opens a listed face for preview. With no proof yet, the first picker uses the link after the normal card proof. */

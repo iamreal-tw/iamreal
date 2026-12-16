@@ -24,8 +24,11 @@ class FaceChoiceTest {
     private val limitedFace = """{"code":"chishima","name":"千島醬","credit":"島民證明","thumbnail":"/face-img/chishima.png","max_ordinal":1000}"""
     private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明")
 
-    private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L), ordinal: Long? = 128) =
-        FaceChoice(server, { clock }, "7K2Q9FM4XD", ordinal, glass, own, permit, FaceLists(server) { clock })
+    private fun choice(
+        permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L),
+        ordinal: Long? = 128,
+        lists: FaceLists = FaceLists(server) { clock },
+    ) = FaceChoice(server, { clock }, "7K2Q9FM4XD", ordinal, glass, own, permit, lists)
 
     /** Previewed, and its button pressed: 選這張卡面, or 換成這一張 of the page of faces ([onPage]). */
     private fun FaceChoice.choose(code: String, onPage: Boolean = false) {
@@ -54,8 +57,9 @@ class FaceChoiceTest {
             {"code":"early","name":"early","credit":"","thumbnail":"/face-img/early.png","max_ordinal":999},
             {"code":"invalid","name":"invalid","credit":"","thumbnail":"/face-img/invalid.png","max_ordinal":1000.5}
         ]}"""
+        val lists = FaceLists(server) { clock }
         for (ordinal in listOf(1000L, 1001L, null)) {
-            val c = choice(ordinal = ordinal)
+            val c = choice(ordinal = ordinal, lists = lists)
             c.list()
             c.limited()
             val list = c.state.list!!
@@ -71,6 +75,7 @@ class FaceChoiceTest {
             }
         }
         assertEquals(listOf("chishima"), chosen())
+        assertEquals(1, server.asked.count { it == "limited-faces" })
     }
 
     @Test
