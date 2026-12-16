@@ -374,9 +374,7 @@ test("what the list and the page of a work say of its state is the copy file's",
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
-  for (const page of [await workPage(SETTING, inReview), await deskPage(SETTING, ALICE, [inReview])]) {
-    for (const note of block(COPY, "手機版作品清單", 2)) assert.ok(page.includes(note));
-  }
+  for (const note of block(COPY, "手機版作品清單", 2)) assert.ok(!listings[0]!.includes(note));
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
   const inReviewPage = await workPage(SETTING, inReview, null, { topics: originalTopics, previewAccount: "alice" });
   for (const label of block(COPY, "唯讀投稿資料")) assert.ok(inReviewPage.includes(`<dt>${label}</dt>`));
