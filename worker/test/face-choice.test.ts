@@ -59,9 +59,9 @@ describe("a permit, and choosing a face with it", () => {
       assert.equal(response.status, 400);
       assert.deepEqual(await response.json(), { error: "not_eligible" });
     };
-    for (const [index, account] of ["first", "second", "third"].entries()) {
+    for (let index = 0; index < 3; index++) {
       const card = newCard();
-      const answer = await mustSubmit(worker, await sub(worker, card, root, "threads:" + account), "threads first");
+      const answer = await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
       assert.equal(answer.ordinal, index + 1);
       if (index < 2) {
         assert.equal((await preview(card)).status, 200);
@@ -75,6 +75,10 @@ describe("a permit, and choosing a face with it", () => {
         await worker.proofLog.setStoredRulesVersion("another");
         try {
           await worker.proofLog.forgetOrdinals();
+          await worker.proofLog.restart();
+          await refused(card, answer.face_permit);
+          // The log can also answer while the views are behind the last record.
+          await worker.proofLog.clearViews();
           await worker.proofLog.restart();
           await refused(card, answer.face_permit);
         } finally {

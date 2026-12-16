@@ -1039,6 +1039,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // The face the Worker draws is chosen as any other: nothing chosen is no choice.
     const face = typed(form, "face") || null;
     const done = await facesOf(asked.env).setDefault(face);
+    if (done === "limited_face") return json(400, { result: done, message: SETTING_PROBLEMS[done] });
     return done === "done" ? json(200, { result: "done", defaultFace: face }) : json(400, { result: done });
   },
 };

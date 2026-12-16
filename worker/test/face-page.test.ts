@@ -213,7 +213,7 @@ test("the limited page counts withdrawn cards too and always links home", async 
   const card = cardStarting(CARD_A);
   const first = r("2026-11-06", card, "threads:alice");
   const withdrawn = r("2026-11-07", card);
-  const second = r("2026-11-08", cardStarting(CARD_B), "threads:bob");
+  const second = r("2026-11-08", cardStarting(CARD_B), "threads:alice");
   for (const records of [[first, withdrawn], [first, withdrawn, second]]) {
     await pagesWorld(worker, "2026-11-08", records);
     for (const agent of ["iPhone", "Macintosh"]) {

@@ -112,7 +112,7 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
   async function change() {
     const sent = chosen;
     go({ at: "busy" });
-    const answer = await send<{ result: string; defaultFace?: string | null }>("default", { face: sent ?? "" });
+    const answer = await send<{ result: string; message?: string; defaultFace?: string | null }>("default", { face: sent ?? "" });
     if (answer?.status === 200 && answer.body.defaultFace === sent) {
       done(sent);
       pick(false);
@@ -120,7 +120,7 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
     } else if (answer?.status === 400) {
       if (sent !== null) refuse([...refused, sent]);
       choose(face);
-      go({ at: "told", message: answer.body.result === "limited_face" ? "限定卡面不能當預設卡面。" : "這張卡面已下架或禁止使用，不能當預設卡面。請重新選擇。" });
+      go({ at: "told", message: answer.body.message ?? "這張卡面已下架或禁止使用，不能當預設卡面。請重新選擇。" });
     }
     else go({ at: "told", message: UNKNOWN.default, retry: change });
   }

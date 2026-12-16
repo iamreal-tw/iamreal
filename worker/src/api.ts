@@ -33,13 +33,13 @@ import { cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
-import { facesOf, isSelectableFace } from "./faces.ts";
+import { facesOf, isOfferedFace, isSelectableFace } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
-import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, VIEWS_BEHIND, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
 import { MISSING_ORDINAL } from "./views.ts";
 import { eligibleForFace, type FaceAvailability, type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
@@ -581,7 +581,7 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const [catalog, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
   // A face whose offering is stopped is chosen by no card that does not have it: it is in no list to choose from (#1690).
   const stopped = new Set(catalog.stopped);
-  const listed = catalog.faces.filter((f) => f.maxOrdinal === undefined && isSelectableFace(f, stopped));
+  const listed = catalog.faces.filter((f) => isSelectableFace(f, stopped));
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const politics = new Set(catalog.categories.find((c) => c.code === POLITICS_CATEGORY)?.faces);
@@ -620,7 +620,7 @@ async function getLimitedFaces(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const catalog = await askFaces(() => cardFacesOf(env).now());
   const stopped = new Set(catalog.stopped);
-  const faces = catalog.faces.filter(f => f.maxOrdinal !== undefined && isSelectableFace(f, stopped));
+  const faces = catalog.faces.filter(f => f.maxOrdinal !== undefined && isOfferedFace(f, stopped));
   return { status: 200, cache: FACES_LIST_CACHE, body: { faces: faces.map(listedFaceJson) } };
 }
 
@@ -655,7 +655,7 @@ async function postFacePreview(request: Request, env: Env): Promise<Reply> {
   if (face === null) return fail(404, "face_unknown");
   const { maxOrdinal } = face.listed;
   const page = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id).catch((e: unknown) => {
-    if (maxOrdinal !== undefined && e instanceof Error && e.message === MISSING_ORDINAL) return null;
+    if (maxOrdinal !== undefined && e instanceof Error && (e.message === MISSING_ORDINAL || e.message === VIEWS_BEHIND)) return null;
     throw e;
   }));
   if (page === null) return fail(400, "not_eligible");

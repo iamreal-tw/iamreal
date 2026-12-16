@@ -59,9 +59,13 @@ import type { Pixels } from "./raster.ts";
 import { offeringOperation, type Offering, type OfferingChange, type OfferingChanged, type OfferingNow, type OfferingStatus, publicationEdition, topicOperation } from "./studio-listing.ts";
 import type { CurrentListing, DesignerOrder, DesignerThreadsChange, ListingQuery, OrderChange, OrderResult, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
 
-/** Whether the face is offered in the public picker. */
-export function isSelectableFace(face: Face, stopped: ReadonlySet<string>): boolean {
+export function isOfferedFace(face: Face, stopped: ReadonlySet<string>): boolean {
   return face.unlistedAt === null && !stopped.has(face.code);
+}
+
+/** Whether the face appears in the general picker. */
+export function isSelectableFace(face: Face, stopped: ReadonlySet<string>): boolean {
+  return face.maxOrdinal === undefined && isOfferedFace(face, stopped);
 }
 
 // A null setting belongs to a category from before #1497. Match by stable
@@ -1300,7 +1304,7 @@ export class FaceCatalog extends DurableObject<Env> {
         code: f.code, name: visibleText(f.name), credit: visibleText(f.credit),
         official: mayBeIn(OFFICIAL_CATEGORY, f.designer), listed: f.unlistedAt === null,
         available: f.unlistedAt === null && !frozen.has(f.code),
-        selectable: f.maxOrdinal === undefined && isSelectableFace(f, stopped),
+        selectable: isSelectableFace(f, stopped),
         ...(f.maxOrdinal !== undefined && { limited: true }),
       })),
       lists: [...now.categories.filter(c => !isServerCategory(c.code)).map(c => ({

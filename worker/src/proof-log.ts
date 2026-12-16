@@ -1321,10 +1321,11 @@ export class ProofLog extends DurableObject<Env> {
       const has = sql.exec<{ face: string }>("SELECT face FROM card_faces WHERE scope_string = ? AND scoped_id = ?", chooses.scopeString, chooses.scopedId).toArray()[0]?.face;
       if (has !== face) return { chosen: false, why: "face_unknown" };
     }
-    this.#checkViews();
-    if (availability.maxOrdinal !== undefined && !eligibleForFace(availability.maxOrdinal, findOrdinal(sql, chooses.scopeString, chooses.scopedId))) {
-      return { chosen: false, why: "not_eligible" };
+    if (availability.maxOrdinal !== undefined) {
+      const ordinal = this.#viewsAtLastRecord ? findOrdinal(sql, chooses.scopeString, chooses.scopedId) : undefined;
+      if (!eligibleForFace(availability.maxOrdinal, ordinal)) return { chosen: false, why: "not_eligible" };
     }
+    this.#checkViews();
     sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", chooses.scopeString, chooses.scopedId, face);
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };
   }

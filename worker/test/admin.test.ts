@@ -1448,7 +1448,7 @@ describe("the pages of faces", () => {
   before(() => readyFaces("GET /admin/faces"));
 
   test("the optional ordinal limit is fixed at confirmation, public and excluded from defaults", async () => {
-    const [label, invalid, limit] = block("admin.md", "官方卡面上架與重新上架", 4);
+    const [label, invalid, limit, message] = block("admin.md", "官方卡面上架與重新上架", 4);
     assert.ok(drawnListing(await listPage()).includes(label!));
     for (const max_ordinal of ["0", "-1", "1.5", "9007199254740992"]) {
       const response = await list({ max_ordinal });
@@ -1460,7 +1460,7 @@ describe("the pages of faces", () => {
     assert.ok(preview.includes(limit!.replace("{上限}", "2")));
     assert.equal((await list({ ...fields, confirm, max_ordinal: "3" })).status, 409);
     assert.equal((await list({ ...fields, confirm })).status, 303);
-    assert.deepEqual(await setApart("default", "face=early"), [400, { result: "limited_face" }]);
+    assert.deepEqual(await setApart("default", "face=early"), [400, { result: "limited_face", message }]);
     assert.equal((await list({ ...fields, max_ordinal: "3" })).status, 409);
     assert.equal(await worker.faces.ban("early"), "done");
     assert.equal(await worker.faces.unban("early"), "done");
