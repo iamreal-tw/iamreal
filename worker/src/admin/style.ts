@@ -31,7 +31,6 @@
 // (`[data-slot]`), and the sidebar's items and counts are theirs.
 
 /** The style sheet of the admin. */
-import { FIELD_CSS, NON_TEXT_INPUT_FOCUS } from "../../../design/ui/src/field-style.ts";
 import { CARD_RADIUS_CSS, CARD_RATIO_CSS } from "../face-geometry.ts";
 
 export const ADMIN_CSS = `:root {
@@ -86,12 +85,11 @@ a:hover { color: var(--you-hover); }
 
 a:focus-visible,
 button:focus-visible,
-${NON_TEXT_INPUT_FOCUS},
+input:focus-visible,
 summary:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
 }
-${FIELD_CSS}
 
 h1, h2 { color: var(--ink); font-weight: var(--weight-heading); }
 h1 { font-size: var(--tool-size-title); margin: 0 0 8px; }

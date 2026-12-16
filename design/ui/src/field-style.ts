@@ -6,8 +6,6 @@ const textInputs = `:is(
 )`;
 const fields = `:is(${textInputs}, textarea, select):where(:not([data-slot]))`;
 
-export const NON_TEXT_INPUT_FOCUS = `input:where(:not(${textInputs})):focus-visible`;
-
 export const FIELD_CSS = `
 ${fields} {
   border: 1px solid var(--mute);

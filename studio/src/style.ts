@@ -1,4 +1,3 @@
-import { FIELD_CSS, NON_TEXT_INPUT_FOCUS } from "../../design/ui/src/field-style.ts";
 import { LISTED_CSS } from "./listed-work-page.ts";
 import { CROP_INSET } from "./source-image-script.ts";
 import { CARD_CSS } from "./card-css.ts";
@@ -99,11 +98,10 @@ a:hover { color: var(--you-hover); }
 
 a:focus-visible,
 button:focus-visible,
-${NON_TEXT_INPUT_FOCUS} {
+input:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
 }
-${FIELD_CSS}
 
 /* The bar on top, and the column under it. */
 .bar { border-bottom: 1px solid var(--line); }

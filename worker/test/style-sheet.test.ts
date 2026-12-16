@@ -119,7 +119,6 @@ function rootValues(text: string): Map<string, string> {
 
 /** The one media query that is not about the width: reduced motion (the test of what moves). */
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-const FORCED_COLORS = "(forced-colors: active)";
 
 /** Where the navigation bar's links go into the menu, the button staying out (design/DESIGN.md, 元件): --breakpoint-nav. */
 const NAV_QUERY = `(width < ${tokens["--breakpoint-nav"]})`;
@@ -153,9 +152,7 @@ for (const [which, sheet, own] of SHEETS) {
   });
 
   test(`${which}: the narrow layout starts below --breakpoint`, () => {
-    const queries = [...sheet.matchAll(/@(media|container)\b([^{]*)\{/g)]
-      .map((m) => m[2]!.trim())
-      .filter((q) => q !== REDUCED_MOTION && q !== FORCED_COLORS && q !== NAV_QUERY);
+    const queries = [...sheet.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => q !== REDUCED_MOTION && q !== NAV_QUERY);
     assert.ok(queries.length > 0, "the sheet has a narrow layout");
     for (const q of queries) assert.equal(q, `(width < ${tokens["--breakpoint"]})`, `@media ${q}`);
   });
