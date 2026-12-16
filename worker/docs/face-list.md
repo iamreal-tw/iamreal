@@ -11,7 +11,7 @@
 
 ### 公開的清單檔
 
-[公開清單](../../docs/api/card-proof/public-files.md#reading-the-face-list)按代號排列，每張在架卡面一行。下載後整份替換。停止提供的卡面仍在清單裡，只有可供新選用的卡面會出現在 `GET /api/v1/faces`。
+[公開清單](../../docs/api/card-proof/public-files.md#reading-the-face-list)按代號排列，每張在架卡面一行。下載後整份替換。停止提供的卡面仍在公開清單裡。可供新選用的卡面依有無順序號碼上限，分別由 [`GET /api/v1/limited-faces`](../../docs/api/card-proof/limited-faces.md) 和 [`GET /api/v1/faces`](../../docs/api/card-proof/faces.md) 提供。
 
 後端以 `FaceCatalog` 的 SQLite 為準。寫入依序執行，先保存待辦，再用 R2 的 ETag 有條件地替換整份清單，確認成功後才在同一筆交易中更新現況、寫入回執、清除待辦。回應遺失時，下一次寫入先核對整份內容。與預期的新舊內容都不同時停止寫入。查詢不會補寫。圖檔依最後一個在架引用決定是否移到私有儲存空間。
 
