@@ -114,6 +114,13 @@ function Removal({ list, saved, cards, remove }: {
   </section>;
 }
 
+type Row = { kind: "category" | "face"; code: string };
+type Target = Row & { edge: "before" | "after" | "join" | "blocked"; message?: string };
+
+function Grip() {
+  return <span aria-hidden="true" className="grip" />;
+}
+
 function Editor({ initial }: { initial: Arrangement }) {
   const [current, setCurrent] = useState(initial);
   const [draft, setDraft] = useState(() => orders(initial));
@@ -128,7 +135,8 @@ function Editor({ initial }: { initial: Arrangement }) {
   const [settingsAsked] = useState(() => /^#(default|series)$/.test(location.hash));
   const [categoryAction, setCategoryAction] = useState<"add" | "name" | "remove" | null>(null);
   const positions = useRef(new Map<string, number>());
-  const drag = useRef<string | null>(null);
+  const [drag, setDrag] = useState<Row | null>(null);
+  const [target, setTarget] = useState<Target | null>(null);
   const feedback = useRef<HTMLDivElement>(null);
   const categoryForm = useRef<HTMLFormElement>(null);
   useEffect(() => { categoryForm.current?.querySelector("input")?.focus(); }, [categoryAction]);
@@ -243,19 +251,77 @@ function Editor({ initial }: { initial: Arrangement }) {
     });
   }
 
-  function startDrag(event: DragEvent, code: string) {
-    drag.current = code;
-    event.dataTransfer.setData("text/plain", code);
-    event.dataTransfer.effectAllowed = "copyMove";
+  function endDrag() {
+    setDrag(null);
+    setTarget(null);
   }
 
-  function drop(event: DragEvent, target: string, at?: number) {
-    event.preventDefault();
-    const code = drag.current;
-    drag.current = null;
-    if (!code || frozen) return;
-    if (at !== undefined && !adding) move(code, at);
-    else addTo(target, selected.includes(code) ? selected : [code]);
+  function draggedFaces(code: string) {
+    return selected.includes(code) ? selected : [code];
+  }
+
+  function destination(event: DragEvent, row: Row): Target | null {
+    if (!drag || frozen) return null;
+    if (drag.kind === "face" && row.kind === "category") {
+      const dest = groups.find(c => c.code === row.code)!;
+      const codes = draggedFaces(drag.code);
+      const name = listName(dest);
+      if (codes.some(code => !canJoin(row.code, code))) {
+        return { ...row, edge: "blocked", message: "設計師投稿的卡面不能加入這個分類。" };
+      }
+      if (codes.every(code => dest.faces.includes(code))) {
+        return { ...row, edge: "blocked", message: codes.length === 1 ? `「${name}」已有這張卡面。` : `「${name}」已有這些卡面。` };
+      }
+      return { ...row, edge: "join", message: `放開即可加入「${name}」，原有分類不變。` };
+    }
+    if (drag.kind !== row.kind || drag.code === row.code || !row.code || (adding && row.kind === "face")) return null;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return { ...row, edge: event.clientY < bounds.top + bounds.height / 2 ? "before" : "after" };
+  }
+
+  function dragProps(kind: Row["kind"], code: string) {
+    const row = { kind, code };
+    return {
+      draggable: !frozen && !!code,
+      "data-dragging": drag?.kind === kind && drag.code === code || undefined,
+      "data-drop": target?.kind === kind && target.code === code ? target.edge : undefined,
+      onDragStart(event: DragEvent) {
+        event.dataTransfer.setData("application/x-iamreal-row", code);
+        event.dataTransfer.effectAllowed = kind === "category" ? "move" : "copyMove";
+        setDrag(row);
+      },
+      onDragEnd: endDrag,
+      onDragLeave(event: DragEvent) {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTarget(null);
+      },
+      onDragOver(event: DragEvent) {
+        const next = destination(event, row);
+        setTarget(next);
+        if (!next || next.edge === "blocked") return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = next.edge === "join" ? "copy" : "move";
+      },
+      onDrop(event: DragEvent) {
+        event.preventDefault();
+        const next = destination(event, row);
+        endDrag();
+        if (!drag || !next || next.edge === "blocked") return;
+        if (next.edge === "join") {
+          addTo(code, draggedFaces(drag.code));
+          tell(`已在草稿中將卡面加入「${listName(groups.find(c => c.code === code)!)}」，原有分類不變。`);
+          return;
+        }
+        const offset = next.edge === "after" ? 1 : 0;
+        if (kind === "face") {
+          move(drag.code, visible.filter(f => f !== drag.code).indexOf(code) + offset);
+        } else {
+          const remaining = draft.filter(c => c.code !== drag.code);
+          remaining.splice(remaining.findIndex(c => c.code === code) + offset, 0, draft.find(c => c.code === drag.code)!);
+          setDraft(remaining);
+          focusGroup(drag.code);
+        }
+      },
+    };
   }
 
   /** A topic opened or closed on its own (TopicSwitch): the saved state and the draft both know it, so a later save neither undoes it nor asks about it. */
@@ -336,7 +402,7 @@ function Editor({ initial }: { initial: Arrangement }) {
 
   return <>
     <div className="save-bar">
-      <span role="status">{busy ? "處理中…" : `尚未儲存的變更有 ${changeCount} 項。`}</span>
+      <span role="status">{target?.message ?? (busy ? "處理中…" : `尚未儲存的變更有 ${changeCount} 項。`)}</span>
       <div className="buttons">
         <Button {...QUIET} id="discard" disabled={busy || !dirty} onClick={cancel}>放棄全部變更</Button>
         <Button type="button" size="sm" className={WAITING} id="save" disabled={frozen || !changeCount} onClick={() => sync(true)}>儲存全部變更</Button>
@@ -352,7 +418,8 @@ function Editor({ initial }: { initial: Arrangement }) {
         <Button {...QUIET} id="add-category" onClick={() => setCategoryAction(categoryAction === "add" ? null : "add")}>新增分類</Button>
         {groups.map(group => <Button {...QUIET} key={group.code} data-group={group.code} id={group.code ? `category.${group.code}` : "row"}
           aria-pressed={group.code === active} onClick={() => tab(group.code)}
-          onDragOver={e => e.preventDefault()} onDrop={e => drop(e, group.code)}>
+          {...dragProps("category", group.code)}>
+          {group.code && <Grip />}
           <span>{listName(group)}{changed.includes(group) && <small>未儲存</small>}</span>
           <span>{group.faces.filter(f => available.has(f)).length}</span>
         </Button>)}
@@ -392,15 +459,14 @@ function Editor({ initial }: { initial: Arrangement }) {
             else { change(active, visible.filter(f => !selected.includes(f))); check([]); }
           }}>{adding ? "加入勾選的卡面" : "移除勾選的卡面"}</Button>
         </div>
-        {!adding && <p className="due">拖曳卡面或使用按鈕調整順序。把卡面拖到其他分類後，這張卡面會留在原分類，也會加入新分類。</p>}
+        {!adding && <p className="due">拖曳分類或卡面，或用往上、往下按鈕調整順序。把卡面拖到其他分類時，原分類仍會保留這張卡面。</p>}
         {!matching.length && <p>{query ? "沒有符合條件的卡面。" : adding ? "沒有可加入的卡面。" : "目前沒有可排列的卡面。"}</p>}
         <ol className="places">
           {matching.map(code => {
             const face = cards.get(code)!;
             const at = visible.indexOf(code);
-            return <li key={code} id={"place." + code} data-place={code} draggable={!frozen}
-              onDragStart={e => startDrag(e, code)} onDragEnd={() => { drag.current = null; }}
-              onDragOver={e => e.preventDefault()} onDrop={e => drop(e, active, at)}>
+            return <li key={code} id={"place." + code} data-place={code} {...dragProps("face", code)}>
+              <Grip />
               <label>
                 <Checkbox checked={selected.includes(code)} onCheckedChange={value => check(value === true ? [...selected, code] : selected.filter(f => f !== code))} />
                 {!adding && <span className="position">{at + 1}</span>}

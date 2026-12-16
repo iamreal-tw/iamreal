@@ -97,3 +97,19 @@
   #arrangement .places img { width: 72px; }
   #arrangement .places .buttons { flex-direction: column; gap: 4px; }
 }
+#arrangement .grip {
+  flex: none;
+  width: 14px;
+  height: 21px;
+  background: radial-gradient(circle, currentColor 1.5px, transparent 2px) 0 0 / 7px 7px;
+}
+#arrangement .groups [draggable=true] { cursor: grab; }
+#arrangement .groups .grip + span { flex: 1; }
+#arrangement [data-dragging] { opacity: .55; }
+#arrangement [data-drop=before] { box-shadow: inset 0 4px currentColor; }
+#arrangement [data-drop=after] { box-shadow: inset 0 -4px currentColor; }
+#arrangement [data-drop=join] { outline: 2px dashed var(--ink); outline-offset: 1px; }
+#arrangement [data-drop=blocked] { cursor: not-allowed; }
+@media (width < 760px) {
+  #arrangement .grip { display: none; }
+}
