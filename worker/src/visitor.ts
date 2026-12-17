@@ -61,7 +61,7 @@
 import { now } from "#target";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { configuredAppDomainHost } from "./app-domain.ts";
-import { isDesigner } from "./generated-id.ts";
+import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.tsx";
@@ -339,7 +339,12 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
 async function oneDesigner(site: Site, parts: VisitorParts, pathname: string): Promise<Answer> {
   const designer = pathname.slice("/designers/".length);
   if (!isDesigner(designer)) return page(site, 404, await notFoundPage());
-  const works = await parts.faces.designerWorks(designer).catch((e: unknown) => { throw new Internal("faces", e); });
+  let works = await parts.faces.designerWorks(designer).catch((e: unknown) => { throw new Internal("faces", e); });
+  if (designer === OFFICIAL && works?.faces.some(face => face.maxOrdinal !== undefined)) {
+    const lastOrdinal = await ask(() => parts.pageData.lastOrdinal());
+    const faces = works.faces.filter(face => face.maxOrdinal === undefined || lastOrdinal < face.maxOrdinal);
+    works = faces.length === 0 ? null : { ...works, faces };
+  }
   if (works === null) return withoutCache(await page(site, 404, await notFoundPage()));
   return withoutCache(await page(site, 200, await designerPage(works), { page: "designer" }));
 }
