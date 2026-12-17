@@ -54,7 +54,7 @@ export async function loadFaceChoices(
   return { faces: [...eligible, ...regular.faces], row: [...codes, ...regular.row], categories, offeredLimited };
 }
 
-/** The codes of the popular and the new listings, the server's own categories it puts first (worker/src/face-list.ts, design/copy/faces.md). */
+/** The codes of the popular and the new listings, the server's own categories it puts first (docs/api/card-proof/faces.md). */
 const LEADING = ["popular", "new-listings"];
 
 /** The first category of a linked face, if it is still in the list. */

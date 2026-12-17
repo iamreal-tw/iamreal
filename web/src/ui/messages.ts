@@ -916,7 +916,6 @@ export function sharedLink(url: string, version: string | null): string {
   return version === null ? url : `${url}?v=${version}`;
 }
 
-
 /** `single`: the one platform's name when the screens speak of one platform (onePlatform of the card's status before this card proof); null otherwise. */
 export function doneView(d: Done, single: string | null = null): DoneView {
   const t = COPY.done;
