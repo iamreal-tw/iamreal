@@ -127,7 +127,9 @@ export async function typePin(pin = PIN): Promise<void> {
 /** The PIN typed and the tap made: the card signs both. */
 export async function pinAndTap(held?: string): Promise<void> {
   await atSign("用自然人憑證簽署");
-  await emulator.tap(await field("pin"));
+  // On the frame's padding, left of the marks: the whole frame takes the tap (#1920, FramedField in ui/Widgets.kt).
+  const pin = await field("pin");
+  await emulator.tap({ x: pin.left + 6, y: pin.y });
   // On a busy emulator the signing screen can be visible before its PIN input takes focus.
   await waitNode((n) => n.id === "pin" && n.focused, "the PIN field has focus");
   await emulator.type(PIN);

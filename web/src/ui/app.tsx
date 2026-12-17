@@ -60,7 +60,7 @@ import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
-import { categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, loadFaceChoices } from "./face-choosing.ts";
+import { categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, limitedBadge, loadFaceChoices } from "./face-choosing.ts";
 import { OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { Logo } from "./logo.tsx";
@@ -1786,6 +1786,7 @@ export function startApp(o: AppOptions): void {
       view() {
         const code = st.choosing.shown;
         const f = faceOf(st, code);
+        const badge = limitedBadge(listedFace(st, code));
         return (
           <>
             <div className="face-card-box" hidden={code === null}>
@@ -1802,6 +1803,8 @@ export function startApp(o: AppOptions): void {
                 </>
               )}
             </p>
+            {/* A limited face: its own limit, under its name (#1918). */}
+            {badge === null ? null : <p className="face-credit" data-face-limited="">{badge}</p>}
             <p className="face-credit" data-face-designer-notice="" hidden={listedFace(st, code)?.designerSeesUse !== true}>{COPY.faces.designer_notice}</p>
           </>
         );
