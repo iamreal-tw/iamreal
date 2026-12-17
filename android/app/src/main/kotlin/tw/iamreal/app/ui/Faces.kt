@@ -234,7 +234,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(categories[page].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked, v.inUseLabel.takeIf { f.code == v.inUse }) }
+                    items(categories[page].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked, v.inUseLabel.takeIf { f.code == v.inUse }, v.badges[f.code]) }
                 }
             }
         } else {
@@ -296,13 +296,13 @@ private fun Credit(text: String?, linked: String?, url: String?, open: (String) 
  * name under it; the one shown on the card is framed. Pressed: Model.pickFace.
  */
 @Composable
-private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, modifier: Modifier = Modifier) {
+private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, badge: String? = null, modifier: Modifier = Modifier) {
     LaunchedEffect(f.thumbnail) { m.thumbnail(f.thumbnail) }
     val png = m.thumbnails[f.thumbnail]
     val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
     Column(
         modifier.clickable(role = Role.Button) { m.pickFace(f.code) }.clearAndSetSemantics {
-            contentDescription = listOfNotNull(f.name, label).joinToString(", ")
+            contentDescription = listOfNotNull(f.name, badge, label).joinToString(", ")
             role = Role.Button
             selected = marked
             testTag = "face-${f.code}"
@@ -325,5 +325,7 @@ private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, modi
             }
         }
         BasicText(f.name, style = TextStyle(color = Colours.text, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // A limited face: up to which ordinal (#1918).
+        badge?.let { Small(it) }
     }
 }

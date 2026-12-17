@@ -28,12 +28,19 @@ export async function limitedCategory(face: string, screen: string): Promise<voi
   await shot(`${screen}-limited-recommendations`);
   const tab = await waitNode((n) => n.id === "faces-category-:limited", "the limited category", 20_000);
   await check(tab.description === say("faces.limited"), "the limited category uses the shared copy");
+  // After 熱門 and 新上架, before the others (#1918).
+  const tabs = await categoryTabs();
+  const leading = new Set(["faces-category-:recommended", "faces-category-popular", "faces-category-new-listings"]);
+  await check(tabs.every((n) => n.id === tab.id || (leading.has(n.id) ? n.left < tab.left : n.left > tab.left)), "the limited category comes after 熱門 and 新上架");
   await emulator.tap(tab);
   await check(await waitUntil(async () => {
     const nodes = await visible();
     return nodes.some((n) => n.id === `face-${face}`) &&
       !nodes.some((n) => n.id === `face-${FACES.dark.code}` || n.id === `face-${FACES.light.code}`);
   }), "the limited category contains only the limited face");
+  // Under its name, up to which ordinal (#1918): a tile reads as its name, then that line.
+  const badge = say("faces.limited_badge", { limit: server.limitedFace!.max_ordinal.toLocaleString("en-US") });
+  await waitNode((n) => n.id === `face-${face}` && n.description.startsWith(`${server.limitedFace!.name}, ${badge}`), "the limited face's line under its name");
   await shot(`${screen}-limited-category`);
 }
 
@@ -91,7 +98,12 @@ export async function firstFace(o: { name: string; pick?: typeof FACES.dark; lin
   }
   if (o.pick !== undefined) {
     const f = o.pick;
-    // The faces slid to the side: the next category.
+    // The faces slid to the side: the next category. With limited faces it is the one after 限定, which comes after 熱門 (#1918).
+    if (o.limited !== undefined) {
+      const limited = o.limited;
+      await emulator.tap(await waitNode((n) => n.id === "faces-category-:limited", "the limited category"));
+      await waitNode((n) => n.id === `face-${limited}` && n.left >= 0, "the limited category, before sliding on");
+    }
     const { width, height } = await emulator.size();
     await emulator.shell(`input swipe ${Math.floor(width * 0.85)} ${Math.floor(height * 0.75)} ${Math.floor(width * 0.1)} ${Math.floor(height * 0.75)} 250`);
     // The first category has both faces, the next one only this one.

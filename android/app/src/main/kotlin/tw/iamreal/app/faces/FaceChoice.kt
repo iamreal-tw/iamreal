@@ -186,7 +186,7 @@ class FaceChoice(
     }
 
     private fun updateList(listFailed: Boolean = state.listFailed) {
-        val eligible = limitedList.orEmpty().filter { it.appliesTo(ordinal) }.map { it.face }
+        val eligible = limitedList.orEmpty().filter { it.appliesTo(ordinal) }
         val base = regularList ?: if (eligible.isEmpty()) null else FaceList(emptyList(), emptyList())
         state = state.copy(
             list = base?.withLimited(eligible),

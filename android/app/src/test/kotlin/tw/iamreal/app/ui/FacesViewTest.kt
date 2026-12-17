@@ -8,6 +8,7 @@ import org.junit.Test
 import tw.iamreal.app.faces.FaceList
 import tw.iamreal.app.faces.Failed
 import tw.iamreal.app.faces.FacesState
+import tw.iamreal.app.faces.LimitedFace
 import tw.iamreal.app.home.KeptFace
 import tw.iamreal.app.flow.CardProof
 import java.io.File
@@ -36,6 +37,27 @@ class FacesViewTest {
         )
 
     private fun page(s: FacesState, at: Long = now, pauseReason: CardProof.PauseReason? = null) = facesPageView(card, s, at, pauseReason)
+
+    @Test
+    fun `the limited category comes after 熱門 and 新上架, and each limited face says its own limit`() {
+        fun face(code: String) = list!!.face(code)!!.copy(code = "$code-limited")
+        val ordered = FaceList.read(
+            ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"@alice","thumbnail":"/face-img/b.png"}],""" +
+                """"categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},{"code":"new-listings","name":"新上架","faces":["black-bear"]},""" +
+                """{"code":"animals","name":"台灣的動物","faces":["black-bear"]}]}""").toByteArray(),
+        )!!.withLimited(listOf(LimitedFace(face("glass-white"), 1000), LimitedFace(face("blue-magpie"), 2500)))
+        val v = page(state().copy(list = ordered))
+        assertEquals(listOf(FaceList.RECOMMENDED, "popular", "new-listings", FaceList.LIMITED, "animals"), v.categories.map { it.code })
+        assertEquals(card.say("faces.limited"), v.categories.single { it.code == FaceList.LIMITED }.name)
+        assertEquals(
+            mapOf(
+                "glass-white-limited" to card.say("faces.limited_badge", "limit" to "1,000"),
+                "blue-magpie-limited" to card.say("faces.limited_badge", "limit" to "2,500"),
+            ),
+            v.badges,
+        )
+        assertTrue("2,500" in v.badges.getValue("blue-magpie-limited"))
+    }
 
     @Test
     fun `an eligibility refusal uses the same general failure on both pickers`() {
