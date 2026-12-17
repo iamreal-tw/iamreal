@@ -835,7 +835,7 @@ export const LILY_PNG = [
   "AJkiCAEAAABApghCAAAAAJApghAAAAAAZIogBAAAAACZIggBAAAAQKYIQgAAAACQKYIQAAAAAGSKIAQAAAAAmSIIAQAAAECmCEIAAAAAkCmCEAAAAABk6n8B",
   "gIdXfXB8m+AAAAAASUVORK5CYII=",
 ].join("");
-// The poster thumbnails are iamreal-only (design/face-terms.md).
+// These bundled thumbnails are licensed under Apache-2.0 (design/faces/README.md).
 export const POSTER_THUMBNAILS = [
   { code: "p-turtle-2", name: "龜山島", png: [
     "iVBORw0KGgoAAAANSUhEUgAAAWgAAADjCAIAAAAnhxktAAHDzUlEQVR4nGS9C8x223YWtOZca73f9/3/v2/n7NPTOy1gT++FpqaFSJBqEGqJiYAoUSEIoYAQ",

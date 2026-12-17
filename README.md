@@ -36,9 +36,9 @@
 
 `design/fonts/` 裡的字型，以及 `worker/src/pages/card-glyphs.ts` 裡從字型取出的字的外框，不適用這個授權，而是適用它們各自的授權（見下面的致謝）。
 
-**程式庫內的卡面圖檔。** [`design/faces/`](design/faces/README.md) 裡的台灣百合例圖（`lily.png`）適用 Apache License 2.0。其餘五張海報縮圖只供島民證明使用，不適用這項授權。
+**程式庫內的卡面圖檔。** [`design/faces/`](design/faces/README.md) 內的台灣百合例圖和五張 360 × 227 像素的海報縮圖均適用 Apache License 2.0。這五張縮圖的授權不包括網站提供的同款卡面原圖和其他尺寸的圖檔。
 
-**從網站下載的卡面。** 每張卡面的授權以[公開卡面清單](docs/api/card-proof/public-files.md#reading-the-face-list)中的 `licence` 欄位為準。只有標示為 `repository` 的卡面適用 Apache License 2.0。其他官方卡面和設計師投稿的作品，請見[卡面投稿及授權條款](design/face-terms.md)。
+**網站提供的卡面原圖。** 每張原圖的授權以[公開卡面清單](docs/api/card-proof/public-files.md#reading-the-face-list)中的 `licence` 欄位為準。只有標示為 `repository` 的原圖適用 Apache License 2.0。其他官方卡面和設計師投稿的作品，請見[卡面投稿及授權條款](design/face-terms.md)。
 
 ## 致謝
 
