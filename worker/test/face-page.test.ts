@@ -4,6 +4,7 @@ import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, pagesWorld, r } from "./pages.ts";
+import { newCard } from "./records.ts";
 import { designerPage } from "../src/pages/designer.tsx";
 import { facePage } from "../src/pages/face-page.tsx";
 
@@ -203,10 +204,10 @@ test("an unlisted face still has its page without a picture or preview, while a 
   }
 });
 
-test("the limited page counts withdrawn cards too and always links home", async () => {
+test("only the official portfolio drops a full limited face, counting withdrawn cards too", async () => {
   await worker.setVerifier("stand-in");
   const listing = await worker.faces.list({
-    code: "early", name: "千島醬", credit: "島民證明", creditUrl: "", designer: "official",
+    code: "a-early", name: "千島醬", credit: "島民證明", creditUrl: "", designer: "official",
     ink: "light", shade: "standard", licence: "iamreal-only", maxOrdinal: 2,
   }, ["animals"], await darkPicture());
   assert.ok(listing.listed);
@@ -214,16 +215,37 @@ test("the limited page counts withdrawn cards too and always links home", async 
   const card = cardStarting(CARD_A);
   const first = r("2026-11-06", card, "threads:alice");
   const withdrawn = r("2026-11-07", card);
-  const second = r("2026-11-08", cardStarting(CARD_B), "threads:alice");
-  for (const records of [[first, withdrawn], [first, withdrawn, second]]) {
-    await pagesWorld(worker, "2026-11-08", records);
+  const holder = cardStarting(CARD_B);
+  const second = r("2026-11-08", holder, "threads:alice");
+  const third = r("2026-11-09", newCard(), "threads:alice");
+  for (const [records, available] of [
+    [[first, withdrawn], true],
+    [[first, withdrawn, second], false],
+    [[first, withdrawn, second, third], false],
+  ] as const) {
+    await pagesWorld(worker, "2026-11-09", records);
+    const portfolio = await (await worker.fetch("/designers/official")).text();
+    assert.equal(portfolio.includes('href="/faces/a-early"'), available);
+    assert.equal(portfolio.includes('property="og:image:alt" content="千島醬"'), available);
+    assert.ok(portfolio.includes(`href="/faces/${FACE}"`));
+    if (!available) {
+      await worker.faces.choose(holder, "a-early");
+      assert.ok((await (await worker.fetch(`/p/${CARD_B}`)).text()).includes('href="/faces/a-early"'));
+    }
     for (const agent of ["iPhone", "Macintosh"]) {
-      const page = await (await worker.fetch("/faces/early", { headers: { "User-Agent": agent } })).text();
-      const status = records.length === 2 ? remaining!.replace("{剩餘}", "1") : full!;
+      const page = await (await worker.fetch("/faces/a-early", { headers: { "User-Agent": agent } })).text();
+      const status = available ? remaining!.replace("{剩餘}", "1") : full!;
       assert.ok(page.includes(status.replace("{上限}", "2")));
       assert.ok(page.includes(story!));
       assert.ok(page.includes(`href="/">${home}</a>`));
       assert.ok(!page.includes(use!));
     }
+  }
+  const ordinary = [FACE, "sika-deer", "leopard"];
+  try {
+    for (const code of ordinary) await worker.faces.changeOffering(code, "stop");
+    assert.equal((await worker.fetch("/designers/official")).status, 404);
+  } finally {
+    for (const code of ordinary) await worker.faces.changeOffering(code, "resume");
   }
 });
