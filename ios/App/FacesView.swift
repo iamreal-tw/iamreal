@@ -140,11 +140,15 @@ enum FacesView {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(tile.picked ? Theme.ink.color : Theme.line.color, lineWidth: tile.picked ? 3 : 1))
                     Text(tile.name).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.text.color)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if let limit = tile.limit {
+                        Text(limit).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([tile.name, tile.badge].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([tile.name, tile.limit, tile.badge].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(tile.picked ? [.isButton, .isSelected] : .isButton)
         }
     }
@@ -200,7 +204,8 @@ enum FacesView {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(tiles, id: \.code) { tile in
-                        Tile(tile: tile, perform: perform).frame(width: 112)
+                        // Each at its own height: a limited face's line under the name does not shrink its picture (#1918).
+                        Tile(tile: tile, perform: perform).frame(width: 112).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(3)
@@ -215,23 +220,21 @@ enum FacesView {
 
         var body: some View {
             if faces.pages.isEmpty {
-                page(faces.tiles, note: nil)
+                page(faces.tiles)
             } else {
                 TabView(selection: Binding(
                     get: { faces.category ?? 0 },
                     set: { if $0 != faces.category, faces.categories.indices.contains($0) { perform(faces.categories[$0].action) } }
                 )) {
-                    ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in
-                        page(tiles, note: faces.note(at: index)).tag(index)
-                    }
+                    ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in page(tiles).tag(index) }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
 
-        private func page(_ tiles: [FaceTile], note: String?) -> some View {
+        private func page(_ tiles: [FaceTile]) -> some View {
             ScrollView {
-                Grid(faces: faces, tiles: tiles, note: note, perform: perform)
+                Grid(faces: faces, tiles: tiles, perform: perform)
                     .padding(.horizontal, Theme.gutter.value)
                     .padding(.vertical, 8)
             }
@@ -242,15 +245,10 @@ enum FacesView {
     struct Grid: View {
         let faces: FacePicker
         let tiles: [FaceTile]
-        /// Under the tab, above the faces: what the category is (#1918).
-        var note: String?
         var perform: (Action) -> Void
 
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
-                if let note {
-                    Text(note).font(Theme.body(Theme.sizeSmall)).fixedSize(horizontal: false, vertical: true)
-                }
                 if let said = faces.unavailable ?? faces.currentStopped {
                     Text(said).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
                 }

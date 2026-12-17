@@ -721,7 +721,7 @@ final class FacesTests: XCTestCase {
     ]}
     """#.utf8)
 
-    func testTheLimitedCategorySaysUpToWhichOrdinalUnderItsTab() async throws {
+    func testEachLimitedFaceSaysUpToWhichOrdinalUnderItsName() async throws {
         let faces = Faces()
         faces.list = Self.listWithServerCategories
         faces.thumbnailImage = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 227)).pngData { context in
@@ -743,18 +743,17 @@ final class FacesTests: XCTestCase {
         model.perform(.allFaces)
         try await until("the limited category") { model.screen.faces?.categories.count == 4 }
         let picker = try XCTUnwrap(model.screen.faces)
-        let note = copy("faces.limited_note", ["limit": "1,000"])
-        XCTAssertEqual(note, "前 1,000 張島民證明限定。")
+        let limits = [copy("faces.limited_badge", ["limit": "1,000"]), copy("faces.limited_badge", ["limit": "128"])]
+        XCTAssertEqual(limits.first, "前 1,000 張限定")
         XCTAssertEqual(picker.categories.map(\.label), ["熱門", "新上架", copy("faces.limited"), "海棠花玻璃"])
-        XCTAssertEqual(picker.notes, [nil, nil, note, nil])
-        XCTAssertFalse(picker.texts.contains(note))
+        XCTAssertEqual(picker.pages.map { $0.map(\.limit) }, [[nil, nil], [nil], limits, [nil]])
         let takesScreenshots = ProcessInfo.processInfo.environment["IAMREAL_LIMITED_FACE_SCREENSHOTS"] == "1"
         if takesScreenshots { await Snapshot.save(model, as: "limited-faces-order") }
         model.perform(picker.categories[2].action)
         XCTAssertEqual(model.screen.faces?.tiles.map(\.code), ["chishima", "earlier"])
-        XCTAssertTrue(model.screen.faces?.texts.contains(note) == true)
+        XCTAssertEqual(model.screen.faces?.texts.filter(limits.contains), limits)
         if takesScreenshots {
-            await Snapshot.save(model, as: "limited-faces-note")
+            await Snapshot.save(model, as: "limited-faces-badge")
             Snapshot.clear()
         }
     }

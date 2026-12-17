@@ -52,12 +52,6 @@ struct FaceList: Equatable {
     /// The server's own categories, which it lists first: 熱門 and 新上架 (worker/src/face-list.ts).
     static let leadingCategories: Set<String> = ["popular", "new-listings"]
 
-    /// The highest ordinal the limited faces of `category` are for: the number its note says; nil for a category not limited.
-    func limit(of category: Category) -> Int? {
-        guard category.code == Self.limitedCategory else { return nil }
-        return category.faces.compactMap { face($0)?.maxOrdinal }.max()
-    }
-
     var limitedRecommendations: [String] {
         categories.contains { $0.code == Self.limitedCategory } ? row : []
     }
