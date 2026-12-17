@@ -297,7 +297,7 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
                 enabled = !f.sending,
                 textStyle = fieldStyle,
                 cursorBrush = SolidColor(Colours.ink),
-                decorationBox = { inner -> FramedField({ Box(Modifier.heightIn(min = 160.dp)) { inner() } }) },
+                decorationBox = { inner -> FramedField { Box(Modifier.heightIn(min = 160.dp)) { inner() } } },
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Small(a.say("feedback.count", "count" to Feedback.length(f.text.text)), Modifier.testTag("feedback-count"))
@@ -316,7 +316,7 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
                 textStyle = fieldStyle,
                 cursorBrush = SolidColor(Colours.ink),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                decorationBox = { FramedField(it) },
+                decorationBox = { FramedField(inner = it) },
             )
             Small(a.say("feedback.email_note"))
         }

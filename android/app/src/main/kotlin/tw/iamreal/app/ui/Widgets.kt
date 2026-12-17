@@ -565,11 +565,12 @@ internal fun TaskList(
  * It is given to the field as its decoration box (`decorationBox`, or `decorator` for a field with a state), so
  * that the whole frame is the field's own: a tap anywhere in it, on the padding or the prefix too, focuses the
  * field, opens the keyboard and places the cursor, as a tap on the text does. A frame drawn around a field
- * instead shows more than the field takes taps in (#1920). [inner] is the field's text, as the decoration gets it.
+ * instead shows more than the field takes taps in (#1920). When not [enabled], it is drawn faded. [inner] is the field's
+ * text, as the decoration gets it.
  */
 @Composable
-internal fun FramedField(inner: @Composable () -> Unit, prefix: String? = null, minHeight: Dp = 52.dp) = Row(
-    Modifier.border(1.dp, Colours.mute, RoundedCornerShape(Type.radius)).heightIn(min = minHeight).padding(horizontal = 14.dp, vertical = 12.dp),
+internal fun FramedField(enabled: Boolean = true, prefix: String? = null, minHeight: Dp = 52.dp, inner: @Composable () -> Unit) = Row(
+    Modifier.alpha(if (enabled) 1f else 0.5f).border(1.dp, Colours.mute, RoundedCornerShape(Type.radius)).heightIn(min = minHeight).padding(horizontal = 14.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     if (prefix != null) BasicText(prefix, Modifier.padding(end = 2.dp), style = TextStyle(color = Colours.mute, fontSize = 18.sp))
@@ -581,13 +582,13 @@ internal fun FramedField(inner: @Composable () -> Unit, prefix: String? = null, 
 internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) = BasicTextField(
     value,
     { typed -> onChange(typed.filter { it != '\n' }) },
-    modifier.alpha(if (enabled) 1f else 0.5f).testTag(tag),
+    modifier.testTag(tag),
     enabled = enabled,
     singleLine = true,
     textStyle = TextStyle(color = Colours.ink, fontSize = 18.sp),
     cursorBrush = SolidColor(Colours.ink),
     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
-    decorationBox = { FramedField(it, prefix) },
+    decorationBox = { FramedField(enabled, prefix, inner = it) },
 )
 
 /**
@@ -603,7 +604,7 @@ internal fun PinInput(pin: PinField, open: () -> Boolean, tag: String, modifier:
     val input = remember(pin) { pin.input { latestOpen() } }
     BasicTextField(
         state = pin.editor,
-        modifier = modifier.alpha(if (open()) 1f else 0.5f).testTag(tag).onPreviewKeyEvent {
+        modifier = modifier.testTag(tag).onPreviewKeyEvent {
             // Undoing a change to the marks cannot undo the corresponding edit to the PIN.
             pin.editor.undoState.clearHistory()
             false
@@ -617,7 +618,7 @@ internal fun PinInput(pin: PinField, open: () -> Boolean, tag: String, modifier:
             for (index in 0 until length) replace(index, index + 1, PinField.DOT.toString())
         },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        decorator = { FramedField(it, minHeight = Type.buttonHeight) },
+        decorator = { FramedField(open(), minHeight = Type.buttonHeight, inner = it) },
     )
 }
 
