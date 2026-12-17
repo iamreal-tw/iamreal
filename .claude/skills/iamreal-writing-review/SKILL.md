@@ -69,6 +69,10 @@ Under these headings, in this order:
 - `## Fact Review`: the report verbatim
 - `## 要人決定的`: every Fact Review finding on a sentence step 3 changed, next to the Editorial finding that led to the change. Write 「無」 when there is none.
 
-Paste the reports as they came back: no merging, reranking or resolving. Leave the text as it stands after step 3; what to do with Fact Review's findings is the human's call.
+Keep both reports verbatim and separate. Leave the text as it stands after step 3. A human decides which Fact Review findings to act on.
 
 End with one line: the count of 違反規則 and 判斷題 in Editorial, and of findings in Fact Review.
+
+## When applying a correction the human accepted
+
+Reread the changed passage without the review notes. Can the reader tell what to do or what will happen? Which misunderstanding does each added condition prevent? Keep the necessary conditions, remove repeated ideas, and check the final wording against the cited evidence. If you are reviewing someone else's work, leave this last read to the writer.

@@ -19,17 +19,19 @@ Read the whole working-tree file around each hunk: the register depends on where
 
 ## How to review
 
-Walk the checklist in the writing reference item by item, in both directions (改不夠 and 改過頭), over every in-scope line. Then the rules the checklist names only in passing: the subject table, the form of address, where the statutory terms belong, the vocabulary rules.
+Read each changed passage once in context. Can you tell what happened, what to do next, or what the decision means? If you had to read it twice, quote the words that made you go back and explain why. If two readings are plausible, name both. Try moving a condition into the next sentence, naming what a pronoun refers to, or removing a repeated idea. Keep the page's register and the facts intact.
+
+Then walk the checklist in the writing reference item by item, in both directions (改不夠 and 改過頭), over every in-scope line. Check the rules the checklist names only in passing: the subject table, the form of address, where the statutory terms belong, the vocabulary rules.
 
 Every suggested rewrite keeps the **protected set** as it is: code, file names, URLs, numbers, dates and durations, handles such as `@alice`, `GLOSSARY.md` terms, quoted statute. The checklist's 改過頭 items bind your suggestions as much as the text under review. When the target register seems to need a change to the protected set or to what a sentence claims, report a 判斷題 and say what would change.
 
 You annotate only: the suggestions are text in your report, and the writer decides what to apply.
 
-A reviewer asked for problems always finds some. A line that already reads like the target register is not a finding.
+If the original is clear, natural and accurate, keep it. A preference between two equally clear phrasings is not a finding.
 
 ## Report
 
-In Traditional Chinese, with headings at `###` or below (the skill nests the report under its own `##`), two lists. **違反規則**: the line breaks a rule or a checklist item as written. **判斷題**: a collocation or register call the rules guide but do not settle. One entry per finding:
+In Traditional Chinese, with headings at `###` or below (the skill nests the report under its own `##`), two lists. **違反規則**: the line breaks a rule or a checklist item as written. **判斷題**: a readability, collocation or register call the rules guide but do not settle. One entry per finding:
 
 ```
 1. `design/copy/faq.md:88`「伺服器記下這些資料 31 天」
