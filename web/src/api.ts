@@ -551,6 +551,8 @@ export interface FaceItem {
   creditUrl: string | null;
   thumbnail: string;
   designerSeesUse: boolean;
+  /** Only a face of the limited list: the largest ordinal that can choose it. */
+  maxOrdinal?: number;
 }
 
 /** A face as `card-page` gives the one a card is drawn with. */
@@ -559,8 +561,7 @@ export type CardFace = Omit<FaceItem, "thumbnail" | "designerSeesUse">;
 /** The list of faces as the screens show it: the faces, the categories in order, the row under 你的島民證明 in order. */
 export interface FaceList {
   faces: FaceItem[];
-  /** `note`: a line under the category's name; only the device adds one (the limited category). */
-  categories: { code: string; name: string; note?: string; faces: string[] }[];
+  categories: { code: string; name: string; faces: string[] }[];
   row: string[];
 }
 

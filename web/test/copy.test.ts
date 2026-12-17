@@ -66,7 +66,7 @@ const EXAMPLES: Record<string, string> = {
   domain: SITE_DOMAIN,
   // done.share_text: the card's ordinal.
   ordinal: "128",
-  // faces.limited_note: the upper limit of the limited faces.
+  // faces.limited_badge: a limited face's upper limit.
   limit: "1,000",
   // The one platform's name, where the screens speak of one platform.
   platform: "Threads",

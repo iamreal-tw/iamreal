@@ -18,7 +18,7 @@
 //     not answered may have been carried out; not when the permit is over,
 //     as nothing was. While the server does not say either (`unsure`), the
 //     card is the last one known, nothing is shared, and `settle` asks again.
-import { type CardFace, type CardPage, type FaceList, type requestFaces, type requestLimitedFaces, ServerError } from "../api.ts";
+import { type CardFace, type CardPage, type FaceItem, type FaceList, type requestFaces, type requestLimitedFaces, ServerError } from "../api.ts";
 import { COPY, fill, thousands } from "./copy.ts";
 
 /** How long the presses must have stopped before the face is sent: one request in this long at most, of the 30 a minute `card-face` takes. */
@@ -44,9 +44,7 @@ export async function loadFaceChoices(
   const eligible = limited.filter((f) => ordinal <= f.maxOrdinal);
   if (eligible.length === 0) return { ...regular, offeredLimited };
   const codes = eligible.map((f) => f.code);
-  // The largest limit of the faces this card can choose (design/copy/faces.md).
-  const note = fill(COPY.faces.limited_note, { limit: thousands(Math.max(...eligible.map((f) => f.maxOrdinal))) });
-  const category = { code: "local:limited", name: COPY.faces.limited, note, faces: codes };
+  const category = { code: "local:limited", name: COPY.faces.limited, faces: codes };
   // After the server's popular and new listings, before the other categories (#1918).
   const at = regular.categories.findIndex((c) => !LEADING.includes(c.code));
   const categories = [...regular.categories];
@@ -56,6 +54,11 @@ export async function loadFaceChoices(
 
 /** The codes of the popular and the new listings, the server's own categories it puts first (docs/api/card-proof/faces.md). */
 const LEADING = ["popular", "new-listings"];
+
+/** The line under a limited face's name, with its own limit (design/copy/faces.md); null for any other face. */
+export function limitedBadge(face: FaceItem | undefined): string | null {
+  return face?.maxOrdinal === undefined ? null : fill(COPY.faces.limited_badge, { limit: thousands(face.maxOrdinal) });
+}
 
 /** The first category of a linked face, if it is still in the list. */
 export function categoryOfFace(list: FaceList, code: string): number | null {
