@@ -9,7 +9,7 @@ import type { AcceptedKind } from "../api.ts";
 import type { CardStatus, Consequence, ConsequenceRow, Done, Progress, SlotStatus, Stop } from "../flow.ts";
 import { KNOWN_PLATFORMS, SITE_DOMAIN, cardPath, handle, hangPath, presentationOf } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
-import { COPY, type Values, fill } from "./copy.ts";
+import { COPY, type Values, fill, thousands } from "./copy.ts";
 
 export interface Sentence {
   template: string;
@@ -915,9 +915,6 @@ export function cardTold(ordinal: number | null, platform: string, account: stri
 export function sharedLink(url: string, version: string | null): string {
   return version === null ? url : `${url}?v=${version}`;
 }
-
-/** A whole number with a comma between groups of three digits. */
-const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
 /** `single`: the one platform's name when the screens speak of one platform (onePlatform of the card's status before this card proof); null otherwise. */
 export function doneView(d: Done, single: string | null = null): DoneView {
