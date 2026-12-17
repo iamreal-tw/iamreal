@@ -61,14 +61,12 @@ struct FeedbackView: View {
         paragraph(appCopy("feedback.intro")).padding(.top, 20)
 
         label(appCopy("feedback.message")).padding(.top, 28)
-        TextEditor(text: $form.text)
-            .font(Theme.body(Theme.sizeBody))
-            .foregroundColor(Theme.ink.color)
-            .frame(minHeight: 200)
-            .keyboardStaysWhileScrollingIt()
-            .padding(8)
-            .fieldFrame()
-            .accessibilityLabel(appCopy("feedback.message"))
+        FramedField(.message) {
+            TextEditor(text: $form.text)
+                .font(Theme.body(Theme.sizeBody))
+                .foregroundColor(Theme.ink.color)
+                .accessibilityLabel(appCopy("feedback.message"))
+        }
         Text(appCopy("feedback.count", ["count": String(form.count)]))
             .font(Theme.body(Theme.sizeSmall)).foregroundColor(form.tooLong ? Theme.you.color : Theme.mute.color)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -77,19 +75,18 @@ struct FeedbackView: View {
         if form.fromRequestID { small(appCopy("feedback.request_note")) }
 
         label(appCopy("feedback.email")).padding(.top, 28)
-        // No content type: the system is not to offer to save what is typed (Tests/BuildTests.swift).
-        TextField("", text: $form.email)
-            .font(Theme.body(Theme.sizeBody))
-            .foregroundColor(Theme.ink.color)
-            .keyboardType(.emailAddress)
-            .textInputAutocapitalization(.never)
-            .disableAutocorrection(true)
-            // The last field: its return key is the system's 完成, and puts the keyboard away. The text above keeps its return for a new line.
-            .submitLabel(.done)
-            .padding(.horizontal, 14)
-            .frame(height: Theme.buttonHeight.value)
-            .fieldFrame()
-            .accessibilityLabel(appCopy("feedback.email"))
+        FramedField(.email) {
+            // No content type: the system is not to offer to save what is typed (Tests/BuildTests.swift).
+            TextField("", text: $form.email)
+                .font(Theme.body(Theme.sizeBody))
+                .foregroundColor(Theme.ink.color)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
+                // The last field: its return key is the system's 完成, and puts the keyboard away. The text above keeps its return for a new line.
+                .submitLabel(.done)
+                .accessibilityLabel(appCopy("feedback.email"))
+        }
         small(appCopy("feedback.email_note"))
 
         label(appCopy("feedback.screenshots")).padding(.top, 28)
