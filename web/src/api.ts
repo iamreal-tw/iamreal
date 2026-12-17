@@ -551,6 +551,8 @@ export interface FaceItem {
   creditUrl: string | null;
   thumbnail: string;
   designerSeesUse: boolean;
+  /** Only a face of the limited list: the largest ordinal that can choose it. */
+  maxOrdinal?: number;
 }
 
 /** A face as `card-page` gives the one a card is drawn with. */

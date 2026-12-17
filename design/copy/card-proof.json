@@ -228,6 +228,7 @@
     "all": "看全部",
     "page_title": "卡面",
     "limited": "限定",
+    "limited_badge": "前 {limit} 張限定",
     "use": "換成這一張",
     "in_use": "使用中",
     "change": "換一張卡面",

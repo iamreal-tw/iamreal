@@ -36,3 +36,6 @@ export function fill(template: string, values: Values = {}): string {
     .map((p) => p.text)
     .join("");
 }
+
+/** A whole number with a comma between groups of three digits. */
+export const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
