@@ -98,7 +98,12 @@ export async function firstFace(o: { name: string; pick?: typeof FACES.dark; lin
   }
   if (o.pick !== undefined) {
     const f = o.pick;
-    // The faces slid to the side: the next category.
+    // The faces slid to the side: the next category. With limited faces it is the one after 限定, which comes after 熱門 (#1918).
+    if (o.limited !== undefined) {
+      const limited = o.limited;
+      await emulator.tap(await waitNode((n) => n.id === "faces-category-:limited", "the limited category"));
+      await waitNode((n) => n.id === `face-${limited}` && n.left >= 0, "the limited category, before sliding on");
+    }
     const { width, height } = await emulator.size();
     await emulator.shell(`input swipe ${Math.floor(width * 0.85)} ${Math.floor(height * 0.75)} ${Math.floor(width * 0.1)} ${Math.floor(height * 0.75)} 250`);
     // The first category has both faces, the next one only this one.
