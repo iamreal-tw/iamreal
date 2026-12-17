@@ -2524,6 +2524,19 @@ describe("no reader, and two certificates that pass", () => {
   });
 });
 
+test("a record accepted after 64,999 ms still finishes in one submission", async t => {
+  const s = await setup({ echoPublicInputs: true, backend: {
+    submit: () => {
+      t.mock.timers.tick(64_999);
+      return null;
+    },
+  } });
+  const cq = await toChosen(s);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.equal((await s.flow.proceed(cq.accounts)).seq, 1);
+  assert.equal(s.backend.submissions.length, 1);
+});
+
 // The first submission's answer was lost (here: a 500, after which, in this
 // story, the server had appended the record); the resubmission is answered
 // challenge_used. The card's state, asked again, says whether the record is
@@ -2547,6 +2560,27 @@ describe("a resubmission answered challenge_used (a fake server)", () => {
     assert.equal(s.flow.phase, "submit_failed");
   };
   const today = "2026-11-16";
+
+  test("after 65 seconds without the accepted response, a manual retry finds the written record", async t => {
+    const { s, cq } = await lost({ first: { status: 201, body: {} } });
+    const fetch = s.backend.fetch;
+    s.backend.fetch = async (path, init) => {
+      const response = await fetch(path, init);
+      if (response.status === 201) t.mock.timers.tick(65_000);
+      return response;
+    };
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "network", status: 0 });
+    assert.equal(s.flow.phase, "submit_failed");
+    assert.equal(s.backend.submissions.length, 1);
+    s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: has("alice") } });
+    const done = await s.flow.resubmit();
+    assert.equal(done.seq, null);
+    assert.deepEqual(done.accounts, [{ platform: "threads", username: "alice" }]);
+    assert.equal(s.backend.submissions.length, 2);
+    assert.deepEqual(s.backend.submissions[1], s.backend.submissions[0]);
+    assert.equal(s.card.signed.length, 2);
+  });
 
   test("a first declaration: the card's list is the one sent, its last card proof today: done, without seq and kinds", async () => {
     const { s, cq } = await lost({});

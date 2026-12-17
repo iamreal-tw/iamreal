@@ -10,11 +10,10 @@
 // same as a failed connection: a server that holds its answer cannot hold
 // the device. The limits:
 //
-//   API_TIMEOUT_MS   config, card-state, challenge, submission: small JSON
-//                    answers. The server answers from memory, or (a
-//                    submission) after verifying one proof, well under a
-//                    second; 30 s leaves room for a slow network and stays
-//                    far inside the 5 minutes the PIN may wait (flow.ts).
+//   API_TIMEOUT_MS   ordinary API requests with small JSON answers.
+//   SUBMIT_TIMEOUT_MS   verification can take 20 s to start and another
+//                       35 s to finish. Allow 10 s more for the round trip
+//                       and writing the record.
 //   FILE_TIMEOUT_MS  the mirror's index, the CRL, the WASM modules and the
 //                    compressed proving key. These are fetched before the
 //                    first signature, so nothing secret waits on them.
@@ -27,6 +26,7 @@ import { isAnyUsername, isPlatformId, parseUsernameFormat } from "iamreal-protoc
 
 /** The time limit of a request with a small JSON answer (see above). */
 export const API_TIMEOUT_MS = 30_000;
+const SUBMIT_TIMEOUT_MS = 65_000;
 /** The time limit for fetching static files (see above). */
 export const FILE_TIMEOUT_MS = 5 * 60_000;
 
@@ -501,7 +501,7 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
   });
   let b: Record<string, unknown>;
   try {
-    b = await request(fetchFn, "/api/v1/records", { method: "POST", body }, 201);
+    b = await request(fetchFn, "/api/v1/records", { method: "POST", body }, 201, SUBMIT_TIMEOUT_MS);
   } catch (e) {
     // A 201 is a record in the proof log, whatever its body: not a failure (Accepted).
     if (e instanceof ServerError && e.status === 201) return { ...NOTHING_TOLD };
