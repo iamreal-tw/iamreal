@@ -51,7 +51,7 @@ iamreal-verify -spartan-verify <執行檔> -vk-dir <驗證金鑰目錄> -proof-l
 | `log file: broken at line …`（紀錄檔少了、切法不對、某一行壞掉） | 紀錄檔本身變了 | 先停止收過卡。沒有進度檔，這一次跑分不出是舊的紀錄檔被動過（ADR-0025：不停止收過卡，從備份換回那一檔）還是後端寫出了壞的紀錄；拿備份或另一份抄本（ADR-0033）比過、確定只是舊檔被動過，才照那一列處理 |
 | `CRL archive: …`（索引和清冊檔不同） | ADR-0025 的表沒有這一種 | 查清冊鏡像；結果照重建的索引算，所以紀錄有沒有因此無效，看上面幾列 |
 
-每一次都開一張公開的 issue：第幾筆、哪個代碼、原因、怎麼修的。**測試的證明紀錄沒通過時**只要維護者知道，不停收過卡、不開公開的 issue（ADR-0028）；現在跑的只有這一份。
+每一次都開一張公開的 issue：第幾筆、哪個代碼、原因、怎麼修的。**測試的證明紀錄沒通過時**只要維護者知道，不停收過卡、不開公開的 issue（ADR-0028）。
 
 工作失敗時，維護者收到的是 GitHub 的通知信，和[從外面定時檢查](outside-check.md#從外面定時檢查53)走同一個管道（[#53](https://github.com/iamreal-tw/iamreal/issues/53)、#413「通知」）。信寄給誰、合併之後要把這個工作流程停用再啟用一次，見[通知信寄給誰](outside-check.md#通知信寄給誰)。
 
@@ -59,4 +59,4 @@ iamreal-verify -spartan-verify <執行檔> -vk-dir <驗證金鑰目錄> -proof-l
 
 **清冊不再是主因，改看紀錄筆數。** 驗一筆約 12 ms（[#16](https://github.com/iamreal-tw/iamreal/issues/16)），約 30 萬筆一小時。清冊存檔只會變多：內政部每把發證金鑰一天簽 4 份，一天多 8 份、約 103 MB；但獨立驗證從網址讀時，每把金鑰只下載第一份整份，之後的每一份只下載它的清冊差異檔，另外用 `HEAD` 問原檔在不在、長度對不對（[`cmd/iamreal-verify/README.md`](../../cmd/iamreal-verify/README.md)「下載」，#546），所以清冊多了，下載量幾乎不變。2026-11-28 在一台 M1 Max 上照這個工作的做法對測試網站跑了一次（0 筆紀錄、68 份清冊，整份共 875 MB）：54.1 秒、下載 165.5 MB、記憶體最高 378 MB；接著用全部下載整份的指令跑同一份是 82.2 秒，輸出相同。165.5 MB 裡 139.6 MB 是鏡像第一版做出來的 23 個大差異檔（[#551](https://github.com/iamreal-tw/iamreal/pull/551) 修了，已經寫出去的要刪掉重做，[清冊差異檔量到的](../../worker/docs/schedule.md#清冊差異檔量到的)），差異檔都小時約 26 MB。清冊剩下的時間是重建索引：每把金鑰的第一份共約 17 秒，之後每一份約 0.33 秒（2026-11-26 量的；`crl/README.md`「重用雜湊」），一天多約 3 秒、一年約 16 分鐘。所以一次跑多久約是「紀錄筆數 × 12 ms」加上「17 秒 + 清冊份數 × 0.33 秒」：例如清冊存了兩年（約 5,800 份，約 32 分鐘）時，紀錄約 14 萬筆就超過一小時；只看清冊，約 3.7 年後超過。這是推估，GitHub 的 runner 上下載和計算的速度不同，實際的秒數看執行紀錄。改成一份一份處理、重用雜湊之前（[#439](https://github.com/iamreal-tw/iamreal/issues/439)），同一份測試網站的存檔要 573.7 秒，runner 上是 481 秒。超過一小時要做的進度檔，先記的是「驗過的清冊」那一項（ADR-0025 的進度檔本來就有它）。做進度檔時要一起解的：ADR-0025 寫進度檔放 GitHub Actions 的快取，ADR-0029 之後只有 `cache.yml` 能寫快取（[#413](https://github.com/iamreal-tw/iamreal/issues/413)）。工作的上限是 6 小時，GitHub 給一個工作最長的時間。
 
-**正式的證明紀錄**：`production` 這個工作寫好了，讀 `https://data.iamreal.tw/`，但有一行 `if: false`，不跑。正式網站有了之後，刪掉 `reverify.yml` 裡 `production` 底下的 `if: false` 那一行，和 `worker/test/workflows.ts` 的 `REVERIFY_JOBS` 裡 `production` 的 `if: "false"`（兩邊要一致，測試會擋）。
+**正式的證明紀錄**：`production` 這個工作讀 `https://data.iamreal.tw/`，在正式的證明紀錄收第一筆之前啟用（[#111](https://github.com/iamreal-tw/iamreal/issues/111)）。後端第一次換日公布之前，那裡沒有 `fingerprints.jsonl`：工作印出 `fingerprints.jsonl is missing`，以 `DID NOT PASS` 結束。這時還沒有紀錄，不用照上表處理、不開 issue；第一次公布之後的執行要通過。

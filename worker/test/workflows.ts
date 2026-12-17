@@ -1176,13 +1176,10 @@ const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
     { name: "Notify maintainer of repeated proof randomness", if: "steps.reverify.outputs.repeated-randomness == 'true'", run: `echo "::warning::The ${proofLog} proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1` },
   ],
 });
-/**
- * Its jobs, exactly: the test proof log, and the production one, which does
- * not run (`if: false`) until its site is there.
- */
+/** Its jobs, exactly: the test proof log and the production one. */
 export const REVERIFY_JOBS: YamlMap = {
   test: reverifyJob("test"),
-  production: { if: "false", ...reverifyJob("production") },
+  production: reverifyJob("production"),
 };
 
 /** Cache writers are triggered only by pushes to main. */
@@ -1817,10 +1814,17 @@ export const OFFSITE_COPY_WORKFLOW = "offsite-copy.yml";
 export const OFFSITE_COPY_SCRIPT = "offsite-copy.sh";
 const OFFSITE_COPY_ON: Yaml = { schedule: [{ cron: "45 16 * * *" }], workflow_dispatch: null };
 const OFFSITE_COPY_MAIN = "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main'";
-const offsiteCopyJob = (kind: string, site: string, bucket: string, guard: string): YamlMap => ({
-  if: guard,
+/**
+ * The production job runs in its own environment (ADR-0033): the AWS role
+ * trusts that environment's OIDC subject, which GitHub gives only to main
+ * (the environment's setting, not in the repository; #111).
+ */
+const OFFSITE_COPY_PRODUCTION_ENVIRONMENT = "offsite-copy-production";
+const offsiteCopyJob = (kind: string, site: string, bucket: string, environment?: string): YamlMap => ({
+  if: OFFSITE_COPY_MAIN,
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "60",
+  ...(environment === undefined ? {} : { environment }),
   permissions: { contents: "read", "id-token": "write" },
   steps: [
     step("actions/checkout"),
@@ -1830,8 +1834,8 @@ const offsiteCopyJob = (kind: string, site: string, bucket: string, guard: strin
   ],
 });
 const OFFSITE_COPY_JOBS: YamlMap = {
-  test: offsiteCopyJob("test", "https://test-data.iamreal.tw/", "iamreal-offsite-test", OFFSITE_COPY_MAIN),
-  production: offsiteCopyJob("production", "https://data.iamreal.tw/", "iamreal-offsite-prod", "false"),
+  test: offsiteCopyJob("test", "https://test-data.iamreal.tw/", "iamreal-offsite-test"),
+  production: offsiteCopyJob("production", "https://data.iamreal.tw/", "iamreal-offsite-prod", OFFSITE_COPY_PRODUCTION_ENVIRONMENT),
 };
 
 /**

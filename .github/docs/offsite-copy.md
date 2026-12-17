@@ -26,8 +26,8 @@ gh run view "$run_id" --log
 - 驗證失敗時，步驟會印出檔名。待上傳的檔都驗過才開始上傳，所以 runner 的暫存空間要放得下這次待補的檔。列不出副本、第二次列檔發現缺檔或大小不符，以及抽檔內容不符，都會讓工作失敗。
 - `could not check` 表示有檔案或檢查所需的資料讀不到。看摘要和錯誤那一行，下次會重新列出副本的檔案並接著抄。工作以非零結束。
 
-正式的儲存桶在開放收件前由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用，先核對零筆紀錄時的首次公布。排程執行摘要、缺檔補抄和待抄檔驗不過的演練留到上線後（[#110](https://github.com/iamreal-tw/iamreal/issues/110)）。
+正式的工作在開放收件前由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用，先核對零筆紀錄時的首次公布。正式步驟叫 `Copy the production proof log and CRL archive`；後端第一次公布之前讀不到 `proof-log/fingerprints.jsonl`，工作以 `could not check` 結束，下一次會再試。排程執行摘要、缺檔補抄和待抄檔驗不過的演練留到上線後（[#110](https://github.com/iamreal-tw/iamreal/issues/110)）。
 
 ### AWS 身分
 
-用 runner 的 AWS CLI 呼叫 `sts assume-role-with-web-identity`，沿用 #102 驗過的方法。工作流程拿到的是一小時內到期的憑證，這一趟只用於設定的那個桶。副本的檔案都以 `GLACIER_IR` 上傳，同時交給 S3 本機算出的 SHA-256。測試用的工作直接在 `main` 換身分，開張時的 environment 和信任政策由 #111 一起設定。
+用 runner 的 AWS CLI 呼叫 `sts assume-role-with-web-identity`，沿用 #102 驗過的方法。工作流程拿到的是一小時內到期的憑證，這一趟只用於設定的那個桶。副本的檔案都以 `GLACIER_IR` 上傳，同時交給 S3 本機算出的 SHA-256。測試用的工作直接在 `main` 換身分；正式的工作在它自己的 environment `offsite-copy-production` 裡換身分（ADR-0033），角色的信任政策見[信任政策](../../worker/docs/offsite-copy.md#信任政策)。

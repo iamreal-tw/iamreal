@@ -556,7 +556,7 @@ Object.assign(CHANGES, {
   "reverify 13 unlocked verifier build": [replace(R, "cargo +1.99.1 build --locked --release", "cargo +1.99.1 build --release")],
   "reverify 14 a run cancelling the one before": [replace(R, "  group: reverify\n  cancel-in-progress: false\n", "  group: reverify\n  cancel-in-progress: true\n")],
   "reverify 15 an action at a tag": [replace(R, `      - uses: actions/setup-go@${ACTIONS["actions/setup-go"]!.sha} # ${ACTIONS["actions/setup-go"]!.version}\n`, "      - uses: actions/setup-go@v7\n")],
-  "reverify 16 the production proof log running before its site is there": [replace(R, "  production:\n    if: false\n", "  production:\n")],
+  "reverify 16 the production proof log not run": [replace(R, "  production:\n", "  production:\n    if: false\n")],
   "reverify 17 the notification runs even without a warning": [replace(R, REVERIFY_NOTIFY + "        if: steps.reverify.outputs.repeated-randomness == 'true'\n", REVERIFY_NOTIFY)],
 });
 
@@ -578,7 +578,10 @@ Object.assign(CHANGES, {
   "off-site copy from a branch other than main": [replace(OC, "github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/other'")],
   "off-site copy sends test data to the production bucket": [replace(OC, COPY_TEST_RUN, COPY_TEST_RUN.replace("iamreal-offsite-test", "iamreal-offsite-prod"))],
   "off-site copy reads the archived trial": [replace(OC, "TEST_FINGERPRINT_BRANCH: ots-trial-redactions", "TEST_FINGERPRINT_BRANCH: ots-trial")],
-  "off-site copy enables production": [replace(OC, "  production:\n    if: false\n", "  production:\n")],
+  "off-site copy production disabled": [replace(OC, "  production:\n    if: github.repository", "  production:\n    if: false && github.repository")],
+  "off-site copy production outside its environment": [replace(OC, "    environment: offsite-copy-production\n", "")],
+  "off-site copy production in the deploy's environment": [replace(OC, "    environment: offsite-copy-production\n", "    environment: production\n")],
+  "off-site copy test in the production environment": [replace(OC, "    timeout-minutes: 60\n", "    timeout-minutes: 60\n    environment: offsite-copy-production\n")],
   "off-site copy proceeds from cache": [replace(OC, "cache-mode: none\n", "cache-mode: read\n")],
   "off-site copy can interrupt another copy": [replace(OC, "  cancel-in-progress: false\n", "  cancel-in-progress: true\n")],
 });

@@ -17,10 +17,6 @@
 # the line of the day before, and passes or fails on that. GitHub may start a scheduled run
 # late, and stops the schedules of a public repository after 60 days
 # without activity ("Events that trigger workflows", schedule).
-#
-# The production proof log has no site yet: its job is written and does not
-# run. When https://data.iamreal.tw/ is there, delete the one line
-# `if: false` of the job "production".
 name: reverify
 
 on:
@@ -73,10 +69,8 @@ jobs:
         if: steps.reverify.outputs.repeated-randomness == 'true'
         run: 'echo "::warning::The test proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1'
 
-  # The production proof log. Not run until its site is there: delete the
-  # line `if: false` then.
+  # The production proof log (ADR-0025).
   production:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
