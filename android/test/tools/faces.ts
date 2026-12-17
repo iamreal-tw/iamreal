@@ -39,7 +39,7 @@ export async function limitedCategory(face: string, screen: string): Promise<voi
       !nodes.some((n) => n.id === `face-${FACES.dark.code}` || n.id === `face-${FACES.light.code}`);
   }), "the limited category contains only the limited face");
   const limit = server.limitedFace!.max_ordinal.toLocaleString("en-US");
-  await waitNode((n) => n.id === "faces-category-note" && n.text === say("faces.limited_note", { limit }), "the line under the limited category");
+  await waitNode((n) => n.id === "faces-limited-note" && n.text === say("faces.limited_note", { limit }), "the line under the limited category");
   await shot(`${screen}-limited-category`);
 }
 
