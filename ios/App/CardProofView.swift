@@ -714,18 +714,17 @@ struct ScreenView: View {
         case .pinField(let label, let open):
             VStack(alignment: .leading, spacing: 10) {
                 Text(label).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                // No content type: the system is not to offer to fill the PIN in, or to save it.
-                SecureField("", text: $pinText)
-                    .keyboardType(.asciiCapable)
-                    // The keyboard's own return key is 完成, and puts the keyboard away (card-proof.md, "app：鍵盤").
-                    .submitLabel(.done)
-                    .font(Theme.body(Theme.sizeBody))
-                    .padding(.horizontal, 16)
-                    .frame(height: Theme.buttonHeight.value)
-                    .fieldFrame()
-                    .accessibilityLabel(label)
-                    .disabled(!open)
-                    .opacity(open ? 1 : 0.5)
+                FramedField(.pin) {
+                    // No content type: the system is not to offer to fill the PIN in, or to save it.
+                    SecureField("", text: $pinText)
+                        .keyboardType(.asciiCapable)
+                        // The keyboard's own return key is 完成, and puts the keyboard away (card-proof.md, "app：鍵盤").
+                        .submitLabel(.done)
+                        .font(Theme.body(Theme.sizeBody))
+                        .accessibilityLabel(label)
+                }
+                .disabled(!open)
+                .opacity(open ? 1 : 0.5)
             }
             .padding(.top, 28)
         case .message(let text):
@@ -944,8 +943,7 @@ struct ScreenView: View {
             Text(row.name).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
                 .padding(.top, 10)
             HStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    Text(row.prefix).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.mute.color)
+                FramedField(.account(row.prefix)) {
                     TextField("", text: Binding(get: { row.text }, set: { type($0, row.platform) }))
                         .font(Theme.body(Theme.sizeBody))
                         .foregroundColor(Theme.ink.color)
@@ -955,9 +953,6 @@ struct ScreenView: View {
                         .submitLabel(.done)
                         .accessibilityLabel(row.name)
                 }
-                .padding(.horizontal, 14)
-                .frame(height: Theme.buttonHeight.value)
-                .fieldFrame()
                 if let preview = row.preview {
                     SwiftUI.Button { perform(preview.action) } label: {
                         Text(preview.label)
@@ -1037,14 +1032,6 @@ struct Framed: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.modifier(ButtonLook(main: main, pressed: configuration.isPressed))
-    }
-}
-
-extension View {
-    /// A text field's frame (design/DESIGN.md, 無障礙): 1pt of --mute
-    /// inside the edge, the grey of a second button's (ButtonLook).
-    func fieldFrame() -> some View {
-        overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
     }
 }
 
