@@ -6,7 +6,8 @@ import org.json.JSONObject
 
 /**
  * A face of the list (docs/api/card-proof.md, `GET /api/v1/faces`): its code, its name and credit as the card page
- * writes them, the path on the site of its thumbnail, and the designer's public ID.
+ * writes them, the path on the site of its thumbnail, and the designer's public ID. A limited face has its [limit]
+ * (`max_ordinal`), said under its name (#1918).
  */
 data class Face(
     val code: String,
@@ -15,13 +16,11 @@ data class Face(
     val thumbnail: String,
     val designerSeesUse: Boolean = false,
     val designer: String? = "official",
+    val limit: Long? = null,
 )
 
-/**
- * A category of the page of faces: its name, and its faces in the order they are shown. The limited category has the
- * greatest [limit] of its faces' (`max_ordinal`), and the line under its name ([note]) that says it.
- */
-data class Category(val code: String, val name: String, val faces: List<Face>, val limit: Long? = null, val note: String? = null)
+/** A category of the page of faces: its name, and its faces in the order they are shown. */
+data class Category(val code: String, val name: String, val faces: List<Face>)
 
 internal data class LimitedFace(val face: Face, val maxOrdinal: Long) {
     fun appliesTo(ordinal: Long?): Boolean = ordinal != null && ordinal in 1..maxOrdinal
@@ -37,13 +36,13 @@ class FaceList(val faces: List<Face>, val categories: List<Category>, val row: L
      */
     internal fun withLimited(eligible: List<LimitedFace>): FaceList {
         if (eligible.isEmpty()) return this
-        val limited = eligible.map { it.face }
+        val limited = eligible.map { it.face.copy(limit = it.maxOrdinal) }
         val recommended = limited + row
         val (leading, rest) = categories.partition { it.code in LEADING }
         return FaceList(
             faces + limited,
             listOf(Category(RECOMMENDED, "", recommended)) + leading +
-                Category(LIMITED, "", limited, limit = eligible.maxOf { it.maxOrdinal }) + rest,
+                Category(LIMITED, "", limited) + rest,
             recommended,
         )
     }

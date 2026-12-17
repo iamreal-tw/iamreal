@@ -20,6 +20,8 @@ internal class FacesPageView(
     val designerPath: String?,
     val designerNotice: String?,
     val categories: List<Category>,
+    /** Under the name of each limited face: up to which ordinal it can be chosen (#1918). */
+    val badges: Map<String, String>,
     val marked: String?,
     val inUse: String?,
     val inUseLabel: String,
@@ -145,10 +147,7 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
     val categories = s.list?.categories.orEmpty().map { category ->
         when (category.code) {
             FaceList.RECOMMENDED -> category.copy(name = c.say("faces.title"))
-            FaceList.LIMITED -> category.copy(
-                name = c.say("faces.limited"),
-                note = category.limit?.let { c.say("faces.limited_note", "limit" to Messages.thousands(it)) },
-            )
+            FaceList.LIMITED -> category.copy(name = c.say("faces.limited"))
             else -> category
         }
     }
@@ -159,6 +158,7 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
         designerPath = credit?.designerPath,
         designerNotice = if (listed?.designerSeesUse == true) c.say("faces.designer_notice") else null,
         categories = categories,
+        badges = s.list?.faces.orEmpty().mapNotNull { f -> f.limit?.let { f.code to c.say("faces.limited_badge", "limit" to Messages.thousands(it)) } }.toMap(),
         marked = shown,
         inUse = s.face?.code,
         inUseLabel = c.say("faces.in_use"),

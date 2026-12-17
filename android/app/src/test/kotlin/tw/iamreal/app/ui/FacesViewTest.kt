@@ -39,7 +39,7 @@ class FacesViewTest {
     private fun page(s: FacesState, at: Long = now, pauseReason: CardProof.PauseReason? = null) = facesPageView(card, s, at, pauseReason)
 
     @Test
-    fun `the limited category comes after 熱門 and 新上架, with the line of its greatest limit under its name`() {
+    fun `the limited category comes after 熱門 and 新上架, and each limited face says its own limit`() {
         fun face(code: String) = list!!.face(code)!!.copy(code = "$code-limited")
         val ordered = FaceList.read(
             ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"@alice","thumbnail":"/face-img/b.png"}],""" +
@@ -48,11 +48,15 @@ class FacesViewTest {
         )!!.withLimited(listOf(LimitedFace(face("glass-white"), 1000), LimitedFace(face("blue-magpie"), 2500)))
         val v = page(state().copy(list = ordered))
         assertEquals(listOf(FaceList.RECOMMENDED, "popular", "new-listings", FaceList.LIMITED, "animals"), v.categories.map { it.code })
-        val limited = v.categories.single { it.code == FaceList.LIMITED }
-        assertEquals(card.say("faces.limited"), limited.name)
-        assertEquals(card.say("faces.limited_note", "limit" to "2,500"), limited.note)
-        assertTrue("2,500" in limited.note!!)
-        assertTrue(v.categories.filter { it.code != FaceList.LIMITED }.all { it.note == null })
+        assertEquals(card.say("faces.limited"), v.categories.single { it.code == FaceList.LIMITED }.name)
+        assertEquals(
+            mapOf(
+                "glass-white-limited" to card.say("faces.limited_badge", "limit" to "1,000"),
+                "blue-magpie-limited" to card.say("faces.limited_badge", "limit" to "2,500"),
+            ),
+            v.badges,
+        )
+        assertTrue("2,500" in v.badges.getValue("blue-magpie-limited"))
     }
 
     @Test
