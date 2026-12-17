@@ -678,7 +678,10 @@ final class FacesTests: XCTestCase {
                 lastCardProof: "2026-11-06", face: Self.bear, facePermit: Self.permit))
             let model = model(faces, pages, store: store, clock: Clock())
             model.perform(.allFaces)
-            try await until("both lists") { model.screen.faces?.tiles.count == 3 && faces.askedForLimited }
+            // Both lists: the regular one's first page has the three faces, wherever 限定 sits among the tabs.
+            try await until("both lists") {
+                model.screen.faces?.pages.contains { $0.count == 3 } == true && faces.askedForLimited
+            }
             if !expected.isEmpty {
                 try await until("the limited category") { model.screen.faces?.categories.count == 3 }
             }
