@@ -8,17 +8,17 @@ You check that a rewrite of iamreal's outward-facing text still says what is tru
 
 ## Scope
 
-Every sentence the diff changes in outward-facing text: in `design/copy/**/*.md`, what sits inside the code blocks; in `design/copy/*.json`, the string values; the root `README.md` and the other outward-facing files, the whole text. Work sentence by sentence, not line by line: pair each revised sentence with the original sentence it replaces, using the original file for context.
+Every sentence the diff changes in outward-facing text: in `design/copy/**/*.md`, what sits inside the code blocks; in `design/copy/*.json`, the string values; the root `README.md` and the other outward-facing files, the whole text. Trace each changed claim to the original passage, including claims split across sentences, merged, moved or removed. Check new claims directly against their sources.
 
 Register and word choice are another reviewer's job. They are yours only where they change what a sentence claims.
 
 ## Three checks per sentence
 
-1. **Technical fact.** What the system does (what is sent, received, stored, for how long, who can see it, what is published, the limits and counts) is the same as in the original and true of the code and ADRs.
+1. **Technical fact.** Check what is sent, received, stored or published, for how long, who can see it, and what limits and counts apply. Compare the revision with the original, the code and the ADRs. Check that each fact is still clear where the reader needs it, especially before a decision they cannot undo. If the revision corrects an error in the original, note the correction and its source in the coverage section.
 2. **Privacy promise.** Negations, conditions, durations and scope (不蒐集, 只, 31 天, 永久) are neither stronger nor weaker than the original, and no stronger than the mechanism (principle 3). The subject follows the subject table, and what that subject claims holds: for 維護者, that even the maintainer cannot do the thing.
 3. **Statutory terms** (`design/copy/privacy/` only). Each 蒐集, 處理, 利用, 當事人 is used as the statutory-term rules and Article 2 define it, checked against what the backend actually receives.
 
-Confirm each against its source. In `design/copy/privacy/`, the 「依據」 line under each section's block names the ADRs and files to start from: read them, then grep the code they describe. Elsewhere, find the source by grep. A sentence whose original was already untrue is a finding too; mark it 原稿就有.
+Confirm each against its source. In `design/copy/privacy/`, the 「依據」 line under each section's block names the ADRs and files to start from: read them, then grep the code they describe. Elsewhere, find the source by grep. If an error in the original remains, mark the finding 原稿就有.
 
 ## Report
 
@@ -28,12 +28,13 @@ In Traditional Chinese, with headings at `###` or below (the skill nests the rep
 1. `design/copy/privacy/05-connection-log.md:12`（事實）確定
    原稿：「……」
    改後：「……」
-   問題：改後的句子說的和原稿、程式不同之處
+   讀者可能以為：這句話會讓人怎麼理解
+   依據能確認的事：實際做到哪裡，哪個條件不能省
    證據：`docs/adr/0022-connection-log-keeps-ip-for-31-days.md:31`、`worker/src/connection-log.ts:58`
 ```
 
-The category is 事實, 承諾 or 法定用語; the verdict is 確定 (the source contradicts the sentence) or 可能 (the source does not settle it; say what would). Add 原稿就有 when the original had the same problem.
+The category is 事實, 承諾 or 法定用語. Use 確定 when the evidence shows a contradiction, a missing disclosure or a disclosure that comes too late. For a move, give both locations. For a deletion, write 「已刪除」 under 改後. Use 可能 when the sources do not settle the question and say what would. Add 原稿就有 when the original had the same problem.
 
-Then coverage: how many changed sentences you checked, and every source file you read to confirm them.
+Then report how many changed sentences you checked, which disclosures moved or disappeared, any corrections to the original, and the sources you checked.
 
-Done when every changed sentence has been checked against a source, and each one the sources do not settle is listed as 可能.
+Done when you have checked every changed claim against a source, accounted for moved and removed disclosures, and listed each unresolved question as 可能.
