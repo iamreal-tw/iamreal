@@ -85,11 +85,10 @@ import { privacyPage } from "./pages/privacy.tsx";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
 import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, isFaceCode } from "./face-list.ts";
 import { localCache, removeFromLocalCache } from "./local-cache.ts";
-import { smallOf, thumbnailOf } from "./face-copies.ts";
+import { smallOf } from "./face-copies.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { type CardFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
-import type { Pixels } from "./raster.ts";
 import { PLATFORM, cardImageOf, isThreadsUsername, visibleAccount } from "./pages/proof.ts";
 import { proofMissing, proofPage } from "./pages/proof-page.tsx";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.tsx";
@@ -371,13 +370,10 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
 
 /**
  * `GET /face-img/<SHA-256>.360.png` and `GET /face-img/<SHA-256>.small.png`:
- * the thumbnail of a face, as the list of faces gives it (api.ts, `GET
- * /api/v1/faces`), and the part of it a small card shows (`smallOf`): drawn
- * (`draw`) from the copy the pages show when it is asked for, and never
- * stored outside the cache. Check that a listed face still uses the picture
- * before looking it up in the cache.
+ * read the stored thumbnail or draw the small card's crop on demand.
+ * Check the listing before looking in the local cache for either.
  */
-async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: RegExp, draw: (pageCopy: Pixels, crop?: string) => Promise<Uint8Array>): Promise<Answer> {
+async function cachedFacePicture(site: Site, parts: VisitorParts, url: URL, path: RegExp): Promise<Answer> {
   const match = path.exec(url.pathname)!;
   const sha256 = match[1]!;
   const crop = match[2];
@@ -391,13 +387,14 @@ async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: Re
   const kept = await keptPng(key, { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, async () => {
     let copy;
     try {
+      if (path === FACE_THUMBNAIL) return await parts.faces.thumbnail(sha256);
       copy = await parts.faces.pageCopy(sha256);
     } catch (e) {
       throw new Internal("faces", e);
     }
     if (copy === null) return null;
     try {
-      return await draw(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT), crop);
+      return await smallOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT), crop);
     } catch (e) {
       throw new Internal("render", e);
     }
@@ -595,8 +592,8 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "face") return oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "", env);
   if (kind === "designer") return oneDesigner(site, parts, pathname);
   if (kind === "face_picture") return facePicture(site, parts, pathname);
-  if (kind === "face_thumbnail") return drawnFromCopy(site, parts, url, FACE_THUMBNAIL, thumbnailOf);
-  if (kind === "face_small") return drawnFromCopy(site, parts, url, FACE_SMALL, smallOf);
+  if (kind === "face_thumbnail") return cachedFacePicture(site, parts, url, FACE_THUMBNAIL);
+  if (kind === "face_small") return cachedFacePicture(site, parts, url, FACE_SMALL);
   if (kind === "proof_log") {
     const answer = await proofLog(site, parts, url.searchParams);
     return url.search === "" ? answer : withoutCache(answer);

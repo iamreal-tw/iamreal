@@ -1819,6 +1819,11 @@ describe("the pages of faces", () => {
     assert.ok((await worker.faces.now()).faces.find((f) => f.code === "ink-shade")?.unlistedAt !== null);
     assert.equal((await post(path, `action=ban&version=${await handlingVersion("ink-shade")}`)).status, 303, "the same ban again finishes moving its picture");
     assert.ok(!(await (await ask(path)).text()).includes(moving!), "and the page no longer says it is not moved");
+    const withdrawn = (await worker.faces.now()).faces.find(f => f.code === "ink-shade")!;
+    const thumbnail = await ask("/admin/faces/ink-shade/thumbnail");
+    assert.deepEqual([thumbnail.status, thumbnail.headers.get("cache-control")], [200, "private, max-age=86400"]);
+    assert.equal(new DataView(await thumbnail.arrayBuffer()).getUint32(16), 360);
+    assert.deepEqual(await worker.files(`faces/${withdrawn.sha256}.360.png`), [], "admin preview stays private");
     assert.equal(await worker.faces.unban("ink-shade"), "done");
   });
 

@@ -41,14 +41,13 @@ import { pageDataOfProofLog } from "../page-data.ts";
 import { isThreadsUsername, prefixes } from "../pages/proof.ts";
 import { publicSiteRoot } from "../pages/layout.ts";
 import { facePagePath } from "../pages/face-links.ts";
-import { thumbnailOf } from "../face-copies.ts";
-import { faceKey, isFaceCode, FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ListRefusal, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
+import { thumbnailFromPng } from "../face-copies.ts";
+import { faceKey, isFaceCode, FACE_MOST_BYTES, type ListRefusal, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { type FaceHandling, checkFaceListing, facesOf, publishFaceListing } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { workspaceHeaders, ADMIN_ASSET_CACHE, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
-import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { type AssetPath, assetAddress, assetFor } from "./assets.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, changeMarks, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
@@ -293,13 +292,16 @@ const FACES = "/admin/faces";
 const LIST_FACE = "/admin/faces/list";
 const ARRANGE = "/admin/face-settings";
 
-/** The copy the pages show of the face of the path, or null: no face of the list has the code, or the copy is not in the bucket. */
-async function pageCopyOfFace({ env, code }: Asked): Promise<R2ObjectBody | null> {
+/** Only the admin can draw a withdrawn thumbnail from the private copy. */
+async function pictureOfFace({ env, code }: Asked, size: "page" | "thumbnail"): Promise<BodyInit | null> {
   const face = (await facesOf(env).now()).faces.find((f) => f.code === code);
   if (face === undefined) return null;
+  if (size === "thumbnail" && face.unlistedAt === null) return cardFacesOf(env).thumbnail(face.sha256);
   const key = facePageCopyKey(face.sha256);
-  if (face.unlistedAt === null) return env.DATA.get(key);
-  return await env.CONNECTION_LOG.get(archivedFaceKey(key)) ?? env.DATA.get(key);
+  const copy = face.unlistedAt === null ? await env.DATA.get(key)
+    : await env.CONNECTION_LOG.get(archivedFaceKey(key)) ?? await env.DATA.get(key);
+  if (!copy) return null;
+  return size === "page" ? copy.body : thumbnailFromPng(new Uint8Array(await copy.arrayBuffer()));
 }
 
 /** Room for the fields of the form that lists a face but its picture, and the form's own lines; and the largest body read of it, with the picture. */
@@ -970,14 +972,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return history ?? json(503, {});
   },
   "GET /admin/faces/{code}/picture": async (asked) => {
-    const copy = await pageCopyOfFace(asked);
+    const copy = await pictureOfFace(asked, "page");
     // The copy the Worker made itself when the face was listed (faces.ts, `pageCopyOf`): a PNG of its own writing.
-    return copy === null ? notFound(asked) : answer(200, { "Content-Type": "image/png" }, copy.body);
+    return copy === null ? notFound(asked) : answer(200, { "Content-Type": "image/png" }, copy);
   },
   "GET /admin/faces/{code}/thumbnail": async (asked) => {
-    const copy = await pageCopyOfFace(asked);
+    const copy = await pictureOfFace(asked, "thumbnail");
     if (copy === null) return notFound(asked);
-    const res = answer(200, { "Content-Type": "image/png" }, (await thumbnailOf(await readPng(new Uint8Array(await copy.arrayBuffer()), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT))) as BodyInit);
+    const res = answer(200, { "Content-Type": "image/png" }, copy);
     res.headers.set("Cache-Control", ADMIN_THUMBNAIL_CACHE);
     return res;
   },

@@ -1,8 +1,6 @@
-// The smaller pictures made from a face's picture (face-list.ts has their
-// sizes): the copy the pages show, stored when a face is listed (faces.ts),
-// and the two that are drawn from that copy when they are asked for
-// (visitor.ts; the thumbnail by admin/index.ts too). Nothing here is of the Worker's runtime: the bench for
-// candidate faces (scripts/face-bench.ts) and the tests make them too.
+// The page copy and thumbnail are stored at listing. The crop of a small
+// card is drawn on demand. The bench and tests use the same PNG routines.
+import { readPng } from "./png-read.ts";
 import { type FacePart, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, SMALL_HEIGHT, smallPart, SMALL_WIDTH, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "./face-list.ts";
 import { CARD_VIEW } from "./pages/proof-card.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";
@@ -22,6 +20,10 @@ export const pageCopyOf = (picture: Pixels): Promise<Uint8Array> => partOf(pictu
 
 /** The thumbnail of a face's picture, as the list of faces gives it (api.ts, `GET /api/v1/faces`): THUMBNAIL_WIDTH wide, made from the copy the pages show. */
 export const thumbnailOf = (pageCopy: Pixels): Promise<Uint8Array> => partOf(pageCopy, WHOLE, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+
+export async function thumbnailFromPng(copy: Uint8Array): Promise<Uint8Array> {
+  return thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
+}
 
 /** The part of a face's picture a small card with no words shows (SMALL_PART): SMALL_WIDTH wide, made from the copy the pages show. */
 export const smallOf = (pageCopy: Pixels, crop?: string): Promise<Uint8Array> => partOf(pageCopy, smallPart(crop), SMALL_WIDTH, SMALL_HEIGHT);

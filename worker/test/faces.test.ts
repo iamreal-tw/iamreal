@@ -64,6 +64,40 @@ async function listedBear(t: TestContext): Promise<TestWorker> {
   return own;
 }
 
+test("listing stores a 360 thumbnail that can be served without the page copy", async t => {
+  const own = await listedBear(t);
+  const sha = sha256(dark);
+  const [thumbnail] = await own.files(`faces/${sha}.360.png`);
+  assert.ok(thumbnail);
+  assert.deepEqual([thumbnail.cacheControl, thumbnail.contentType], [FACE_CACHE, "image/png"]);
+  const { width, height } = readPng(thumbnail.bytes);
+  assert.deepEqual([width, height], [360, 227]);
+  await own.deleteFile(facePageCopyKey(sha));
+  const response = await own.fetch(`/face-img/${sha}.360.png`);
+  assert.equal(response.status, 200);
+  assertSameBytes(await response.arrayBuffer(), thumbnail.bytes);
+});
+
+for (const fails of [false, true]) {
+  test(`a legacy listing serves its thumbnail and ${fails ? "tolerates a failed write" : "saves it on first read"}`, async t => {
+    const own = await listedBear(t);
+    const sha = sha256(dark);
+    const key = `faces/${sha}.360.png`;
+    const [before] = await own.files(key);
+    await own.deleteFile(key);
+    if (fails) await own.faces.failWrites("before");
+    const response = await own.fetch(`/face-img/${sha}.360.png`);
+    assert.equal(response.status, 200);
+    assertSameBytes(await response.arrayBuffer(), before!.bytes);
+    const [saved] = await own.files(key);
+    if (fails) assert.equal(saved, undefined);
+    else {
+      assertSameBytes(saved?.bytes, before!.bytes);
+      assert.equal(saved?.cacheControl, FACE_CACHE);
+    }
+  });
+}
+
 test("a failed measurement keeps an unlisted face and its files private", async t => {
   const own = await listedBear(t);
   assert.equal(await own.faces.ban("bear"), "done");
@@ -234,7 +268,7 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
       await response.arrayBuffer();
     }
     assert.equal(await own.faces.ban(codes[0]!), "done");
-    assert.equal((await own.files(`faces/${sha}`)).length, 2);
+    assert.equal((await own.files(`faces/${sha}`)).length, 3);
     await own.faces.failWrites("unconfirmed");
     assert.equal(await own.faces.ban(codes[1]!), "not_written");
     const history = (await own.files(FACES_KEY))[0]!.bytes;
@@ -243,7 +277,7 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
     assert.equal(await own.faces.ban(codes[1]!), "picture_not_moved", "the retry recovers the committed unlisting");
     assert.ok(own.logLines().some(line => line.includes("delete_public") && line.includes(sha)));
     for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
-    assert.equal((await own.files(`faces/${sha}`)).length, 2);
+    assert.equal((await own.files(`faces/${sha}`)).length, 3);
     await own.faces.failWrites(false);
     assert.equal(await own.faces.ban(codes[1]!), "done");
     assert.deepEqual((await own.files(FACES_KEY))[0]!.bytes, history, "a retry does not duplicate the unlist line");
@@ -254,7 +288,7 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
     }
     for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
     assert.equal(await own.faces.unban(codes[0]!), "done");
-    for (const key of keys) {
+    for (const key of [...keys, `faces/${sha}.360.png`]) {
       const [restored] = await own.files(key);
       assertSameBytes(restored?.bytes, before.find((file) => file.key === key)?.bytes, key);
     }
@@ -283,7 +317,7 @@ test("the hourly schedule withdraws previously unlisted pictures and updates the
     await own.runSchedule();
     assert.equal((await own.files(`faces/${withdrawn}`)).length, 0, own.logLines().join("\n"));
     const publicPictures = await own.files(`faces/${listed}`);
-    assert.equal(publicPictures.length, 2);
+    assert.equal(publicPictures.length, 3);
     for (const picture of publicPictures) {
       assert.equal(picture.cacheControl, "public, max-age=86400, must-revalidate");
       assertSameBytes(picture.bytes, pictures.find((file) => file.key === picture.key)?.bytes, picture.key);
@@ -300,7 +334,7 @@ describe("listing a face", () => {
     const sha = sha256(dark);
     assert.deepEqual(listing, { listed: true, face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditUrl: "https://example.com/bear", ink: "light", shade: "standard", licence: "repository", designer: "official", sha256: sha, listedAt: "2026-12-02T03:04:05Z", unlistedAt: null } });
     const files = await worker.files("faces/");
-    assert.deepEqual(files.map((f) => f.key).sort(), [faceKey(sha), facePageCopyKey(sha), FACES_KEY].sort());
+    assert.deepEqual(files.map((f) => f.key).sort(), [faceKey(sha), facePageCopyKey(sha), `faces/${sha}.360.png`, FACES_KEY].sort());
     const original = files.find((f) => f.key === faceKey(sha))!;
     assert.equal(faceKey(sha), `faces/${sha}.png`);
     assertSameBytes(original.bytes, dark, "the picture as it was uploaded");
