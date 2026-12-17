@@ -87,7 +87,13 @@ final class TapAwayView: UIView, UIGestureRecognizerDelegate {
     /// it (the menu of 貼上, a sheet), and not in a field or by one.
     static func putsTheKeyboardAway(at point: CGPoint, on view: UIView, screen: UIView) -> Bool {
         guard view.isDescendant(of: screen), let window = screen.window else { return false }
-        return !fields(in: screen).contains { $0.convert($0.bounds, to: window).insetBy(dx: -margin, dy: -margin).contains(point) }
+        return !fields(in: screen).contains { field in
+            let box = field.convert(field.bounds, to: window)
+            // At small text sizes the top and bottom of the frame can be
+            // more than the usual margin away from the native editor.
+            let vertical = max(margin, (Theme.buttonHeight.value - box.height) / 2)
+            return box.insetBy(dx: -margin, dy: -vertical).contains(point)
+        }
     }
 
     private static func fields(in view: UIView) -> [UIView] {
