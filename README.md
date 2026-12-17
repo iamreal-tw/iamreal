@@ -36,12 +36,13 @@
 
 `design/fonts/` 裡的字型，以及 `worker/src/pages/card-glyphs.ts` 裡從字型取出的字的外框，不適用這個授權，而是適用它們各自的授權（見下面的致謝）。
 
-`design/faces/` 裡海報卡面的縮圖（`p-turtle-2.png`、`p-temple.png`、`p-hsr.png`、`p-magpie.png`、`p-bear-face.png`）只供島民證明使用，不適用這個授權。詳見[卡面投稿及授權條款的「官方卡面」](design/face-terms.md#官方卡面)。
+**程式庫內的卡面圖檔。** [`design/faces/`](design/faces/README.md) 裡的台灣百合例圖（`lily.png`）適用 Apache License 2.0。其餘五張海報縮圖只供島民證明使用，不適用這項授權。
 
-這個程式庫收錄供預覽使用的五張海報縮圖，以及適用 Apache-2.0 的台灣百合例圖（`design/faces/lily.png`）。由設計師投稿的卡面適用[卡面投稿及授權條款](design/face-terms.md)，不適用這個授權；公開的卡面清單檔會標明每一張卡面適用哪一種授權。署名「島民證明」的官方卡面由我們提供，以 AI 繪製；清單檔標 `iamreal-only` 的卡面只供島民證明使用，不適用這個授權；標 `repository` 的卡面適用這個授權，詳見[卡面投稿及授權條款的「官方卡面」](design/face-terms.md#官方卡面)。
+**從網站下載的卡面。** 每張卡面的授權以[公開卡面清單](docs/api/card-proof/public-files.md#reading-the-face-list)中的 `licence` 欄位為準。只有標示為 `repository` 的卡面適用 Apache License 2.0。其他官方卡面和設計師投稿的作品，請見[卡面投稿及授權條款](design/face-terms.md)。
 
 ## 致謝
 
+- 特別感謝以太坊基金會（Ethereum Foundation）的 [zkID 專案](https://github.com/ethereum/zkID)和所有貢獻者。島民證明採用了 zkID 的部分電路元件，用來驗證 RSA 簽章、檢查憑證效期和金鑰用途。採用的版本和我們做的修改，詳見[電路說明](circuits/README.md#circom-過卡電路)。
 - 標題用的字型是[源流明體 TW](https://github.com/ButTaiwan/genryu-font)（GenRyuMin2 TW），柯志杰（ButTaiwan）製作，以 SIL Open Font License 1.1 授權。這裡用的是粗（B）一個字重的子集，授權和來源寫在 `design/fonts/`。
 - 每一張島民證明的連結預覽圖由伺服器繪製，圖上的黑體字使用 [Noto Sans TC](https://github.com/google/fonts/tree/main/ofl/notosanstc)，由 Google Fonts 發布，著作權屬於 Adobe，以 SIL Open Font License 1.1 授權。用到的字的外框在 `worker/src/pages/card-glyphs.ts`，授權和來源寫在 `worker/README.md`「每一張島民證明的預覽圖」。
 - 畫預覽圖時計算每個像素被蓋住多少的方法，改寫自 [font-rs](https://github.com/raphlinus/font-rs)（Raph Levien，Copyright 2015 Google Inc.，Apache License 2.0），見 `worker/src/raster.ts`。
