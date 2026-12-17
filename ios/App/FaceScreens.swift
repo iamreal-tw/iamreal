@@ -50,7 +50,8 @@ extension Screens {
         let tiles: [FaceTile] = codes.compactMap { code in
             guard let face = state.list?.face(code) else { return nil }
             let inUse = code == state.face?.code
-            return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shownCode, action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil)
+            return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shownCode, action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil,
+                            limit: face.maxOrdinal.map { copy("faces.limited_badge", ["limit": Screens.thousands($0)]) })
         }
         let image = state.picked == nil ? state.image : state.preview
         return FacePicker(

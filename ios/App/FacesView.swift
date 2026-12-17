@@ -140,11 +140,15 @@ enum FacesView {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(tile.picked ? Theme.ink.color : Theme.line.color, lineWidth: tile.picked ? 3 : 1))
                     Text(tile.name).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.text.color)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if let limit = tile.limit {
+                        Text(limit).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([tile.name, tile.badge].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([tile.name, tile.limit, tile.badge].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(tile.picked ? [.isButton, .isSelected] : .isButton)
         }
     }
@@ -200,7 +204,8 @@ enum FacesView {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(tiles, id: \.code) { tile in
-                        Tile(tile: tile, perform: perform).frame(width: 112)
+                        // Each at its own height: a limited face's line under the name does not shrink its picture (#1918).
+                        Tile(tile: tile, perform: perform).frame(width: 112).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(3)

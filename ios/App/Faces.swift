@@ -39,11 +39,18 @@ struct FaceList: Equatable {
         }
         guard !eligible.isEmpty else { return self }
         let codes = eligible.map(\.code)
+        // After 熱門 and 新上架, before the designers' categories (#1918).
+        let afterServers = categories.prefix { Self.leadingCategories.contains($0.code) }.count
+        var ordered = categories
+        ordered.insert(Category(code: Self.limitedCategory, name: "", faces: codes), at: afterServers)
         return FaceList(
             faces: (faces + eligible).sorted { $0.code < $1.code },
-            categories: categories + [Category(code: Self.limitedCategory, name: "", faces: codes)],
+            categories: ordered,
             row: codes + row)
     }
+
+    /// The server's own categories, which it lists first: 熱門 and 新上架 (worker/src/face-list.ts).
+    static let leadingCategories: Set<String> = ["popular", "new-listings"]
 
     var limitedRecommendations: [String] {
         categories.contains { $0.code == Self.limitedCategory } ? row : []

@@ -311,7 +311,7 @@ struct FacePicker: Equatable {
     var texts: [String] {
         let visibleTiles = recommendations + tiles
         return [title] + [caption, designerNotice, unavailable, currentStopped].compactMap { $0 } + categories.map(\.label)
-            + visibleTiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
+            + visibleTiles.flatMap { [$0.name] + [$0.badge, $0.limit].compactMap { $0 } } + (above.map { [$0] } ?? [])
             + failed
     }
 }
@@ -342,6 +342,8 @@ struct FaceTile: Equatable {
     var action: Action
     /// A small label on the thumbnail: 使用中, on the page of faces (#1001).
     var badge: String? = nil
+    /// Under the name, for a limited face: up to which ordinal it is for (#1918).
+    var limit: String? = nil
 }
 
 /// A box above the step: a sentence and a button under it, or the sentence alone.
