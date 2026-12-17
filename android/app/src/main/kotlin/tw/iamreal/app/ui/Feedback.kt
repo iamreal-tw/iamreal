@@ -271,11 +271,6 @@ private fun Kept(a: Copy, privacy: () -> Unit) = Column(Modifier.fillMaxWidth().
     }
 }
 
-/** A box framed in the grey of the card proof's fields (design/DESIGN.md, 無障礙). */
-@Composable
-private fun Framed(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    Box(modifier.fillMaxWidth().border(1.dp, Colours.mute, RoundedCornerShape(Type.radius)).padding(horizontal = 14.dp, vertical = 12.dp)) { content() }
-
 private val fieldStyle = TextStyle(color = Colours.ink, fontSize = Type.sizeBody, lineHeight = Type.leadingBody)
 
 /**
@@ -295,16 +290,15 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
         Body(a.say("feedback.intro"))
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Subhead(a.say("feedback.message"))
-            Framed {
-                BasicTextField(
-                    f.text,
-                    { f.type(it) },
-                    Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("feedback-message"),
-                    enabled = !f.sending,
-                    textStyle = fieldStyle,
-                    cursorBrush = SolidColor(Colours.ink),
-                )
-            }
+            BasicTextField(
+                f.text,
+                { f.type(it) },
+                Modifier.fillMaxWidth().testTag("feedback-message"),
+                enabled = !f.sending,
+                textStyle = fieldStyle,
+                cursorBrush = SolidColor(Colours.ink),
+                decorationBox = { inner -> FramedField({ Box(Modifier.heightIn(min = 160.dp)) { inner() } }) },
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Small(a.say("feedback.count", "count" to Feedback.length(f.text.text)), Modifier.testTag("feedback-count"))
             }
@@ -313,18 +307,17 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
         }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Subhead(a.say("feedback.email"))
-            Framed {
-                BasicTextField(
-                    f.email,
-                    { f.typeEmail(it) },
-                    Modifier.fillMaxWidth().testTag("feedback-email"),
-                    enabled = !f.sending,
-                    singleLine = true,
-                    textStyle = fieldStyle,
-                    cursorBrush = SolidColor(Colours.ink),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                )
-            }
+            BasicTextField(
+                f.email,
+                { f.typeEmail(it) },
+                Modifier.fillMaxWidth().testTag("feedback-email"),
+                enabled = !f.sending,
+                singleLine = true,
+                textStyle = fieldStyle,
+                cursorBrush = SolidColor(Colours.ink),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                decorationBox = { FramedField(it) },
+            )
             Small(a.say("feedback.email_note"))
         }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
