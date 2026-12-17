@@ -90,7 +90,7 @@ export const SMALL_HEIGHT = Math.round((SMALL_WIDTH * SMALL_PART.height) / SMALL
  */
 export const FACE_IMAGE_DIR = "/face-img/";
 
-/** The path on this site of the thumbnail of the face whose picture has this SHA-256 (visitor.ts); drawn when it is asked for, never stored. */
+/** The path on this site of the thumbnail of the face whose picture has this SHA-256 (visitor.ts). */
 export const faceThumbnailPath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.${THUMBNAIL_WIDTH}.png`;
 
 /** The path on this site of the part of a face a small card shows (SMALL_PART), by the SHA-256 of its picture; drawn when it is asked for, never stored. */
@@ -101,6 +101,8 @@ export const faceSmallPath = (sha256: string, crop?: string): string =>
 export const faceKey = (sha256: string): string => `faces/${sha256}.png`;
 /** The key of the copy of it PAGE_COPY_WIDTH wide, which this object's code makes from it. */
 export const facePageCopyKey = (sha256: string): string => `faces/${sha256}.${PAGE_COPY_WIDTH}.png`;
+/** The thumbnail made from the page copy, under the same original hash. */
+export const faceThumbnailKey = (sha256: string): string => `faces/${sha256}.${THUMBNAIL_WIDTH}.png`;
 /** A face can be withdrawn from its hash URL. Leave time within the 14-day takedown window. */
 export const FACE_CACHE = "public, max-age=86400, must-revalidate";
 

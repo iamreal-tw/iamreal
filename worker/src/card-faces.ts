@@ -3,8 +3,8 @@
 // (page-data.ts): they ask `CardFaces` and know nothing of where the answer
 // comes from. src/index.ts and src/api.ts are the only places that say which
 // one it is.
-import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type DesignerWorks, type FacesNow, facePageCopyKey } from "./face-list.ts";
-import { facesOf } from "./faces.ts";
+import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type DesignerWorks, type FacesNow, facePageCopyKey, faceThumbnailKey } from "./face-list.ts";
+import { facesOf, thumbnailFromPng } from "./faces.ts";
 import type { CardImage } from "./pages/card-image.ts";
 import { type CardFace, ISLAND_FACE, type PictureFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
@@ -29,6 +29,7 @@ export interface CardFaces {
   uses(): Promise<Record<string, number> | null>;
   /** Whether a listed face uses this hash. For a comment card match its crop too (null for the default). */
   hasListedPicture(sha256: string, crop?: string | null): Promise<boolean>;
+  thumbnail(sha256: string): Promise<Uint8Array | null>;
   /** The copy of a picture the pages show, a PNG, by the SHA-256 of the picture as it was uploaded; null if there is none. */
   pageCopy(sha256: string): Promise<Uint8Array | null>;
 }
@@ -39,6 +40,10 @@ export interface CardFaces {
  * (faces.ts); the pictures are in the data bucket.
  */
 export function cardFacesOf(env: Env): CardFaces {
+  const pageCopy = async (sha256: string) => {
+    const object = await env.DATA.get(facePageCopyKey(sha256));
+    return object === null ? null : new Uint8Array(await object.arrayBuffer());
+  };
   return {
     chosen: (scopedId) => proofLogOf(env).pageFace(scopedId),
     shown: (chosen) => facesOf(env).shown(chosen),
@@ -47,10 +52,17 @@ export function cardFacesOf(env: Env): CardFaces {
     designerWorks: (designer) => facesOf(env).designerWorks(designer),
     uses: () => proofLogOf(env).faceUses(),
     hasListedPicture: (sha256, crop) => crop === undefined ? facesOf(env).hasListedPicture(sha256) : facesOf(env).hasListedCrop(sha256, crop),
-    pageCopy: async (sha256) => {
-      const object = await env.DATA.get(facePageCopyKey(sha256));
-      return object === null ? null : new Uint8Array(await object.arrayBuffer());
+    thumbnail: async (sha256) => {
+      const object = await env.DATA.get(faceThumbnailKey(sha256));
+      if (object) return new Uint8Array(await object.arrayBuffer());
+      const copy = await pageCopy(sha256);
+      if (!copy) return null;
+      const bytes = await thumbnailFromPng(copy);
+      // A failed backfill need not prevent serving the image on this request.
+      await facesOf(env).saveMissingThumbnail(sha256, bytes).catch(() => {});
+      return bytes;
     },
+    pageCopy,
   };
 }
 

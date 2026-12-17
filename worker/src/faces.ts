@@ -48,8 +48,8 @@ import { now } from "#target";
 import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { BucketTimeout, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
-import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, faceSnapshot, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, mayBeIn, moved, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
+import { pageCopyOf, thumbnailOf } from "./face-copies.ts";
+import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, faceSnapshot, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, faceThumbnailKey, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, mayBeIn, moved, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -482,6 +482,17 @@ export class FaceCatalog extends DurableObject<Env> {
     return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND code != ? LIMIT 1", sha256, except).toArray().length !== 0;
   }
 
+  /** Serialize the last listing check and the write with bans. A slow read
+   * of an old page copy must never republish a withdrawn picture. */
+  saveMissingThumbnail(sha256: string, bytes: Uint8Array): Promise<void> {
+    return this.#one(async () => {
+      if (!this.hasListedPicture(sha256)) return;
+      await this.bucket.put(faceThumbnailKey(sha256), bytes, {
+        httpMetadata: PICTURE_METADATA, onlyIf: new Headers({ "If-None-Match": "*" }),
+      });
+    });
+  }
+
   /** A shared PNG does not make another face's crop available. */
   hasListedCrop(sha256: string, crop: string | null): boolean {
     return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND crop IS ? LIMIT 1", sha256, crop).toArray().length !== 0;
@@ -756,13 +767,13 @@ export class FaceCatalog extends DurableObject<Env> {
       this.#add(fieldsOf(work, code), picture, categories, work.id, work.terms, work.threads));
   }
 
-  /** Publish both files before adding any public attribution or listing. */
+  /** Publish all sizes before adding any public attribution or listing. */
   async #withListingPicture(picture: ListingPicture, list: () => Promise<Listing>): Promise<Listing> {
     const { sha256 } = picture;
     let queued = false;
     try {
       const published = await this.#tryPictureChange(sha256, async () => {
-        const files = [
+        const files: [CheckedFile, CheckedFile] = [
           await this.#checkedFile(sha256, { original: picture.original }),
           await this.#checkedFile(sha256, { pageCopy: picture.pageCopy }),
         ];
@@ -770,7 +781,7 @@ export class FaceCatalog extends DurableObject<Env> {
           this.#queuePictureJob(sha256);
           queued = true;
         }
-        await this.#publishPictures(files);
+        await this.#publishPictures(sha256, files);
       });
       if (!published) return { listed: false, why: "not_written" };
       const listing = await list();
@@ -1142,7 +1153,7 @@ export class FaceCatalog extends DurableObject<Env> {
     }
   }
 
-  /** Preflight both sizes before writing either. A cache header or a
+  /** Preflight the original and page copy before publication. A cache header or a
    * content-addressed key alone cannot establish the identity of the bytes. */
   async #checkedFile(sha256: string, source: { original?: Uint8Array } | { pageCopy: Uint8Array } = {}): Promise<CheckedFile> {
     const page = "pageCopy" in source ? source.pageCopy : null;
@@ -1178,7 +1189,7 @@ export class FaceCatalog extends DurableObject<Env> {
     const picture = await readPng(original.bytes, FACE_WIDTH, FACE_HEIGHT).catch(failedPicture("decode_original", original.key));
     const pageCopy = await pageCopyOf(picture).catch(failedPicture("encode_page", facePageCopyKey(sha256)));
     const page = await this.#checkedFile(sha256, { pageCopy });
-    return { picture, files: [original, page] };
+    return { picture, files: [original, page] as const };
   }
 
   async #archivePicture(sha256: string): Promise<void> {
@@ -1190,11 +1201,19 @@ export class FaceCatalog extends DurableObject<Env> {
     }
   }
 
-  async #publishPictures(files: readonly CheckedFile[]): Promise<void> {
+  /** The thumbnail is reproducible from the page copy. It needs no private archive. */
+  async #publishPictures(sha256: string, files: readonly [CheckedFile, CheckedFile]): Promise<void> {
+    const key = faceThumbnailKey(sha256);
+    const [, page] = files;
+    const bytes = await thumbnailFromPng(page.bytes).catch(failedPicture("encode_thumbnail", key));
+    const existing = await inTime(this.bucket.get(key)).catch(failedPicture("read", key));
+    const current = existing?.httpMetadata?.cacheControl === FACE_CACHE
+      && equalBytes(new Uint8Array(await inTime(existing.arrayBuffer()).catch(failedPicture("read_body", key))), bytes);
     for (const file of files) await this.#publishPicture(file);
+    await this.#publishPicture({ key, bytes, existing, current, expected: await digest(bytes) });
   }
 
-  async #publishPicture({ key, expected, existing, current, bytes }: CheckedFile): Promise<void> {
+  async #publishPicture({ key, expected, existing, current, bytes }: Omit<CheckedFile, "archived">): Promise<void> {
     if (current) return;
     const bucket = this.bucket;
     const onlyIf = existing === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: existing.etag };
@@ -1213,7 +1232,7 @@ export class FaceCatalog extends DurableObject<Env> {
   async #finishPictureJob(sha256: string): Promise<boolean> {
     return this.#tryPictureChange(sha256, async () => {
       if (this.hasListedPicture(sha256)) {
-        await this.#publishPictures((await this.#storedPictures(sha256)).files);
+        await this.#publishPictures(sha256, (await this.#storedPictures(sha256)).files);
       } else {
         if (this.#pendingChange()) return;
         const everListed = this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? LIMIT 1", sha256).toArray().length > 0;
@@ -1287,7 +1306,7 @@ export class FaceCatalog extends DurableObject<Env> {
     const problem = contrastProblem(pictureFaceOf(face), stored.picture);
     if (problem) return problem;
     this.#queuePictureJob(sha256);
-    if (!(await this.#tryPictureChange(sha256, () => this.#publishPictures(stored.files)))) {
+    if (!(await this.#tryPictureChange(sha256, () => this.#publishPictures(sha256, stored.files)))) {
       await this.#finishPictureJob(sha256);
       return "picture_not_moved";
     }
@@ -1513,6 +1532,10 @@ export class FaceCatalog extends DurableObject<Env> {
 /** The one object of the environment. */
 export const facesOf = (env: Env): DurableObjectStub<FaceCatalog> => env.FACE_CATALOG.get(env.FACE_CATALOG.idFromName(FACES_OBJECT));
 
+export async function thumbnailFromPng(copy: Uint8Array): Promise<Uint8Array> {
+  return thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
+}
+
 async function samePagePixels(stored: Uint8Array, fresh: Uint8Array): Promise<boolean> {
   const a = await readPng(stored, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
   const b = await readPng(fresh, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
@@ -1520,7 +1543,7 @@ async function samePagePixels(stored: Uint8Array, fresh: Uint8Array): Promise<bo
 }
 
 type PictureFailureReason =
-  | "read" | "read_body" | "decode_original" | "decode_page" | "encode_page"
+  | "read" | "read_body" | "decode_original" | "decode_page" | "encode_page" | "encode_thumbnail"
   | "missing_file" | "missing_original"
   | "hash_mismatch" | "pixel_mismatch" | "unconfirmed_last_reference"
   | "archive" | "publish" | "delete_public";
@@ -1545,7 +1568,7 @@ function pictureError(sha256: string, e: unknown): void {
   console.error(JSON.stringify({ event: "face_picture_not_moved", sha256, reason: failure?.message, key: failure?.key, error }));
 }
 
-const pictureKeys = (sha256: string): string[] => [faceKey(sha256), facePageCopyKey(sha256)];
+const pictureKeys = (sha256: string): string[] => [faceKey(sha256), facePageCopyKey(sha256), faceThumbnailKey(sha256)];
 const PICTURE_METADATA = { cacheControl: FACE_CACHE, contentType: "image/png" };
 
 const digest = async (file: Uint8Array): Promise<string> => hex(await crypto.subtle.digest("SHA-256", file));
@@ -1557,7 +1580,7 @@ const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) =
  * it was uploaded, which is stored byte for byte. A face with no code gets
  * one no face of the list has, and the answer gives it. In order: the fields, the
  * code and the categories, the file's size and what it is, the words'
- * contrast on it, the two files in the bucket, the snapshot and the row.
+ * contrast on it, the public pictures in the bucket, the snapshot and the row.
  */
 export async function listFace(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array): Promise<Listing> {
   const checked = await checkFaceListing(env, fields, categories, file);
