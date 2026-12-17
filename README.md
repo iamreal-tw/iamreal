@@ -8,7 +8,7 @@
 
 **正式網站還沒上線。** 我們先公開程式碼，方便大家檢查和討論。協定規格、紀錄格式和 API 仍可能變動，不保證與舊版相容。
 
-測試網站 `test.iamreal.tw` 僅供封閉試用。持卡人須使用真實的自然人憑證簽署島民證明。測試的證明紀錄會不定期清空（[ADR-0028](docs/adr/0028-test-site-is-a-second-environment.md)）。
+測試網站 `test.iamreal.tw` 主要供上線前的封閉試用，不對外宣傳。持卡人須使用真實的自然人憑證簽署島民證明。測試的證明紀錄會不定期清空（[ADR-0028](docs/adr/0028-test-site-is-a-second-environment.md)）。
 
 ## 獨立驗證證明紀錄
 
