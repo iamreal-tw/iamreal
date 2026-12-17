@@ -48,7 +48,7 @@ import { now } from "#target";
 import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { BucketTimeout, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
-import { pageCopyOf, thumbnailFromPng } from "./face-copies.ts";
+import { pageCopyOf, thumbnailOf } from "./face-copies.ts";
 import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, faceSnapshot, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, faceThumbnailKey, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, mayBeIn, moved, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL } from "./generated-id.ts";
@@ -1531,6 +1531,10 @@ export class FaceCatalog extends DurableObject<Env> {
 
 /** The one object of the environment. */
 export const facesOf = (env: Env): DurableObjectStub<FaceCatalog> => env.FACE_CATALOG.get(env.FACE_CATALOG.idFromName(FACES_OBJECT));
+
+export async function thumbnailFromPng(copy: Uint8Array): Promise<Uint8Array> {
+  return thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
+}
 
 async function samePagePixels(stored: Uint8Array, fresh: Uint8Array): Promise<boolean> {
   const a = await readPng(stored, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);

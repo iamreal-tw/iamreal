@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
-import { FACES_KEY, facePageCopyKey, faceSnapshot } from "../../worker/src/face-list.ts";
+import { FACES_KEY, facePageCopyKey, faceThumbnailKey, faceSnapshot } from "../../worker/src/face-list.ts";
 import type { StudioListing } from "../../worker/src/studio-listing.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { block } from "../../worker/test/copy.ts";
@@ -167,7 +167,7 @@ describe("with the back end", () => {
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
     assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces, [face.code]);
     assert.equal(face.sha256, createHash("sha256").update(whole).digest("hex"), "the picture the studio kept, byte for byte");
-    assert.deepEqual((await backEnd.files("faces/")).map((f) => f.key).sort(), [`faces/${face.sha256}.png`, facePageCopyKey(face.sha256), FACES_KEY].sort());
+    assert.deepEqual((await backEnd.files("faces/")).map((f) => f.key).sort(), [`faces/${face.sha256}.png`, facePageCopyKey(face.sha256), faceThumbnailKey(face.sha256), FACES_KEY].sort());
     const raw = await listFile();
     assert.equal(face.crop, "0-0-150");
     const published = await backEnd.fetch(`/face-img/${face.sha256}.small.${face.crop}.png`);
@@ -755,14 +755,15 @@ describe("with the back end", () => {
     const pictureKey = new URL(picture).pathname.slice(1);
     const checksum = pictureKey.slice("faces/".length, -".png".length);
     // No other face has this picture (#1688): banning its only code takes it out of the public bucket.
-    for (const key of [pictureKey, facePageCopyKey(checksum)]) {
+    const publicKeys = [pictureKey, facePageCopyKey(checksum), faceThumbnailKey(checksum)];
+    for (const key of publicKeys) {
       assert.ok(!(await backEnd.files(key)).some((file) => file.key === key), key);
     }
     assert.equal((await studio.fetch(`/works/${id}`, { headers: other })).status, 404);
     // Lifted, the face is offered again, as before the ban, with no new authorization.
     await backEnd.setClock(new Date(START.getTime() + 1_000));
     assert.equal(await backEnd.faces.unban("alice-down"), "done");
-    for (const key of [pictureKey, facePageCopyKey(checksum)]) assert.ok((await backEnd.files(key)).some((file) => file.key === key), key);
+    for (const key of publicKeys) assert.ok((await backEnd.files(key)).some((file) => file.key === key), key);
     const lifted = await page(`/works/${id}`, alice);
     assert.ok(lifted.includes("目前上架中。") && lifted.includes("確認停止提供") && !lifted.includes(contact!));
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");

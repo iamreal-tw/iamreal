@@ -4,8 +4,7 @@
 // comes from. src/index.ts and src/api.ts are the only places that say which
 // one it is.
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type DesignerWorks, type FacesNow, facePageCopyKey, faceThumbnailKey } from "./face-list.ts";
-import { thumbnailFromPng } from "./face-copies.ts";
-import { facesOf } from "./faces.ts";
+import { facesOf, thumbnailFromPng } from "./faces.ts";
 import type { CardImage } from "./pages/card-image.ts";
 import { type CardFace, ISLAND_FACE, type PictureFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";

@@ -403,7 +403,7 @@ test("the bound Workers publish the exact preview with no review, including ink 
       await backEnd.faces.failWrites(false);
     }
     const pictures = await backEnd.files("faces/");
-    assert.equal(pictures.filter(f => f.contentType === "image/png").length, 4);
+    assert.equal(pictures.filter(f => f.contentType === "image/png").length, 6);
     assert.equal((await post(second + "/submit", { action: "check", revision: "2" })).headers.get("location"), second);
     assert.deepEqual(await studio.mails(), []);
     await Promise.all([page(second), page(second)]);
