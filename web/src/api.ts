@@ -559,7 +559,8 @@ export type CardFace = Omit<FaceItem, "thumbnail" | "designerSeesUse">;
 /** The list of faces as the screens show it: the faces, the categories in order, the row under 你的島民證明 in order. */
 export interface FaceList {
   faces: FaceItem[];
-  categories: { code: string; name: string; faces: string[] }[];
+  /** `note`: a line under the category's name; only the device adds one (the limited category). */
+  categories: { code: string; name: string; note?: string; faces: string[] }[];
   row: string[];
 }
 

@@ -39,10 +39,28 @@ describe("limited faces in the chooser", () => {
       assert.deepEqual(choices.faces.map((f) => f.code), codes);
       assert.deepEqual(choices.row, codes);
       assert.deepEqual(choices.categories, ordinal === 1_000
-        ? [...regular.categories, { code: "local:limited", name: COPY.faces.limited, faces: ["thousand-island"] }]
+        ? [...regular.categories, { code: "local:limited", name: COPY.faces.limited, note: "前 1,000 張島民證明限定。", faces: ["thousand-island"] }]
         : regular.categories);
     });
   }
+
+  test("the limited category comes after 熱門 and 新上架, before the others, saying the largest limit (#1918)", async () => {
+    const faces = [face("bear"), face("cat")];
+    const categories = [
+      { code: "popular", name: "熱門", faces: ["bear"] },
+      { code: "new-listings", name: "新上架", faces: ["cat"] },
+      { code: "animals", name: "動物", faces: ["bear", "cat"] },
+    ];
+    const both = { faces: [face("thousand-island", { max_ordinal: 1_000 }), face("big", { max_ordinal: 12_345 })] };
+    const fetch: Fetch = async (path) => path === "/api/v1/faces" ? json(200, { faces, categories, row: ["bear"] }) : json(200, both);
+    const choices = await load(fetch, 3);
+    assert.deepEqual(choices.categories.map((c) => c.code), ["popular", "new-listings", "local:limited", "animals"]);
+    assert.equal(choices.categories[2]!.note, "前 12,345 張島民證明限定。");
+
+    // Without 熱門 and 新上架, it comes first.
+    const only: Fetch = async (path) => path === "/api/v1/faces" ? json(200, { faces, categories: categories.slice(2), row: [] }) : json(200, both);
+    assert.deepEqual((await load(only, 3)).categories.map((c) => c.code), ["local:limited", "animals"]);
+  });
 
   test("a missing, failed or unreadable limited list leaves the regular chooser usable", async () => {
     for (const reply of [json(404, { error: "not_found" }), json(503, { error: "busy" }), json(200, { faces: null })]) {

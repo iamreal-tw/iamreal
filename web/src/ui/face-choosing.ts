@@ -19,7 +19,7 @@
 //     as nothing was. While the server does not say either (`unsure`), the
 //     card is the last one known, nothing is shared, and `settle` asks again.
 import { type CardFace, type CardPage, type FaceList, type requestFaces, type requestLimitedFaces, ServerError } from "../api.ts";
-import { COPY } from "./copy.ts";
+import { COPY, fill, thousands } from "./copy.ts";
 
 /** How long the presses must have stopped before the face is sent: one request in this long at most, of the 30 a minute `card-face` takes. */
 export const QUIET_MS = 2_000;
@@ -44,13 +44,18 @@ export async function loadFaceChoices(
   const eligible = limited.filter((f) => ordinal <= f.maxOrdinal);
   if (eligible.length === 0) return { ...regular, offeredLimited };
   const codes = eligible.map((f) => f.code);
-  return {
-    faces: [...eligible, ...regular.faces],
-    row: [...codes, ...regular.row],
-    categories: [...regular.categories, { code: "local:limited", name: COPY.faces.limited, faces: codes }],
-    offeredLimited,
-  };
+  // The largest limit of the faces this card can choose (design/copy/faces.md).
+  const note = fill(COPY.faces.limited_note, { limit: thousands(Math.max(...eligible.map((f) => f.maxOrdinal))) });
+  const category = { code: "local:limited", name: COPY.faces.limited, note, faces: codes };
+  // After the server's popular and new listings, before the other categories (#1918).
+  const at = regular.categories.findIndex((c) => !LEADING.includes(c.code));
+  const categories = [...regular.categories];
+  categories.splice(at === -1 ? categories.length : at, 0, category);
+  return { faces: [...eligible, ...regular.faces], row: [...codes, ...regular.row], categories, offeredLimited };
 }
+
+/** The codes of the popular and the new listings, the server's own categories it puts first (worker/src/face-list.ts, design/copy/faces.md). */
+const LEADING = ["popular", "new-listings"];
 
 /** The first category of a linked face, if it is still in the list. */
 export function categoryOfFace(list: FaceList, code: string): number | null {

@@ -2218,6 +2218,7 @@ export function startApp(o: AppOptions): void {
               </button>
             ))}
           </div>
+          {shown?.note ? <p className="small" data-category-note="">{shown.note}</p> : null}
           <div className="face-grid" data-face-grid="">
             {(shown?.faces ?? []).map((code) => thumb(st, list.faces.find((x) => x.code === code)!, pick, code === st.choosing.current?.code))}
           </div>
