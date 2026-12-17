@@ -221,15 +221,17 @@ enum FacesView {
                     get: { faces.category ?? 0 },
                     set: { if $0 != faces.category, faces.categories.indices.contains($0) { perform(faces.categories[$0].action) } }
                 )) {
-                    ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in page(tiles).tag(index) }
+                    ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in
+                        page(tiles, note: faces.notes.indices.contains(index) ? faces.notes[index] : nil).tag(index)
+                    }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
 
-        private func page(_ tiles: [FaceTile]) -> some View {
+        private func page(_ tiles: [FaceTile], note: String? = nil) -> some View {
             ScrollView {
-                Grid(faces: faces, tiles: tiles, perform: perform)
+                Grid(faces: faces, tiles: tiles, note: note, perform: perform)
                     .padding(.horizontal, Theme.gutter.value)
                     .padding(.vertical, 8)
             }
@@ -240,10 +242,15 @@ enum FacesView {
     struct Grid: View {
         let faces: FacePicker
         let tiles: [FaceTile]
+        /// Under the tab, above the faces: what the category is (#1918).
+        var note: String?
         var perform: (Action) -> Void
 
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
+                if let note {
+                    Text(note).font(Theme.body(Theme.sizeSmall)).fixedSize(horizontal: false, vertical: true)
+                }
                 if let said = faces.unavailable ?? faces.currentStopped {
                     Text(said).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
                 }

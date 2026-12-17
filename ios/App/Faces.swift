@@ -39,10 +39,23 @@ struct FaceList: Equatable {
         }
         guard !eligible.isEmpty else { return self }
         let codes = eligible.map(\.code)
+        // After 熱門 and 新上架, before the designers' categories (#1918).
+        let at = categories.prefix { Self.leadingCategories.contains($0.code) }.count
+        var categories = categories
+        categories.insert(Category(code: Self.limitedCategory, name: "", faces: codes), at: at)
         return FaceList(
             faces: (faces + eligible).sorted { $0.code < $1.code },
-            categories: categories + [Category(code: Self.limitedCategory, name: "", faces: codes)],
+            categories: categories,
             row: codes + row)
+    }
+
+    /// The server's own categories, which it lists first: 熱門 and 新上架 (worker/src/face-list.ts).
+    static let leadingCategories: Set<String> = ["popular", "new-listings"]
+
+    /// The highest ordinal the limited faces of `category` are for: the number its note says; nil for a category not limited.
+    func limit(of category: Category) -> Int? {
+        guard category.code == Self.limitedCategory else { return nil }
+        return category.faces.compactMap { face($0)?.maxOrdinal }.max()
     }
 
     var limitedRecommendations: [String] {

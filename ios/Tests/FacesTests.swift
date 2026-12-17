@@ -689,6 +689,73 @@ final class FacesTests: XCTestCase {
         }
     }
 
+    func testTheLimitedCategoryComesAfterPopularAndNewListingsAndBeforeTheRest() throws {
+        let face = { (code: String) in FaceList.Face(code: code, name: code, credit: "島民證明", thumbnail: Self.thumb("a")) }
+        let category = { (code: String) in FaceList.Category(code: code, name: code, faces: ["black-bear"]) }
+        let limited = try XCTUnwrap(FaceList(Self.limitedListBody, limited: true)).faces
+        for (codes, expected) in [
+            (["popular", "new-listings", "glass"], ["popular", "new-listings", FaceList.limitedCategory, "glass"]),
+            (["popular", "glass"], ["popular", FaceList.limitedCategory, "glass"]),
+            (["new-listings", "glass"], ["new-listings", FaceList.limitedCategory, "glass"]),
+            (["glass", "animals"], [FaceList.limitedCategory, "glass", "animals"]),
+            (["popular", "new-listings"], ["popular", "new-listings", FaceList.limitedCategory]),
+        ] {
+            let list = FaceList(faces: [face("black-bear")], categories: codes.map(category))
+            XCTAssertEqual(list.includingLimited(limited, ordinal: 1).categories.map(\.code), expected)
+        }
+    }
+
+    /// The general list with the server's own categories first, as the site lists them.
+    static let listWithServerCategories = Data(#"""
+    {"faces":[
+      {"code":"black-bear","name":"台灣黑熊","credit":"島民證明","thumbnail":"\#(thumb("a"))"},
+      {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明","thumbnail":"\#(thumb("c"))"}
+    ],
+    "categories":[
+      {"code":"popular","name":"熱門","faces":["glass-white","black-bear"]},
+      {"code":"new-listings","name":"新上架","faces":["black-bear"]},
+      {"code":"glass","name":"海棠花玻璃","faces":["glass-white"]}
+    ]}
+    """#.utf8)
+
+    func testTheLimitedCategorySaysUpToWhichOrdinalUnderItsTab() async throws {
+        let faces = Faces()
+        faces.list = Self.listWithServerCategories
+        faces.thumbnailImage = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 227)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 360, height: 227))
+        }
+        faces.limitedList = Data(#"""
+        {"faces":[
+          {"code":"chishima","name":"千島醬","credit":"島民證明","thumbnail":"\#(Self.thumb("e"))","max_ordinal":1000},
+          {"code":"earlier","name":"測試卡面","credit":"島民證明","thumbnail":"\#(Self.thumb("f"))","max_ordinal":128}
+        ]}
+        """#.utf8)
+        let pages = Pages(proofsToday: 1)
+        pages.offline = true
+        let store = MemoryKeptProofStore(KeptProof(
+            shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 7,
+            lastCardProof: "2026-11-06", face: Self.bear, facePermit: Self.permit))
+        let model = model(faces, pages, store: store, clock: Clock())
+        model.perform(.allFaces)
+        try await until("the limited category") { model.screen.faces?.categories.count == 4 }
+        let picker = try XCTUnwrap(model.screen.faces)
+        let note = copy("faces.limited_note", ["limit": "1,000"])
+        XCTAssertEqual(note, "前 1,000 張島民證明限定。")
+        XCTAssertEqual(picker.categories.map(\.label), ["熱門", "新上架", copy("faces.limited"), "海棠花玻璃"])
+        XCTAssertEqual(picker.notes, [nil, nil, note, nil])
+        XCTAssertFalse(picker.texts.contains(note))
+        let takesScreenshots = ProcessInfo.processInfo.environment["IAMREAL_LIMITED_FACE_SCREENSHOTS"] == "1"
+        if takesScreenshots { await Snapshot.save(model, as: "limited-faces-order") }
+        model.perform(picker.categories[2].action)
+        XCTAssertEqual(model.screen.faces?.tiles.map(\.code), ["chishima", "earlier"])
+        XCTAssertTrue(model.screen.faces?.texts.contains(note) == true)
+        if takesScreenshots {
+            await Snapshot.save(model, as: "limited-faces-note")
+            Snapshot.clear()
+        }
+    }
+
     func testTheHomePickerCanChooseALimitedFaceAndKeepsTheCurrentFaceOnRejection() async throws {
         let faces = Faces()
         faces.limitedList = Self.limitedListBody
@@ -700,7 +767,7 @@ final class FacesTests: XCTestCase {
         let model = model(faces, pages, store: store, clock: Clock())
         model.perform(.allFaces)
         try await until("the limited category") { model.screen.faces?.categories.count == 3 }
-        model.perform(try XCTUnwrap(model.screen.faces?.categories.last?.action))
+        model.perform(try XCTUnwrap(model.screen.faces?.categories.first { $0.label == copy("faces.limited") }?.action))
         let tile = try XCTUnwrap(model.screen.faces?.tiles.first)
         XCTAssertEqual(tile.code, "chishima")
         model.perform(tile.action)

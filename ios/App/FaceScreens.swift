@@ -99,6 +99,9 @@ extension Screens {
             let label = $0.code == FaceList.limitedCategory ? copy("faces.limited") : $0.name
             return Button(label: label, action: .faceCategory($0.code))
         }
+        picker.notes = categories.map { category in
+            state.list?.limit(of: category).map { copy("faces.limited_note", ["limit": Screens.thousands($0)]) }
+        }
         picker.category = chosen
         return picker
     }
