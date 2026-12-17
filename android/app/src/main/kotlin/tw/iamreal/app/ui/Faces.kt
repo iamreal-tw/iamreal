@@ -226,15 +226,19 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                         scrolledLink = link.request
                     }
                 }
-                LazyVerticalGrid(
-                    GridCells.Fixed(2),
-                    Modifier.fillMaxSize(),
-                    state = grid,
-                    contentPadding = PaddingValues(start = Type.gutter, end = Type.gutter, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(categories[page].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked, v.inUseLabel.takeIf { f.code == v.inUse }) }
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Under the category's name: what it is limited to (#1918).
+                    categories[page].note?.let { Small(it, Modifier.padding(horizontal = Type.gutter).testTag("faces-category-note")) }
+                    LazyVerticalGrid(
+                        GridCells.Fixed(2),
+                        Modifier.weight(1f).fillMaxWidth(),
+                        state = grid,
+                        contentPadding = PaddingValues(start = Type.gutter, end = Type.gutter, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(categories[page].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked, v.inUseLabel.takeIf { f.code == v.inUse }) }
+                    }
                 }
             }
         } else {

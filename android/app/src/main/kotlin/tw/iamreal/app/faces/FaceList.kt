@@ -17,8 +17,11 @@ data class Face(
     val designer: String? = "official",
 )
 
-/** A category of the page of faces: its name, and its faces in the order they are shown. */
-data class Category(val code: String, val name: String, val faces: List<Face>)
+/**
+ * A category of the page of faces: its name, and its faces in the order they are shown. The limited category has the
+ * greatest [limit] of its faces' (`max_ordinal`), and the line under its name ([note]) that says it.
+ */
+data class Category(val code: String, val name: String, val faces: List<Face>, val limit: Long? = null, val note: String? = null)
 
 internal data class LimitedFace(val face: Face, val maxOrdinal: Long) {
     fun appliesTo(ordinal: Long?): Boolean = ordinal != null && ordinal in 1..maxOrdinal
@@ -28,13 +31,19 @@ internal data class LimitedFace(val face: Face, val maxOrdinal: Long) {
 class FaceList(val faces: List<Face>, val categories: List<Category>, val row: List<Face> = emptyList()) {
     fun face(code: String): Face? = faces.firstOrNull { it.code == code }
 
-    /** The recommendation page and the limited category are local to the picker. */
-    internal fun withLimited(eligible: List<Face>): FaceList {
+    /**
+     * The recommendation page and the limited category are local to the picker: the limited one after 熱門 and 新上架, before the
+     * others (#1918).
+     */
+    internal fun withLimited(eligible: List<LimitedFace>): FaceList {
         if (eligible.isEmpty()) return this
-        val recommended = eligible + row
+        val limited = eligible.map { it.face }
+        val recommended = limited + row
+        val (leading, rest) = categories.partition { it.code in LEADING }
         return FaceList(
-            faces + eligible,
-            listOf(Category(RECOMMENDED, "", recommended), Category(LIMITED, "", eligible)) + categories,
+            faces + limited,
+            listOf(Category(RECOMMENDED, "", recommended)) + leading +
+                Category(LIMITED, "", limited, limit = eligible.maxOf { it.maxOrdinal }) + rest,
             recommended,
         )
     }
@@ -43,6 +52,9 @@ class FaceList(val faces: List<Face>, val categories: List<Category>, val row: L
         // The leading colon keeps the local keys distinct from server category codes.
         internal const val RECOMMENDED = ":recommended"
         internal const val LIMITED = ":limited"
+
+        /** The server's 熱門 and 新上架 (design/copy/faces.md), which come before the limited category. */
+        private val LEADING = setOf("popular", "new-listings")
 
         /** A face ID (spec/scope.md, "Face ID"). */
         internal val CODE = Regex("[a-z0-9](?:[a-z0-9-]{0,9}[a-z0-9])?")

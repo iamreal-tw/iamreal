@@ -145,7 +145,10 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
     val categories = s.list?.categories.orEmpty().map { category ->
         when (category.code) {
             FaceList.RECOMMENDED -> category.copy(name = c.say("faces.title"))
-            FaceList.LIMITED -> category.copy(name = c.say("faces.limited"))
+            FaceList.LIMITED -> category.copy(
+                name = c.say("faces.limited"),
+                note = category.limit?.let { c.say("faces.limited_note", "limit" to Messages.thousands(it)) },
+            )
             else -> category
         }
     }
