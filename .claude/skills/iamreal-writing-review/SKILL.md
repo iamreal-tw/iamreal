@@ -1,6 +1,6 @@
 ---
 name: iamreal-writing-review
-description: Editorial and Fact Review of the outward-facing text in a diff, reported side by side.
+description: Review outward-facing text in a diff with Editorial and Fact Review. When applying an approved Fact Review correction, use the final reread instructions.
 argument-hint: "[base, default main] [-- paths]"
 ---
 
@@ -55,7 +55,7 @@ Recapture `git diff $MB -- <paths>`; it now carries the revision. Build the prom
 
 - that diff
 - for every changed file that already existed at `MB`, its original: `git show $MB:<path>`
-- from `docs/design/principles.md`: the subsections `### 3. 不說得比實際多`, `### 主詞` and `### 隱私權說明的法定用語`
+- from `docs/design/principles.md`: the sections `## 底線和預設做法`, `### 3. 不說得比實際多`, `### 主詞` and `### 隱私權說明的法定用語`
 - the section `## 《個人資料保護法》` of `docs/design/writing-reference.md`
 
 Spawn `iamreal-fact-review` with it and wait for the report.
@@ -67,12 +67,12 @@ Under these headings, in this order:
 - `## Editorial`: the report verbatim
 - `## 修改`: the step-3 record
 - `## Fact Review`: the report verbatim
-- `## 要人決定的`: every Fact Review finding on a sentence step 3 changed, next to the Editorial finding that led to the change. Write 「無」 when there is none.
+- `## 要人決定的`: list every Fact Review finding. Where step 3 led to the finding, put the corresponding Editorial finding beside it. Write 「無」 only when Fact Review found no issues.
 
 Keep both reports verbatim and separate. Leave the text as it stands after step 3. A human decides which Fact Review findings to act on.
 
 End with one line: the count of 違反規則 and 判斷題 in Editorial, and of findings in Fact Review.
 
-## When applying a correction the human accepted
+## Final reread when applying an approved Fact Review correction
 
 Reread the changed passage without the review notes. Can the reader tell what to do or what will happen? Which misunderstanding does each added condition prevent? Keep the necessary conditions, remove repeated ideas, and check the final wording against the cited evidence. If you are reviewing someone else's work, leave this last read to the writer.

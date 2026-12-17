@@ -33,8 +33,8 @@ In Traditional Chinese, with headings at `###` or below (the skill nests the rep
    證據：`docs/adr/0022-connection-log-keeps-ip-for-31-days.md:31`、`worker/src/connection-log.ts:58`
 ```
 
-The category is 事實, 承諾 or 法定用語; the verdict is 確定 (the source contradicts the sentence) or 可能 (the source does not settle it; say what would). Add 原稿就有 when the original had the same problem.
+The category is 事實, 承諾 or 法定用語. Use 確定 when the evidence shows a contradiction, a missing disclosure or a disclosure that comes too late. For a move, give both locations. For a deletion, write 「已刪除」 under 改後. Use 可能 when the sources do not settle the question and say what would. Add 原稿就有 when the original had the same problem.
 
-Then coverage: how many changed sentences you checked, and every source file you read to confirm them.
+Then report how many changed sentences you checked, which disclosures moved or disappeared, any corrections to the original, and the sources you checked.
 
-Done when every changed sentence has been checked against a source, and each one the sources do not settle is listed as 可能.
+Done when you have checked every changed claim against a source, accounted for moved and removed disclosures, and listed each unresolved question as 可能.
