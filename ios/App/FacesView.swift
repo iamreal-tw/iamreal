@@ -215,21 +215,21 @@ enum FacesView {
 
         var body: some View {
             if faces.pages.isEmpty {
-                page(faces.tiles)
+                page(faces.tiles, note: nil)
             } else {
                 TabView(selection: Binding(
                     get: { faces.category ?? 0 },
                     set: { if $0 != faces.category, faces.categories.indices.contains($0) { perform(faces.categories[$0].action) } }
                 )) {
                     ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in
-                        page(tiles, note: faces.notes.indices.contains(index) ? faces.notes[index] : nil).tag(index)
+                        page(tiles, note: faces.note(at: index)).tag(index)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
 
-        private func page(_ tiles: [FaceTile], note: String? = nil) -> some View {
+        private func page(_ tiles: [FaceTile], note: String?) -> some View {
             ScrollView {
                 Grid(faces: faces, tiles: tiles, note: note, perform: perform)
                     .padding(.horizontal, Theme.gutter.value)

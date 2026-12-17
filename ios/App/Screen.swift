@@ -302,6 +302,7 @@ struct FacePicker: Equatable {
     var pages: [[FaceTile]] = []
     /// A line under the tab at the top of each page, in the order of the tabs: 限定 says up to which ordinal (#1918).
     var notes: [String?] = []
+    func note(at page: Int) -> String? { notes.indices.contains(page) ? notes[page] : nil }
     var recommendations: [FaceTile] = []
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
@@ -312,7 +313,7 @@ struct FacePicker: Equatable {
     var failed: [String] = []
     var texts: [String] {
         let visibleTiles = recommendations + tiles
-        let note = category.flatMap { notes.indices.contains($0) ? notes[$0] : nil }
+        let note = category.flatMap(note(at:))
         return [title] + [caption, designerNotice, unavailable, currentStopped].compactMap { $0 } + categories.map(\.label)
             + (note.map { [$0] } ?? [])
             + visibleTiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])

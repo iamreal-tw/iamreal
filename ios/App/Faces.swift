@@ -40,12 +40,12 @@ struct FaceList: Equatable {
         guard !eligible.isEmpty else { return self }
         let codes = eligible.map(\.code)
         // After 熱門 and 新上架, before the designers' categories (#1918).
-        let at = categories.prefix { Self.leadingCategories.contains($0.code) }.count
-        var categories = categories
-        categories.insert(Category(code: Self.limitedCategory, name: "", faces: codes), at: at)
+        let afterServers = categories.prefix { Self.leadingCategories.contains($0.code) }.count
+        var ordered = categories
+        ordered.insert(Category(code: Self.limitedCategory, name: "", faces: codes), at: afterServers)
         return FaceList(
             faces: (faces + eligible).sorted { $0.code < $1.code },
-            categories: categories,
+            categories: ordered,
             row: codes + row)
     }
 
