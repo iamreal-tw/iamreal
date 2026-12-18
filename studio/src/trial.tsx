@@ -47,7 +47,7 @@ function Cards() {
       <div className="preview-card-window">
         <div className="preview-card-stage">
           <div id="current"></div>
-          <p className="preview-face-credit">{`卡面：試作卡面　繪：@${short}`}</p>
+          <p className="preview-face-credit">{`卡面：試作卡面　設計：@${short}`}</p>
         </div>
       </div>
       <div className="preview-thumbnails" hidden>{raw(markedPreview(html`<img alt="選卡縮圖">`, "preview-thumbnail"))}</div>

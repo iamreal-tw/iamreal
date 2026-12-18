@@ -220,7 +220,7 @@ function faceItem(face: Face, count: number | null, now: Grid, activeDefault: st
 ${pending ? html`<p role="status">尚未確認上次操作的結果。請稍後再查。</p>` : ""}
 <div class="preview">${proofCard(checkWords("alice"), { face: pictureFaceOf(face), picturePath })}</div>
 <p class="sample">範例島民編號 7K2Q9FM4XD 開頭</p>
-<p>繪：${credit}</p>
+<p>設計：${credit}</p>
 <p>${designer}</p>
 <p>${categories.length === 0 ? "不屬於任何分類" : `分類：${categories.map(c => c.name).join("、")}`}</p>
 <p>授權：${LICENCE_NAMES[face.licence]}</p>
@@ -275,7 +275,7 @@ export function officialPreview(face: FaceFields & { sha256: string }, now: Face
 <h3>上架後不能改</h3>
 <p>${visibleText(face.name)} <code>${face.code}</code> · ${designerLabel(OFFICIAL)}</p>
 ${face.maxOrdinal === undefined ? "" : html`<p>順序號碼上限：${face.maxOrdinal}</p>`}
-<p>繪：${visibleText(face.credit)}${face.creditUrl ? html` · ${face.creditUrl}` : ""}</p>
+<p>設計：${visibleText(face.credit)}${face.creditUrl ? html` · ${face.creditUrl}` : ""}</p>
 <p>授權：${LICENCE_NAMES[face.licence]}</p>
 <p>${face.ink === "light" ? "白色的字" : "墨色的字"} · 字後面的漸層（只在字色為白色時套用）：${SHADE_LEVELS[face.shade].label}</p>
 <p>圖檔：<span data-picture-name></span></p>

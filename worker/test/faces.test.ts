@@ -549,7 +549,7 @@ describe("a card drawn with a face", () => {
   const creditLine = (name: string, credit: string): string[] => {
     const b = block("proof-page.md", "1. ", 3);
     assert.equal(b.length, 1, "署名 is one line");
-    assert.match(b[0]!, /^卡面：台灣黑熊　繪：島民證明$/, "the example values the test replaces");
+    assert.match(b[0]!, /^卡面：台灣黑熊　設計：島民證明$/, "the example values the test replaces");
     return copyLines(b, "台灣黑熊", name, "島民證明", credit);
   };
 
