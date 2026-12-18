@@ -202,6 +202,7 @@ describe("with the back end", () => {
     assert.equal((await approve(second, { code: "qx-dusk" })).status, 303);
     const later = await backEnd.faces.now();
     assert.equal(later.faces.length, 2);
+    assert.ok(later.faces.some(f => f.code === "qx-dusk"));
   });
 
   test("refused: the review page says what did not pass, the work is in review, and the list and the public data have nothing more", async () => {
