@@ -17,7 +17,7 @@ function Gallery({ faces, featured = false }: { faces: readonly Face[]; featured
         const picture = pictureFaceOf(face);
         return <li key={face.code}>
           <div className="art">
-            {raw(featured && i === 0 ? fullCardFace(picture) : cardFace(picture, { whole: true }))}
+            {raw(featured && i === 0 ? fullCardFace(picture, { priority: true }) : cardFace(picture, { whole: true }))}
           </div>
           <div className="caption">
             <a href={facePagePath(face.code)}>{face.name}</a>
