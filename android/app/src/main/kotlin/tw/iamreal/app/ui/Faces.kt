@@ -161,7 +161,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.width(cardWidth).onSizeChanged { card = it.height }) { FacesCard(m, s) }
                 Credit(v.credit, v.creditLinked, v.designerPath) { path -> outside.openDesigner(m.site + path) }
-                v.designerNotice?.let { Small(it, Modifier.testTag("faces-designer-notice")) }
+                Small(v.notice, Modifier.testTag("faces-notice"))
             }
             v.unavailable?.let { Body(it) }
             v.currentStopped?.let { Small(it, Modifier.testTag("faces-current-stopped")) }

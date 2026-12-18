@@ -70,7 +70,7 @@ enum FacesView {
         }
     }
 
-    /// The face's name, credit and any notice under the middle of the card.
+    /// The face's name, credit and notice under the middle of the card.
     struct Caption: View {
         let faces: FacePicker
 
@@ -83,9 +83,7 @@ enum FacesView {
                             openCredit(url) { UIApplication.shared.presentOverApp(SFSafariViewController(url: $0)) }
                         })
                 }
-                if let notice = faces.designerNotice {
-                    Text(notice).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
-                }
+                Text(faces.notice).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)

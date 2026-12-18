@@ -119,7 +119,8 @@ export async function facesFromHome(shortId: string): Promise<void> {
       await shot("faces-page-designer-notice");
       await designPage("app-faces-phone.png");
     } else {
-      await check(!(await wholeScreen()).includes(say("faces.designer_notice")), "no designer notice for the official face");
+      const s = await wholeScreen();
+      await check(s.includes(say("faces.public_notice")) && !s.includes(say("faces.designer_notice")), "the official face: the public notice, not the designer one");
     }
     await press(say("faces.use"));
     await atHome("the home screen, the server having the face", 20_000);

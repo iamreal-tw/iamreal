@@ -78,17 +78,17 @@ final class FacesTests: XCTestCase {
         return state
     }
 
-    func testTheFaceShownControlsTheDesignerNoticeOnBothScreens() throws {
+    func testEveryFaceSaysItsUseIsPublicAndADesignersAlsoThatTheDesignerSeesIt() throws {
         var state = try state(permit: false)
-        XCTAssertNil(screens.firstFace(state).faces?.designerNotice)
+        XCTAssertEqual(screens.firstFace(state).faces?.notice, copy("faces.public_notice"))
         state.picked = "glass-night"
-        XCTAssertNil(screens.facesPage(state).faces?.designerNotice)
+        XCTAssertEqual(screens.facesPage(state).faces?.notice, copy("faces.public_notice"))
         state.picked = "glass-white"
-        XCTAssertEqual(screens.firstFace(state).faces?.designerNotice, copy("faces.designer_notice"))
-        XCTAssertEqual(screens.facesPage(state).faces?.designerNotice, copy("faces.designer_notice"))
+        XCTAssertEqual(screens.firstFace(state).faces?.notice, copy("faces.designer_notice"))
+        XCTAssertEqual(screens.facesPage(state).faces?.notice, copy("faces.designer_notice"))
         state.picked = nil
         state.face = nil
-        XCTAssertNil(screens.facesPage(state).faces?.designerNotice)
+        XCTAssertEqual(screens.facesPage(state).faces?.notice, copy("faces.public_notice"))
     }
 
     /// The fifth step is the page of faces with a title and one button: the card and its face, the categories, the faces of the first.

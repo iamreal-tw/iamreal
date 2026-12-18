@@ -287,7 +287,8 @@ struct FacePicker: Equatable {
     var credit: String?
     var creditURL: URL?
     var creditOpensInApp = false
-    var designerNotice: String?
+    /// Which proofs show the face is public, and whether its designer sees them in the studio too (ADR-0043).
+    var notice: String
     /// In place of the grid: the list could not be had.
     var unavailable: String?
     /// Where `unavailable` would be: the card's face is no longer in the list (its offering stopped, #1690), so once the card
@@ -310,7 +311,7 @@ struct FacePicker: Equatable {
     var failed: [String] = []
     var texts: [String] {
         let visibleTiles = recommendations + tiles
-        return [title] + [caption, designerNotice, unavailable, currentStopped].compactMap { $0 } + categories.map(\.label)
+        return [title] + [caption, notice, unavailable, currentStopped].compactMap { $0 } + categories.map(\.label)
             + visibleTiles.flatMap { [$0.name] + [$0.badge, $0.limit].compactMap { $0 } } + (above.map { [$0] } ?? [])
             + failed
     }

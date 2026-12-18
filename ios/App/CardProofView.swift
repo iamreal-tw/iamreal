@@ -271,7 +271,7 @@ struct ScreenView: View {
                     if let place = screen.place {
                         stepBars(place, title: faces.title)
                             .padding(.top, 12)
-                            .padding(.bottom, faces.designerNotice == nil ? 18 : 6)
+                            .padding(.bottom, 6)
                     }
                 }
                 .padding(.top, 8)

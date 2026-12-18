@@ -66,7 +66,7 @@ extension Screens {
             credit: shownCredit.flatMap { $0.isEmpty ? nil : $0 },
             creditURL: designerPage ?? creditURL,
             creditOpensInApp: designerPage != nil,
-            designerNotice: listed?.designerSeesUse == true ? copy("faces.designer_notice") : nil,
+            notice: copy(listed?.designerSeesUse == true ? "faces.designer_notice" : "faces.public_notice"),
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             currentStopped: state.currentStopped ? copy("faces.current_stopped") : nil,
             categories: [],
