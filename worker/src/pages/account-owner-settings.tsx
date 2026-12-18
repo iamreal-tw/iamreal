@@ -45,7 +45,7 @@ export async function accountOwnerSettingsPage(site: Site, account: string, { ca
           <fieldset className="settings-proofs" data-owner-proofs="" hidden>
             {hasCandidates ? (
               <>
-                <legend>選擇你自己簽署的那張島民證明</legend>
+                <legend>選擇要顯示的那張島民證明</legend>
                 <ul>
                   {candidates.map(({ card, labelId, path, message }) => (
                     <li key={card.scopedId}>
@@ -66,7 +66,7 @@ export async function accountOwnerSettingsPage(site: Site, account: string, { ca
                 <InputGroupInput type="text" data-owner-link="" data-prefix={`${root}p/`} data-message={ONLY} autoComplete="off" autoCapitalize="off" spellCheck={false} aria-describedby={linkDescription} />
               </InputGroup>
             </label>
-            {hasCandidates ? <p className="small" id="owner-link-hint">找不到你簽署的那一張？即使帳號已經隱去，也可以貼上那張島民證明的網址。</p> : null}
+            {hasCandidates ? <p className="small" id="owner-link-hint">找不到要顯示的那一張？即使帳號已經隱去，也可以貼上那張島民證明的網址。</p> : null}
             <p className="small" id="owner-link-error" role="status" hidden>請輸入本網站的島民證明連結或島民編號。</p>
           </fieldset>
         </div>

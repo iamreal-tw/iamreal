@@ -26,7 +26,7 @@
 
 ## 聯絡信箱
 
-主文第 6 段和第 1、15 段寫 `〈聯絡信箱〉` 的地方，頁面上是一處設定：`worker/src/pages/privacy/contact.ts` 的 `CONTACT`。現在是 `contact@iamreal.tw`（[#1796](https://github.com/iamreal-tw/iamreal/issues/1796) 測過收信和回信）；換信箱時只改那一行。
+主文第 6 段和第 1、9、15 段寫 `〈聯絡信箱〉` 的地方，頁面上是一處設定：`worker/src/pages/privacy/contact.ts` 的 `CONTACT`。現在是 `contact@iamreal.tw`（[#1796](https://github.com/iamreal-tw/iamreal/issues/1796) 測過收信和回信）；換信箱時改那一行；使用條款「帳號顯示設定」寫著同一個信箱（`terms.md` 和它的頁面），也要一起改。
 
 ## 什麼時候要改
 
