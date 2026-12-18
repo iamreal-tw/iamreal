@@ -5870,36 +5870,7 @@ body.feedback .done {
   }
 }
 
-/* The designer's portfolio (designer-page.md). */
-.designer-works {
-  display: grid;
-  gap: 36px;
-  margin-top: clamp(28px, 6vw, 56px);
-}
-
-.designer-works header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 20px;
-}
-
-.designer-works h1 {
-  font-family: var(--font-display);
-  overflow-wrap: anywhere;
-  font-size: clamp(var(--size-heading-phone), 5vw, var(--size-heading));
-  line-height: var(--leading-h2);
-}
-
-.designer-works .face-related ul {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
-}
-
-.designer-works .face-related li {
-  max-width: 300px;
-}
-
-/* Public gallery (browse-faces.md). Keep the same edges as the bar. */
+/* Public gallery (browse-faces.md), and the frame of the designer's page below. Keep the same edges as the bar. */
 .browse-faces main {
   container-type: inline-size;
   max-width: calc(var(--max-width) + 2 * var(--gutter));
@@ -5931,7 +5902,7 @@ body.feedback .done {
   text-decoration: none;
 }
 
-.browse-faces .top nav a[href="/faces"],
+.browse-faces:not(.designer-page) .top nav a[href="/faces"],
 .browse-faces main nav a[aria-current] {
   color: var(--you);
   border-bottom-color: currentColor;
@@ -6124,6 +6095,96 @@ body.feedback .done {
 
   .browse-faces .featured li:first-child {
     grid-column: 1 / -1;
+  }
+}
+
+/* The designer's portfolio (designer-page.md): the designer's order is the
+   size. The frame, the captions and the links are the gallery's. */
+.designer-works {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 14px;
+  margin-bottom: 10px;
+}
+
+.designer-works ul {
+  display: contents;
+}
+
+.designer-works header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+  grid-column: 1 / -1;
+}
+
+.designer-works h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.designer-works h1 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.designer-works li:first-child {
+  grid-column: 1 / -1;
+}
+
+.designer-works li:first-child .caption > a {
+  font-size: var(--size-lead);
+}
+
+/* A row of one beside the name, of two, of three, then of four. */
+@container (width >= 760px) {
+  .designer-works {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 30px 26px;
+    margin-bottom: 42px;
+  }
+
+  .designer-works header {
+    display: block;
+    grid-column: 1 / 4;
+  }
+
+  .designer-works li {
+    grid-column: span 3;
+  }
+
+  .designer-works li:first-child {
+    grid-column: 4 / -1;
+  }
+
+  .designer-works li:nth-child(n + 2):nth-child(-n + 6) {
+    grid-column: span 4;
+  }
+
+  /* Four works in all are one and three; five are one, two and two. */
+  .designer-works li:is(:nth-child(2):not(:nth-last-child(3)), :nth-child(3):not(:nth-last-child(2)), :nth-child(4):nth-last-child(2), :nth-child(5):last-child) {
+    grid-column: auto / span 6;
+  }
+
+  .designer-works li:nth-child(2):last-child {
+    grid-column-start: 4;
+  }
+}
+
+/* Too narrow for the name beside the first work: above it. */
+@container (width < 1100px) {
+  .designer-works header {
+    display: flex;
+    grid-column: 1 / -1;
+  }
+
+  .designer-works li:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .designer-works li:nth-child(2):last-child {
+    grid-column-start: auto;
   }
 }
 

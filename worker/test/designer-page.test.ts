@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
+import { OFFICIAL_CATEGORY } from "../src/face-list.ts";
+import { designerPage } from "../src/pages/designer.tsx";
 import type { StudioWork } from "../src/studio-listing.ts";
+import tokens from "../../design/tokens.json" with { type: "json" };
 import { block } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -18,6 +21,8 @@ const [, faceCredit] = block("face-page.md", "卡面");
 const creditLabel = faceCredit!.slice(0, faceCredit!.indexOf("：") + 1);
 const [proofCredit] = block("proof-page.md", "1. ", 3);
 const proofCreditLabel = proofCredit!.split("　")[1]!.split("：")[0] + "：";
+
+const works = (page: string) => [...page.matchAll(/href="\/faces\/([^"]+)"/g)].map((m) => m[1]);
 
 let worker: TestWorker;
 before(async () => {
@@ -73,13 +78,13 @@ test("a designer's public page links to Threads, the account page and every list
   assert.doesNotMatch(page, /data-short-id|data-designer/);
 });
 
-test("official work is one list by code without account links; unknown and empty portfolios get the usual 404", async () => {
+test("official work is one list without account links; unknown and empty portfolios get the usual 404", async () => {
   const response = await worker.fetch("/designers/official");
   assert.equal(response.status, 200);
   const page = await response.text();
   assert.ok(page.includes(`<h1>${official}</h1>`));
   assert.doesNotMatch(page, /<h2>|花草/);
-  assert.deepEqual([...page.matchAll(/href="\/faces\/([^"]+)"/g)].map(m => m[1]), ["lily", "orchid"]);
+  assert.deepEqual(works(page), ["lily", "orchid"]);
   assert.doesNotMatch(page, /href="(?:https:\/\/www\.threads\.com|\/threads\/|\/faces\/black-bear)/);
   for (const path of ["/designers/ds-00000001", `/designers/${EMPTY}`, "/designers/%ZZ", `${DESIGNER}/extra`]) {
     const response = await worker.fetch(path);
@@ -88,6 +93,17 @@ test("official work is one list by code without account links; unknown and empty
     assert.ok(page.includes(missing!));
     assert.doesNotMatch(page, /data-page="designer"/);
   }
+});
+
+test("official work is in the order of the official category, then what is not in it by code", async () => {
+  const official = async () => {
+    const page = await (await worker.fetch("/designers/official")).text();
+    return { works: works(page), preview: /property="og:image:alt" content="([^"]*)"/.exec(page)?.[1] };
+  };
+  assert.equal(await worker.faces.setCategory(OFFICIAL_CATEGORY, "島民證明", 2, ["orchid"]), "done");
+  assert.deepEqual(await official(), { works: ["orchid", "lily"], preview: "蝴蝶蘭" });
+  assert.equal(await worker.faces.setCategory(OFFICIAL_CATEGORY, "島民證明", 2, ["lily", "orchid"]), "done");
+  assert.deepEqual(await official(), { works: ["lily", "orchid"], preview: "台灣百合" });
 });
 
 test("proof and face pages link their credits to the portfolio, including official and unlisted faces", async () => {
@@ -140,4 +156,26 @@ test("renaming the Threads account changes the public links and preview at the s
   assert.ok(!page.includes('href="/threads/@alice"'));
   const face = await worker.fetch("/faces/black-bear");
   assert.ok((await face.text()).includes(`${creditLabel}<a href="${DESIGNER}">@alice.new</a>`));
+});
+
+// design/DESIGN.md, 設計師頁: a phone opens the page with one large picture.
+test("a phone asks for one large picture; the next five are large on a desktop only, and all but the first wait until they are about to be seen", async () => {
+  const faces = Array.from({ length: 8 }, (_, i) => ({
+    code: `art-${i}`, name: `作品 ${i}`, credit: "@alice", creditUrl: "", designer: ALICE,
+    ink: "light", shade: "standard", licence: "face-terms", sha256: String(i).repeat(64),
+    listedAt: "2026-11-01T00:00:00Z", unlistedAt: null, ...(i === 1 && { maxOrdinal: 1000 }),
+  } as const));
+  const page = (await designerPage({ threads: "alice", faces })).content.text;
+  const arts = page.split("<li>").slice(1).map((li) => li.slice(0, li.indexOf('class="caption"')));
+  assert.equal(arts.length, 8);
+  const large = (i: number) => `src="/face-img/${faces[i]!.sha256}.png"`;
+  const small = (i: number) => `/face-img/${faces[i]!.sha256}.360.png`;
+  assert.ok(arts[0]!.includes(large(0)) && arts[0]!.includes('fetchpriority="high"') && !/<source|loading=/.test(arts[0]!), arts[0]);
+  for (const i of [1, 2, 3, 4, 5]) {
+    assert.ok(arts[i]!.includes(`<source media="(width < ${tokens["--breakpoint"]})" srcset="${small(i)}">`) && arts[i]!.includes(large(i)) && arts[i]!.includes('loading="lazy"'), arts[i]);
+  }
+  for (const i of [6, 7]) assert.ok(arts[i]!.includes(`src="${small(i)}"`) && arts[i]!.includes('loading="lazy"') && !arts[i]!.includes(large(i)), arts[i]);
+
+  const limit = block("browse-faces.md", "頁面").at(-1)!.replace("{上限}", "1,000");
+  assert.equal(page.split(limit).length, 2, "only the limited work says so");
 });

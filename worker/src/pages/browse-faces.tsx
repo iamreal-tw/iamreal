@@ -3,11 +3,11 @@
 import { type Face, type FacesNow, byNumber } from "../face-list.ts";
 import { mayOpenTopic } from "../studio-topics.ts";
 import { DesignerCredit } from "./face-credit.tsx";
-import { facePagePath } from "./face-links.ts";
+import { FaceWork } from "./face-work.tsx";
 import { thousands } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { cardFace, fullCardFace, pictureFaceOf } from "./proof-card.ts";
-import { fromReact, raw } from "./react.ts";
+import { fromReact } from "./react.ts";
 
 function Gallery({ faces, featured = false }: { faces: readonly Face[]; featured?: boolean }) {
   if (!faces.length) return null;
@@ -15,16 +15,9 @@ function Gallery({ faces, featured = false }: { faces: readonly Face[]; featured
     <ul className={featured ? "featured" : undefined}>
       {faces.map((face, i) => {
         const picture = pictureFaceOf(face);
-        return <li key={face.code}>
-          <div className="art">
-            {raw(featured && i === 0 ? fullCardFace(picture, { priority: true }) : cardFace(picture, { whole: true }))}
-          </div>
-          <div className="caption">
-            <a href={facePagePath(face.code)}>{face.name}</a>
-            <span>設計：<DesignerCredit credit={face.credit} designer={face.designer} /></span>
-            {face.maxOrdinal !== undefined && <small>前 {thousands(face.maxOrdinal)} 張限定</small>}
-          </div>
-        </li>;
+        return <FaceWork key={face.code} face={face}
+          art={featured && i === 0 ? fullCardFace(picture, { priority: true }) : cardFace(picture, { whole: true })}
+          credit={<span>設計：<DesignerCredit credit={face.credit} designer={face.designer} /></span>} />;
       })}
     </ul>
   );

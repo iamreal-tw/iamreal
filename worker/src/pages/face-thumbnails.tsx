@@ -1,6 +1,6 @@
 // Card face thumbnails whose captions link to the individual face pages: on
-// the page of a face (its other faces) and on a designer's page. JSX, so not
-// in face-links.ts, which pages and scripts without JSX read too.
+// the page of a face, its designer's other faces. JSX, so not in
+// face-links.ts, which pages and scripts without JSX read too.
 import type { ReactElement } from "react";
 import type { Face } from "../face-list.ts";
 import { facePagePath } from "./face-links.ts";

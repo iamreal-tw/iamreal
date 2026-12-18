@@ -89,7 +89,7 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `proof-desktop.png`、`proof-phone.png` | `/p/7K2Q9FM4XD`（島民證明頁） | 實作版 |
 | `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證簽署超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
 | `proof-face-desktop.png`、`proof-face-phone.png` | 同一頁，卡面是清單裡的一張：卡下面一行卡面的名稱和署名（`proof-page.md` 第 1 段「署名」）。卡面是測試自己的圖（`worker/test/face-pictures.ts`），名稱「台灣黑熊」、署名「島民證明」，署名有連結 | 實作版 |
-| `official-works-desktop.png`、`official-works-phone.png` | `/designers/official`，依代號排列的官方卡面，署名可從單張卡面頁連到這裡 | 實作版 |
+| `official-works-desktop.png`、`official-works-phone.png` | `/designers/official`，官方卡面，署名可從單張卡面頁連到這裡 | 實作版 |
 | `face-listed-desktop.png`、`face-listed-phone.png` | `/faces/black-bear`，上架中的單張卡面頁，署名連到官方頁。桌機連到網頁過卡，手機以 iPhone 的 User-Agent 拍商店連結 | 實作版 |
 | `face-unlisted-phone.png` | 同一頁下架後，手機拍下架訊息 | 實作版 |
 | `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，停用之後（`proof-page.md` 第 5 段） | 實作版 |
@@ -118,7 +118,7 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `how-desktop.png`、`how-phone.png` | `/how`（島民證明如何運作） | 實作版 |
 | `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），重畫方式見[全站的連結預覽圖](#全站的連結預覽圖) | 定稿版 |
 | `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張，卡面是台灣百合，兩個 app 主畫面的圖裡也是這張卡；和上次用自然人憑證簽署超過三個月的（2026-08-01，卡面是程式畫的那一張）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
-| `designer-works-1024.png`、`designer-works-1440.png`、`designer-works-1920.png` | 公開設計師頁列出這位設計師的卡面 | 實作版 |
+| `designer-works-1024.png`、`designer-works-1440.png`、`designer-works-1920.png`、`designer-works-phone.png` | 公開設計師頁，8 張卡面照設計師排的順序由大到小 | 實作版 |
 | `designer-related-1024.png`、`designer-related-1440.png`、`designer-related-1920.png` | 公開作品頁的這位設計師的其他卡面 | 實作版 |
 
 ### 網頁的過卡流程（`/proof/`）
