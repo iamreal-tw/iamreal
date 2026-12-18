@@ -16,12 +16,14 @@ function Gallery({ faces, featured = false }: { faces: readonly Face[]; featured
       {faces.map((face, i) => {
         const picture = pictureFaceOf(face);
         return <li key={face.code}>
-          <a href={facePagePath(face.code)}>
+          <div className="art">
             {raw(featured && i === 0 ? fullCardFace(picture) : cardFace(picture, { whole: true }))}
-            {face.name}
-          </a>
-          <span>設計：<DesignerCredit credit={face.credit} designer={face.designer} /></span>
-          {face.maxOrdinal !== undefined && <small>前 {thousands(face.maxOrdinal)} 張限定</small>}
+          </div>
+          <div className="caption">
+            <a href={facePagePath(face.code)}>{face.name}</a>
+            <span>設計：<DesignerCredit credit={face.credit} designer={face.designer} /></span>
+            {face.maxOrdinal !== undefined && <small>前 {thousands(face.maxOrdinal)} 張限定</small>}
+          </div>
         </li>;
       })}
     </ul>

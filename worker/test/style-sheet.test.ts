@@ -162,6 +162,8 @@ for (const [which, sheet, own] of SHEETS) {
       const query = condition!.trim();
       if (query === REDUCED_MOTION || query === NAV_QUERY) continue;
       if (sheet === gridSheet && kind === "media" && query === WIDE_FACE_QUERY) continue;
+      // The gallery adds its five-picture grid only when there is room for it.
+      if (sheet === css && kind === "container" && query === `(width >= ${tokens["--breakpoint"]})`) continue;
       assert.equal(query, narrow, `@${kind} ${query}`);
     }
   });

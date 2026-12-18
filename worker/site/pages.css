@@ -235,8 +235,7 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px clamp(16px, 8vw - 72px, 32px);
-  padding-inline: clamp(0px, 20vw - 220px, var(--gutter));
+  gap: 8px clamp(12px, 8vw - 76px, 32px);
   min-height: 84px;
   padding-top: 12px;
   padding-bottom: 12px;
@@ -247,7 +246,7 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px clamp(16px, 8vw - 72px, 32px);
+  gap: inherit;
 }
 
 .top .home b,
@@ -300,8 +299,8 @@ h2 {
 .top .links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 clamp(12px, 6vw - 54px, 28px);
-  font-size: var(--size-kicker);
+  gap: 0 clamp(10px, 6vw - 56px, 28px);
+  font-size: clamp(var(--size-small), 1.25vw, var(--size-kicker));
 }
 
 /* Each link at least --min-target high (design/DESIGN.md, 無障礙). */
@@ -322,6 +321,11 @@ h2 {
 .foot a:hover {
   color: var(--ink);
   text-decoration: underline;
+}
+
+.top .wide .nav-button {
+  padding-inline: clamp(10px, 8vw - 78px, 18px);
+  font-size: clamp(var(--size-small), 1.25vw, var(--size-kicker));
 }
 
 .top .nav-button {
@@ -5924,6 +5928,8 @@ body.feedback .done {
 }
 
 .browse-faces main nav a {
+  min-width: var(--min-target);
+  text-align: center;
   padding: 0 6px;
   line-height: var(--min-target);
   border-bottom: 3px solid transparent;
@@ -5934,7 +5940,7 @@ body.feedback .done {
 .browse-faces .top nav a[href="/faces"],
 .browse-faces main nav a[aria-current] {
   color: var(--you);
-  border-color: currentColor;
+  border-bottom-color: currentColor;
   font-weight: var(--weight-heading);
 }
 
@@ -5953,18 +5959,11 @@ body.feedback .done {
   margin: 0 0 42px;
 }
 
-/* The larger picture also spans one caption and the gap between rows.
-   The grid reverts to equal columns for a short list. */
-.browse-faces .featured:has(li:nth-child(5)) {
-  grid-template-columns: calc(50% + 36px) repeat(2, minmax(0, 1fr));
-}
-
-.browse-faces .featured:has(li:nth-child(5)) li:first-child {
-  grid-row: span 2;
-}
-
 .browse-faces li {
   position: relative;
+}
+
+.browse-faces .caption {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -5975,31 +5974,31 @@ body.feedback .done {
   line-height: 24px;
 }
 
-/* The picture and title are one link. Reserve its full width before
-   laying out the two links, so either caption can wrap to a fresh line. */
-.browse-faces li::before {
+/* The name's link also covers the picture. The credit (positioned
+   later in the same card) keeps its own target. */
+.browse-faces .caption > a::after,
+.browse-faces li span a::after {
   content: "";
-  width: 100%;
-  aspect-ratio: var(--card-ratio);
+  position: absolute;
+  inset: 0;
 }
 
 .browse-faces .proof-card {
-  position: absolute;
-  inset: 0 0 auto;
   box-shadow: none;
   outline: 1px solid var(--line);
   outline-offset: -1px;
 }
 
-.browse-faces li > a {
-  font: var(--weight-heading) clamp(16px, 1.43cqw, 18px)/24px var(--font-display);
+.browse-faces .caption > a {
+  font-size: clamp(16px, 1.43cqw, 18px);
+  font-weight: var(--weight-heading);
 }
 
-.browse-faces .featured li:first-child > a {
+.browse-faces .featured li:first-child .caption > a {
   font-size: var(--size-lead);
 }
 
-.browse-faces li > a,
+.browse-faces .caption > a,
 .browse-faces li span {
   padding-block: 10px;
 }
@@ -6012,12 +6011,6 @@ body.feedback .done {
 
 .browse-faces li span {
   position: relative;
-}
-
-.browse-faces li span a::after {
-  content: "";
-  position: absolute;
-  inset: 0;
 }
 
 .browse-faces li small {
@@ -6035,12 +6028,13 @@ body.feedback .done {
   text-decoration: underline;
 }
 
-.browse-faces li > a:focus-visible {
-  outline: none;
+.browse-faces li:has(.caption > a:hover) .proof-card {
+  outline: var(--focus-ring) solid var(--you);
+  outline-offset: 2px;
 }
 
-.browse-faces a:is(:hover, :focus-visible) .proof-card {
-  outline: var(--focus-ring) solid var(--you);
+.browse-faces li:has(.caption > a:focus-visible) .proof-card {
+  outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -6063,13 +6057,55 @@ body.feedback .done {
   }
 }
 
+/* Both small pictures in each row share a caption track. If a title or
+   credit wraps, the two picture tracks give it room in equal measure. */
+@container (width >= 760px) {
+  .browse-faces .featured:has(li:nth-child(5)) {
+    grid-template-columns: calc(50% + 36px) repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1fr auto 1fr auto;
+    row-gap: 0;
+  }
+
+  .browse-faces .featured:has(li:nth-child(5)) li {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 2;
+  }
+
+  .browse-faces .featured:has(li:nth-child(5)) li:first-child {
+    grid-row: span 4;
+  }
+
+  .browse-faces .featured li:first-child .art {
+    grid-row: span 3;
+  }
+
+  .browse-faces .featured:has(li:nth-child(5)) li:is(:nth-child(2), :nth-child(3)) .caption {
+    padding-bottom: 32px;
+  }
+
+  .browse-faces .featured:has(li:nth-child(5)) li:not(:first-child) .art {
+    position: relative;
+    min-height: 6cqw;
+  }
+
+  .browse-faces .featured:has(li:nth-child(5)) li:not(:first-child) .proof-card {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    margin: auto;
+  }
+}
+
 /* Below the navigation breakpoint the small captions need two lines. */
 @container (width < 1100px) {
   .browse-faces .featured:has(li:nth-child(5)) {
     grid-template-columns: calc(50% + 61px) repeat(2, minmax(0, 1fr));
   }
 
-  .browse-faces li > a {
+  .browse-faces .caption > a {
     padding-bottom: 0;
   }
 
@@ -6092,10 +6128,8 @@ body.feedback .done {
     margin-bottom: 10px;
   }
 
-  .browse-faces .featured:has(li:nth-child(5)) li:first-child,
   .browse-faces .featured li:first-child {
     grid-column: 1 / -1;
-    grid-row: auto;
   }
 }
 

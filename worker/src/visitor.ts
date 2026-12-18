@@ -60,6 +60,7 @@
 // itself fails, one line says which kind of page and where, never the short
 // ID, the account or anything else of the address.
 import { now } from "#target";
+import type { PAGES } from "iamreal-protocol/counts.ts";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { configuredAppDomainHost } from "./app-domain.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
@@ -155,7 +156,7 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "faces" | "face" | "designer" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "terms" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = (typeof PAGES)[number] | "card_image" | "face_picture" | "face_thumbnail" | "face_small" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";

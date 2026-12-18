@@ -34,7 +34,8 @@ test("any visitor can browse the recommended row and all other works, newest fir
   const page = await (await worker.fetch("/faces")).text();
   assert.match(page, /src="\/count.js" defer data-page="faces"/);
   assert.doesNotMatch(page, /data-short-id|data-topic|card-account|card-signed|data-designer|studio\./);
-  assert.match(page, /href="\/faces\/hare"><div [^>]*>\s*<img class="face" src="\/face-img\/[a-f0-9]{64}\.png" alt="">\s*<\/div>hare<\/a>/);
+  assert.match(page, /<img class="face" src="\/face-img\/[a-f0-9]{64}\.png" alt="">/);
+  assert.ok(page.includes('href="/faces/hare">hare</a>'));
   assert.ok(page.includes(`<h1>${title}</h1>`));
   assert.ok(page.includes(`aria-label="${topics}"`));
   assert.ok(page.includes(count!.replace("{張數}", "7")));
