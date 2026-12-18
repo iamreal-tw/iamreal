@@ -1036,6 +1036,19 @@
       "taken": true
     },
     {
+      "name": "the gallery cannot carry the topic",
+      "count": {
+        "client": "web",
+        "visit_id": "00112233445566778899aabbccddeeff",
+        "browser": "safari",
+        "os": "ios",
+        "event": "page",
+        "page": "faces",
+        "topic": "animal"
+      },
+      "taken": false
+    },
+    {
       "name": "a designer's page, without the designer number or Threads account",
       "count": {
         "client": "web",
