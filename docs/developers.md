@@ -33,7 +33,7 @@
 | `summary/latest.jsonl` | 最新的一份宣告總覽 | [`spec/declaration-summary.md`](../spec/declaration-summary.md) |
 | `summary/<日期>.jsonl`，例如 `summary/2026-11-30.jsonl` | 每一天的宣告總覽。保存最新一份往前 7 天內的日期；未能產生的日子沒有檔案 | 同上 |
 | `account-owner-settings.jsonl` | 帳號擁有者的現行顯示設定 | [帳號擁有者的設定](#帳號擁有者的設定) |
-| `face-map.jsonl` | 卡面對照檔（測試網站已公布，正式網站還沒） | [Face map](api/card-proof/public-files.md#face-map) |
+| `face-map.jsonl` | 卡面對照檔（已在測試網站公布，尚未在正式網站公布） | [Face map](api/card-proof/public-files.md#face-map) |
 | `faces/index.jsonl` | 公開的卡面清單 | [Reading the face list](api/card-proof/public-files.md#reading-the-face-list) |
 
 紀錄檔、雜湊清單、指紋檔和遮蔽紀錄怎麼核對，寫在 [`spec/record.md`](../spec/record.md#the-published-proof-log)；從紀錄算出每張卡片現況的規則，寫在 [`spec/record-rules.md`](../spec/record-rules.md)。
@@ -211,7 +211,7 @@ for (const card of visible) {
 
 ### 留言小卡
 
-卡面對照檔已在測試網站公布，正式網站還沒。正式網站公布後，你可以一次下載整份檔案，在本機用完整的 `scoped_id` 查出當時網站會顯示帳號的每張島民證明所用的卡面。網站自行繪圖時，`face` 為 `null`。伺服器每天在台灣時間午夜過後嘗試寫入宣告總覽，接著另行更新對照檔。對照檔第一行的 `as_of` 是伺服器讀取資料以產生這份檔案的時間（UTC）。網站只提供最新一份。新檔未寫入時，網站仍提供前一份。寫入或核對失敗時，伺服器會重試。換卡面不會寫入證明紀錄，獨立驗證也不使用對照檔。
+卡面對照檔已在測試網站公布，尚未在正式網站公布。你可以一次下載整份檔案，在本機用完整的 `scoped_id` 查出當時網站會顯示帳號的每張島民證明所用的卡面。網站自行繪圖時，`face` 為 `null`。伺服器每天在台灣時間午夜過後嘗試寫入宣告總覽，接著另行更新對照檔。對照檔第一行的 `as_of` 是伺服器讀取資料以產生這份檔案的時間（UTC）。網站只提供最新一份。新檔未寫入時，網站仍提供前一份。寫入或核對失敗時，伺服器會重試。換卡面不會寫入證明紀錄，獨立驗證也不使用對照檔。
 
 四份檔案各自更新。請先依最新的宣告總覽和帳號擁有者的設定決定哪些島民證明可以顯示，再依最新的對照檔和[卡面清單](https://data.iamreal.tw/faces/index.jsonl)選圖。每次更新都要以新檔整份取代舊檔，即使新檔是空的，或對照檔只有第一行。無法取得總覽或設定時，請暫停顯示個別島民證明。
 
