@@ -1056,13 +1056,18 @@ try {
   await group("sample");
   await addCategory();
   const renameCategory = ".category-controls > button:first-child";
+  const renameDraft = async (name: string) => {
+    await page.click(renameCategory);
+    await page.waitFor('document.activeElement.name === "name"', "category rename receives focus", 5000);
+    await page.eval("document.activeElement.select()");
+    await page.send("Input.insertText", { text: name });
+    await keyPress("Enter", 13);
+    await page.waitFor(`document.querySelector(".placements h2").textContent === ${JSON.stringify(name)}`, "category draft rename", 5000);
+    // The editor moves the keyboard to the renamed category on the next frame: wait for it before pressing anything else.
+    await page.waitFor('document.activeElement.dataset.group === "birds"', "focus returns to the renamed category", 5000);
+  };
   check(await page.text(renameCategory) === categoryCopy[5], "category rename uses the reviewed label");
-  await page.click(renameCategory);
-  await page.waitFor('document.activeElement.name === "name"', "category rename receives focus", 5000);
-  await page.eval('document.activeElement.select()');
-  await page.send("Input.insertText", { text: "候鳥" });
-  await keyPress("Enter", 13);
-  await page.waitFor('document.querySelector(".placements h2").textContent === "候鳥"', "category draft rename", 5000);
+  await renameDraft("候鳥");
   const categoryUp = categoryCopy[6]!.replace("{分類名稱}", "候鳥");
   await page.eval(`document.querySelector('button[aria-label=' + JSON.stringify(${JSON.stringify(categoryUp)}) + ']').focus()`);
   await keyPress("Enter", 13);
@@ -1127,16 +1132,6 @@ try {
       await shot(`arrange-${state}-${w}.png`);
     }
     await width(1440);
-  };
-  const renameDraft = async (name: string) => {
-    await page.click(renameCategory);
-    await page.waitFor('document.activeElement.name === "name"', "category rename receives focus", 5000);
-    await page.eval("document.activeElement.select()");
-    await page.send("Input.insertText", { text: name });
-    await keyPress("Enter", 13);
-    await page.waitFor(`document.querySelector(".placements h2").textContent === ${JSON.stringify(name)}`, "category draft rename", 5000);
-    // The editor moves the keyboard to the renamed category on the next frame: wait for it before pressing anything else.
-    await page.waitFor('document.activeElement.dataset.group === "birds"', "focus returns to the renamed category", 5000);
   };
   // A category of the draft only has no switch.
   await page.clickButton(categoryCopy[0]!);
