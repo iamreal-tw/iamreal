@@ -111,9 +111,8 @@ const CARD_PHONE = (
 /** How many cards the row under 結尾 has when none of its faces is listed, each then the default face (example-faces.ts, `ROW_FACES`): more than the widest window shows, so that both ends run off it. */
 const ROW_CARDS = 13;
 
-/** The main action, and the link for a holder who has a proof already: on the first screen and at the end. `NEXT_BUTTON` is the same action on the deck's empty card, of the usual size. */
+/** The main action, and the link for a holder who has a proof already: on the first screen and at the end. */
 const BUTTON = <a className={`${buttonVariants({ size: "xl" })} big`} href="/proof" data-count="start_card_proof">取得我的島民證明</a>;
-const NEXT_BUTTON = <a className={buttonVariants({ size: "lg" })} href="/proof" data-count="start_card_proof">取得我的島民證明</a>;
 const AGAIN = <p className="again">已經有島民證明了？<a href="/proof" data-count="start_card_proof">更新我的島民證明</a></p>;
 
 export async function homePage(site: Site, numbers: HomeNumbers, faces: ExampleFaces): Promise<Document> {
@@ -166,7 +165,7 @@ export async function homePage(site: Site, numbers: HomeNumbers, faces: ExampleF
                     {raw(proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal }, { face: faces.deck[i]!, lazy: true }))}
                   </div>)}
               </div>
-              <div className="next"><p>下一張，<br />留給你。</p>{NEXT_BUTTON}</div>
+              <div className="next"><p>找不到喜歡的？</p><a className={buttonVariants({ size: "lg" })} href="/faces">瀏覽更多卡面</a></div>
             </div>
             <p className="example">此為示意卡片</p>
           </figure>

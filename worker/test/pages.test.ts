@@ -729,14 +729,11 @@ describe("the home page", () => {
     const at = ["front", "right", "left"];
     const cards = listed.map((c, i) => `<div${i < 3 ? ` class="${at[i]}"` : ""}>${proofCard({ account: c.account, checkedOn: parseDay(checked!.slice(0, 10))!, ordinal: c.ordinal }, { lazy: true }).text}</div>`);
     // The empty card is under them, outside what is hidden: its words and its button are read and can be reached.
-    const [nextFirst, nextSecond, button] = copyLines(block("home.md", "現在有幾張", 3));
-    const next = `<div class="next"><p>${nextFirst}<br/>${nextSecond}</p><a class="${buttonVariants({ size: "lg" })}" href="/proof" data-count="start_card_proof">${button}</a></div>`;
+    const [question, button] = copyLines(block("home.md", "現在有幾張", 3));
+    const next = `<div class="next"><p>${question}</p><a class="${buttonVariants({ size: "lg" })}" href="/faces">${button}</a></div>`;
     assert.ok(fan.includes(`<figure class="fan"><figcaption class="sr">${block("home.md", "現在有幾張", 1)[0]}</figcaption><div class="stack"><div class="cards" aria-hidden="true">${cards.join("")}</div>${next}</div><p class="example">${block("home.md", "現在有幾張", 4)[0]}</p></figure>`), "the deck: seven cards, the empty card, the line under them");
     assert.equal(page.split('<div class="cards" aria-hidden="true">').length - 1, 2, "the deck's cards and the row's, each hidden as one");
     assert.ok(!next.includes("aria-hidden") && !/<div class="(stack|next)"[^>]*aria-hidden/.test(fan) && !/<figure class="fan"[^>]*aria-hidden/.test(fan), "nothing around the button is hidden from a screen reader");
-    // The button is the first screen's, smaller: the same words, the same address, counted the same.
-    assert.ok(copyLines(block("home.md", "第一屏")).includes(button!), "home.md: the first screen has the same button");
-    assert.equal(page.split(`<a class="${buttonVariants({ size: "lg" })}" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`).length - 1, 1, "once: the empty card's");
     // The thread: an avatar of its own for every comment, and then every comment the same, a small card the only difference (design/DESIGN.md, 插圖).
     const comments = [...homeSection(page, "reason").matchAll(/<li><span class="avatar a(\d+)" aria-hidden="true"><\/span><div><span class="who"><\/span><p>([^<]*)<\/p><span class="acts">(?:<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="[^"]*"><\/path><\/svg>){4}<\/span><\/div>(.*?)<\/li>/gs)].map((c) => [c[0], c[2]!, c[3]!, c[1]!] as const);
     // Which avatar a comment has goes by where it is in the thread, never by its card: neighbours differ, and those with a card have no avatars of their own.
