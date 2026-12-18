@@ -1,7 +1,7 @@
 // design/copy/privacy/01-opening.md, section 1: the page's title, and the
 // paragraphs after the day of the last change (../privacy.tsx). The last
 // sentence of the first paragraph names the sites it also covers: on the
-// production site its data and designers' studio, as 01-opening.md writes it, on
+// production site its data site and the designers' studio, as 01-opening.md writes it, on
 // a test log's site the test ones (design/copy/test-site.md, 隱私權說明).
 import { CONTACT } from "./contact.ts";
 
