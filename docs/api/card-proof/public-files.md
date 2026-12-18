@@ -49,6 +49,28 @@ more than the two values in one of these checks, needs an
 [ADR-0027](../../adr/0027-public-files-on-data-subdomain.md#怎麼判斷一個修改有沒有越線)
 update first.
 
+### Face map
+
+Decided in [ADR-0043](../../adr/0043-designer-studio.md#任何人看得到哪張島民證明顯示哪張卡面), not published yet: #1950 settles its path and format within these rules, adds it to the table above, and publishes it only when the conditions in the ADR are met.
+
+The file says which face the site draws now for each card whose account it shows. It has one entry per card: the complete anonymous ID and a face code or `null`. It has no account, no mark of whether the holder chose the face, no history and no reason for a missing entry.
+
+| The card | Its entry |
+|---|---|
+| The holder chose a face that is listed | That face |
+| The holder never chose one | The default face, not marked as the default |
+| The site draws its own picture: no default is set, or the default is not usable | `null`. A reader shows no picture and puts no other in its place |
+| Its face is stopped for new choices | That face, as before |
+| Its face is banned or unlisted | The default face, or `null` without one. The chosen face again once it is listed again, unless the holder chose another |
+| Its account was changed | The entry stays with the card, and the account owner setting of the new account applies |
+| No account is shown: withdrawn, redacted, or hidden by the account owner setting | No entry. The entry returns when the account is shown again |
+
+- **When.** Once a day, after the date changes in Taiwan and the declaration summary has been tried, whether or not the summary could be written. The content is the state at that moment, not at midnight, and the file gives that time (UTC). A change after it appears in the next file. If the file cannot be written, the previous one stays and the write is tried again; publishing the proof log does not wait for it.
+- **Copies.** The whole file is replaced. Only the newest one is served, with no dated copies. `Cache-Control: public, max-age=60, must-revalidate`, with an `ETag`.
+- **Reading it.** Combine it with the newest declaration summary, the account owner settings and the face list below, and show a picture only when all four allow it. The files change at different times, so a code that is no longer in the face list shows no picture, and the reader deletes the pictures it stored for it.
+- **A banned face.** It leaves the face list at once (cached for up to 60 seconds), without waiting for the next face map. Its picture is withdrawn too, unless another listed face uses the same one, and caches may keep it for up to a day.
+- **Permission.** An external service may use and show the pictures when it displays an island proof: with the credit, a link back to the proof, and no other use ([`design/face-terms.md`](../../../design/face-terms.md#外部服務)).
+
 ### Reading the face list
 
 The server replaces `faces/index.jsonl` with the complete set of currently listed faces, ordered by code. Each code occurs once. A face stopped for new choices remains listed. A banned or unlisted face is absent. Replace the local copy on each successful download. A listing contains its current name and credit. The file contains no listing or unlisting times. Before the first listing the file may be absent. When the last face leaves the list, the file is empty.
@@ -68,7 +90,8 @@ For a submitted face, `designer` is its designer number, `credit` is the current
 - `ink` is `light` or `dark`. The shade behind light text is `none`, `light`,
   `standard` or `deep`. Dark text has no shade.
 - `licence` is `repository` (repository licence), `face-terms` (designer terms)
-  or `iamreal-only` (only for this service). See `design/face-terms.md`.
+  or `iamreal-only` (only for displaying island proofs, on this site or an
+  external service). See [`design/face-terms.md`](../../../design/face-terms.md).
   An unknown value grants no known permission.
 - `max_ordinal`, when present, is a positive integer set at first listing.
   It stays fixed, including after relisting. A card meets the limit when

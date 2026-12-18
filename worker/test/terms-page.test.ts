@@ -40,11 +40,11 @@ test("the terms page shows the complete terms and effective date from the copy: 
   assert.ok(!main.includes("<details open"), "every part folded");
   // The main text: five sections, each a heading and its paragraph.
   assert.equal(main.match(/<h2>/g)?.length, 5);
-  for (const [words, href] of [["如何檢查島民證明", "/check"], ["修改紀錄", "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/terms.md"], ["隱私權說明", "/privacy"]] as const) {
+  for (const [words, href] of [["如何檢查島民證明", "/check"], ["修改紀錄", "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/terms.md"], ["隱私權說明", "/privacy"], ["卡面投稿及授權條款", "https://github.com/iamreal-tw/iamreal/blob/main/design/face-terms.md#外部服務"]] as const) {
     assert.ok(copy.includes(`「${words}」連到`) && copy.includes(href), `terms.md says ${words} goes to ${href}`);
     assert.ok(main.includes(`<a href="${href}">${words}</a>`), `${words} links to ${href}`);
   }
-  assert.equal(main.match(/<a\b/g)?.length, 3, "no other link");
+  assert.equal(main.match(/<a\b/g)?.length, 4, "no other link");
   assert.ok(page.includes('<script src="/copy.js" defer></script>'), "the copy buttons' script opens the part the address names");
   assert.match(page, /<title>使用條款｜島民證明<\/title>/);
 });
