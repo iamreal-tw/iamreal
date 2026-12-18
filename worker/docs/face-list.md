@@ -17,7 +17,7 @@
 
 ### 公布卡面對照檔之前
 
-正式和測試網站各自核准。先依 [ADR-0043](../../docs/adr/0043-designer-studio.md#公布對照檔之前要完成) 確認授權與告知，更新隱私權說明並重看商店的隱私標示。核准後，才在該環境的 `wrangler.jsonc` 設定 `PUBLISH_FACE_MAP`，值須與該環境的 `PROOF_LOG_KIND` 相同。第一次公布後核對[檔案](../../docs/api/card-proof/public-files.md#face-map)的資料時點、跨來源下載和快取。取消設定只會停止更新，無法收回已公布的檔案。
+正式和測試網站各自核准。先依 [ADR-0043](../../docs/adr/0043-designer-studio.md#公布對照檔之前要完成) 確認授權與告知，更新隱私權說明並重看商店的隱私標示。測試網站可先發布供驗收，正式網站公布前才更新隱私權說明並重看商店的隱私標示。核准後，才在該環境的 `wrangler.jsonc` 設定 `PUBLISH_FACE_MAP`，值須與該環境的 `PROOF_LOG_KIND` 相同。第一次公布後核對[檔案](../../docs/api/card-proof/public-files.md#face-map)的資料時點、跨來源下載和快取。取消設定只會停止更新，無法收回已公布的檔案。
 
 ## 設計師與署名
 
