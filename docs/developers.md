@@ -41,7 +41,7 @@
 宣告總覽從證明紀錄算出，每天公布一份：一張卡片一行 JSON，列出這張卡片各次宣告的帳號和起訖日期。帳號已遮蔽時仍會列出起訖日期。下載整份宣告總覽後，即可在自己的程式內查詢未遮蔽的帳號。
 
 ```
-{"scoped_id":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D820","first":"2026-11-02","last_card_proof":"2026-11-28","accounts":{"threads":[{"username":"alice","from":"2026-11-02","to":null}]},"switch_count":{"threads":0}}
+{"scoped_id":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D800","first":"2026-11-02","last_card_proof":"2026-11-28","accounts":{"threads":[{"username":"alice","from":"2026-11-02","to":null}]},"switch_count":{"threads":0}}
 ```
 
 | 欄位 | 內容 |
@@ -66,7 +66,7 @@
 `account-owner-settings.jsonl` 列出目前生效的設定，每個平台帳號各占一行。每次變更設定時，伺服器都會重寫整份檔案。依帳號擁有者的要求恢復顯示時，伺服器會移除該帳號對應的那一行。資料網域只提供目前生效的設定。設定在網站生效時會更新檔案，快取最多保留 60 秒。儲存服務寫入失敗時會重試，資料網域的更新可能比查詢頁晚。請重新下載檔案以取得最新版本。
 
 ```json
-{"platform":"threads","username":"alice","only":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D820","date":"2026-12-06"}
+{"platform":"threads","username":"alice","only":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D800","date":"2026-12-06"}
 ```
 
 | 欄位 | 內容 |
