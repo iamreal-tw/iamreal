@@ -1203,7 +1203,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
     for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
       await widthOf(w);
       await reviewer.goto(`${ORIGIN}${path}`);
-      check(await reviewer.eval<boolean>("getComputedStyle(document.body).getPropertyValue('--tool-size').trim() === '14px' && document.querySelector('.side [aria-current]').getAttribute('href') === '/admin/works' && document.querySelectorAll('.side li').length === 12 && !document.querySelector('script')"), `${which}: ${name} uses the shared admin frame`);
+      check(await reviewer.eval<boolean>("getComputedStyle(document.body).getPropertyValue('--tool-size').trim() === '14px' && document.querySelector('.side [aria-current]').getAttribute('href') === '/admin/works' && document.querySelectorAll('.side li').length === 11 && !document.querySelector('script')"), `${which}: ${name} uses the shared admin frame`);
       check((await reviewSideways()) === 0, `${which}: ${name} does not scroll sideways`, String(await reviewSideways()));
       await shotOf(`studio-${name}-${which}.png`);
     }
