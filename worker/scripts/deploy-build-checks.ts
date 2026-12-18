@@ -197,6 +197,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/privacy",
   // The terms' link to their past versions (src/pages/terms.tsx, 條款何時更新、哪一版適用). A link only.
   "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/terms.md",
+  "https://github.com/iamreal-tw/iamreal/blob/main/design/face-terms.md#",
   // The privacy statement's link to the list of what a count can carry (src/pages/privacy/07-cookies-and-counts.ts). A link only.
   "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md",
   // The privacy statement's links to what the connection log keeps and to what a feedback carries (src/pages/privacy/05-connection-log.ts, 12-feedback.ts). Links only.
