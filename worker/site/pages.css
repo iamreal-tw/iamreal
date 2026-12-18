@@ -6110,7 +6110,7 @@ body.feedback .done {
 .designer-works {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
+  gap: 20px 14px;
   margin-bottom: 10px;
 }
 
@@ -6123,10 +6123,6 @@ body.feedback .done {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 20px;
-}
-
-.designer-works header,
-.designer-works li:first-child {
   grid-column: 1 / -1;
 }
 
@@ -6140,20 +6136,25 @@ body.feedback .done {
   text-decoration: none;
 }
 
-.designer-works .caption small {
-  width: auto;
+.designer-works li:first-child {
+  grid-column: 1 / -1;
 }
 
 .designer-works li:first-child .caption > a {
-  font: var(--weight-heading) var(--size-lead-phone)/var(--leading-h3) var(--font-display);
+  font-size: var(--size-lead);
 }
 
-/* A row of one, of two, of three, then of four. */
-@media (width >= 760px) {
+/* A row of one beside the name, of two, of three, then of four. */
+@container (width >= 760px) {
   .designer-works {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 30px 26px;
     margin-bottom: 42px;
+  }
+
+  .designer-works header {
+    display: block;
+    grid-column: 1 / 4;
   }
 
   .designer-works li {
@@ -6161,40 +6162,36 @@ body.feedback .done {
   }
 
   .designer-works li:first-child {
-    grid-column: 1 / -1;
+    grid-column: 4 / -1;
   }
 
-  .designer-works li:first-child .caption > a {
-    font-size: var(--size-h3);
-  }
-
-  /* Four works in all are one and three; five are one, two and two. */
   .designer-works li:nth-child(n + 2):nth-child(-n + 6) {
     grid-column: span 4;
   }
 
+  /* Four works in all are one and three; five are one, two and two. */
   .designer-works li:is(:nth-child(2):not(:nth-last-child(3)), :nth-child(3):not(:nth-last-child(2)), :nth-child(4):nth-last-child(2), :nth-child(5):last-child) {
-    grid-column: span 6;
-  }
-
-  .designer-works li:is(:nth-child(2):not(:nth-last-child(3)), :nth-child(3):not(:nth-last-child(2)), :nth-child(4):nth-last-child(2), :nth-child(5):last-child) .caption > a {
-    font: var(--weight-heading) var(--size-lead)/var(--leading-h3) var(--font-display);
-  }
-}
-
-/* Wide enough for the name beside the first work. */
-@media (width >= 1100px) {
-  .designer-works header {
-    display: block;
-    grid-column: 1 / 4;
-  }
-
-  .designer-works li:first-child {
-    grid-column: 4 / -1;
+    grid-column: auto / span 6;
   }
 
   .designer-works li:nth-child(2):last-child {
-    grid-column: 4 / span 6;
+    grid-column-start: 4;
+  }
+}
+
+/* Too narrow for the name beside the first work: above it. */
+@container (width < 1100px) {
+  .designer-works header {
+    display: flex;
+    grid-column: 1 / -1;
+  }
+
+  .designer-works li:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .designer-works li:nth-child(2):last-child {
+    grid-column-start: auto;
   }
 }
 

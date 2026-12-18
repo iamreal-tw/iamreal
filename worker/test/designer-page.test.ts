@@ -4,6 +4,7 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { OFFICIAL_CATEGORY } from "../src/face-list.ts";
 import { designerPage } from "../src/pages/designer.tsx";
 import type { StudioWork } from "../src/studio-listing.ts";
+import tokens from "../../design/tokens.json" with { type: "json" };
 import { block } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -171,7 +172,7 @@ test("a phone asks for one large picture; the next five are large on a desktop o
   const small = (i: number) => `/face-img/${faces[i]!.sha256}.360.png`;
   assert.ok(arts[0]!.includes(large(0)) && arts[0]!.includes('fetchpriority="high"') && !/<source|loading=/.test(arts[0]!), arts[0]);
   for (const i of [1, 2, 3, 4, 5]) {
-    assert.ok(arts[i]!.includes(`<source media="(width < 760px)" srcset="${small(i)}">`) && arts[i]!.includes(large(i)) && arts[i]!.includes('loading="lazy"'), arts[i]);
+    assert.ok(arts[i]!.includes(`<source media="(width < ${tokens["--breakpoint"]})" srcset="${small(i)}">`) && arts[i]!.includes(large(i)) && arts[i]!.includes('loading="lazy"'), arts[i]);
   }
   for (const i of [6, 7]) assert.ok(arts[i]!.includes(`src="${small(i)}"`) && arts[i]!.includes('loading="lazy"') && !arts[i]!.includes(large(i)), arts[i]);
 
