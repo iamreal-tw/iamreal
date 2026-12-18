@@ -595,7 +595,8 @@ describe("the home page", () => {
       for (const b of blocks) want.push(...copyLines(b, ...(section === "現在有幾張" || section === "結尾" ? ["1,284", "3", "1,031", "2"] : [])));
     }
     wantLines(page, want);
-    assert.ok(homeSection(page, "end").includes(`href="/faces">${block("home.md", "結尾", 2)[0]}</a>`));
+    // The gallery's links are in the bar, the deck and the foot, not under the last row of cards (#1982).
+    assert.ok(!homeSection(page, "end").includes('href="/faces"'));
     // A line all in brackets is a placeholder to copyLines; this one is shown.
     const firstStep = block("home.md", "三個步驟").map((l) => l.trim());
     assert.ok(firstStep.includes("（也可以使用電腦和讀卡機）") && homeSection(page, "get").includes('<span class="or">（也可以使用電腦和讀卡機）</span>'));

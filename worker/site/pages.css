@@ -1612,13 +1612,6 @@ body.home .end .ask {
   margin-top: 32px;
 }
 
-body.home .end .browse {
-  display: block;
-  width: fit-content;
-  margin: 0 auto;
-  line-height: var(--min-target);
-}
-
 body.home .end .row {
   margin: 64px calc(-1 * var(--gutter)) 0;
 }
