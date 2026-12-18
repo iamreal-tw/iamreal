@@ -15,7 +15,7 @@ import { ORIGIN, VARS } from "./harness.ts";
 test("the checked deployment offers only review without the publication switch", async () => {
   const dir = mkdtempSync(join(tmpdir(), "studio-publication-"));
   try {
-    const output = buildDeploy(dir);
+    const output = buildDeploy(dir, "test");
     const { code } = readBuild(dir);
     assert.ok(!("SELF_PUBLISH_TERMS_SHA256" in VARS));
     assert.ok(!output.includes("SELF_PUBLISH_TERMS_SHA256"));

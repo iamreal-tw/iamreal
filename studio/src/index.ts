@@ -577,7 +577,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (changed === "gone") return seeOther("/login");
     if (changed === "code") return page(400, emailChangeCodePage(setting, email, changed));
     if (changed === "email_taken") return page(409, emailChangePage(setting, email, changed));
-    if (!(await sendMail(env, setting, changed.previousEmail, { kind: "email_changed" }))) {
+    if (!(await accountsOf(env).sendDesignerNotice(setting, changed.previousEmail, { kind: "email_changed" }))) {
       return deskResponse(200, accountSettingsPage(setting, { ...account, email }, "notice_failed"));
     }
     return seeOther("/account");
@@ -638,7 +638,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     }
     if (typeof result === "object") {
       reportReviewCounts(env, ctx);
-      return await sendMail(env, setting, result.email, { kind: "threads_confirmed" })
+      return await accountsOf(env).sendDesignerNotice(setting, result.email, { kind: "threads_confirmed" })
         ? seeOther("/account")
         : page(502, threadsChangeMailProblemPage(setting));
     }

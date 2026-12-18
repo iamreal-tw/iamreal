@@ -17,7 +17,7 @@ import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { block, copySection } from "../../worker/test/copy.ts";
 import { REVIEW_PROBLEMS } from "../src/review/pages.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
-import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
+import { type Mail, ORIGIN, PRODUCTION, type TestStudio, VARS, startStudio } from "./harness.ts";
 import { disableFields, confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
 import { workInReview } from "./work-forms.ts";
 
@@ -164,6 +164,23 @@ test("the review pages' table of routes is the one this test goes through, and e
   }
   assert.deepEqual(Object.keys(ANSWERED), ROUTES);
   assert.deepEqual(Object.keys(BODIES), ROUTES.filter((r) => methodOf(r) === "POST"));
+});
+
+test("the production review pages reject the test audience for every read and decision", async () => {
+  const host = "https://studio.iamreal.tw";
+  await studio.setSettings({ ...PRODUCTION, REVIEW });
+  const jwt = await accessJwt(key, { ...claims(), aud: [VARS.REVIEW.aud] });
+  for (const route of ROUTES) {
+    for (const token of [null, jwt]) {
+      const response = await ask(pathOf(route), { host, method: methodOf(route), jwt: token, body: BODIES[route] });
+      assert.equal(response.status, 403, route);
+    }
+  }
+  const list = await ask("/admin/works", { host });
+  assert.equal(list.status, 200);
+  const body = await list.text();
+  assert.ok(body.includes("https://admin.iamreal.tw/"));
+  assert.doesNotMatch(body, /test-(admin|studio)\.iamreal\.tw/);
 });
 
 describe("every route answers a maintainer", () => {
@@ -375,6 +392,23 @@ describe("registration confirmation", () => {
     assert.match(await (await home(token)).text(), /我們已拒絕這筆註冊/);
     assert.doesNotMatch(await list(), /<h2>@alice/);
     assert.deepEqual(await studio.mails(), []);
+  });
+
+  test("designer notices stop at their own daily limit, including failed attempts, without blocking login or confirmation", async () => {
+    const confirm = async (n: number, fail = false) => {
+      const token = await signUp({ email: `alice${n}@example.com`, threads: `alice${n}` }, false);
+      const request = registrationFields(await list(), registrationCode(await (await home(token)).text()));
+      await studio.failMail(fail);
+      const response = await submitDecision(request);
+      await studio.failMail(false);
+      assert.match(await (await home(token)).text(), /action="\/works"/);
+      return [response.status, (await studio.mails()).length];
+    };
+    assert.deepEqual(await confirm(0, true), [502, 0]);
+    for (let i = 1; i < 10; i++) assert.deepEqual(await confirm(i), [303, 1]);
+    assert.deepEqual(await confirm(10), [502, 0]);
+    await later(DAY);
+    assert.deepEqual(await confirm(11), [303, 1]);
   });
 
   test("a failed confirmation email leaves the account usable", async () => {

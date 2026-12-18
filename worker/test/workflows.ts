@@ -649,6 +649,24 @@ export const DEPLOY_JOBS: YamlMap = {
   },
 };
 
+const STUDIO_BUILD_ARTIFACT: YamlMap = { name: deployArtifact("studio-build"), path: "${{ runner.temp }}/studio-build" };
+
+const studioDeploySteps = [
+  step("actions/setup-node"),
+  { name: "Install pnpm", run: INSTALL_PNPM },
+  ...deployCheckout,
+  {
+    name: "Install wrangler",
+    run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
+  },
+  { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
+];
+const studioUpload = (environment: "test" | "production"): string => hidingRemoteValues(
+  `${Object.entries(WRANGLER_QUIET)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"', environment).join(" ")}`,
+);
+
 const PRODUCTION_HEADERS = { name: deployArtifact("production-headers"), path: "worker/site" };
 /** The production deploy workflow's jobs, exactly: the test deploy's build and upload for the production environment, after `tested`. */
 const PRODUCTION_DEPLOY_JOBS: YamlMap = {
@@ -665,6 +683,7 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
   },
   build: {
     needs: "tested",
+    outputs: { studio: "${{ steps.studio.outcome }}" },
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
     steps: [
@@ -673,6 +692,8 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production' },
+      { name: "Build the studio's Worker, and check the build", id: "studio", if: "vars.DEPLOY_STUDIO == 'true'", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" production' },
+      { uses: uses("actions/upload-artifact"), if: "steps.studio.outcome == 'success'", with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
       ...CONTAINER_AND_ARTIFACT_STEPS,
       { uses: uses("actions/upload-artifact"), with: { ...PRODUCTION_HEADERS, path: "worker/site/_headers", "if-no-files-found": "error" } },
     ],
@@ -715,6 +736,22 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
       { name: "Check the published web proving keys", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check production "$RUNNER_TEMP/proving-keys"' },
     ],
   },
+  studio: {
+    needs: ["build", "deploy"],
+    if: "needs.build.outputs.studio == 'success'",
+    environment: "production",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "15",
+    steps: [
+      ...studioDeploySteps,
+      {
+        name: "Upload to iamreal-studio",
+        "working-directory": "studio",
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
+        run: 'set -e; test -n "$CLOUDFLARE_API_TOKEN"; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]; ' + studioUpload("production"),
+      },
+    ],
+  },
 };
 
 /**
@@ -728,8 +765,6 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
  */
 export const STUDIO_DEPLOY_WORKFLOW = "deploy-studio-test.yml";
 export const STUDIO_DEPLOY_GROUP = "deploy-studio-test";
-const STUDIO_BUILD_ARTIFACT: YamlMap = { name: deployArtifact("studio-build"), path: "${{ runner.temp }}/studio-build" };
-
 /** What the studio's upload step says when the repository has no token for it yet: one notice on the run's page. */
 export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed (studio/README.md)";
 
@@ -743,11 +778,7 @@ export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TES
  * and a failed upload fails the run as before. An empty token is the only
  * thing it looks at: a token that is set and wrong is wrangler's to refuse.
  */
-export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "not_configured=true" >> "$GITHUB_OUTPUT"; echo "${STUDIO_NOT_DEPLOYED}"; else ${hidingRemoteValues(
-  `${Object.entries(WRANGLER_QUIET)
-    .map(([k, v]) => `${k}=${v}`)
-    .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}`,
-)}; fi`;
+export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "not_configured=true" >> "$GITHUB_OUTPUT"; echo "${STUDIO_NOT_DEPLOYED}"; else ${studioUpload("test")}; fi`;
 
 /** The studio's deploy workflow's jobs, exactly. */
 export const STUDIO_DEPLOY_JOBS: YamlMap = {
@@ -759,7 +790,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
-      { name: "Build the studio's Worker, and check the build", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build"' },
+      { name: "Build the studio's Worker, and check the build", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" test' },
       { uses: uses("actions/upload-artifact"), with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
     ],
   },
@@ -770,14 +801,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
-      step("actions/setup-node"),
-      { name: "Install pnpm", run: INSTALL_PNPM },
-      ...deployCheckout,
-      {
-        name: "Install wrangler",
-        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
-      },
-      { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
+      ...studioDeploySteps,
       {
         name: "Upload to iamreal-studio-test",
         id: "upload",
@@ -1323,6 +1347,8 @@ export const SECRET_LINES: readonly string[] = [
   "deploy-production.yml:          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID }}",
   "deploy-production.yml:          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY }}",
   "deploy-production.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}",
+  "deploy-production.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-production.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO }}",
   "deploy-production.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-studio-test.yml:    secrets:",
   "deploy-studio-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",

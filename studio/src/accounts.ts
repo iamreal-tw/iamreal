@@ -21,7 +21,8 @@
 //   email, from one network and in all; the email and the network as hashes
 //   made with the day,
 //   and no day but today's (`#sweep`). How many pictures an account uploaded
-//   in the day is counted here too, by its designer number.
+//   in the day is counted here too, by its designer number, as is the total
+//   number of designer notices (no address).
 // - `works`: the works (#769; work.ts), the listed ones too (#771), each with
 //   the designer number of its account, what its designer said of it, how
 //   well the words can be read on it, and its way through review (#770;
@@ -53,7 +54,8 @@ import { now } from "#target";
 import { sendMail } from "./mail.ts";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import type { Account, Listed, Listing, NewOnes, PendingConfirmation, Signup, ThreadsConfirmation, ThreadsRegistration } from "./account.ts";
-import type { CodeLimits, StudioSetting } from "./setting.ts";
+import type { Mail } from "./mails.ts";
+import { type CodeLimits, type StudioSetting, dailyLimit } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex, TERMS_SHA256 } from "./terms.ts";
 import { confirmThreads } from "./threads.ts";
@@ -450,6 +452,17 @@ export class Accounts extends DurableObject<Env> {
     }
   }
 
+  /** Reserve before sending, including failed attempts. Login and email-change
+   * codes already reserve their own allowance when issued. */
+  async sendDesignerNotice(setting: StudioSetting, to: string, mail: Extract<Mail, { kind: "threads_confirmed" | "email_changed" | "listed" | "returned" | "published" }>): Promise<boolean> {
+    const limit = dailyLimit(this.env.NOTICES_PER_DAY);
+    if (limit === null || !this.#spendMail(dayOf(now().getTime()), [["notices", limit]])) {
+      console.error(JSON.stringify({ event: "mail_not_sent", mail: mail.kind, error: "notice_limit" }));
+      return false;
+    }
+    return sendMail(this.env, setting, to, mail);
+  }
+
   async #codeCounts(email: string, network: string | null, day: string, limits: CodeLimits): Promise<[string, number][]> {
     return [
       [`email:${await sha256(`studio-email\n${day}\n${email}`)}`, limits.perEmail],
@@ -458,7 +471,7 @@ export class Accounts extends DurableObject<Env> {
     ];
   }
 
-  #spendCode(day: string, counted: readonly [string, number][]): boolean {
+  #spendMail(day: string, counted: readonly [string, number][]): boolean {
     const sql = this.ctx.storage.sql;
     for (const [key, most] of counted) {
       const sent = sql.exec<{ n: number }>("SELECT n FROM sends WHERE day = ? AND key = ?", day, key).toArray()[0]?.n ?? 0;
@@ -489,7 +502,7 @@ export class Accounts extends DurableObject<Env> {
     await this.#sweepDaily();
 
     this.#sweep(time);
-    if (!this.#spendCode(day, counted)) return { kind: "limited" };
+    if (!this.#spendMail(day, counted)) return { kind: "limited" };
     if (sql.exec("SELECT 1 FROM disabled WHERE hash = ?", disabled).toArray().length > 0) {
       sql.exec("DELETE FROM codes WHERE email = ?", email);
       return { kind: "disabled" };
@@ -558,7 +571,7 @@ export class Accounts extends DurableObject<Env> {
     const account = this.#sessionIdentity(session, time);
     if (account === null) return "gone";
     this.#sweep(time);
-    if (!this.#spendCode(day, counted)) return "limited";
+    if (!this.#spendMail(day, counted)) return "limited";
     if (this.#emailUnavailable(email, disabled)) return "email_taken";
     this.ctx.storage.sql.exec("INSERT OR REPLACE INTO email_changes (designer, email, hash, expires, tries) VALUES (?, ?, ?, ?, 0)", account.designer, email, hash, time + CODE_MS);
     return { code };
@@ -987,7 +1000,7 @@ export class Accounts extends DurableObject<Env> {
       const kept = await this.wasListed(id, receipt, Date.parse(receipt.at), { operation });
       if (!kept) return "pending";
       if (kept === "listed") return "listed";
-      return await sendMail(this.env, setting, kept.email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
+      return await this.sendDesignerNotice(setting, kept.email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
     });
   }
 

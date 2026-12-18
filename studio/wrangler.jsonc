@@ -5,7 +5,7 @@
 //
 // What is NOT here is the point of the file: no binding to the proof log's object, to the public
 // data's bucket or to the connection log's bucket. The one service binding to the back end is to an
-// entrypoint of it that can do one thing, add a face to the list (BACK_END below). The
+// entrypoint of it for the studio only (BACK_END below). The
 // studio cannot read or write anything of a card proof. test/config.test.ts lists the bindings
 // there may be, and fails for any other; the check of a deploy build does the same on what
 // wrangler printed (scripts/deploy-build-checks.ts).
@@ -15,27 +15,48 @@
   // wrangler sends Cloudflare no usage report.
   "send_metrics": false,
   // The accounts' Durable Object keeps its state in SQLite (src/accounts.ts): the accounts, the
-  // codes and the sessions, as hashes, the day's counts of codes sent and pictures uploaded, the hashes of disabled
+  // codes and the sessions, as hashes, the day's mail and upload counts, the hashes of disabled
   // emails, and the works with their pictures.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }],
   "env": {
+    // The production review application must be added by PR before enabling the upload.
+    // No Accounts object, migration source or rate counter is shared with test.
+    "production": {
+      "name": "iamreal-studio",
+      "workers_dev": false,
+      "preview_urls": false,
+      "triggers": { "crons": ["0 * * * *"] },
+      "durable_objects": {
+        "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
+      },
+      "services": [{ "binding": "BACK_END", "service": "iamreal", "entrypoint": "ForStudio" }],
+      "send_email": [{ "name": "MAIL", "allowed_sender_addresses": ["no-reply@studio.iamreal.tw"] }],
+      "ratelimits": [
+        { "name": "RATE_STUDIO", "namespace_id": "4001", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_STUDIO_CODES", "namespace_id": "4002", "simple": { "limit": 10, "period": 60 } }
+      ],
+      "vars": {
+        "STUDIO": { "host": "studio.iamreal.tw", "site": "iamreal.tw", "data": "data.iamreal.tw", "mail_from": "no-reply@studio.iamreal.tw" },
+        "CODES_PER_EMAIL_PER_DAY": "5",
+        "CODES_PER_NETWORK_PER_DAY": "20",
+        "CODES_PER_DAY": "40",
+        "NOTICES_PER_DAY": "25"
+      }
+    },
     // The test site's studio (ADR-0028).
     "test": {
       "name": "iamreal-studio-test",
       // Only the custom domain test-studio.iamreal.tw (STUDIO below), which is set in the dashboard (ADR-0029).
       "workers_dev": false,
       "preview_urls": false,
-      // Every hour: the mail that tells the maintainers of new sign-ups, if there are any (src/notice.ts).
+      // Every hour: the mail that tells the maintainers of new submissions, if there are any (src/notice.ts).
       "triggers": { "crons": ["0 * * * *"] },
       // ACCOUNTS: the one object that keeps the accounts (src/accounts.ts). Not public: nothing
       // reads it but this Worker.
       "durable_objects": {
         "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
       },
-      // BACK_END: the one thing the studio may ask the back end (worker/src/for-studio.ts): list a face a
-      // maintainer approved (src/listing.ts). It is bound to that entrypoint by name, not to the Worker: nothing
-      // else of the back end can be asked through it, its pages and its API included. The test
-      // environment's studio asks the test site's back end (ADR-0028).
+      // Only the named entrypoint, never the pages, API or admin of the back end.
       "services": [{ "binding": "BACK_END", "service": "iamreal-test", "entrypoint": "ForStudio" }],
       // MAIL: the mail of a code (src/mail.ts), through Cloudflare's Email Service. It has no
       // "destination_address": a code goes to whoever asked for one, so this binding can send to any
@@ -49,7 +70,7 @@
       // RATE_STUDIO counts every request; RATE_STUDIO_CODES the ones that ask for a code or try one.
       // "limit" is how many requests one network may send in "period" seconds. A namespace_id is an
       // integer of the account's own choosing, one to a counter: never the same as another binding's,
-      // the back end's included (worker/wrangler.jsonc has 1001 to 1007).
+      // the back end's included (worker/wrangler.jsonc).
       "ratelimits": [
         { "name": "RATE_STUDIO", "namespace_id": "2001", "simple": { "limit": 120, "period": 60 } },
         { "name": "RATE_STUDIO_CODES", "namespace_id": "2002", "simple": { "limit": 10, "period": 60 } }
@@ -69,20 +90,18 @@
         // - "team_domain": the Zero Trust team domain, the same as the back end's admin has.
         // - "aud": the AUD of the review pages' own Access application, never the admin's: with one
         //   for both, the back end could read the designers' emails with a JWT sent to the admin.
-        // - "notify_to": where the mails of new sign-ups and new works go, the maintainers' address.
+        // - "notify_to": where the mails of new submissions go, the maintainers' address.
         "REVIEW": {
           "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",
           "aud": "2dd0945ebf42802e09461972df3761b316d7c44f0c2b22520701007cb3bbc9a5",
           "notify_to": "th33ts@gmail.com"
         },
-        // How many mails of a code are sent in a day (Taiwan's) at most (src/accounts.ts): to one email,
-        // from one network, and by the whole studio. Plain digits, 0 to 100000. Starting values for
-        // the maintainer to set (README.md, "限流"). The whole account sends 200 mails a day: the whole
-        // studio's number is what that leaves beside the other mails (README.md, "每天 200 封怎麼分";
-        // test/config.test.ts counts it).
+        // Daily limits (Taiwan time). Both studios share the account quota. Designer
+        // notices have a separate allowance so they cannot use up the login budget.
         "CODES_PER_EMAIL_PER_DAY": "5",
         "CODES_PER_NETWORK_PER_DAY": "20",
-        "CODES_PER_DAY": "50"
+        "CODES_PER_DAY": "20",
+        "NOTICES_PER_DAY": "10"
       }
     }
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { block } from "../../worker/test/copy.ts";
-import { mailedCode, ORIGIN, startStudio, type TestStudio, VARS } from "./harness.ts";
+import { mailedCode, ORIGIN, startStudio, type TestStudio, PRODUCTION } from "./harness.ts";
 
 const ALICE = { email: "alice@example.com", threads: "alice" };
 const SIGNUP = { ...ALICE, contact_notice: "shown" };
@@ -105,7 +105,15 @@ test("an old verification page cannot use a fresh signup code until it shows the
 
 test("an empty production studio registers and logs in without a test account", async () => {
   origin = "https://studio.iamreal.tw";
-  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: "studio.iamreal.tw", site: "iamreal.tw" } });
+  await studio.setSettings(PRODUCTION);
+  assert.equal((await studio.fetch(ORIGIN + "/login")).status, 404);
+  for (const path of ["/signup", "/login", "/trial"]) {
+    const page = await get(path);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.ok(html.includes("studio.iamreal.tw"));
+    assert.doesNotMatch(html, /test(-studio|-data)?\.iamreal\.tw/);
+  }
   assert.deepEqual((await studio.stored()).accounts, []);
   assert.ok((await (await get("/signup")).text()).includes(notice));
   assert.equal((await verifyCode(true)).headers.get("Location"), "/");

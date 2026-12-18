@@ -32,7 +32,6 @@ import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS, reviewListHeaders } from "../headers.ts";
 import { type Came, listingStatus, listWork } from "../listing.ts";
-import { sendMail } from "../mail.ts";
 import { commentPreview, previewOf } from "../picture.ts";
 import { reportReviewCounts } from "../review-counts.ts";
 import { PREVIEW_CSS } from "../style.ts";
@@ -168,7 +167,7 @@ const decideThreadsConfirmation = (confirmed: boolean) => async (asked: Asked): 
   reportReviewCounts(env, ctx);
   if (account === "change_unavailable") return result(503, account);
   if (account === "no_proof") return result(409, "change_no_proof");
-  if (confirmed && !(await sendMail(env, setting, account.email, { kind: "threads_confirmed" }))) {
+  if (confirmed && !(await accountsOf(env).sendDesignerNotice(setting, account.email, { kind: "threads_confirmed" }))) {
     return result(502, "registration_not_mailed");
   }
   return result();
@@ -267,7 +266,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (email === null) return reviewConflict(asked);
     reportReviewCounts(env, ctx);
     // The work is returned whether the mail goes or not: its page says so.
-    if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS, reviewedPath("returned", work));
+    if (!(await accountsOf(env).sendDesignerNotice(setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS, reviewedPath("returned", work));
     return seeOther(reviewedPath("returned", work));
   }, noSubmission),
 };

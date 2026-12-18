@@ -15,6 +15,6 @@ export { STUDIO_DIR };
 
 /** Makes a build in `outDir` and returns what wrangler printed (the bindings, among other things). */
 export function buildStudio(kind: "deploy" | "test", outDir: string): string {
-  if (kind === "deploy") return bundleStudio(outDir);
-  return bundleStudio(outDir, { entry: "test-build/index.ts", extraArgs: ["--alias", "#target:./test-build/target.ts"] });
+  if (kind === "deploy") return bundleStudio(outDir, "test", "wrangler.jsonc");
+  return bundleStudio(outDir, "test", "wrangler.jsonc", { entry: "test-build/index.ts", extraArgs: ["--alias", "#target:./test-build/target.ts"] });
 }

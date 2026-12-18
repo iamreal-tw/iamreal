@@ -5,6 +5,8 @@ import { block } from "../../worker/test/copy.ts";
 import { type WallStatus, workPage } from "../src/work-pages.ts";
 import { deskPage } from "../src/works-wall.tsx";
 import { topicsPage } from "../src/listed-topics.ts";
+import { PRODUCTION } from "./harness.ts";
+import { mailOf } from "../src/mails.ts";
 import type { Work } from "../src/work.ts";
 
 const setting = { host: "test-studio.iamreal.tw", site: "test.iamreal.tw", data: "test-data.iamreal.tw", mail_from: "no-reply@example.com" };
@@ -19,6 +21,20 @@ const offered = { version: 1, current: { state: "offered" } } as const;
 const listing = { result: "written", first, version: 1, current: { state: "listed", at: first.at }, offering: offered } as const;
 const alice = { username: "alice", shortId: "7K2Q9FM4XD" };
 const uses = block("studio.md", "誰選用了這張卡面");
+
+test("the production work and its mails link to the production site, data and studio", async () => {
+  const { STUDIO } = PRODUCTION;
+  const page = await workPage(STUDIO, work, null, { listing, proofs: [alice] });
+  const { text } = mailOf(STUDIO, { kind: "listed", ...first });
+  for (const body of [page, text]) {
+    assert.ok(body.includes("https://iamreal.tw/faces/d-7k2q9fm4"));
+    assert.doesNotMatch(body, /test(-studio|-data)?\.iamreal\.tw/);
+  }
+  assert.ok(text.includes("https://data.iamreal.tw/" + first.picture));
+  assert.ok(text.includes("https://studio.iamreal.tw/login"));
+  assert.ok(mailOf(STUDIO, { kind: "code", code: "123456" }).text.includes("https://studio.iamreal.tw/"));
+  assert.ok(mailOf(STUDIO, { kind: "new_works", count: 1 }).text.includes("https://studio.iamreal.tw/admin/works"));
+});
 
 test("two accounts on one proof link to the same public page and count once", async () => {
   const page = await workPage(setting, work, null, { listing, proofs: [alice, { ...alice, username: "alice.art" }] });

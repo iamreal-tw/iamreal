@@ -243,6 +243,7 @@ test("a recovered receipt is saved once, independently of a subsequent removal",
 });
 
 test("an unavailable detail after a recovered receipt still reports failed mail", async () => {
+  await studio.setSettings(enabled);
   const path = await draft();
   await studio.setBackEnd("throws");
   await post(path + "/submit", consent);
@@ -257,12 +258,14 @@ test("an unavailable detail after a recovered receipt still reports failed mail"
     const detail = await page(path);
     assert.ok(detail.includes(mailFailed!) && detail.includes(unavailable!));
     assert.doesNotMatch(detail, /<form/);
+    await studio.failMail(false);
+    await studio.setSettings({ ...enabled, TEST_USAGE_AT: at });
+    assert.ok((await page(path)).includes("/faces/d-standin0"));
+    assert.deepEqual(await studio.mails(), []);
   } finally {
     await studio.failMail(false);
     await studio.setSettings(enabled);
   }
-  assert.ok((await page(path)).includes("/faces/d-standin0"));
-  assert.deepEqual(await studio.mails(), []);
 });
 
 test("a delayed publication success cannot announce a face that has since been removed", async () => {

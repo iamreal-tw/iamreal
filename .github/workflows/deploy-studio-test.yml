@@ -79,7 +79,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the studio's Worker, and check the build
         working-directory: studio
-        run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build"
+        run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: studio-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
