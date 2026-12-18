@@ -126,7 +126,7 @@ describe("the privacy statement", () => {
   test("the mailbox is a setting: the copy marks it in sections 1, 2 and 15 and writes no address, the page gives the setting's", async () => {
     const marked = sections().filter((x) => codeBlocks(section(x.n))[0]!.some((l) => l.includes(MAILBOX))).map((x) => x.n);
     assert.deepEqual(marked, [1, 2, 15]);
-    for (const { n } of sections()) assert.doesNotMatch(codeBlocks(section(n))[0]!.join("\n"), /@[a-z0-9-]+\.[a-z]/i, `section ${n} writes no mailbox`);
+    for (const { n } of sections()) assert.doesNotMatch(codeBlocks(section(n))[0]!.join("\n"), /[a-z0-9._%+-]@[a-z0-9-]+\.[a-z]/i, `section ${n} writes no mailbox`);
     await pagesWorld(worker, "2026-11-18", []);
     assert.match(copySection(INDEX, "聯絡信箱"), new RegExp(`現在是 \`${CONTACT.replace(/\./g, "\\.")}\``), "the index says which mailbox the page gives now");
     const { page } = await getPage(worker, "/privacy");
@@ -244,7 +244,6 @@ describe("the privacy statement", () => {
       [6, "它的隱私權政策", "https://www.cloudflare.com/privacypolicy/"],
       [7, "使用統計的規格（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md"],
       [8, "了解更多", "/faq#threads-knows"],
-      [9, "意見回饋表單", "/feedback"],
       [12, "回饋的 API 文件（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/feedback.md"],
       [13, "Apple 的隱私權政策", "https://www.apple.com/legal/privacy/"],
       [13, "Google 的隱私權政策", "https://policies.google.com/privacy"],
@@ -254,7 +253,7 @@ describe("the privacy statement", () => {
       assert.ok(page.includes(`<a href="${href}">${words}</a>`), `the page links ${words} to ${href}`);
     }
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    assert.equal(main.match(/<a\b/g)?.length, 12, "no other link in the statement but the main text's two");
+    assert.equal(main.match(/<a\b/g)?.length, 11, "no other link in the statement but the main text's two");
   });
 
   test("section 12, about feedback, has the id feedback.md links to, section 16, 設計師的帳號, the one studio.md links to, and no other has one", async () => {

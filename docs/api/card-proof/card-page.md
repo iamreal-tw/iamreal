@@ -30,12 +30,12 @@ read (#736, 定了的, 23).
   - `card_image_version`: the version of the card's image (`card-image`).
     When the short ID is this card's alone, it is the version of the card
     page's link preview if the card is displayed, as `records` gives it.
-  - `display_stop`: present when the website suppresses this account on this
-    card. `other` covers an official document, and
-    `account_owner` indicates an account owner's display setting. The response
-    keeps the card's ordinal, date and daily count. Both stops return
-    `account: null`, `face: null` and `card_image_version: null`. Neither
-    changes the proof log or carries a redaction sequence. The device clears
+  - `display_stop`: `redacted` as above, or `account_owner` when the account
+    owner's display setting hides this account on this card. With
+    `account_owner` the response keeps the card's ordinal, date and daily
+    count, and returns `account: null`, `face: null` and
+    `card_image_version: null`. The setting does not change the proof log, and
+    the response carries no redaction sequence. The device clears
     the saved name, face, image and version, keeps the reason and shows the
     notice. A later visible response can restore the card.
   - `proofs_today`: the card's records dated today (Taiwan's date), out of

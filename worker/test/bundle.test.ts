@@ -59,7 +59,7 @@ test("the deploy build reaches MOICA, the private verifier and the pages' declar
   // (the two links of /prepare), the government's certificate policy (the one link of /how's section 6), the maintainer's blog (the FAQ's 誰在做島民證明？), the sign-up page of the designers' studio (the FAQ's 我想支持島民證明) and the privacy policies /privacy links to
   // (Cloudflare's, Apple's, Google's), the production app's closed test on Google Play, which the app domain's page links to, the store pages and the face on the app domain linked from a card face, the same face on the site linked from the fallback, and what /llms.txt
   // lists: the production site's /developers and the repository's raw Markdown, and the admin's list the mail of new feedback
-  // links to, each over HTTPS. The admin links to exactly three public logs per environment: card proof pauses, display stops and redactions.
+  // links to, each over HTTPS. The admin links to exactly two public logs per environment: card proof pauses and redactions.
   // The link preview's image is in the site's own domain: the image of every page at the path
   // src/pages/og-image-path.ts holds, which the next test checks, or the image of a card at its path.
   const publicFiles = [
@@ -67,8 +67,6 @@ test("the deploy build reaches MOICA, the private verifier and the pages' declar
     "https://test-data.iamreal.tw/summary/latest.jsonl",
     "https://data.iamreal.tw/card-proof-pauses.jsonl",
     "https://test-data.iamreal.tw/card-proof-pauses.jsonl",
-    "https://data.iamreal.tw/display-stops.jsonl",
-    "https://test-data.iamreal.tw/display-stops.jsonl",
     "https://data.iamreal.tw/proof-log/redactions.jsonl",
     "https://test-data.iamreal.tw/proof-log/redactions.jsonl",
   ];

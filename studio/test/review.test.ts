@@ -586,7 +586,7 @@ test("review lists share the admin sidebar, stylesheet and current section", asy
     assert.ok(body.includes(`class="environment">${block("admin.md", "分組導覽")[1]}</span>`));
     assert.doesNotMatch(body, /accounts\.(js|css)/);
     assert.equal(body.includes('<script defer src="/admin/review.js"></script>'), path !== "/admin/works");
-    for (const link of ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/display-stops", "/admin/redactions"]) {
+    for (const link of ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/redactions"]) {
       assert.ok(body.includes(`href="https://test-admin.iamreal.tw${link}"`), link);
     }
   }

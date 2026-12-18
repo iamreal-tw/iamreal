@@ -635,7 +635,7 @@ export interface CardPage {
   switchesLeft?: number;
   face: CardFace | null;
   cardImageVersion: string | null;
-  displayStop?: "account_owner" | "other" | "redacted";
+  displayStop?: "account_owner" | "redacted";
 }
 
 /**
@@ -653,7 +653,7 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   if (card === undefined) throw unreadable(b, 200);
   const displayStop = card.display_stop;
   if (displayStop === "redacted" && card.account !== null) throw unreadable(b, 200);
-  if (displayStop === "account_owner" || displayStop === "other") return { displayStop, face: null, cardImageVersion: null };
+  if (displayStop === "account_owner") return { displayStop, face: null, cardImageVersion: null };
   return {
     ...(displayStop === "redacted" && typeof card.switches_left === "number" && Number.isInteger(card.switches_left) && card.switches_left >= 0 && card.switches_left <= MAX_SWITCHES && { switchesLeft: card.switches_left }),
     face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version),

@@ -5,7 +5,6 @@ import { isThreadsUsername, threadsProfileUrl } from "../face-list.ts";
 export { isThreadsUsername };
 import { SHORT_ID_LENGTH } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfShortId, PageCard } from "../page-data.ts";
-import type { DisplayStop } from "../display-policy.ts";
 import { RECENT_DAYS } from "../views.ts";
 import { type Html, html } from "./html.ts";
 import { type CardImage } from "./card-image.ts";
@@ -58,14 +57,11 @@ export function daysAgo(day: number, today: number): string {
 export const declaredAccount = (card: PageCard): string | null => card.slots.find((s) => s.platform === PLATFORM)?.current ?? null;
 export function visibleAccount(card: PageCard): string | null {
   const account = declaredAccount(card);
-  return account !== null && !card.displayStops?.has(account) ? account : null;
+  return account !== null && !card.hiddenAccounts?.has(account) ? account : null;
 }
 
-/** The way a card's current account is kept from the pages, if it is. */
-export const currentStop = (card: PageCard): DisplayStop | undefined => {
-  const account = declaredAccount(card);
-  return account === null ? undefined : card.displayStops?.get(account);
-};
+/** Whether the card's current account is hidden by its owner's setting. */
+export const currentHidden = (card: PageCard): boolean => declaredAccount(card) !== null && visibleAccount(card) === null;
 export function currentRedacted(card: PageCard): boolean {
   const latest = card.history.find(row => row.platform === PLATFORM);
   return latest?.redacted === true && latest.kind !== "withdraw" && latest.after === null;

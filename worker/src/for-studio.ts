@@ -178,7 +178,7 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   async #publicUses(code: string): Promise<readonly FaceProof[] | null> {
     const proofs = await proofLogOf(this.env).proofsUsingFace(code);
     if (!proofs?.length) return proofs;
-    const stops = await displayStopsOf(this.env).decisions(proofs.map(({ scopedId, username }) => ({ scopedId, username })));
-    return proofs.flatMap(({ shortId, username }, i) => stops[i] === null ? [{ shortId, username }] : []);
+    const hidden = await displayStopsOf(this.env).hidden(proofs.map(({ scopedId, username }) => ({ scopedId, username })));
+    return proofs.flatMap(({ shortId, username }, i) => hidden[i] ? [] : [{ shortId, username }]);
   }
 }

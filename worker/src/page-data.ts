@@ -7,7 +7,6 @@
 import type { Day } from "iamreal-protocol/date.ts";
 import type { Kind } from "iamreal-protocol/record-rules.ts";
 import { displayStopsOf } from "./display-stops.ts";
-import type { DisplayStop } from "./display-policy.ts";
 import { proofLogOf } from "./proof-log.ts";
 
 /** The home page's two numbers (design/copy/home.md, 現在有幾張). */
@@ -51,8 +50,8 @@ export interface PageCard {
   readonly slots: readonly { readonly platform: string; readonly current: string | null }[];
   /** What the card's valid records did, the newest first; a record with a kind on several platforms has a row for each. */
   readonly history: readonly HistoryRow[];
-  /** Visitor display decisions, by Threads username, including past declarations. */
-  readonly displayStops?: ReadonlyMap<string, DisplayStop>;
+  /** The Threads usernames the pages do not show on this card, by their owners' settings, including past declarations. */
+  readonly hiddenAccounts?: ReadonlySet<string>;
 }
 
 /** The cards of a short ID, in ascending order of scoped ID, and the date they were read on. */
@@ -113,8 +112,8 @@ export interface PageData {
 
 /** The page data that asks the proof log's Durable Object. */
 export function pageDataOfProofLog(env: Env): PageData {
-  const decisions = (declarations: readonly { scopedId: string; username: string }[]) =>
-    declarations.length === 0 ? Promise.resolve([]) : displayStopsOf(env).decisions(declarations);
+  const hidden = (declarations: readonly { scopedId: string; username: string }[]) =>
+    declarations.length === 0 ? Promise.resolve([]) : displayStopsOf(env).hidden(declarations);
   return {
     lastOrdinal: () => proofLogOf(env).lastOrdinal(),
     counts: (platform) => proofLogOf(env).pageCounts(platform),
@@ -129,23 +128,20 @@ export function pageDataOfProofLog(env: Env): PageData {
         }
         return [...names];
       });
-      const stops = await decisions(found.cards.flatMap(({ scopedId }, i) => accounts[i]!.map((username) => ({ scopedId, username }))));
+      const flags = await hidden(found.cards.flatMap(({ scopedId }, i) => accounts[i]!.map((username) => ({ scopedId, username }))));
       let next = 0;
       const cards = found.cards.map((card, i) => {
-        const displayStops = new Map<string, DisplayStop>();
-        for (const username of accounts[i]!) {
-          const stop = stops[next++];
-          if (stop) displayStops.set(username, stop);
-        }
-        return { ...card, displayStops };
+        const hiddenAccounts = new Set<string>();
+        for (const username of accounts[i]!) if (flags[next++]) hiddenAccounts.add(username);
+        return { ...card, hiddenAccounts };
       });
       return { ...found, cards };
     },
     account: async (platform, username, withOrdinals = false) => {
       const found = await proofLogOf(env).pageAccount(platform, username, withOrdinals);
       if (platform !== "threads") return found;
-      const { owner, stops } = await displayStopsOf(env).account(username, found.cards.map(({ scopedId }) => scopedId));
-      return { ...found, cards: found.cards.filter((_, i) => stops[i] === null), ...(owner === null ? {} : { owner }) };
+      const { owner, hidden } = await displayStopsOf(env).account(username, found.cards.map(({ scopedId }) => scopedId));
+      return { ...found, cards: found.cards.filter((_, i) => !hidden[i]), ...(owner === null ? {} : { owner }) };
     },
     logPart: (platform, before, n) => proofLogOf(env).pageLogPart(platform, before, n),
   };

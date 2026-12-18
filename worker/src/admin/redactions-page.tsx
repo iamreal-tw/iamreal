@@ -70,7 +70,7 @@ export async function formPage(frame: Frame, kind: LogKind, typed: Typed, { miss
   return layout(TITLE, frame, await fromReact(<>
     <p className="muted">管理後台　/　系統管理</p>
     <h1>{TITLE}</h1>
-    <p>遮蔽帳號名稱會改寫公開的證明紀錄，只用於依法必須停止提供帳號名稱。帳號擁有者要求不顯示時，請用<a href="/admin/accounts">帳號顯示管理</a>；依公文停止顯示時，請用<a href="/admin/display-stops">公文處置</a>。</p>
+    <p>遮蔽帳號名稱會改寫公開的證明紀錄，只用於依法必須停止提供帳號名稱。帳號擁有者要求不顯示時，請用<a href="/admin/accounts">帳號顯示管理</a>。</p>
     {missing.length > 0 && <Alert role="status"><AlertDescription><p>{`已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：${missing.join("、")}。`}</p></AlertDescription></Alert>}
     {used >= 0.75 && <Alert role="status"><AlertDescription><p>{`遮蔽紀錄已達上限的 ${Math.floor(used * 100)}%：${(Math.floor(historyBytes / MIB * 10) / 10).toFixed(1)} MiB／${HISTORY_BYTE_LIMIT / MIB} MiB，含待公布的行。再寫入的行會超過上限時，就不能再遮蔽或恢復帳號名稱。`}</p></AlertDescription></Alert>}
     {unmatched.length > 0 && <section className="panel">

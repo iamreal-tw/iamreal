@@ -300,18 +300,6 @@ input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit
 /* The forms. */
 fieldset { border: none; margin: 0 0 12px; padding: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.choices > label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--tool-control);
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.choices > label:has(:checked) { border-color: var(--ink); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
 input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
 .field { display: block; max-width: 40rem; margin-bottom: 12px; }
 .field > span { display: block; margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); }
@@ -427,7 +415,7 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
   #patrol:not(.reading) #patrol-case, #patrol.reading #patrol-list { display: none; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
-  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button:where(:not([data-slot])) { min-height: var(--min-target); }
+  .filters > a, .filters > strong, .check, .back, .step, .next, .press, .more > summary, button:where(:not([data-slot])) { min-height: var(--min-target); }
   input[type="text"]:where(:not([data-slot])), input[type="file"], select:where(:not([data-slot])) { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
   button:where(:not([data-slot])), .press { width: 100%; }
   .mark button { flex: 1; width: auto; }
