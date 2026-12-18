@@ -1,4 +1,4 @@
-# iamreal
+# 島民證明（iamreal）
 
 持卡人可以用[內政部簽發給本國國民的有效自然人憑證](docs/adr/0011-accept-only-citizen-primary-card-certificates.md)，為一個 Threads 帳號簽署一張島民證明。透過零知識證明，任何人都能驗證這次簽署的紀錄，卻無法從紀錄查出持卡人是誰。
 
