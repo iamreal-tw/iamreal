@@ -509,7 +509,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 3. 確認 GitHub 的 `production` environment 只接受 `v*` 標籤、要求維護者核准。把只授予 `iamreal-studio` 的 Individual Workers Editor 權杖存為這個 environment 的 `CLOUDFLARE_API_TOKEN_STUDIO`，核對 `CLOUDFLARE_ACCOUNT_ID`。不給後端、Container 或 R2 權限。等設定 PR 合併、完整驗證和兩個測試站同版部署都成功，再將 repository variable `DEPLOY_STUDIO` 設為 `true`。
 4. 依下節發版。核對兩個 Worker 後，接上自訂網域 `studio.iamreal.tw`。以未登入的瀏覽器 GET `/login`、`/trial` 應為 200，`/admin/`、`/admin/registrations`、`/admin/works` 應轉到 Access。用維護者身分登入核對兩張清單和管理後台連結。依[上架](#上架)核對投稿題材，另行驗收收件。
 
-**每次發版。** 維護者依主站步驟推日期標籤。核對 `tested` 摘要的完整 SHA、完整驗證、兩站 `Pair` 和查證時間。啟用後，`build` 必須同時產出這次 SHA、run ID 和 attempt 的兩份 Worker 成品。缺後台成品就不要核准。先核准 `deploy`，等後端上傳和公開金鑰複查成功，再核准 `studio`。只有各自的上傳步驟使用對應的權杖。記下兩個上傳步驟各自的版本 ID，在 Cloudflare 的兩個 Worker 各查目前部署，確認該 ID 接到全部流量，並把兩個 ID 對回同一次執行的 SHA。兩個 ID 各自不同。
+**每次發版。** 維護者依主站步驟推日期標籤。核對 `tested` 摘要的完整 SHA、完整驗證、兩站 `Pair` 和查證時間。啟用後，`build` 必須同時產出這次 SHA、run ID 和 attempt 的兩份 Worker 成品。兩份成品都核對過後，只需核准一次 `deploy`。主站上傳和公開金鑰複查都成功後，同一個工作才會接著上傳設計師後台。兩個上傳步驟各自只用自己的權杖。記下兩個上傳步驟各自的版本 ID，在 Cloudflare 的兩個 Worker 各查目前部署，確認該 ID 接到全部流量，並把兩個 ID 對回同一次執行的 SHA。兩個 ID 各自不同。
 
 **中斷與回退。** 啟用後每次都發同一個提交。上傳有先後，改 `ForStudio` 時先讓新版後端也接受舊版後台的請求，等兩邊同版才用新操作。中斷時先核對兩站實際流量，暫停受影響的審核與上架。主站可能已更新，即使金鑰複查或後台上傳失敗也不會自動退回。修正設定後對同一標籤選 **Re-run all jobs**，重新查證和核准。需要改程式或設定檔就走新提交和新標籤。回退時選兩邊都能用、支援現有資料且含正式後台設定的舊標籤，重跑全部工作並核對兩個版本。舊標籤缺有效證據就用新提交修復。緊急時依 [ADR-0029](../docs/adr/0029-production-deploys-only-from-github-actions.md#緊急時) 由維護者在儀表板先退後台、再退後端，核對流量並開公開 issue。退程式不還原帳號、作品或已上架的紀錄。
 

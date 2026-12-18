@@ -651,16 +651,6 @@ export const DEPLOY_JOBS: YamlMap = {
 
 const STUDIO_BUILD_ARTIFACT: YamlMap = { name: deployArtifact("studio-build"), path: "${{ runner.temp }}/studio-build" };
 
-const studioDeploySteps = [
-  step("actions/setup-node"),
-  { name: "Install pnpm", run: INSTALL_PNPM },
-  ...deployCheckout,
-  {
-    name: "Install wrangler",
-    run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
-  },
-  { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
-];
 const studioUpload = (environment: "test" | "production"): string => hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
@@ -709,9 +699,10 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
       ...deployCheckout,
       {
         name: "Install wrangler",
-        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker",
+        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker --filter iamreal-studio",
       },
       step("actions/download-artifact"),
+      { uses: uses("actions/download-artifact"), if: "needs.build.outputs.studio == 'success'", with: STUDIO_BUILD_ARTIFACT },
       { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
       { uses: uses("actions/download-artifact"), with: PRODUCTION_HEADERS },
       { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}" } },
@@ -734,18 +725,9 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
         run: deployUpload("production"),
       },
       { name: "Check the published web proving keys", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check production "$RUNNER_TEMP/proving-keys"' },
-    ],
-  },
-  studio: {
-    needs: ["build", "deploy"],
-    if: "needs.build.outputs.studio == 'success'",
-    environment: "production",
-    "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "15",
-    steps: [
-      ...studioDeploySteps,
       {
         name: "Upload to iamreal-studio",
+        if: "needs.build.outputs.studio == 'success'",
         "working-directory": "studio",
         env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
         run: 'set -e; test -n "$CLOUDFLARE_API_TOKEN"; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]; ' + studioUpload("production"),
@@ -801,7 +783,14 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
-      ...studioDeploySteps,
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      ...deployCheckout,
+      {
+        name: "Install wrangler",
+        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
+      },
+      { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
       {
         name: "Upload to iamreal-studio-test",
         id: "upload",
