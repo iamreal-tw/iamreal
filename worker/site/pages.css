@@ -4300,6 +4300,7 @@ body.proof .face-credit {
   font-size: var(--size-small);
   line-height: var(--leading-small);
   color: var(--mute);
+  overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 
