@@ -276,7 +276,7 @@ final class HomeTests: XCTestCase {
     }
 
     func testStoppedDisplayClearsTheReceiptUntilVisibleAgain() async {
-        for (reason, display) in [("account_owner", ProofDisplay.accountOwner), ("other", .other)] {
+        for (reason, display) in [("account_owner", ProofDisplay.accountOwner), ("redacted", .redacted)] {
             let pages = Pages(.success(Pages.cards([Self.stopped(reason)])))
             let store = MemoryKeptProofStore(Self.alice)
             let kept = KeptProofs(store: store, backend: pages)
@@ -291,10 +291,14 @@ final class HomeTests: XCTestCase {
             let reopened = KeptProofs(store: store, backend: pages)
             XCTAssertEqual(reopened.display, display)
             XCTAssertEqual(reopened.proof?.ordinal, 128)
-            pages.page = .success(Data("{}".utf8))
-            let unavailable = await reopened.refresh()
-            XCTAssertEqual(unavailable, .failed)
-            XCTAssertEqual(reopened.display, display)
+            for unreadable in [Data("{}".utf8), Pages.cards([Self.stopped("unknown")])] {
+                pages.page = .success(unreadable)
+                let unavailable = await reopened.refresh()
+                XCTAssertEqual(unavailable, .failed)
+                XCTAssertEqual(reopened.display, display)
+                XCTAssertEqual(reopened.proof?.account, "")
+                XCTAssertNil(reopened.proof?.cardImage)
+            }
             pages.page = .success(Pages.cards([Self.card("alice", 128)]))
             pages.images[128] = Data([9])
             pages.onCardImage = {
@@ -309,7 +313,7 @@ final class HomeTests: XCTestCase {
     }
 
     func testTheFacePageStopOverridesEarlierAndLaterChoices() async {
-        let pages = Pages(.success(Pages.cards([Self.stopped("other")])))
+        let pages = Pages(.success(Pages.cards([Self.stopped("account_owner")])))
         let store = MemoryKeptProofStore(Self.alice)
         let kept = KeptProofs(store: store, backend: pages)
         let face = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明", creditURL: nil)
@@ -317,7 +321,7 @@ final class HomeTests: XCTestCase {
         let today = await kept.askToday()
         XCTAssertEqual(today?.proofs, 0)
         pages.onCardPage()
-        XCTAssertEqual(kept.display, .other)
+        XCTAssertEqual(kept.display, .accountOwner)
         XCTAssertNil(store.proof?.face)
         XCTAssertNil(store.proof?.cardImage)
         XCTAssertEqual(store.proof?.account, "")
@@ -352,6 +356,7 @@ final class HomeTests: XCTestCase {
         let card = prefix + String(repeating: "0", count: 42)
         let another = prefix + "8" + String(repeating: "0", count: 41)
         let visible = OwnerDisplay.read(Data(#"{"selection":"only","visible_card":"\#(card)"}"#.utf8))
+        XCTAssertEqual(OwnerDisplay.read(Data(#"{"selection":"none"}"#.utf8)).notice(scopedID: card), "display_stop.before_hidden")
         XCTAssertNil(visible.notice(scopedID: card))
         XCTAssertEqual(visible.notice(scopedID: another), "display_stop.before_hidden")
         XCTAssertEqual(visible.notice(scopedID: nil), "display_stop.before_selection_unknown")

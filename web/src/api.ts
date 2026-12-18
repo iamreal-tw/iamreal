@@ -652,7 +652,8 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   const card = cards.length === 1 ? cards[0] : undefined;
   if (card === undefined) throw unreadable(b, 200);
   const displayStop = card.display_stop;
-  if (displayStop === "redacted" && card.account !== null) throw unreadable(b, 200);
+  if (displayStop !== undefined && displayStop !== "redacted" && displayStop !== "account_owner") throw unreadable(b, 200);
+  if (displayStop === undefined ? typeof card.account !== "string" : card.account !== null) throw unreadable(b, 200);
   if (displayStop === "account_owner") return { displayStop, face: null, cardImageVersion: null };
   return {
     ...(displayStop === "redacted" && typeof card.switches_left === "number" && Number.isInteger(card.switches_left) && card.switches_left >= 0 && card.switches_left <= MAX_SWITCHES && { switchesLeft: card.switches_left }),

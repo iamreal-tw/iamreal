@@ -166,6 +166,13 @@ describe("the short ID goes in the body, never in the address (#736, 定了的, 
     await assert.rejects(requestCardPage(cards({ ...redacted, account: "alice" }).fetch, SHORT, 128), isMalformed);
   });
 
+  test("card-page: an unknown display decision or missing name cannot authorize display", async () => {
+    const visible = card(128, bear, "aa");
+    for (const row of [{ ...visible, display_stop: "unknown" }, { ...visible, account: null }]) {
+      await assert.rejects(requestCardPage(cards(row).fetch, SHORT, 128), isMalformed);
+    }
+  });
+
   test("card-page: the face the server draws itself is null", async () => {
     assert.equal((await requestCardPage(cards(card(128, null, "0123456789ab")).fetch, SHORT, 128)).face, null);
   });

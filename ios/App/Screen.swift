@@ -640,7 +640,6 @@ enum Action: Equatable {
     case openFAQ
     case openPrivacy
     case openTerms
-    case openDisplayTerms
     case retryOwnerDisplay
     case retryKeptDisplay
     /// The confirmation, no card: the proof and the submission.

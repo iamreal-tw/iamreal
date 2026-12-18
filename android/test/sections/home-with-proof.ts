@@ -160,6 +160,10 @@ async function displayNotices(): Promise<void> {
     await waitText(owner, "the display stop survives restart");
     const offline = await find((n) => n.id === "home-card", "the stopped card, offline");
     await check(offline.description === owner && !(await wholeScreen()).some((line) => line.includes("alice")), "no account in the offline card or its description");
+    failNext.set("POST /api/v1/card-page", failure);
+    await pull();
+    await check(await waitUntil(() => !failNext.has("POST /api/v1/card-page")), "the offline refresh reached the server");
+    await check((await wholeScreen()).includes(owner) && !(await keptFiles()).includes(KEPT_IMAGE), "a failed refresh keeps the owner notice and no card image");
     server.cardDisplayBlocked = false;
     await pull();
     await waitText(app("home.share"), "an unset account has the usual home screen again", 20_000);

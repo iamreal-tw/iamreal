@@ -91,7 +91,7 @@ final class CardProofTests: XCTestCase {
     var choosingFails = false
     /// Nor does it say what the card is now.
     var pagesFail = false
-    var pageRedacted = false
+    var pageDisplayStop: String?
 
     // The four kinds, one card ------------------------------------------------------
 

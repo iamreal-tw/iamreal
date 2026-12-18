@@ -86,9 +86,9 @@ enum class Refreshed { KEPT, GONE, FAILED }
 
 /** Only reasons for hiding a card are stored with the receipt. */
 enum class ProofDisplay {
-    PENDING, ACCOUNT_OWNER, OTHER, REDACTED, UNAVAILABLE;
+    PENDING, ACCOUNT_OWNER, REDACTED, UNAVAILABLE;
 
-    val hidesCard get() = this == ACCOUNT_OWNER || this == OTHER || this == REDACTED
+    val hidesCard get() = this == ACCOUNT_OWNER || this == REDACTED
 
     companion object {
         /** The reason that hides a card, from its stored name; null for any other. */
@@ -254,7 +254,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         if (card.display?.hidesCard == true) {
             return hide(p, card, turn)
         }
-        val account = card.account ?: return gone(at, turn)
+        val account = card.account ?: return displayFailed(turn)
         synchronized(this) {
             if (turn <= answeredDisplay) return Refreshed.FAILED
             acceptDisplay(turn, card.display)
@@ -484,7 +484,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         }
     }
 
-    /** A card of `card-page`'s answer: null account for one that declares none on Threads. */
+    /** A card of `card-page`'s answer: null account when hidden or redacted. */
     private class Card(val account: String?, val ordinal: Long, val lastCardProof: LocalDate, val face: KeptFace?, val cardImageVersion: String?, val display: ProofDisplay?, val redactedSeq: Long?, val switchesLeft: Int?)
 
     /** The cards of `card-page`'s answer; null when it cannot be read whole. A field the app does not know is left alone. */
@@ -499,8 +499,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
                 c.isNull("display_stop") -> null
                 c.opt("display_stop") == "account_owner" -> ProofDisplay.ACCOUNT_OWNER
                 c.opt("display_stop") == "redacted" -> ProofDisplay.REDACTED
-                c.opt("display_stop") == "other" -> ProofDisplay.OTHER
-                else -> ProofDisplay.UNAVAILABLE
+                else -> return null
             }
             if (display == ProofDisplay.REDACTED && (account != null || !c.has("account"))) return null
             Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version, display, c.optLong("redacted_seq", 0).takeIf { it > 0 }, c.optInt("switches_left", -1).takeIf { it in 0..5 })

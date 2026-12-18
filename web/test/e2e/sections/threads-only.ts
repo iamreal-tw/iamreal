@@ -304,6 +304,8 @@ await tryStep("a new card can publish before the owner moves the display setting
   } finally {
     await stopShowing();
   }
+  const publicCard = async (id: string) => (await worker.fetch(`/p/${id}`)).text();
+  let cardB: string;
   await choose(cardA);
 
   try {
@@ -325,7 +327,6 @@ await tryStep("a new card can publish before the owner moves the display setting
       bodies.push(JSON.parse(p.request.postData));
       await page.send("Fetch.continueRequest", { requestId: p.requestId });
     });
-    let cardB;
     try {
       await typeRows({ [THREADS]: "alice" });
       cardB = idOf(await waitConfirm());
@@ -342,6 +343,8 @@ await tryStep("a new card can publish before the owner moves the display setting
       await page.clickButton(C.app_sign.button_publish_proof);
       await waitStep("your-card", "the new island proof with a stopped account", 120_000);
       await page.waitFor(`!!document.querySelector('[data-display-ready]') || null`, "the stopped account's display decision");
+      check(await page.eval<boolean>(`!document.querySelector('[data-proof], [data-face-card], [data-faces], [data-share]') &&
+        !document.querySelector('[data-step="your-card"]').outerHTML.includes("alice")`), "no local name or image while the display decision is unavailable");
       check((await page.text("[data-display-stop]")).includes(C.display_stop.after_unavailable), "a failed card-page lookup offers a retry");
     } finally {
       await stopCardPage();
@@ -360,12 +363,14 @@ await tryStep("a new card can publish before the owner moves the display setting
     check(await page.eval<boolean>(`[...document.querySelectorAll('main button, .step button')].some((b) => b.textContent === ${JSON.stringify(C.common.done)})`), "the cardholder can finish without putting the proof on Threads");
     await page.clickButton(C.common.done);
     await page.waitFor(`location.pathname === ${JSON.stringify(`/p/${cardB}`)} || null`, "the second cardholder finishes at the new proof's page");
-    const publicCard = async (id: string) => (await worker.fetch(`/p/${id}`)).text();
     check(!(await publicCard(cardB)).includes("@alice") && (await publicCard(cardA)).includes("@alice"), "the new proof is public without the account, and the older proof shows it");
     await choose(cardB);
     check((await publicCard(cardB)).includes("@alice") && !(await publicCard(cardA)).includes("@alice"), "changing the setting shows the account on the new proof alone, without another signature");
+    check((await change({ username: "alice", choice: "none" })).ok, "the owner hides every proof");
+    check(!(await publicCard(cardA)).includes("@alice") && !(await publicCard(cardB)).includes("@alice"), "neither card shows the account");
   } finally {
     const result = await change({ username: "alice", choice: "clear" });
     if (result.status !== 200) throw new Error(`could not clear the test setting (${result.status})`);
   }
+  check((await publicCard(cardA)).includes("@alice") && (await publicCard(cardB)).includes("@alice"), "clearing the setting restores both proofs without signing again");
 });

@@ -73,7 +73,7 @@ extension CardProofTests {
         keptStore.proof = past
         model = try startedAgain()
         while let work = model.work { await work.value }
-        pageRedacted = true
+        pageDisplayStop = "redacted"
         asked = pagesAsked.filter { $0 == "card-page" }.count
         try await press("換一張卡面", in: model)
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
@@ -89,8 +89,29 @@ extension CardProofTests {
         XCTAssertFalse(model.screen.texts.contains("@alice"))
         XCTAssertEqual(pagesAsked.filter { $0 == "card-page" }.count, asked + 1)
         await Snapshot.save(model, as: "home-after-face-redaction")
-        pageRedacted = false
+        pageDisplayStop = nil
         await model.refreshKept()
+
+        pageDisplayStop = "account_owner"
+        await model.refreshKept()
+        XCTAssertTrue(model.screen.texts.contains(Copy.bundled()("display_stop.owner_hidden")))
+        XCTAssertNil(keptStore.proof?.cardImage)
+        XCTAssertEqual(keptStore.proof?.account, "")
+        model = try startedAgain()
+        while let work = model.work { await work.value }
+        pagesFail = true
+        await model.refreshKept()
+        XCTAssertEqual(keptStore.proof?.shortID, shortID)
+        XCTAssertTrue(model.screen.texts.contains(Copy.bundled()("display_stop.owner_hidden")))
+        XCTAssertFalse(model.screen.texts.joined().contains("alice"))
+        guard case .kept(let stopped) = model.screen.home else { return XCTFail("missing proof") }
+        XCTAssertNil(stopped.image)
+        XCTAssertEqual(stopped.card.label, "")
+        pageDisplayStop = nil
+        pagesFail = false
+        await model.refreshKept()
+        XCTAssertEqual(keptStore.proof?.account, "alice")
+        XCTAssertNotNil(keptStore.proof?.cardImage)
 
         // No permit: the page asks the day's records once, a face is only previewed, and its button is the update.
         model = try startedAgain()
