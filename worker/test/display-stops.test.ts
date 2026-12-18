@@ -343,10 +343,10 @@ test("the documented owner settings download agrees with the lookup page", async
   assert.ok(example);
   const cardsToDisplay = new Function(`${example[0]}\nreturn cardsToDisplay;`)() as
     (summary: string, settings: string, platform: string, username: string) => { scoped_id: string }[];
-  const compareLookup = async (expected: readonly string[]) => {
+  const compareLookup = async (expected: readonly string[], username = "alice") => {
     const summary = decoder.decode((await worker.files("summary/latest.jsonl"))[0]!.bytes);
-    const ids = cardsToDisplay(summary, await readSettings(), "threads", "alice").map(({ scoped_id }) => scoped_id);
-    const lookup = await (await worker.fetch("/threads/@alice")).text();
+    const ids = cardsToDisplay(summary, await readSettings(), "threads", username).map(({ scoped_id }) => scoped_id);
+    const lookup = await (await worker.fetch(`/threads/@${username}`)).text();
     const links = new Set(Array.from(lookup.matchAll(/href="\/p\/([A-Z0-9]{10})"/g), (match) => match[1]));
     assert.deepEqual(ids.sort(), [...expected].sort());
     assert.deepEqual([...links].sort(), expected.map((id) => id.slice(0, 10)).sort());
@@ -416,6 +416,22 @@ test("the documented owner settings download agrees with the lookup page", async
     published = await readSettings();
   }
   assert.equal(published, bob, "the scheduled retry publishes the latest settings");
+
+  // The chosen card now declares another account: no other card takes its place, and its former account stays hidden.
+  await change({ username: "bob", choice: "clear" });
+  await set(CARD_A);
+  await mustSubmit(worker, await sub(worker, a, root, "threads:bob"), "threads switch");
+  time = tw("2026-11-23", "00:00:00");
+  await worker.setClock(time);
+  await worker.proofLog.runAlarm();
+  await compareLookup([]);
+  await compareLookup([a], "bob");
+  await set("");
+  await compareLookup([]);
+  await compareLookup([a], "bob");
+  const page = await (await worker.fetch(`/p/${CARD_A}`)).text();
+  assert.match(page, /@bob/);
+  assert.doesNotMatch(page, /@alice/);
 });
 
 test("an owner can move the selection to a replacement card, and withdrawal does not clear a selection", async (t) => {
