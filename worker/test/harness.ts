@@ -161,6 +161,7 @@ export class FakeMoica {
 
 /** A file in the simulated R2 bucket. */
 export interface StoredFile {
+  readonly etag: string;
   readonly key: string;
   readonly bytes: Uint8Array;
   readonly cacheControl: string | undefined;
@@ -592,6 +593,7 @@ export type { BucketFault, CardToWrite, KeptRecords, RuleEvent, RuleStateAnswer,
 const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" }, { hideWarnings: true }).vars.PROOF_LOG_OBJECT_NAME);
 
 export interface StartOptions {
+  readonly publishFaceMap?: "test" | "production";
   readonly publicationTerms?: string;
   /** Loopback address of a shared verifier or one address per issuer. */
   readonly proofContainerUrl?: TestContainerUrl;
@@ -837,10 +839,12 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const { rawConfig } = experimental_readRawConfig({ config: join(WORKER_DIR, "wrangler.jsonc") });
   const config = options.rateLimits === undefined ? rawConfig : withRateLimits(rawConfig, options.rateLimits);
   config.dev = { ...config.dev, enable_containers: false };
-  if (options.publicationTerms) {
+  {
     const test = config.env?.test;
     if (test === undefined) throw new Error("wrangler.jsonc has no test environment");
-    test.vars = { ...test.vars, SELF_PUBLISH_TERMS_SHA256: options.publicationTerms };
+    if (options.publicationTerms) test.vars = { ...test.vars, SELF_PUBLISH_TERMS_SHA256: options.publicationTerms };
+    if (options.publishFaceMap) test.vars = { ...test.vars, PUBLISH_FACE_MAP: options.publishFaceMap };
+    else if (test.vars) delete test.vars.PUBLISH_FACE_MAP;
   }
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "worker-"));
@@ -969,7 +973,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       for (const key of keys.sort()) {
         const object = await DATA.get(key);
         if (!object) throw new Error(`${key} was listed but is not there`);
-        out.push({ key, bytes: new Uint8Array(await object.arrayBuffer()), cacheControl: object.httpMetadata?.cacheControl, contentType: object.httpMetadata?.contentType, uploaded: new Date(object.uploaded) });
+        out.push({ key, etag: object.etag, bytes: new Uint8Array(await object.arrayBuffer()), cacheControl: object.httpMetadata?.cacheControl, contentType: object.httpMetadata?.contentType, uploaded: new Date(object.uploaded) });
       }
       return out;
     },

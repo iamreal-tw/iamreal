@@ -114,6 +114,12 @@ export type UnlistReason = typeof UNLIST_REASONS[number];
 
 export const isUnlistReason = (reason: unknown): reason is UnlistReason => UNLIST_REASONS.some((known) => reason === known);
 
+/** Stopping new choices does not change the face drawn on a card. */
+export function shownFace<T>(chosen: string | null, fallback: string | null, listed: (code: string) => T | null): T | null {
+  const face = chosen === null ? null : listed(chosen);
+  return face ?? (fallback === null ? null : listed(fallback));
+}
+
 /** A complete snapshot of all listed faces. */
 export const FACES_KEY = "faces/index.jsonl";
 export const FACES_CACHE = "public, max-age=60";

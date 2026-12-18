@@ -33,6 +33,8 @@
 | `summary/latest.jsonl` | 最新的一份宣告總覽 | [`spec/declaration-summary.md`](../spec/declaration-summary.md) |
 | `summary/<日期>.jsonl`，例如 `summary/2026-11-30.jsonl` | 每一天的宣告總覽。保存最新一份往前 7 天內的日期；未能產生的日子沒有檔案 | 同上 |
 | `account-owner-settings.jsonl` | 帳號擁有者的現行顯示設定 | [帳號擁有者的設定](#帳號擁有者的設定) |
+| `face-map.jsonl` | 卡面對照檔（尚未公布） | [Face map](api/card-proof/public-files.md#face-map) |
+| `faces/index.jsonl` | 公開的卡面清單 | [Reading the face list](api/card-proof/public-files.md#reading-the-face-list) |
 
 紀錄檔、雜湊清單、指紋檔和遮蔽紀錄怎麼核對，寫在 [`spec/record.md`](../spec/record.md#the-published-proof-log)；從紀錄算出每張卡片現況的規則，寫在 [`spec/record-rules.md`](../spec/record-rules.md)。
 
@@ -93,12 +95,13 @@
 | 不會變 | 雜湊清單、指紋檔、遮蔽紀錄和清冊存檔永久保存，已公布的內容保持原樣（ADR-0027） |
 | 不會變 | 證明紀錄永久保存。帳號名稱預設永久公開。依法必須停止提供時，我們會遮蔽該帳號名稱。每次遮蔽或恢復都會寫入公開的遮蔽紀錄。遮蔽或恢復只改受影響帳號的寫法，紀錄的順序、雜湊和其他內容維持原樣（ADR-0027） |
 | 改了會轉址，或新舊並存至少 6 個月 | 查詢頁的網址 `iamreal.tw/threads/@<帳號名稱>`：改了由伺服器轉址。資料網域的路徑 `proof-log/`、`crl/`、`summary/`：要搬移時，新舊兩處都保留至少 6 個月。帳號擁有者的設定檔 `account-owner-settings.jsonl`：更改路徑時會轉址或保留舊路徑至少 6 個月。若格式有不相容的改動，舊格式會繼續提供至少 6 個月 |
+| 改了會轉址，或新舊並存至少 6 個月 | 相容承諾涵蓋整份 `face-map.jsonl`、[留言小卡](#留言小卡)的縮圖網址和撤圖規則，以及 `faces/index.jsonl` 的卡面代號 `code`、圖檔雜湊 `sha256`、取景 `crop`、署名 `credit`、署名連結 `credit_url` 與授權 `licence`。搬移路徑時，我們會提供可跨來源讀取的轉址，或讓新舊路徑並存至少 6 個月。格式有不相容的改動時，新舊格式並存至少 6 個月 |
 | 只增加 | 平台表、遮蔽的原因表；紀錄規則（已經寫入的紀錄算出的結果不變；結果會不同的新規則從生效日起適用，ADR-0031）；宣告總覽的欄位 |
-| 不承諾 | 所有頁面的 HTML 和文字；`/api/v1/*`（我們自己的網頁和 app 用的介面）；卡片狀態檔（`proof-log/card-state/`）；資料網域上 `faces/`、`connection-log/`、`count-events/`、`count-totals/`、`feedback/` 底下的檔案、`card-proof-pauses.jsonl` 和 `display-stops.jsonl`；測試網站和測試的證明紀錄 |
+| 不承諾 | 所有頁面的 HTML 和文字；`/api/v1/*`（我們自己的網頁和 app 用的介面）；卡片狀態檔（`proof-log/card-state/`）；`faces/` 下的其他檔案及清單的其他欄位、資料網域上 `connection-log/`、`count-events/`、`count-totals/`、`feedback/` 底下的檔案、`card-proof-pauses.jsonl` 和 `display-stops.jsonl`；測試網站和測試的證明紀錄 |
 
 這份文件沒有列出的網址和檔案，都不在承諾裡。
 
-[公開的卡面清單](https://data.iamreal.tw/faces/index.jsonl)只列出目前上架的卡面，每張一行。卡面停止提供後仍會列在清單上。卡面被禁止使用時，本網站會從清單移除這張卡面。下載新清單時，請用整份檔案取代前一份。欄位和圖檔的核對方式見[公開檔案](api/card-proof/public-files.md)。
+**相容期限不保證個別卡面永久可用。** 卡面停止提供後，持卡人無法再選用這張卡面。原本使用這張卡面的島民證明仍可繼續顯示這張卡面。卡面從清單移除、被禁止使用或失去授權時，新舊介面都立即適用[撤圖規則](#留言小卡)，不等相容期限屆滿。
 
 **唯一的例外是證明本身不再可信。** 電路或證明系統有漏洞、內政部的發證金鑰外洩，有人能大量產生合法的證明時，紀錄可能整批作廢，或換新的場合字串重來。重來時每張卡片會有新的匿名編號和短編號，舊的島民證明網址對不到卡片（ADR-0031，[`spec/scope.md`](../spec/scope.md#starting-over)「Starting over」）。
 
@@ -118,6 +121,7 @@
 下面這些改動不算不相容，我們不會另外預告，你的程式要能照常運作：
 
 - 宣告總覽多一個欄位：它的唯一寫法跟著多一個欄位。請照欄位名稱讀，不要照位置讀
+- 卡面對照檔或公開的卡面清單增加欄位
 - 平台表多一個平台：紀錄的帳號清單和宣告總覽的 `accounts`、`switch_count` 會出現新的平台代號
 - 資料網域多一個檔案或目錄
 
@@ -160,9 +164,11 @@
 若要在帳號旁顯示上次過卡日，可以每天下載一次宣告總覽，再搭配帳號擁有者最新的設定，在自己的程式裡比對。查的是哪個帳號只在你的程式裡，伺服器不會知道。下面以測試網站為例，從最新一份宣告總覽中找出當時仍宣告 Threads 帳號 `@alice` 的島民證明，再依帳號擁有者的設定篩選，印出每張島民證明的網址、上次過卡日及在 Threads 改成別的帳號的累計次數。
 
 ```js
+const container = globalThis.document?.getElementById("cards");
+container?.replaceChildren();
 const data = "https://test-data.iamreal.tw";
 async function download(path) {
-  const response = await fetch(`${data}/${path}`);
+  const response = await fetch(`${data}/${path}`, { cache: "no-cache" });
   if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
   return response.text();
 }
@@ -183,7 +189,8 @@ function cardsToDisplay(summary, ownerSettings, platform, username) {
     );
 }
 
-for (const card of cardsToDisplay(summary, ownerSettings, "threads", "alice")) {
+const visible = cardsToDisplay(summary, ownerSettings, "threads", "alice");
+for (const card of visible) {
   const shortId = card.scoped_id.slice(0, 10);
   const switches = card.switch_count?.threads;
   if (!Number.isSafeInteger(switches) || switches < 0) throw new Error("Invalid or missing switch_count.threads");
@@ -194,6 +201,47 @@ for (const card of cardsToDisplay(summary, ownerSettings, "threads", "alice")) {
 - 帳號名稱不含 `@`。宣告總覽裡 Threads 的帳號名稱一律是小寫，查之前先轉成小寫（[`spec/scope.md`](../spec/scope.md#the-username-format)「The `username` format」）。
 - 用完整的 `scoped_id` 分辨卡片。短編號可能重複，只用在網址裡：短編號對到兩張以上的卡片時，島民證明的網址會列出全部。
 - 帳號擁有者未設定時，可能有兩張以上的島民證明符合條件。請照實顯示每一張。
+
+### 留言小卡
+
+卡面對照檔尚未公布。公布後，你可以一次下載整份檔案，在本機用完整的 `scoped_id` 查出當時網站會顯示帳號的每張島民證明所用的卡面。網站自行繪圖時，`face` 為 `null`。伺服器每天在台灣時間午夜過後嘗試寫入宣告總覽，接著另行更新對照檔。對照檔第一行的 `as_of` 是伺服器讀取資料以產生這份檔案的時間（UTC）。網站只提供最新一份。新檔未寫入時，網站仍提供前一份。寫入或核對失敗時，伺服器會重試。換卡面不會寫入證明紀錄，獨立驗證也不使用對照檔。
+
+四份檔案各自更新。請先依最新的宣告總覽和帳號擁有者的設定決定哪些島民證明可以顯示，再依最新的對照檔和[卡面清單](https://data.iamreal.tw/faces/index.jsonl)選圖。每次更新都要以新檔整份取代舊檔，即使新檔是空的，或對照檔只有第一行。無法取得總覽或設定時，請暫停顯示個別島民證明。
+
+以下範例接續上例，使用同一批資料為 `@alice` 建立連結。請在網頁中準備一個 `<div id="cards"></div>`，每次更新時依序執行兩段程式，開始下載前先清除上次的顯示結果。請等本次更新完成後再開始下一次更新。比對其他帳號時可重用這四份檔案。
+
+```js
+const site = "https://test.iamreal.tw";
+const rows = text => text.split("\n").filter(Boolean).map(line => JSON.parse(line));
+const [mapText, listText] = await Promise.all([
+  download("face-map.jsonl").catch(() => ""),
+  download("faces/index.jsonl").catch(() => ""),
+]);
+const [, ...entries] = rows(mapText);
+const codes = new Map(entries.map(row => [row.scoped_id, row.face]));
+const faces = new Map(rows(listText).map(face => [face.code, face]));
+
+for (const card of visible) {
+  const link = document.createElement("a");
+  link.href = site + "/p/" + card.scoped_id.slice(0, 10);
+  link.textContent = "上次用自然人憑證簽署：" + card.last_card_proof;
+  container.append(link);
+  const code = codes.get(card.scoped_id);
+  const face = code && faces.get(code);
+  if (!face || !["repository", "face-terms", "iamreal-only"].includes(face.licence)) continue;
+  const crop = face.crop === undefined ? "" : "." + face.crop;
+  const image = new Image();
+  image.alt = "";
+  image.referrerPolicy = "no-referrer";
+  image.onload = () => link.append(image, " " + face.credit);
+  image.src = site + "/face-img/" + face.sha256 + ".small" + crop + ".png";
+}
+```
+
+請從提供島民證明頁面的網站下載縮圖。清單有 `crop` 時，網址以 `.small.<crop>.png` 結尾，省略這個欄位時才使用預設取景 `.small.png`。顯示卡面時，請標示署名、連回該張島民證明，並遵守[卡面投稿及授權條款](../design/face-terms.md#外部服務)的用途限制。
+
+- **只顯示文字的情形。** 對照檔沒有這張島民證明、`face` 為 `null`、清單沒有這個代號、授權不明，或暫時無法下載對照檔、清單或縮圖時，請保留文字連結。不要用舊圖或自行選圖。只有最新的對照檔和清單都列出可用的替代卡面時，才顯示替代圖。
+- **撤圖。** 清單每張卡面一行。停止提供的卡面仍在清單上，禁止使用時立即移除。對照檔和清單快取 60 秒，縮圖最多快取 1 天。清單移除卡面時，請立即停止顯示並刪除自行保存的縮圖，不必等隔天的對照檔。其他卡面仍使用相同圖檔時，本網站會保留共用圖檔，只有仍在清單上的卡面可依各自的取景和授權使用。圖檔仍能下載，不代表原卡面仍可顯示。
 
 ### 統計頁
 

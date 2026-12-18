@@ -24,7 +24,7 @@ import { HOUR, IMMUTABLE, type Submission, TEST_SCOPE, cardState, checkProofLog,
 
 let worker: TestWorker;
 before(async () => {
-  worker = await startWorker();
+  worker = await startWorker({ publishFaceMap: "test" });
   await worker.setVerifier("stand-in");
 });
 after(() => worker.close());
@@ -121,6 +121,12 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
 
     // What the bucket holds: two full files, the third as it was at the last midnight, a card state file a day, three lines.
     const files = await worker.files();
+    // The face map sees submissions after the fingerprint cut. Neither the
+    // declaration summary nor the independent verifier may depend on it.
+    const lateCard = late[1].scoped_id;
+    const text = (key: string) => new TextDecoder().decode(files.find(f => f.key === key)!.bytes);
+    assert.ok(text("face-map.jsonl").includes(lateCard));
+    assert.ok(!text("summary/latest.jsonl").includes(lateCard));
     const names = files.map((f) => f.key);
     const lines = [
       ["2026-11-21", LINES_PER_FILE - 2],
@@ -145,7 +151,7 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
     const out = mkdtempSync(join(WORKER_DIR, "test-output", "published-"));
     try {
       for (const f of files) {
-        if (f.key.startsWith("proof-log/hashes/")) continue;
+        if (f.key.startsWith("proof-log/hashes/") || f.key === "face-map.jsonl") continue;
         const derived = /^(proof-log\/card-state\/|summary\/|crl\/(index\.jsonl$|patches\/))/.test(f.key);
         const path = join(out, derived ? "derived" : "data", f.key);
         mkdirSync(dirname(path), { recursive: true });

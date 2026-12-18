@@ -23,6 +23,7 @@
 //   face_permits the permits to choose a face (face-permits.ts) that have not
 //                expired, one to a card at most
 //   card_faces   the face each card chose (#687, 定了的 2)
+//   face_map_snapshot  current declarations and choices during the daily write
 //
 // The views are derived from the records: they are written with each record,
 // in its transaction, and can be cleared and written again from the records
@@ -40,6 +41,8 @@
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { dropFaceMap, faceMap } from "./face-map.ts";
+import { PROOF_LOG_PAGE_REVALIDATE } from "./headers.ts";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
@@ -190,7 +193,7 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  *
  * retries: one row per piece of timed work whose last try failed
  * (`Retries`): `work` names the piece (`views`, `full_files`,
- * `publication`, `summary`), `failures` is how many tries in a row failed, `again_ms`
+ * `publication`, `summary`, `face-map`), `failures` is how many tries in a row failed, `again_ms`
  * when it is tried again, in milliseconds since the epoch on the object's
  * clock. The row is deleted when the work is done. It is kept here and not
  * in memory because an object that has nothing to do for some seconds
@@ -721,7 +724,8 @@ export class ProofLog extends DurableObject<Env> {
     if (this.#tablesAreThisVersion) {
       // A paused proof log neither fills its views nor is published: failures of those from before it was paused are
       // not counted on once it no longer is.
-      if (this.#paused) sql.exec("DELETE FROM retries WHERE work IN ('views', 'publication', 'summary')");
+      if (this.#paused) sql.exec("DELETE FROM retries WHERE work IN ('views', 'publication', 'summary', 'face-map')");
+      dropFaceMap(sql); // A previous attempt may have been interrupted.
       // The proof log is published from the date after this one on (`#dailyPublication`); on an object that has the row this changes nothing.
       sql.exec("INSERT OR IGNORE INTO first_day (id, date) VALUES (1, ?)", formatDay(taiwanDay(now().getTime())));
       this.ctx.storage.transactionSync(() => {
@@ -2286,6 +2290,7 @@ export class ProofLog extends DurableObject<Env> {
         this.#publishRetries.succeeded();
         // The newest line is in the bucket now: its declaration summary has not failed yet (`#dailySummary`).
         this.#summaryRetries.succeeded();
+        this.#faceMapRetries.succeeded();
       } catch (e) {
         this.#publishRetries.failedAt(time);
         logFailure(e instanceof FingerprintFileDiffers ? "fingerprint_file_differs" : "proof_log_not_published", e);
@@ -2515,11 +2520,41 @@ export class ProofLog extends DurableObject<Env> {
    * SHA-256, which are given to the bucket with it, then as the stream that
    * is written (`writeStreamAndReadBack`). Returns the length and the SHA-256.
    */
-  async #writeStreamed(key: string, chunks: () => AsyncGenerator<Uint8Array>): Promise<{ length: number; sha256: string }> {
+  async #writeStreamed(key: string, chunks: () => AsyncGenerator<Uint8Array>, headers = DAILY_JSON_LINES): Promise<{ length: number; sha256: string }> {
     const { length, sha256 } = await lengthAndSha256(chunks());
-    await writeStreamAndReadBack(this.bucket(), key, { stream: streamOf(chunks()), length, sha256 }, DAILY_JSON_LINES);
+    await writeStreamAndReadBack(this.bucket(), key, { stream: streamOf(chunks()), length, sha256 }, headers);
     return { length, sha256 };
   }
+
+  readonly #faceMapRetries = new Retries(this.ctx.storage.sql, "face-map", LONGEST_RETRY_MS);
+
+  // Enable separately for each log only after the release conditions of ADR-0043 are met.
+  // This runs after the summary attempt, independently of its result.
+  #dailyFaceMap: TimedWork = {
+    due: () => {
+      if ((this.env as { PUBLISH_FACE_MAP?: string }).PUBLISH_FACE_MAP !== this.settings.kind) return null;
+      if (this.#paused || this.#rebuilding() || this.#pendingRedaction()) return null;
+      const line = this.lastPublished();
+      if (!line || this.ctx.storage.kv.get<number>("face-map-day") === line.date) return null;
+      return this.#faceMapRetries.againAt() ?? 0;
+    },
+    run: async time => {
+      const sql = this.ctx.storage.sql;
+      try {
+        this.#checkViews();
+        const date = this.lastPublished()!.date;
+        const chunks = await faceMap(sql, this.env, this.settings.kind);
+        await this.#writeStreamed("face-map.jsonl", chunks, { contentType: TYPE_JSON_LINES, cacheControl: PROOF_LOG_PAGE_REVALIDATE });
+        this.ctx.storage.kv.put("face-map-day", date);
+        this.#faceMapRetries.succeeded();
+      } catch (e) {
+        this.#faceMapRetries.failedAt(time);
+        logFailure("face_map_not_written", e);
+      } finally {
+        dropFaceMap(sql);
+      }
+    },
+  };
 
   /** The declaration summary being written, if it is: a rebuild from the proof log does not begin inside it. */
   #summarizing: Promise<void> | null = null;
@@ -2851,7 +2886,7 @@ export class ProofLog extends DurableObject<Env> {
 
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#dailyPublication, this.#fullFiles, this.#dailySummary];
+    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#dailyPublication, this.#fullFiles, this.#dailySummary, this.#dailyFaceMap];
   }
 
   /**

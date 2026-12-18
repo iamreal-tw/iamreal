@@ -16,7 +16,7 @@ export type OwnerChoice = { readonly only: string | null };
  * Whether an account owner's choice keeps the account off a card's pages. It
  * decides display only: the proof log and its published files never ask it.
  */
-const hiddenOn = (card: string, owner: OwnerChoice | undefined): boolean => owner !== undefined && owner.only !== card;
+export const hiddenOn = (card: string, owner: OwnerChoice | undefined): boolean => owner !== undefined && owner.only !== card;
 
 export interface Declaration {
   readonly scopedId: string;
@@ -165,6 +165,21 @@ export class DisplayStops extends DurableObject<Env> {
     });
   }
 
+  // A restart also invalidates a snapshot in progress.
+  #displayVersion = crypto.randomUUID();
+
+  displayVersion(): string {
+    return this.#displayVersion;
+  }
+
+  /** The same full IDs used by hidden(), without private details or abbreviated IDs. */
+  displayChoices() {
+    const owners = this.ctx.storage.sql.exec<Pick<OwnerRow, "username" | "only">>(
+      'SELECT username, only_scoped_id AS "only" FROM owner_settings ORDER BY username',
+    ).toArray();
+    return { owners, version: this.#displayVersion };
+  }
+
   ownerSettings() {
     return this.ctx.storage.sql.exec<Pick<OwnerRow, "username" | "only" | "source" | "setAt">>(
       'SELECT username, only_scoped_id AS "only", source, set_at AS setAt FROM owner_settings ORDER BY username',
@@ -224,6 +239,7 @@ export class DisplayStops extends DurableObject<Env> {
   }
 
   #markOwnerSettingsPending(): void {
+    this.#displayVersion = crypto.randomUUID();
     this.ctx.storage.sql.exec("INSERT OR IGNORE INTO owner_settings_publication (singleton) VALUES (1)");
   }
 

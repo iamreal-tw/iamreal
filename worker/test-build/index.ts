@@ -357,6 +357,19 @@ export class DisplayStops extends DeployedDisplayStops {
     return testEnv(this.env);
   }
 
+  // Simulate an initial read that preceded concurrent owner changes.
+  #earlierVersion: string | undefined;
+
+  testReadVersion(): void {
+    this.#earlierVersion = super.displayVersion();
+  }
+
+  override displayVersion(): string {
+    const version = this.#earlierVersion ?? super.displayVersion();
+    this.#earlierVersion = undefined;
+    return version;
+  }
+
   testLegacyDate() {
     const sql = this.ctx.storage.sql;
     const rows = () => sql.exec("SELECT * FROM owner_settings ORDER BY username").toArray();
@@ -1316,6 +1329,10 @@ export default {
     }
     if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
+    if (route === "POST /__test/display-stops/read-version") {
+      await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testReadVersion();
+      return new Response(null, { status: 204 });
+    }
     if (route === "POST /__test/display-stops/legacy-date") {
       return json(await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testLegacyDate());
     }

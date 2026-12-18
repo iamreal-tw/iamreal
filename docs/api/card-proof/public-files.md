@@ -16,6 +16,7 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/card-proof-pauses.jsonl` | Each time the maintainer stopped or resumed taking card proofs from the admin, or changed its pause reason ([the admin switch and the public file](../../../worker/docs/pause-and-resume.md#管理後台的開關和公開檔)), one line, oldest first: `{"time":"2026-11-30T03:12:45Z","action":"pause","reason":"…"}`. `time` is when (UTC, to the second); `action` is `pause`, `resume`, or `change_reason`; `reason` is the sentence the maintainer wrote, 1 to 200 characters, as it was written. A `change_reason` line also has `by: "maintainer"` (the authenticated role), and `from` and `to` for the old and new pause reasons of the admin switch (each `maintenance` or `proof_untrusted`). The server only adds lines at the end and never changes one (ADR-0029: only the Worker writes the data bucket). A line is written before the switch changes, and the switch does not change when it cannot be written. Rarely, a line is written while the server could not tell, and the switch did not change. A retry may leave two consecutive lines for the same operation: two pauses, two resumes, or two reason changes with the same `from` and `to`. A stop by the setting `CARD_PROOFS_PAUSED` writes no line. No file until the first stop; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
 | `https://data.iamreal.tw/display-stops.jsonl` | Each change of an account owner's display setting, oldest first. Example: `{"date":"2026-12-06","action":"set","category":"account_owner"}`. Dates are Taiwan dates. `action` is `set` when a setting is added or changed and `clear` when it is removed; `category` is always `account_owner`. The line is written before changing display. There is no account, card number, or supporting evidence in the file. The file first appears after a change is logged. `Content-Type: application/x-ndjson`, `Cache-Control: public, max-age=60`. Independent verification does not use this file |
 | `https://data.iamreal.tw/account-owner-settings.jsonl` | Current account owner settings ([format and example](../../developers.md#帳號擁有者的設定)). The entire file is replaced when a setting is added, changed or cleared. An empty file means there are no active settings. `Content-Type: application/x-ndjson`, `Cache-Control: public, max-age=60, must-revalidate`. Independent verification does not use this file |
+| `https://data.iamreal.tw/face-map.jsonl` | [Face map](#face-map) (not yet published). One snapshot, `Content-Type: application/x-ndjson` |
 | `https://data.iamreal.tw/faces/index.jsonl` | [Currently listed faces](#reading-the-face-list), one JSON object per line. `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson` |
 | `https://data.iamreal.tw/faces/<SHA-256>.png` | The picture of one face, the bytes the maintainer uploaded: a PNG, 2022 by 1276 pixels; `<SHA-256>` is the file's SHA-256 as 64 lowercase hex digits. An address serves the same bytes while any listed face uses this SHA-256. The server withdraws both files when the last such face is unlisted and restores the same bytes when it is listed again. `Cache-Control: public, max-age=86400, must-revalidate`. `faces/<SHA-256>.1200.png`, with the same `<SHA-256>`, is a copy 1200 pixels wide that the server made from it, which the pages and the link previews are drawn from. The server also stores a 360 by 227 thumbnail as `faces/<SHA-256>.360.png` (older listings may lack it until requested). It removes the thumbnail with the last listing and regenerates it on relisting |
 | `https://data.iamreal.tw/summary/` | The declaration summaries of the dates within 7 days up to the newest one written, `summary/<date>.jsonl` (a date the server could not write one for has none), and the newest one again as `summary/latest.jsonl` ([`spec/declaration-summary.md`](../../../spec/declaration-summary.md)). For developers ([`docs/developers.md`](../../developers.md)); no device reads these files |
@@ -51,7 +52,18 @@ update first.
 
 ### Face map
 
-Decided in [ADR-0043](../../adr/0043-designer-studio.md#任何人看得到哪張島民證明顯示哪張卡面), not published yet: #1950 settles its path and format within these rules, adds it to the table above, and publishes it only when the conditions in the ADR are met.
+Publication is off for both sites until separately approved under
+[ADR-0043](../../adr/0043-designer-studio.md#公布對照檔之前要完成).
+
+The first line gives the snapshot time `as_of` in UTC. Each following
+line gives one `scoped_id` and its `face`, in ascending ASCII order of the
+full ID. UTF-8, one JSON object per line, each ending in LF. A header alone
+means no cards. Ignore additional fields. [Test vector](../../../spec/vectors/face-map.json).
+
+```jsonl
+{"as_of":"2026-11-20T16:00:05.000Z"}
+{"scoped_id":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D800","face":"black-bear"}
+```
 
 The file says which face the site draws now for each card whose account it shows. It has one entry per card: the complete anonymous ID and a face code or `null`. It has no account, no mark of whether the holder chose the face, no history and no reason for a missing entry.
 
@@ -105,12 +117,14 @@ The optional `crop` string is `x-y-zoom` in unsigned decimal integers
 without leading zeros. On an 856 × 540 canvas, the top left is (x, y)
 and the size is (491 × 100 / zoom, 310 × 100 / zoom). Reject rectangles
 outside the canvas or zoom outside 58–156. Absent means (365, 126)
-at 100%. Only the comment card uses this rectangle. Its path is
+at 100%. Only the comment card uses this rectangle. Its path on the corresponding site (not the data domain) is
 `/face-img/<sha256>.small.<crop>.png`, or `/face-img/<sha256>.small.png`
 when absent.
 
-For example, download the full file and verify each original before replacing
-the local copy. A failed request or a hash mismatch leaves that copy intact.
+For example, to check original PNGs, download the full file and verify each
+original before replacing the local copy. A failed request or a hash mismatch
+leaves that copy intact for verification only. Never use it to restore a
+withdrawn picture. For display, follow the [comment card example](../../developers.md#留言小卡).
 
 ```python
 import hashlib, json, re
