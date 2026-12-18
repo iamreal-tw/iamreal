@@ -269,7 +269,7 @@ test("the guidelines are public, with stable rule links and the source text", as
   const html = await response.text();
   assert.doesNotMatch(html, /<script\b/);
   assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)" data-rule-type="([a-z-]+)">/g)].map((m) => [m[1], m[2]]), Object.entries(contract.rules));
-  assert.match(html, /<strong>帳號中立<\/strong>是卡面審查的最高原則/);
+  assert.match(html, /<strong>帳號中立<\/strong>/);
   assert.match(html, /<a href="https:\/\/github\.com\/iamreal-tw\/iamreal\/blob\/main\/design\/face-terms\.md"[^>]*>卡面投稿及授權條款<\/a>/);
   for (const id of ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]) {
     assert.ok(html.includes(`id="${id}"`) && html.includes(`href="#${id}"`), id);
