@@ -52,6 +52,18 @@ describe("choosing a face by pressing it", () => {
     mock.timers.enable({ apis: ["setTimeout"] });
   });
 
+  test("retrying an unavailable display lookup restores the visible face", async () => {
+    let available = false;
+    const { c } = setUp({ cardPage: async () => {
+      if (!available) throw new Error("offline");
+      return { face: face("a"), cardImageVersion: "v-first" };
+    } });
+    assert.equal(await c.load(), null);
+    available = true;
+    await c.load();
+    assert.equal(c.shown, "a");
+  });
+
   test("a display stop clears the local preview and cancels a queued choice", async () => {
     const { c, asked } = setUp({ cardPage: async () => ({ face: null, cardImageVersion: null, displayStop: "account_owner" }) });
     c.pick("a");

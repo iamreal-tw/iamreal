@@ -267,8 +267,8 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(pages.asked, [])
     }
 
-    private static func stopped(_ reason: String) -> [String: Any] {
-        var card = Self.card("alice", 128)
+    private static func stopped(_ reason: String, ordinal: Int = 128) -> [String: Any] {
+        var card = Self.card("alice", ordinal)
         card["display_stop"] = reason
         card["account"] = NSNull()
         card["card_image_version"] = NSNull()
@@ -367,12 +367,27 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(OwnerDisplay.read(Data(#"{"selection":null}"#.utf8)), .unset)
     }
 
+    func testOnlyTheSelectedCardOfTwoWithTheSameShortIDShowsTheAccount() async {
+        let pages = Pages(.success(Pages.cards([Self.card("alice", 7), Self.stopped("account_owner")])))
+        let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: pages)
+        let hidden = await kept.refresh()
+        XCTAssertEqual(hidden, .kept)
+        XCTAssertEqual(kept.display, .accountOwner)
+        XCTAssertEqual(kept.proof?.account, "")
+        XCTAssertNil(kept.proof?.cardImage)
+        pages.page = .success(Pages.cards([Self.stopped("account_owner", ordinal: 7), Self.card("alice", 128)]))
+        pages.images[128] = Data([9])
+        let visible = await kept.refresh()
+        XCTAssertEqual(visible, .kept)
+        XCTAssertNil(kept.display)
+        XCTAssertEqual(kept.proof?.account, "alice")
+        XCTAssertEqual(kept.proof?.imageNow, Data([9]))
+    }
+
     func testAmbiguousCardPageKeepsTheLocalProof() async {
         var proof = Self.alice
         proof.ordinal = nil
-        var stopped = Self.card("alice", 128)
-        stopped["display_stop"] = "account_owner"
-        let pages = Pages(.success(Pages.cards([stopped, Self.card("alice", 2)])))
+        let pages = Pages(.success(Pages.cards([Self.stopped("account_owner"), Self.card("alice", 2)])))
         let store = MemoryKeptProofStore(proof)
         let kept = KeptProofs(store: store, backend: pages)
         let result = await kept.refresh()

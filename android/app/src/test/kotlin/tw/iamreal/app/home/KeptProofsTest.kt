@@ -432,9 +432,26 @@ class KeptProofsTest {
         assertNull(proofs.image)
     }
 
-    private fun stopped(reason: String) = cards(
-        """{"account":null,"ordinal":128,"last_card_proof":"2026-12-01","face":null,"card_image_version":null,"proofs_today":0,"display_stop":"$reason"}""",
-    )
+    private fun hiddenCard(reason: String, ordinal: Long = 128) =
+        """{"account":null,"ordinal":$ordinal,"last_card_proof":"2026-12-01","face":null,"card_image_version":null,"proofs_today":0,"display_stop":"$reason"}"""
+
+    private fun stopped(reason: String) = cards(hiddenCard(reason))
+
+    @Test
+    fun `only the selected card of two with the same short ID shows the account`() {
+        keepAlice()
+        server.image = png
+        server.page = cards(card(ordinal = 7), hiddenCard("account_owner"))
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertEquals(ProofDisplay.ACCOUNT_OWNER, proofs.display)
+        assertEquals("", proofs.kept?.account)
+        assertNull(proofs.imageNow)
+        server.page = cards(hiddenCard("account_owner", 7), card())
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertNull(proofs.display)
+        assertEquals("alice", proofs.kept?.account)
+        assertArrayEquals(png, proofs.imageNow)
+    }
 
     @Test
     fun `the stop reaches the home screen before a late image and the image is discarded`() {
