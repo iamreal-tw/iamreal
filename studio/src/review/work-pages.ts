@@ -16,7 +16,9 @@ import { type ReviewSite, minuteOf, page } from "./pages.ts";
 
 const RETURN_INSTRUCTION = "請勾選至少一項理由，或填寫補充說明。";
 export const RETURN_OPTIONS = [
-  ...RETURN_RULES.map(({ id, title, number }) => ({ id, label: `第 ${number} 條　${title}` })),
+  ...RETURN_RULES.map(({ id, type, title, number }) => ({
+    id, label: `${number === null ? "" : `第 ${number} 條　`}${title}${type === "not-open" ? "（會告訴設計師「目前還沒開放」）" : ""}`,
+  })),
   { id: CURATION_DIRECTION, label: "不符合目前的策展方向" },
 ];
 
@@ -36,7 +38,7 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "pict
   credit_url: "署名的連結",
   ink: "字的顏色",
   shade: "漸層",
-  crop: "留言小卡的取景",
+  crop: "mini 卡面的取景",
   licence: "授權",
   designer: "設計師編號",
   official_only: "分類",
@@ -46,7 +48,7 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "pict
   format: "圖檔的格式",
   transparent: "圖檔的透明度",
   damaged: "圖檔的內容",
-  contrast: "卡上的字和記號是否清楚",
+  contrast: "卡上的字和 logo 是否清楚",
 };
 
 /** Why the back end did not list a work, as its page says it. */

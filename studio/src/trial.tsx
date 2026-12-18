@@ -18,7 +18,7 @@ import { APPEARANCES, wordsForAppearance } from "./work.ts";
 const [short, long] = CHECK_ACCOUNTS;
 const contexts = [
   ["standard", "標準卡"], ["desktop", "網頁桌機"], ["phone", "網頁手機"],
-  ["link", "連結預覽圖"], ["small", "選卡縮圖"], ["comment", "留言小卡"],
+  ["link", "連結預覽圖"], ["small", "縮圖"], ["comment", "mini 卡面"],
 ] as const;
 
 /** A native radio button and its words, in one label. */
@@ -50,8 +50,8 @@ function Cards() {
           <p className="preview-face-credit">{`卡面：試作卡面　設計：@${short}`}</p>
         </div>
       </div>
-      <div className="preview-thumbnails" hidden>{raw(markedPreview(html`<img alt="選卡縮圖">`, "preview-thumbnail"))}</div>
-      <div className="comment" hidden>{raw(markedPreview(html`<img alt="留言小卡">`, "preview-comment-face"))}</div>
+      <div className="preview-thumbnails" hidden>{raw(markedPreview(html`<img alt="縮圖">`, "preview-thumbnail"))}</div>
+      <div className="comment" hidden>{raw(markedPreview(html`<img alt="mini 卡面">`, "preview-comment-face"))}</div>
     </div>
     <fieldset>
       <legend>字色和漸層</legend>

@@ -55,7 +55,7 @@ describe("the studio's paths", () => {
       "/works/upload", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/topics`, `${work}/offering`, `${work}/withdraw`,
       `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/original.png`, `${work}/thumbnail.png`, "/order",
       "/guidelines", "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
-      "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg", "/studio.css", "/desk.js", "/editor.js",
+      "/guidelines/lily.png", "/guidelines/layers.svg", "/guidelines/mini-card.svg", "/studio.css", "/desk.js", "/editor.js",
       "/trial", "/trial.js", "/trial.css",
     ]);
   });

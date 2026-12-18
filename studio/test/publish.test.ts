@@ -78,7 +78,7 @@ test("publication messages use the approved copy, and an incomplete check disabl
   }
   const editor = await workPage(VARS.STUDIO, work);
   assert.ok(editor.includes(block("studio-contrast.md", "固定帳號的對比")[9]!));
-  assert.doesNotMatch(editor, /Infinity|最低對比 [^<]*通過|草稿，字和記號都清楚/);
+  assert.doesNotMatch(editor, /Infinity|最低對比 [^<]*通過|草稿，字和 logo 都清楚/);
   const details = await submitPage(VARS.STUDIO, work, "changed", { publication: edition });
   assert.ok(details.includes(changed!));
   const pages = (["failed", "refused", "unavailable", "not_mailed", "refused_picture"] as const).map(result => publicationPage(VARS.STUDIO, work, result));

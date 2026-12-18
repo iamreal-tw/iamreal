@@ -19,7 +19,7 @@
 | `studio-contrast-no-solution-1024.png`、`studio-contrast-no-solution-1440.png`、`studio-contrast-no-solution-1920.png` | 五種組合都未通過，短帳號預覽標出需要修改的區域 | 實作版 |
 | `studio-replace-confirm-1024.png`、`studio-replace-confirm-1440.png`、`studio-replace-confirm-1920.png` | 確認轉檔結果後才換圖 | 實作版 |
 | `studio-replace-pair-1024.png`、`studio-replace-pair-1440.png`、`studio-replace-pair-1920.png` | 以相同帳號、字色與縮放並排比較換圖前後 | 實作版 |
-| `studio-replace-crops-1024.png`、`studio-replace-crops-1440.png`、`studio-replace-crops-1920.png` | 並排比較換圖前後的留言小卡 | 實作版 |
+| `studio-replace-crops-1024.png`、`studio-replace-crops-1440.png`、`studio-replace-crops-1920.png` | 並排比較換圖前後的 mini 卡面 | 實作版 |
 | `studio-replace-lost-1024.png`、`studio-replace-lost-1440.png`、`studio-replace-lost-1920.png` | 還原後未收到結果，提示重新整理 | 實作版 |
 | `studio-replace-lost-replacement-1024.png`、`studio-replace-lost-replacement-1440.png`、`studio-replace-lost-replacement-1920.png` | 換圖後未收到結果，提示重新整理 | 實作版 |
 | `studio-replace-plain-conflict-1024.png`、`studio-replace-plain-conflict-1440.png`、`studio-replace-plain-conflict-1920.png` | 停用 JavaScript，舊分頁換圖時提示作品已變更 | 實作版 |

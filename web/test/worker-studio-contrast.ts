@@ -94,7 +94,7 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   const problem = '#work-contrast a[href="/guidelines#text-contrast"]';
   assert.ok(await page.eval(`document.querySelector('${problem}').getBoundingClientRect().height >= 44`));
   await page.click(problem);
-  await page.waitForFocus("#text-contrast a");
+  await page.waitForFocus("#text-contrast");
   await page.eval("history.back(); void 0");
   await page.waitForFocus(problem);
   const table = await page.text("#work-contrast table");

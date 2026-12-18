@@ -106,8 +106,8 @@ function chunksOf(file: Uint8Array): string[] {
 }
 /** Contrasts to a millionth: the last digits of what workerd and Node work out may differ. */
 const rounded = (contrasts: readonly BlockContrast[]): unknown[] => contrasts.map((c) => [c.block, c.account, c.contrast.toFixed(6)]);
-const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
-const NOT_READ = "下列的字或記號不清楚";
+const READ = "卡上的字和 logo 都清楚，和後面的圖的對比都達到 3 以上。";
+const NOT_READ = "下列的字或 logo 不清楚";
 /** The editor's radio button of an appearance that is checked, whatever the order of its attributes (React writes them in its own). */
 const checkedAppearance = (value = '[^"]+'): RegExp =>
   new RegExp(`<input(?=[^>]*name="appearance")(?=[^>]*form="work-editor")(?=[^>]* checked)[^>]*value="(${value})"[^>]*>`);
@@ -251,7 +251,7 @@ describe("a work", () => {
     }
     // The designer's page lists it, with its thumbnail.
     const desk = await (await get("/", alice)).text();
-    assert.ok(desk.includes("還沒上架的作品：1 件，最多 10 件。") && desk.includes(`href="${path}"`) && desk.includes("草稿，字和記號都清楚"));
+    assert.ok(desk.includes("還沒上架的作品：1 件，最多 10 件。") && desk.includes(`href="${path}"`) && desk.includes("草稿，字和 logo 都清楚"));
     await bytesOf(await get(`${path}/thumbnail.png`, alice));
   });
 
@@ -279,7 +279,7 @@ describe("a work", () => {
       if (r === 0xbf && g === 0x21 && b === 0x50 && plain.rgb[i] !== r) red++;
     }
     assert.ok(red > 500, `a frame of the red of design/tokens.json: ${red} pixels`);
-    assert.ok((await (await get("/", alice)).text()).includes("草稿，有字或記號不清楚"));
+    assert.ok((await (await get("/", alice)).text()).includes("草稿，有字或 logo 不清楚"));
   });
 
   test("the four saved shade levels draw like the back end, and ink keeps the last level for white words", async () => {
@@ -887,7 +887,7 @@ test("withdraws a submission without deleting anything the designer needs to edi
 
   const withdrew = await post(`${path}/withdraw`, { revision: "3" }, alice);
   assert.deepEqual([withdrew.status, withdrew.headers.get("Location")], [303, path]);
-  assert.match(await (await get("/", alice)).text(), /草稿，字和記號都清楚/);
+  assert.match(await (await get("/", alice)).text(), /草稿，字和 logo 都清楚/);
   const draft = await (await get(path, alice)).text();
   assert.equal(workTitle(draft), "海棠花玻璃・夜晚");
   assert.match(draft, checkedAppearance("standard"));
@@ -1010,7 +1010,7 @@ describe("submitting a work", () => {
     assert.equal(invalid.status, 400);
     assert.match(await invalid.text(), new RegExp(option.source + " checked"));
     assert.equal((await review(`${at}/return`, { revision: "3", rule: "curation-direction" })).status, 303);
-    const [, sentence] = block("studio.md", "退回時引用的規範");
+    const sentence = block("studio.md", "退回時引用的規範").at(-1);
     assert.ok(sentence);
     for (const url of ["/", path]) {
       const page = await (await get(url, alice)).text();
@@ -1024,25 +1024,25 @@ describe("submitting a work", () => {
     const { path, at } = await submitted(alice);
     const reviewPage = await (await review(at)).text();
     assert.deepEqual([...reviewPage.matchAll(/name="rule" value="([^"]+)"/g)].map((match) => match[1]), [
-      "account-neutrality", "impersonation", "implied-assurance", "account-stance",
-      "targeted-attacks", "wording", "china-symbols", "public-names", "submission-conduct", "text-contrast", "mark-visibility",
-      "artwork-only", "curation-direction",
+      "account-neutrality", "targeted-attacks", "impersonation", "implied-assurance", "submission-rights", "account-stance", "brand-marks",
+      "wording", "public-names", "text-contrast", "mark-visibility", "artwork-only", "submission-conduct", "curation-direction",
     ]);
+    assert.equal(reviewPage.match(/（會告訴設計師「目前還沒開放」）/g)?.length, 2);
     assert.match(reviewPage, /<h1>海棠花玻璃・夜晚<\/h1>/);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
-    for (const rule of ["retired-rule", "face-text", "canvas", "submission-rights", "subjects"]) {
+    for (const rule of ["retired-rule", "china-symbols", "canvas", "subjects"]) {
       assert.equal((await review(`${at}/return`, { revision: "3", rule })).status, 400, rule);
     }
     assert.deepEqual(await studio.mails(), []);
 
     const reason = "帳號後面的花太密。\n請留出空間。";
-    const [, curation] = block("studio.md", "退回時引用的規範");
+    const curation = block("studio.md", "退回時引用的規範").at(-1);
     assert.ok(curation);
     const returned = await review(`${at}/return`, [["revision", "3"], ["rule", "mark-visibility"], ["rule", "text-contrast"], ["rule", "public-names"], ["rule", "account-stance"], ["rule", "curation-direction"], ["reason", reason]]);
     assert.equal(returned.status, 303);
     const links = [
-      '<p class="reason"><a href="/guidelines#account-stance">',
-      '<p class="reason"><a href="/guidelines#public-names">',
+      '<p class="reason"><a href="/guidelines#account-stance">目前還沒開放這類卡面，請見規範第 5 條：目前不開放特定政治立場的表態</a>',
+      '<p class="reason"><a href="/guidelines#public-names">不符合規範：作品名稱</a>',
       '<p class="reason"><a href="/guidelines#text-contrast">',
       '<p class="reason"><a href="/guidelines#mark-visibility">',
     ];
@@ -1056,7 +1056,7 @@ describe("submitting a work", () => {
     const guidelines = await get("/guidelines", null);
     assert.equal(guidelines.status, 200);
     const guidelinePage = await guidelines.text();
-    assert.match(guidelinePage, /符合規範不保證上架/);
+    assert.match(guidelinePage, /符合內容規範的作品，也不一定能上架/);
     assert.doesNotMatch(guidelinePage, /id="curation-direction"/);
     for (const id of ["account-stance", "public-names", "text-contrast", "mark-visibility", "canvas"]) {
       assert.ok(guidelinePage.includes(`id="${id}"`), id);
@@ -1153,7 +1153,7 @@ describe("submitting a work", () => {
     assert.ok((await no.text()).includes(WORK_PROBLEMS.missing));
 
     await post(path, { name: "百合", ink: "dark", subject: "plants" }, alice);
-    assert.equal(await lacks(), block("studio.md", "一件作品", 3).at(-1), "ink words on a dark picture");
+    assert.equal(await lacks(), block("studio.md", "一件作品", 3).at(-1)!.replace(/\s/g, ""), "ink words on a dark picture");
     assert.equal((await send(path, AGREED, alice)).status, 409);
 
     await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, alice);

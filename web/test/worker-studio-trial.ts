@@ -240,7 +240,7 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
       const images = browser.requests.slice(offset).filter(r => r.url.startsWith(ORIGIN + "/guidelines/"));
       for (const image of images) {
         const resource = image.url.slice(ORIGIN.length);
-        assert.match(resource, /^\/guidelines\/(?:lily|none|light|standard|deep|assurance|low-contrast)\.(png|svg)(\?artwork=lily)?$/);
+        assert.match(resource, /^\/guidelines\/(?:lily|none|light|standard|deep|layers|mini-card)\.(png|svg)(\?artwork=lily)?$/);
         extra.push("GET " + resource);
       }
     }

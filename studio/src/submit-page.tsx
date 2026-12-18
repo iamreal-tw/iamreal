@@ -54,7 +54,7 @@ function ReviewTerms() {
           : <ul>{paragraphs.map(paragraph => <li key={paragraph}>{paragraph}</li>)}</ul>}
       </div>)}
     </section>
-    <p>上架後，你不能自行更改作品名稱、圖檔、字色、漸層、分類或留言小卡的取景。</p>
+    <p>上架後，你不能自行更改作品名稱、圖檔、字色、漸層、分類或 mini 卡面的取景。</p>
   </>;
 }
 

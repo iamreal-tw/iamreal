@@ -57,7 +57,7 @@ export const DESK_SCRIPT = String.raw`
   function focusReading(hash, restore) {
     const heading = reading.querySelector("h1");
     const target = hash ? reading.querySelector("#" + CSS.escape(hash.slice(1))) : null;
-    const focus = target?.matches("li") ? target.querySelector("a") : target;
+    const focus = target?.querySelector(".rule-link") ?? target;
     (focus ?? heading).focus({ preventScroll: true });
     if (!restore) return;
     if (target) target.scrollIntoView();

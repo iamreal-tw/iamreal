@@ -66,7 +66,7 @@ export const LISTING_COPY = {
 };
 
 /** What each block of the card's words is called. */
-const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
+const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的 logo", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
 
 /** What is said of a designer's face and the category of the faces this project provides (face-list.ts, OFFICIAL_CATEGORY). */
 export const OFFICIAL_ONLY = `代號 ${OFFICIAL_CATEGORY} 的分類只放官方卡面，設計師的卡面放不進去。`;

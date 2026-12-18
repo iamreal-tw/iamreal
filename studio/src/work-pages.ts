@@ -88,7 +88,7 @@ const stateOf = (work: Work): string => {
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
   if (work.state === "approved") return STATUS_UNAVAILABLE;
   if (!completeCheck(work.contrasts)) return "草稿";
-  return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
+  return tooFaint(work.contrasts).length === 0 ? "草稿，字和 logo 都清楚" : "草稿，有字或 logo 不清楚";
 };
 
 const UNLISTED = "這件作品已下架。";
@@ -115,7 +115,13 @@ export const hasReturn = (work: Work): boolean => work.state === "returned" ||
 
 const curationReason = "這件作品不符合島民證明目前的策展方向。";
 const citedRules = (work: Work) => GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
-const ruleReason = ({ number, title }: (typeof GUIDELINE_RULES)[number]) => `不符合規範第 ${number} 條：${title}`;
+/** IDs of rules the guidelines no longer have stay in the works returned for them. */
+const citesRetiredRule = (work: Work) =>
+  work.reasonRules.some((id) => id !== CURATION_DIRECTION && GUIDELINE_RULES.every((rule) => rule.id !== id));
+const retiredReason = "這件作品不符合退回當時的一條規範，這一條後來已移除。";
+const ruleReason = ({ number, title, type }: (typeof GUIDELINE_RULES)[number]) =>
+  type === "not-open" ? `目前還沒開放這類卡面，請見規範第 ${number} 條：${title}`
+    : number === null ? `不符合規範：${title}` : `不符合規範第 ${number} 條：${title}`;
 
 /** One short reason on the wall. The canvas keeps the complete reason and links. */
 export function shortReturnReason(work: Work): Html {
@@ -127,12 +133,14 @@ export function shortReturnReason(work: Work): Html {
     return html`<p class="reason">${shortened ? characters.slice(0, 80).join("") + "…" : reason}</p>`;
   }
   if (rule) return html`<p class="reason"><a href="/guidelines#${rule.id}">${ruleReason(rule)}</a></p>`;
+  if (citesRetiredRule(work)) return html`<p class="reason">${retiredReason}</p>`;
   return work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">${curationReason}</p>` : html``;
 }
 
-/** Show the curation reason and citations to rules still in the guidelines. */
+/** Show every reason of a return. Only rules still in the guidelines have a link. */
 export function returnedReason(work: Work): Html {
   return html`${citedRules(work).map(rule => html`<p class="reason"><a href="/guidelines#${rule.id}">${ruleReason(rule)}</a></p>`)}
+${citesRetiredRule(work) ? html`<p class="reason">${retiredReason}</p>` : ""}
 ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">${curationReason}</p>` : ""}
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
@@ -216,7 +224,7 @@ export function checked(work: Work, expandable = false): Html {
   if (!completeCheck(work.contrasts)) return html`<p role="alert">${WORK_PROBLEMS.measurement}</p>`;
   const faint = tooFaint(leastOf(work.contrasts));
   if (faint.length === 0) {
-    const summary = `卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。`;
+    const summary = `卡上的字和 logo 都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。`;
     const rules = `${contrastRules.text} ${contrastRules.mark}`;
     if (!expandable) return html`<p data-guideline-rules="${rules}">${summary}</p>`;
     return mayChange(work) ? html`<details>
@@ -226,7 +234,7 @@ ${contrastTable(work)}
   }
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
-<p>下列的字或記號不清楚，在固定帳號的預覽上用紅框標示：</p>
+<p>下列的字或 logo 不清楚，在固定帳號的預覽上用紅框標示：</p>
 <ul>
 ${faint.map((c) => {
     const rule = c.block === "mark" ? contrastRules.mark : contrastRules.text;
@@ -284,9 +292,9 @@ ${automaticRules.map(({ title, check }) => html`<div>
 </dl>
 </details>`;
   }
-  const manualRules = GUIDELINE_RULES.filter(({ type }) => type === "manual");
+  const manualRules = GUIDELINE_RULES.filter(({ type }) => type !== "automatic");
   const ruleLink = ({ id, number, title }: (typeof GUIDELINE_RULES)[number]): Html =>
-    html`<a href="/guidelines#${id}">${number}. ${title}</a>`;
+    html`<a href="/guidelines#${id}">${number === null ? "" : `${number}. `}${title}</a>`;
   return html`<p class="check-total">${summary}</p>
 <ol class="work-rules" id="work-automatic-rules">
 ${automaticRules.map((rule) => {
@@ -304,7 +312,7 @@ ${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
 
 
 /** What is to be done before a work can be submitted, as its page says it. */
-const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "回到畫布調整字色或漸層，或換一張圖，讓字和記號都清楚" };
+const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "回到畫布調整字色或漸層，或換一張圖，讓字和 logo 都清楚" };
 
 export function submissionControls(work: Work, topics: Topics, unsaved = false, publish = false) {
   if (!completeCheck(work.contrasts)) return { canSubmit: false, note: html`<p>無法取得完整的對比結果。請回到畫布檢查字色和漸層。</p>` };

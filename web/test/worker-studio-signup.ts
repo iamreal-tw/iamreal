@@ -95,7 +95,7 @@ test("the designer can use the desktop entry pages, recover from a wrong code, a
   await capture(page, "waiting");
   await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#trial-entry",
     "#registration-message", "#copy-registration", 'form[action="/threads/code"] button', 'form[action="/logout"] button',
-    'a[href="/account/delete"]', 'a[href="/guidelines#template-and-examples"]');
+    'a[href="/account/delete"]', 'a[href="/guidelines#template-downloads"]');
   const message = await page.eval<string>('document.querySelector("#registration-message").value');
   assert.equal(message, `我申請成為島民證明設計師，代碼：${registrationCode(message)}`);
   await browser.send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
@@ -107,8 +107,8 @@ test("the designer can use the desktop entry pages, recover from a wrong code, a
   await page.waitFor('document.querySelector("#registration-copy-status").textContent === "無法自動複製，請手動複製。"', "the manual copy instructions");
   assert.deepEqual(await page.eval('[document.activeElement.selectionStart, document.activeElement.selectionEnd]'), [0, message.length]);
 
-  await navigateBy(page, 'a[href="/guidelines#template-and-examples"]');
-  assert.equal(await page.eval('document.querySelector(":target")?.id'), "template-and-examples");
+  await navigateBy(page, 'a[href="/guidelines#template-downloads"]');
+  assert.equal(await page.eval('document.querySelector(":target")?.id'), "template-downloads");
   assert.ok(await page.eval('Array.from(document.querySelectorAll("a")).some((a) => a.textContent.includes("下載分層的 PSD"))'));
   await studio.asLegacyAccount(email, false);
   await page.goto(`${origin}/`);

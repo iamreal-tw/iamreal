@@ -125,7 +125,7 @@ when absent.
 For example, to check original PNGs, download the full file and verify each
 original before replacing the local copy. A failed request or a hash mismatch
 leaves that copy intact for verification only. Never use it to restore a
-withdrawn picture. For display, follow the [comment card example](../../developers.md#留言小卡).
+withdrawn picture. For display, follow the [comment card example](../../developers.md#mini-卡面).
 
 ```python
 import hashlib, json, re
