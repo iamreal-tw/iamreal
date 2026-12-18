@@ -18,7 +18,7 @@ import { assertSameBytes } from "../../worker/test/same-bytes.ts";
 import { confirmRegistration, registrationCode } from "./registration.ts";
 import { ACCOUNT_PROBLEMS } from "../src/account-pages.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
-import { WORKS_MOST } from "../src/work.ts";
+import { block } from "../../worker/test/copy.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** The opening tag of the first element with all of `attributes`, in any order, or null. */
@@ -42,7 +42,7 @@ const saysEntryProblem = (page: string, problem: string): boolean => {
 
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "POST /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /desk.js", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
+const ROUTES = ["GET /", "POST /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/layers.svg", "GET /guidelines/mini-card.svg", "GET /studio.css", "GET /desk.js", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
 /** The routes that change something. */
 const CHANGING = ["POST /", "POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "POST /order"];
 
@@ -268,20 +268,12 @@ test("the guidelines are public, with stable rule links and the source text", as
   assert.equal(response.headers.get("Content-Security-Policy"), CSP);
   const html = await response.text();
   assert.doesNotMatch(html, /<script\b/);
-  assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)" data-rule-type="([a-z-]+)">/g)].map((m) => [m[1], m[2]]), Object.entries(contract.rules));
-  assert.match(html, /<strong>帳號中立<\/strong>/);
+  const content = html.match(/<article[\s\S]+<\/article>/)?.[0] ?? "";
+  assert.deepEqual([...content.matchAll(/<(?:p|li|span) id="([a-z-]+)"/g)].map((m) => m[1]), Object.keys(contract.rules));
   assert.match(html, /<a href="https:\/\/github\.com\/iamreal-tw\/iamreal\/blob\/main\/design\/face-terms\.md"[^>]*>卡面投稿及授權條款<\/a>/);
-  for (const id of ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]) {
-    assert.ok(html.includes(`id="${id}"`) && html.includes(`href="#${id}"`), id);
-  }
-  const ruleLabels: Record<string, string> = { automatic: "自動檢查", manual: "人工審查", declaration: "投稿者聲明", recommendation: "建議" };
-  assert.deepEqual([...html.matchAll(/data-rule-type="[a-z-]+"><a[^>]+>[^<]+<\/a>〔([^〕]+)〕/g)].map(([, label]) => label),
-    Object.values(contract.rules).map((type) => ruleLabels[type]));
-  const { submission, contrastMinimumRatio } = contract;
-  assert.ok(html.includes(`寬 ${submission.widthPx}、高 ${submission.heightPx} 像素`));
-  assert.ok(html.includes(`檔案最大 ${submission.maxBytes / (1024 * 1024)} MiB`));
-  assert.ok(html.includes(`使用 ${submission.png.bitDepth} 位元`));
-  assert.ok(html.includes(`對比至少要 ${contrastMinimumRatio}:1`));
+  assert.deepEqual([...content.matchAll(/<li id="([a-z-]+)"><a class="rule-link" href="#([a-z-]+)">/g)].map((m) => [m[1], m[2]]),
+    ["targeted-attacks", "impersonation", "implied-assurance", "submission-rights", "account-stance", "brand-marks"].map((id) => [id, id]));
+  assert.match(content, /<a href="\/">studio\.iamreal\.tw<\/a>/);
   const source = substituteFaceContract(readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8"));
   const visible = (html.match(/<main>([\s\S]+)<\/main>/)?.[1] ?? "")
     .replace(/<nav[\s\S]*?<\/nav>/, "")
@@ -290,25 +282,24 @@ test("the guidelines are public, with stable rule links and the source text", as
     if (line === "|---|---|") return [];
     return line.startsWith("|") ? line.slice(1, -1).split("|") : [line];
   }).map((line) => line
-    .replace(/^(?:#+ (?:\{#[a-z-]+\} )?|- |\d+\. \{#[a-z-]+\} )/, "")
+    .replace(/^(?:#+ |- |\d+\. )?(?:\{#[a-z-]+\} )*/, "")
     .replace(/^!\[([^\]]+)\]\([^)]+\)$/, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*\*([^*]+)\*\* ?/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim()).filter(Boolean);
   assert.deepEqual(visible, original);
   assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]), [
-    "/guidelines/lily.png", "/guidelines/assurance.svg", "/guidelines/low-contrast.svg",
+    "/guidelines/layers.svg", "/guidelines/lily.png",
     ...Object.entries(contract.shade.levels).sort(([, a], [, b]) => a.displayOrder - b.displayOrder).map(([level]) => `/guidelines/${level}.png`),
-    "/guidelines/lily.png?artwork=lily#comment-card", "/guidelines/lily.png?artwork=lily",
+    "/guidelines/lily.png?artwork=lily", "/guidelines/mini-card.svg",
   ]);
-  for (const name of ["low-contrast", "assurance"]) {
+  for (const [name, words] of [["layers", block("studio.md", "卡面設計規範的示意圖")], ["mini-card", block("studio.md", "卡面設計規範的示意圖", 1)]] as const) {
     const illustration = await get(`/guidelines/${name}.svg`);
     assert.equal(illustration.status, 200);
     assert.equal(illustration.headers.get("Content-Type"), "image/svg+xml");
     const svg = await illustration.text();
     assert.match(svg, /^<svg\b/);
     assert.doesNotMatch(svg, /<(?:image|use|script|foreignObject)\b/);
-    assert.ok([...svg.matchAll(/#[a-fA-F0-9]+/g)].every(([colour]) =>
-      ["#E2E2E2", "#F6F7F7", "#FFF", "#1A1A1A"].includes(colour)));
+    assert.deepEqual([...svg.matchAll(/<text[^>]*>([^<]+)<\/text>/g)].map(([, text]) => text), words);
   }
   assert.equal((await get("/guidelines/unknown.png")).status, 404);
   for (const path of ["/signup", "/login"]) {
@@ -327,26 +318,15 @@ test("the guidelines outline links to keyboard-focusable headings for each topic
   assert.deepEqual(items, [
     ["quick-start", "快速開始"],
     ["template-downloads", "依工具選用樣板"],
-    ["welcome", "歡迎的作品"],
+    ["welcome", "歡迎的題材"],
     ["content", "內容規範"],
-    ["legibility", "字和記號要看得清楚"],
-    ["contrast", "對比"],
-    ["appearance", "字色與漸層"],
-    ["review", "送審和審查"],
-    ["examples", "正反例"],
-    ["templates", "樣板和小卡"],
-    ["small-cards", "小卡的兩種顯示方式"],
+    ["legibility", "字和 logo 要看得清楚"],
+    ["templates", "縮圖和 mini 卡面"],
     ["technical", "技術規格"],
-    ["canvas-spec", "畫布"],
-    ["text-area", "文字範圍"],
-    ["output", "輸出格式"],
+    ["review", "送審和審查"],
   ]);
   for (const [id, label] of items) assert.match(page, new RegExp(`<h[23] id="${id}" tabindex="-1">${label}</h[23]>`));
-  assert.match(page, /<table[^>]*>[\s\S]*<th scope="row">伺服器接收的圖檔<\/th><td>2022 × 1276 像素的 PNG，最大 12 MiB<\/td>/);
-  // The examples table has two equal columns, without row headers.
-  assert.match(page, /<tr><td>老街的招牌是街景的一部分<\/td><td>招牌寫著簡體字<\/td><\/tr>/);
-  // The guidelines state the same limit of unlisted works as the studio enforces.
-  assert.ok(page.includes(`最多有 ${WORKS_MOST} 件還沒上架的作品`));
+  assert.match(page, /<table[^>]*>[\s\S]*<th scope="row">建議的創作尺寸<\/th><td>2022 × 1276 像素<\/td>/);
 });
 
 test("quick start offers direct trial before the six optional template downloads", async () => {

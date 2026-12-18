@@ -83,7 +83,7 @@ test("only previously submitted works return to editable drafts, with their pict
   assert.deepEqual(after.pictures, before.pictures);
   const detail = await page(returned);
   assert.ok(detail.includes(block("studio.md", "設計師的作品")[16]!));
-  assert.ok(detail.includes(reason) && detail.includes(block("studio.md", "退回時引用的規範")[1]!));
+  assert.ok(detail.includes(reason) && detail.includes(block("studio.md", "退回時引用的規範").at(-1)!));
   assert.equal((await post(`/admin/works/${waiting}/approve`, { revision: "3", subject: "plants" }, reviewer)).status, 409);
   assert.equal((await post(`/works/${withdrawn}/submit`, { ...AGREED, revision: "4" }, alice)).status, 409);
   assert.equal((await post(`/works/${returned}`, { name: "海棠花", ink: "light", shade: "standard", subject: "plants" }, alice)).status, 303);

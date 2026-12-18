@@ -1,42 +1,62 @@
 // The public guidelines (design/face-guidelines.md). The source uses headings,
-// paragraphs, numbered rules with stable IDs, a specs table, figures, and links.
+// paragraphs, lists, a specs table, figures, and links. A block or list item
+// may start with the stable IDs that returned works and other pages link to.
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../../worker/src/pages/card-image.ts";
 import { GUIDELINES } from "./guidelines-assets.ts";
+import { LAYERS_ALT, LAYERS_SIZE, MINI_CARD_SIZE } from "./guidelines-figures.ts";
 
 const [heading, ...lines] = GUIDELINES.split("\n");
 export const GUIDELINES_TITLE = heading!.slice(2);
 const chapterHeading = /^## \{#([a-z-]+)\} (.+)$/;
-const subheading = /^### (?:\{#([a-z-]+)\} )?(.+)$/;
-const rule = /^(\d+)\. \{#([a-z-]+)\} ([^。]+)。(.*)$/;
-const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg)(?:\?artwork=[a-z-]+(?:#comment-card)?)?)\)$/;
+const subheading = /^### \{#([a-z-]+)\} (.+)$/;
+const anchors = /^(?:\{#[a-z-]+\} )+/;
+const rule = /^(\d+)\. \{#([a-z-]+)\} \*\*([^*]+)。\*\* (.+)$/;
+const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(?:png|svg)(?:\?artwork=[a-z-]+)?)\)$/;
 const templatePsd = "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd";
 
-/** Returned works use the same order and anchors as the public page. */
-export const GUIDELINE_RULES = lines.flatMap((line) => {
+type RuleId = keyof typeof contract.rules;
+
+/** Names for the rules outside the numbered list, as returns and the checks beside a work cite them (design/copy/studio.md, 退回時引用的規範). */
+const UNNUMBERED_TITLES: Partial<Record<RuleId, string>> = {
+  "account-neutrality": "配上任何帳號都適用",
+  "wording": "圖上的文字和用語",
+  "public-names": "作品名稱",
+  "text-shade": "字後面的漸層",
+  "text-contrast": "字讀得清楚",
+  "mark-visibility": "logo 看得清楚",
+  "canvas": "畫布",
+  "artwork-only": "圖檔只放底圖",
+  "png-file": "圖檔格式、尺寸和容量",
+  "submission-conduct": "投稿的方式",
+};
+
+const numbered = new Map(lines.flatMap((line) => {
   const match = rule.exec(line);
-  if (match === null) return [];
-  const id = match[2]!;
-  if (!Object.hasOwn(contract.rules, id)) throw new Error(`Unknown guideline: ${id}`);
-  return [{ id, type: contract.rules[id as keyof typeof contract.rules], title: match[3]!, detail: match[4]!, number: Number(match[1]) }];
+  return match === null ? [] : [[match[2]!, { number: Number(match[1]), title: match[3]! }] as const];
+}));
+const sourceIds = lines.flatMap((line) => line.startsWith("#") ? []
+  : [...(/^(?:- |\d+\. )?((?:\{#[a-z-]+\} )+)/.exec(line)?.[1] ?? "").matchAll(/[a-z-]+/g)].map(([id]) => id));
+if (sourceIds.join() !== Object.keys(contract.rules).join()) throw new Error("Guideline anchors must match the face contract");
+
+/** What is checked or reviewed, in the order and with the anchors of the public page. `number` is null outside the numbered list. */
+export const GUIDELINE_RULES = Object.entries(contract.rules).flatMap(([id, type]) => {
+  if (type === "recommendation") return [];
+  const title = numbered.get(id)?.title ?? UNNUMBERED_TITLES[id as RuleId];
+  if (title === undefined) throw new Error(`Missing guideline title: ${id}`);
+  return [{ id, type, title, number: numbered.get(id)?.number ?? null }];
 });
-const rulesById = new Map(GUIDELINE_RULES.map((entry) => [entry.id, entry]));
-if (rulesById.size !== GUIDELINE_RULES.length || rulesById.size !== Object.keys(contract.rules).length) {
-  throw new Error("Guideline anchors must match the face contract");
-}
 
 // Maintainers can also judge the two contrast rules by eye.
 const contrastRuleIds = new Set<string>(Object.values(contract.listingRefusals.contrast));
-export const RETURN_RULES = GUIDELINE_RULES.filter(({ id, type }) =>
-  type === "manual" || (type === "automatic" && contrastRuleIds.has(id)),
-);
+export const RETURN_RULES = GUIDELINE_RULES.filter(({ id, type }) => type !== "automatic" || contrastRuleIds.has(id));
 
 function inlineCopy(line: string): Html {
   const pieces: Html[] = [];
   let start = 0;
-  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+|face-template\/[a-z.-]+|\/trial#guidelines)\)/g)) {
+  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+|face-template\/[a-z.-]+|\/(?:trial#guidelines)?)\)/g)) {
     const [markup, emphasis, label, url] = match;
     pieces.push(html`${line.slice(start, match.index)}`);
     if (emphasis !== undefined) {
@@ -54,50 +74,66 @@ function inlineCopy(line: string): Html {
 }
 
 function renderTable(rows: string[]): Html {
-  const cells = rows.map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
-  const [head, , ...body] = cells;
-  // The specs table labels each row; the examples table pairs two equal columns.
-  const labelled = head![0] === "項目";
-  return html`<table class="${labelled ? "guideline-specs" : "guideline-specs guideline-pairs"}">
+  const [head, , ...body] = rows.map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
+  return html`<table class="guideline-specs">
   <thead><tr>${head!.map((cell) => html`<th scope="col">${cell}</th>`)}</tr></thead>
-  <tbody>${body.map(([first, second]) => labelled
-    ? html`<tr><th scope="row">${first!}</th><td>${second!}</td></tr>`
-    : html`<tr><td>${first!}</td><td>${second!}</td></tr>`)}</tbody>
+  <tbody>${body.map(([item, spec]) => html`<tr><th scope="row">${item!}</th><td>${spec!}</td></tr>`)}</tbody>
 </table>`;
 }
 
-function renderExamples(rows: string[], eager: boolean): Html {
-  return html`<div class="guideline-examples">${rows.map((row) => {
-    const [, caption, path, extension] = figure.exec(row)!;
-    const artwork = path!.includes("?artwork=");
-    const crop = path!.endsWith("#comment-card");
-    const [width, height] = artwork ? [PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT]
-      : extension === "png" ? [IMAGE_WIDTH, IMAGE_HEIGHT] : [contract.card.widthUnits, contract.card.heightUnits];
-    const image = html`<img src="${path!}" alt="" width="${width}" height="${height}" loading="${eager ? "eager" : "lazy"}">`;
-    return html`<figure>${crop ? html`<div class="guideline-comment-crop">${image}</div>` : image}<figcaption>${caption!}</figcaption></figure>`;
-  })}</div>`;
+function pictureSize(path: string): readonly [number, number] {
+  if (path === "/guidelines/layers.svg") return LAYERS_SIZE;
+  if (path === "/guidelines/mini-card.svg") return MINI_CARD_SIZE;
+  return path.includes("?artwork=") ? [PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT] : [IMAGE_WIDTH, IMAGE_HEIGHT];
 }
+
+/** One picture, or a row of them. A last line that is no picture is the caption of the whole row. */
+function renderExamples(rows: string[]): Html {
+  const shared = figure.test(rows.at(-1)!) ? null : rows.at(-1)!;
+  const pictures = (shared === null ? rows : rows.slice(0, -1)).map((row) => {
+    const [, caption, path] = figure.exec(row)!;
+    const [width, height] = pictureSize(path!);
+    return html`<figure><img src="${path!}" alt="${path === "/guidelines/layers.svg" ? LAYERS_ALT : ""}" width="${width}" height="${height}" loading="lazy"><figcaption>${caption!}</figcaption></figure>`;
+  });
+  const row = html`<div class="guideline-examples">${pictures}</div>`;
+  return shared === null ? row : html`<figure class="guideline-comparison">${row}<figcaption>${shared}</figcaption></figure>`;
+}
+
+/** The attributes and leading markers of the stable IDs a block or list item starts with, and the words after them. */
+function anchored(source: string): { attributes: Html; content: Html } {
+  const marker = anchors.exec(source)?.[0] ?? "";
+  const [id, ...others] = [...marker.matchAll(/[a-z-]+/g)].map(([name]) => name);
+  return {
+    attributes: id === undefined ? html`` : html` id="${id}" tabindex="-1"`,
+    content: html`${others.map((other) => html`<span id="${other}" tabindex="-1"></span>`)}${inlineCopy(source.slice(marker.length))}`,
+  };
+}
+
+const listItem = (source: string): Html => {
+  const { attributes, content } = anchored(source);
+  return html`<li${attributes}>${content}</li>`;
+};
 
 function renderBlock(block: string): Html {
   const rows = block.split("\n");
   const first = rows[0]!;
   const sub = subheading.exec(first);
-  if (sub !== null) {
-    const [, id, name] = sub;
-    return html`<h3${id === undefined ? "" : html` id="${id}" tabindex="-1"`}>${name!}</h3>`;
-  }
+  if (sub !== null) return html`<h3 id="${sub[1]!}" tabindex="-1">${sub[2]!}</h3>`;
   if (first.startsWith("|")) return renderTable(rows);
-  if (first.startsWith("- [")) {
+  if (rows.every((row) => /^- \[[^\]]+\]\(face-template\//.test(row))) {
     return html`<ul class="guideline-downloads">${rows.map((row) => html`<li>${inlineCopy(row.slice(2))}</li>`)}</ul>`;
   }
+  if (first.startsWith("- ")) return html`<ul class="guideline-list">${rows.map((row) => listItem(row.slice(2)))}</ul>`;
   if (rule.test(first)) {
-    const entries = rows.map((line) => rulesById.get(rule.exec(line)![2]!)!);
-    const start = entries[0]!.number;
-    return html`<ol class="guideline-rules"${start === 1 ? "" : html` start="${start}"`}>${entries.map(({ id, type, title, detail }) =>
-      html`<li id="${id}" data-rule-type="${type}"><a class="rule-link" href="#${id}">${title}。</a>${inlineCopy(detail)}</li>`)}</ol>`;
+    return html`<ol class="guideline-list">${rows.map((row) => {
+      const [, , id, title, detail] = rule.exec(row)!;
+      return html`<li id="${id!}"><a class="rule-link" href="#${id!}">${title!}。</a>${inlineCopy(detail!)}</li>`;
+    })}</ol>`;
   }
-  if (figure.test(first)) return renderExamples(rows, false);
-  return html`<p>${inlineCopy(block)}</p>`;
+  if (/^\d+\. /.test(first)) return html`<ol class="guideline-list">${rows.map((row) => listItem(row.replace(/^\d+\. /, "")))}</ol>`;
+  if (figure.test(first)) return renderExamples(rows);
+  const { attributes, content } = anchored(block);
+  return html`<p${attributes}>${content}</p>`;
 }
 
 const [date, ...sections] = lines.join("\n").trim().split(/(?=^## )/m);
@@ -108,15 +144,7 @@ const chapters = sections.map((chapter) => {
 });
 
 function renderChapter({ id, label, blocks }: typeof chapters[number]): Html {
-  const heading = html`<h2 id="${id}" tabindex="-1">${label}</h2>`;
-  const lastBlock = blocks.at(-1)?.split("\n");
-  if (id === "quick-start" && lastBlock !== undefined && figure.test(lastBlock[0]!)) {
-    return html`<section class="guideline-chapter guideline-quick-start">
-      <div>${heading}${blocks.slice(0, -1).map(renderBlock)}</div>
-      ${renderExamples(lastBlock, true)}
-    </section>`;
-  }
-  return html`<section class="guideline-chapter">${heading}${blocks.map(renderBlock)}</section>`;
+  return html`<section class="guideline-chapter"><h2 id="${id}" tabindex="-1">${label}</h2>${blocks.map(renderBlock)}</section>`;
 }
 
 export const GUIDELINES_CONTENT = html`<div class="guidelines">
@@ -124,7 +152,7 @@ export const GUIDELINES_CONTENT = html`<div class="guidelines">
     <ul>${chapters.map(({ id, label, blocks }) => {
       const subsections = blocks.flatMap((block) => {
         const match = subheading.exec(block);
-        return match?.[1] === undefined ? [] : [html`<li><a href="#${match[1]}">${match[2]!}</a></li>`];
+        return match === null ? [] : [html`<li><a href="#${match[1]!}">${match[2]!}</a></li>`];
       });
       return html`<li><a href="#${id}">${label}</a>${subsections.length === 0 ? "" : html`<ul>${subsections}</ul>`}</li>`;
     })}</ul>
@@ -134,12 +162,3 @@ export const GUIDELINES_CONTENT = html`<div class="guidelines">
     ${chapters.map(renderChapter)}
   </article>
 </div>`;
-
-const { widthUnits: sketchWidth, heightUnits: sketchHeight, cornerRadiusWidthPercent } = contract.card;
-const sketchRadius = Math.round(sketchWidth * cornerRadiusWidthPercent / 100);
-const sketchOutline = `<rect x="1" y="1" width="${sketchWidth - 2}" height="${sketchHeight - 2}" rx="${sketchRadius}" fill="none" stroke="#1A1A1A" stroke-width="2"/>`;
-const sketch = (art: string): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sketchWidth} ${sketchHeight}"><rect width="${sketchWidth}" height="${sketchHeight}" rx="${sketchRadius}" fill="#E2E2E2"/><svg width="${sketchWidth}" height="${sketchHeight}" viewBox="0 0 856 540" preserveAspectRatio="none">${art}</svg>${sketchOutline}</svg>`;
-
-export const LOW_CONTRAST = sketch('<path d="M1 300h854v203a36 36 0 0 1-36 36H37a36 36 0 0 1-36-36Z" fill="#F6F7F7"/><path d="M48 413h322v12H48zm0 32h420v12H48zm0 34h208v28H48z" fill="#FFF"/>');
-export const ASSURANCE = sketch('<path d="M428 106c53 31 92 39 132 45v100c0 76-45 128-132 175-87-47-132-99-132-175V151c40-6 79-14 132-45Z" fill="#F6F7F7" stroke="#1A1A1A" stroke-width="4"/>');

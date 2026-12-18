@@ -751,7 +751,7 @@ describe("the home page", () => {
       comments.flatMap((c, i) => (c[2]!.includes(cardFace().text) ? [i + 1] : [])),
       [3, 6, 9],
     );
-    assert.ok(copySection("home.md", "為什麼").includes("旁邊有小卡的是第 3、6、9 則"));
+    assert.ok(copySection("home.md", "為什麼").includes("旁邊有 mini 卡面的是第 3、6、9 則"));
     // The row draws the whole face of each card, not the part a small card beside a comment shows.
     const row = homeSection(page, "end");
     assert.notEqual(cardFace(undefined, { whole: true }).text, cardFace().text);

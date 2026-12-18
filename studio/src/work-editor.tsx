@@ -86,7 +86,7 @@ export function CropTemplate({ comment = false }: { comment?: boolean }) {
           {comment ? raw(markedPreview(html``, "live-card")) : raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), { face }), "live-card"))}
         </div>
       </div>
-      {comment && <Marked classes="preview-comment-face" content={html`<img alt="留言小卡">`} />}
+      {comment && <Marked classes="preview-comment-face" content={html`<img alt="mini 卡面">`} />}
       <div className="tool-row">
         <label>縮放<input type="range" min="0" max="100" defaultValue="0" /></label>
         <Tool quiet data-crop-reset="">重設</Tool>
@@ -104,7 +104,7 @@ export function PictureField({ id }: { id: string }) {
     <Label htmlFor={id} className="mb-1.5 block text-[length:inherit] leading-[inherit] text-foreground">圖檔</Label>
     <input id={id} name="picture" type="file" accept="image/png" required aria-describedby={`${id}-note`} />
     <p className="note" id={`${id}-fallback`} hidden>{SOURCE_IMAGE_COPY.unsupported}</p>
-    <p className="note" id={`${id}-note`}>{`PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MAX_MIB} MiB，建議使用 sRGB。圖檔不含卡上的字和記號，也不切圓角。`}</p>
+    <p className="note" id={`${id}-note`}>{`PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MAX_MIB} MiB，建議使用 sRGB。圖檔不含卡上的字和 logo，也不切圓角。`}</p>
   </>;
 }
 
@@ -177,8 +177,8 @@ export function markedPreview(content: Html, classes: string): Html {
 
 const CANVAS_CONTEXTS = [
   ["standard", "完整卡"],
-  ["small", "選卡縮圖"],
-  ["comment", "留言小卡"],
+  ["small", "縮圖"],
+  ["comment", "mini 卡面"],
 ] as const;
 
 const LISTED_CONTEXTS = [
@@ -186,7 +186,7 @@ const LISTED_CONTEXTS = [
   ["desktop", "網頁桌機"],
   ["phone", "網頁手機"],
   ["link", "連結預覽圖"],
-  ["small", "選卡面的小卡"],
+  ["small", "縮圖"],
 ] as const;
 
 /** What a work is called while it has no name. */
@@ -199,7 +199,7 @@ function SmallCardPreview({ work, at }: { work: Work; at: string }) {
   const thumb = (path: string, name: string, current = false) =>
     <Marked key={path} classes="preview-thumbnail" content={html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`} />;
   const comment = <>
-    <p className="note">供外掛使用，島民證明的用戶留言旁會顯示這種裁切後的小卡。</p>
+    <p className="note">瀏覽器外掛可以在 Threads 留言旁顯示這樣的 mini 卡面，標示帳號有島民證明。</p>
     <Marked classes="preview-comment-face" content={html`<img data-crop-value="${work.crop ?? ""}" src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`} />
   </>;
   return <>
@@ -214,7 +214,7 @@ function SmallCardPreview({ work, at }: { work: Work; at: string }) {
     {work.listed ? null : <div data-preview-part="comment" hidden>
       {comment}
       <Tool quiet data-comment-crop="">調整取景</Tool>
-      <p className="note">上架後，留言小卡的取景不能再更改。</p>
+      <p className="note">上架後，mini 卡面的取景不能再更改。</p>
     </div>}
   </>;
 }
@@ -321,7 +321,7 @@ function Previews({ work, at, switchable, live, owner }: { work: Work; at: strin
       </> : <>{each}
         {!switchable && <figure>
           <Marked classes="review-comment" content={html`<img src="${at}/small.png?v=${work.revision}" alt="">`} />
-          <figcaption className="note">留言小卡</figcaption>
+          <figcaption className="note">mini 卡面</figcaption>
         </figure>}
       </>}
     </div>

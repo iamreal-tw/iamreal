@@ -57,7 +57,9 @@ export const DESK_SCRIPT = String.raw`
   function focusReading(hash, restore) {
     const heading = reading.querySelector("h1");
     const target = hash ? reading.querySelector("#" + CSS.escape(hash.slice(1))) : null;
-    const focus = target?.matches("li") ? target.querySelector("a") : target;
+    // A block's second ID is on an empty span: focus the block, or its rule's link.
+    const block = target?.closest("li, p") ?? target;
+    const focus = block?.querySelector(".rule-link") ?? block;
     (focus ?? heading).focus({ preventScroll: true });
     if (!restore) return;
     if (target) target.scrollIntoView();

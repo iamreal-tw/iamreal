@@ -174,7 +174,7 @@ export function RegistrationPanel({ threads, code, status }: { threads: string; 
       <Logout />
       <a href="/account/delete">刪除帳號</a>
     </div>
-    <p className="entry-resources"><a href="/guidelines#template-and-examples">樣板和例圖</a></p>
+    <p className="entry-resources"><a href="/guidelines#template-downloads">卡面樣板</a></p>
   </>;
 }
 

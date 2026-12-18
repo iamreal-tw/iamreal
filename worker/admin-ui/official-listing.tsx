@@ -219,7 +219,7 @@ export function OfficialListing({ start }: { start: ListingStart }) {
         </Field>
       </section>
       <section className="panel">
-        <p className="due">檢查圖檔的格式和大小，並核對代號是否用過。短帳號名稱和 30 個字元的帳號名稱各量一次，每一塊字和記號的對比都須達 {CONTRAST_LEAST}:1。下架卡面用過的代號也不能再用。卡面未通過檢查時，畫面會標出需修正的項目。</p>
+        <p className="due">檢查圖檔的格式和大小，並核對代號是否用過。短帳號名稱和 30 個字元的帳號名稱各量一次，每一塊字和 logo 的對比都須達 {CONTRAST_LEAST}:1。下架卡面用過的代號也不能再用。卡面未通過檢查時，畫面會標出需修正的項目。</p>
         <p><Button ref={check} type="submit" size="sm">{copy.check}</Button></p>
       </section>
     </form>

@@ -19,9 +19,10 @@ test("listing, Studio guidelines, and the downloadable template agree with the f
   const guidelines = await studio.fetch("/guidelines");
   assert.equal(guidelines.status, 200);
   const page = await guidelines.text();
-  assert.ok(page.includes(`寬 ${widthPx}、高 ${heightPx} 像素`));
-  assert.ok(page.includes(`檔案最大 ${maxBytes / (1024 * 1024)} MiB`));
-  assert.ok(page.includes(`對比至少要 ${contrastMinimumRatio}:1`));
+  assert.ok(page.includes(`<td>${widthPx} × ${heightPx} 像素</td>`));
+  assert.ok(page.includes(`<td>${contrastMinimumRatio}:1</td>`));
+  const { maxSidePx, maxPixels } = contract.sourceImage;
+  assert.ok(page.includes(`<td>任一邊最多 ${maxSidePx} 像素，總像素最多 ${maxPixels / 10_000} 萬</td>`));
 
   const solid = (rgb: readonly number[]) => Uint8Array.from({ length: widthPx * 4 }, (_, i) => i % 4 === 3 ? png.opaqueAlpha : rgb[i % 4]!);
   const dark = solid([24, 24, 24]);

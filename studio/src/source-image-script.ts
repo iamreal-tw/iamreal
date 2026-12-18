@@ -10,7 +10,7 @@ export const SOURCE_IMAGE_TYPES = Object.values(sourceImage.formats).join(",");
 
 // See design/copy/studio.md, "瀏覽器轉檔".
 export const SOURCE_IMAGE_COPY = {
-  note: `PNG、JPEG 或 WebP，原檔最大 ${sourceImage.maxBytes / 1048576} MiB。圖檔不含卡上的字和記號，也不切圓角。建議創作尺寸為 ${submission.widthPx}×${submission.heightPx} 像素。圖轉正後至少要有 ${sourceImage.minWidthPx}×${sourceImage.minHeightPx} 像素。長寬比不同時，可以調整取景。`,
+  note: `PNG、JPEG 或 WebP，原檔最大 ${sourceImage.maxBytes / 1048576} MiB。圖檔不含卡上的字和 logo，也不切圓角。建議創作尺寸為 ${submission.widthPx}×${submission.heightPx} 像素。圖轉正後至少要有 ${sourceImage.minWidthPx}×${sourceImage.minHeightPx} 像素。長寬比不同時，可以調整取景。`,
   unsupported: "這個瀏覽器無法轉檔。請依下方規格上傳 PNG。",
   processing: "正在檢查圖檔。",
   converted: "已轉成投稿規格。轉換前為 {before} 像素，轉換後為 {after} 像素。",

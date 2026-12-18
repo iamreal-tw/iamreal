@@ -40,7 +40,8 @@ import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChang
 import { emailOf, formOf, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
 import { deskNavigation } from "./desk.tsx";
 import { DESK_SCRIPT } from "./desk-script.ts";
-import { ASSURANCE, GUIDELINES_CONTENT, GUIDELINES_TITLE, LOW_CONTRAST } from "./guidelines.ts";
+import { GUIDELINES_CONTENT, GUIDELINES_TITLE } from "./guidelines.ts";
+import { LAYERS, MINI_CARD } from "./guidelines-figures.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { trialPage } from "./trial.tsx";
@@ -903,8 +904,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const artwork = bundledArtwork(code);
     return artwork === null ? text(404, "not found\n") : image(artwork);
   },
-  "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
-  "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
+  "GET /guidelines/layers.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LAYERS),
+  "GET /guidelines/mini-card.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, MINI_CARD),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS + STUDIO_UTILITIES),
   "GET /trial": async ({ setting }) => answer(200, { ...TRIAL_HEADERS, "Content-Type": "text/html; charset=utf-8" }, await trialPage(setting)),
   "GET /trial.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, TRIAL_SCRIPT),

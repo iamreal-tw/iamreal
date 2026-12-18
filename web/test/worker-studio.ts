@@ -1217,7 +1217,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await studio.mails();
   const firstLine = "右上角的「第 N 張」後面的花太密。";
   const writtenReason = firstLine + "\n請留出空間。";
-  const [, curation] = block("studio.md", "退回時引用的規範");
+  const curation = block("studio.md", "退回時引用的規範").at(-1);
   must(curation !== undefined && curation !== "", "the copy file gives the curation sentence");
   await reviewer.click('input[name="rule"][value="text-contrast"]');
   await reviewer.click('input[name="rule"][value="curation-direction"]');
@@ -1253,7 +1253,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   const canvasURL = await page.eval("location.href");
   await page.eval(`document.querySelector(${JSON.stringify(citation)}).focus()`);
   await ctx.keyPress("Enter", 13);
-  await page.waitForFocus("#text-contrast a");
+  await page.waitForFocus("#text-contrast");
   check(await page.eval<boolean>(`(() => {
     const rule = document.activeElement.getBoundingClientRect();
     return rule.top >= 0 && rule.top < innerHeight;
@@ -1266,7 +1266,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await width(PHONE);
   check(await plainReasonShown(curation!) && !await visible(".work-guidelines, #work-editor"), "phone: the curation reason stays visible with the editor hidden");
   await page.click(citation);
-  await page.waitForFocus("#text-contrast a");
+  await page.waitForFocus("#text-contrast");
   check(!await ctx.sideways(), "phone: the reader fits the viewport");
   await page.click("[data-resume]");
   await page.waitForFocus(citation);
@@ -1389,7 +1389,7 @@ async function legacy(ctx: StudioBrowser) {
   if (scenario !== "all") return;
   // Which guideline illustrations load depends on the drawer's reading position.
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url)
-    && !(r.method === "GET" && /^\/guidelines\/(?:assurance\.svg|low-contrast\.svg|(?:none|light|standard|deep)\.png)$/.test(new URL(r.url).pathname)));
+    && !(r.method === "GET" && /^\/guidelines\/(?:layers\.svg|mini-card\.svg|(?:none|light|standard|deep)\.png)$/.test(new URL(r.url).pathname)));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
   check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/review.js", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/small.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /desk.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "GET /works/upload", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));

@@ -17,6 +17,7 @@ import { WORKS_MOST, type Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
 import { submitPage } from "../src/submit-page.tsx";
+import { RETURN_RULES } from "../src/guidelines.ts";
 import { deskPage } from "../src/works-wall.tsx";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
@@ -29,7 +30,10 @@ import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } fr
 
 const COPY = "studio.md";
 const GUIDELINES = readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8");
-const RULES = [...GUIDELINES.matchAll(/^(\d+)\. \{#([a-z-]+)\} ([^。]+)。〔([^〕]+)〕/gm)].map(([, number, id, title, kind]) => ({ id, title, kind, number }));
+/** The six numbered rules, as the source writes them. */
+const RULES = [...GUIDELINES.matchAll(/^(\d+)\. \{#([a-z-]+)\} \*\*([^*]+)。\*\*/gm)].map(([, number, id, title]) => ({ id: id!, title: title!, number: number! }));
+/** The rules outside the numbered list, in the order the copy file names them. */
+const UNNUMBERED = ["account-neutrality", "wording", "public-names", "text-shade", "text-contrast", "mark-visibility", "canvas", "artwork-only", "png-file", "submission-conduct"];
 /** The production studio, as the copy file's examples write it. */
 const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" };
 
@@ -106,7 +110,7 @@ test("the pending registration and its other states use the copy file", async ()
   assert.equal(textOf(page), trialBar() + shown(waiting));
   for (const [status, copy] of [["expired", 2], ["taken", 3], ["rejected", 4], ["reserved", 5]] as const) {
     const lines = block(COPY, "等待確認", copy);
-    const actions = ["[ 登出 ]", "[刪除帳號](網址)", "[樣板和例圖](網址)"];
+    const actions = ["[ 登出 ]", "[刪除帳號](網址)", "[卡面樣板](網址)"];
     const tail = status === "expired" ? ["[ 取得新代碼 ]", ...actions] : actions;
     assert.equal(textOf(await registrationPage(SETTING, "alice", { status })), trialBar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
   }
@@ -290,13 +294,13 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   }
   assert.equal((editor.match(/name="preview-context"/g) ?? []).length, 3);
   assert.ok(listed.includes('id="preview-zoom" type="checkbox"'));
-  for (const line of block(COPY, "留言小卡取景")) assert.ok(text.includes(shown([line])), line);
+  for (const line of block(COPY, "mini 卡面取景")) assert.ok(text.includes(shown([line])), line);
   const [picker, ...artwork] = small;
   const crop = artwork.pop();
   for (const line of [...controls, picker!, crop!]) assert.ok(text.includes(shown([line])), line);
   assert.deepEqual([...editor.matchAll(/src="\/guidelines\/lily\.png\?artwork=[^"]+" alt="([^"]+)"/g)].map((match) => match[1]), artwork);
   const reviewChecks = codeBlocks(copySection(COPY, "審核頁")).flat();
-  const passingSummary = reviewChecks.find((line) => line.startsWith("卡上的字和記號都清楚"))!;
+  const passingSummary = reviewChecks.find((line) => line.startsWith("卡上的字和 logo 都清楚"))!;
   assert.ok(text.includes(passingSummary));
   assert.ok(!editor.includes('id="work-submit-note"'));
   assert.ok(textOf(await workPage(SETTING, work({ name: "" }))).includes("還沒有名稱的作品"));
@@ -325,7 +329,7 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const others = block(COPY, "一件作品", 2).map((name) => shown([name]));
   const all = textOf(await workPage(SETTING, work({ ink: "dark" }, Object.fromEntries(WORD_BLOCKS.map((b) => [b, 1.5])))));
   assert.deepEqual([...all.matchAll(/。?([^。：]+)後面的圖太暗，墨色的(?:字讀|島看)不清楚（對比 1\.50，要 3 以上）/g)].map((m) => m[1]), others);
-  assert.ok(all.includes("左上角記號裡的台灣島後面的圖太暗，墨色的島看不清楚"));
+  assert.ok(all.includes("左上角 logo 裡的台灣島後面的圖太暗，墨色的島看不清楚"));
 });
 
 test("what the list and the page of a work say of its state is the copy file's", async () => {
@@ -340,21 +344,29 @@ test("what the list and the page of a work say of its state is the copy file's",
     deskPage(SETTING, ALICE, [approved], null, new Map([[approved.id, "approved"]])),
   ]);
   assert.deepEqual(listings.map((home) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(home)![1]), states);
-  const [citation] = block(COPY, "退回時引用的規範");
-  const legacyIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
-  const citedIds = [...legacyIds, "public-names"];
-  const cited = work({ ...returned, reasonRules: ["retired-rule", ...citedIds] });
+  const [numbered, unnumbered, notOpen, retired] = block(COPY, "退回時引用的規範");
+  const titles = block(COPY, "退回時引用的規範", 1);
+  assert.equal(titles.length, UNNUMBERED.length);
+  const citedIds = ["canvas", "text-contrast", "mark-visibility", "public-names", "impersonation", "implied-assurance", "targeted-attacks", "account-stance", "brand-marks"];
+  const cited = work({ ...returned, reasonRules: ["china-symbols", ...citedIds] });
   const citedPage = await workPage(SETTING, cited);
   for (const id of citedIds) {
-    const rule = RULES.find((rule) => rule.id === id)!;
-    const label = citation!.replace("N", rule.number!).replace("規範名稱", rule.title!);
-    assert.ok(citedPage.includes(`href="/guidelines#${id}">${label}</a>`), id);
+    const rule = RULES.find((rule) => rule.id === id);
+    const label = new RegExp(`href="/guidelines#${id}">([^<]+)</a>`).exec(citedPage)?.[1];
+    if (rule) {
+      const sentence = id === "account-stance" || id === "brand-marks" ? notOpen! : numbered!;
+      assert.equal(label, sentence.replace("N", rule.number).replace("規範名稱", rule.title), id);
+    } else assert.equal(label, unnumbered!.replace("規範名稱", titles[UNNUMBERED.indexOf(id)]!), id);
   }
+  // A work returned under a rule the guidelines no longer have still says why, on its page and on the wall.
+  assert.ok(citedPage.includes(`<p class="reason">${retired}</p>`));
+  const onlyRetired = work({ ...returned, reason: null, reasonRules: ["china-symbols"] });
+  assert.ok((await deskPage(SETTING, ALICE, [onlyRetired])).includes(`<p class="reason">${retired}</p>`));
   assert.ok(citedPage.includes(`<p class="reason">${returned.reason}</p>`));
   const [, , , , , , , reasonHeading, appearanceLink] = block(COPY, "工作台的規範檢查");
   assert.ok(citedPage.includes(`<h2>${reasonHeading}</h2>`));
   assert.ok(citedPage.includes(`<a href="#work-appearance">${appearanceLink}</a>`));
-  assert.doesNotMatch(citedPage, /retired-rule/);
+  assert.doesNotMatch(citedPage, /china-symbols/);
 
   assert.ok(!(await workPage(SETTING, returned)).includes('class="work-list"'));
   assert.match(citedPage, /class="work-return"[\s\S]+class="reason"[\s\S]+class="work-guidelines"/);
@@ -612,9 +624,13 @@ test("the review pages of works are the copy file's, with one and with none, and
     const outcome = await reviewWorksPage(SETTING, [], [], { name: IN_REVIEW.work.name, state, code });
     assert.ok(textOf(outcome).includes(shown([line])));
   }
-  const reviewRules = RULES.filter(({ id, kind }) => kind === "人工審查" || id === "text-contrast" || id === "mark-visibility")
-    .map(({ title, number }) => `第 ${number} 條　${title}`);
-  const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "第 N 條　規範名稱" ? reviewRules : [line]);
+  const titles = block(COPY, "退回時引用的規範", 1);
+  const reviewRules = RETURN_RULES.map(({ id }) => {
+    const rule = RULES.find((rule) => rule.id === id);
+    if (rule === undefined) return titles[UNNUMBERED.indexOf(id)]!;
+    return `第 ${rule.number} 條　${rule.title}${id === "account-stance" || id === "brand-marks" ? "（會告訴設計師「目前還沒開放」）" : ""}`;
+  });
+  const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);
   assert.equal(textOf(await reviewWorkPage(SETTING, IN_REVIEW, null, undefined, originalTopics)), reviewBar() + shown(workCopy));
   assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 7));
