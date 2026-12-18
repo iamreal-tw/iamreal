@@ -263,7 +263,6 @@ export async function homePage(site: Site, numbers: HomeNumbers, faces: ExampleF
             {faces.endRow(ROW_CARDS).map((face, i) => <Fragment key={i}>{raw(cardFace(face, { whole: true }))}</Fragment>)}
           </div>
         </figure>
-        <a className="browse" href="/faces">瀏覽卡面</a>
       </section>
     </>,
   );
