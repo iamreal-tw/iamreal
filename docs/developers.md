@@ -189,7 +189,8 @@ function cardsToDisplay(summary, ownerSettings, platform, username) {
     );
 }
 
-for (const card of cardsToDisplay(summary, ownerSettings, "threads", "alice")) {
+const visible = cardsToDisplay(summary, ownerSettings, "threads", "alice");
+for (const card of visible) {
   const shortId = card.scoped_id.slice(0, 10);
   const switches = card.switch_count?.threads;
   if (!Number.isSafeInteger(switches) || switches < 0) throw new Error("Invalid or missing switch_count.threads");
@@ -211,7 +212,6 @@ for (const card of cardsToDisplay(summary, ownerSettings, "threads", "alice")) {
 
 ```js
 const site = "https://test.iamreal.tw";
-const visible = cardsToDisplay(summary, ownerSettings, "threads", "alice");
 const rows = text => text.split("\n").filter(Boolean).map(line => JSON.parse(line));
 const [mapText, listText] = await Promise.all([
   download("face-map.jsonl").catch(() => ""),

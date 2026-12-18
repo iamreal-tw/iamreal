@@ -165,11 +165,19 @@ export class DisplayStops extends DurableObject<Env> {
     });
   }
 
+  // A restart also invalidates a snapshot in progress.
+  #displayVersion = crypto.randomUUID();
+
+  displayVersion(): string {
+    return this.#displayVersion;
+  }
+
   /** The same full IDs used by hidden(), without private details or abbreviated IDs. */
   displayChoices() {
-    return this.ctx.storage.sql.exec<Pick<OwnerRow, "username" | "only">>(
+    const owners = this.ctx.storage.sql.exec<Pick<OwnerRow, "username" | "only">>(
       'SELECT username, only_scoped_id AS "only" FROM owner_settings ORDER BY username',
     ).toArray();
+    return { owners, version: this.#displayVersion };
   }
 
   ownerSettings() {
@@ -231,6 +239,7 @@ export class DisplayStops extends DurableObject<Env> {
   }
 
   #markOwnerSettingsPending(): void {
+    this.#displayVersion = crypto.randomUUID();
     this.ctx.storage.sql.exec("INSERT OR IGNORE INTO owner_settings_publication (singleton) VALUES (1)");
   }
 

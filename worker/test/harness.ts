@@ -839,11 +839,12 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const { rawConfig } = experimental_readRawConfig({ config: join(WORKER_DIR, "wrangler.jsonc") });
   const config = options.rateLimits === undefined ? rawConfig : withRateLimits(rawConfig, options.rateLimits);
   config.dev = { ...config.dev, enable_containers: false };
-  if (options.publicationTerms || options.publishFaceMap) {
+  {
     const test = config.env?.test;
     if (test === undefined) throw new Error("wrangler.jsonc has no test environment");
     if (options.publicationTerms) test.vars = { ...test.vars, SELF_PUBLISH_TERMS_SHA256: options.publicationTerms };
     if (options.publishFaceMap) test.vars = { ...test.vars, PUBLISH_FACE_MAP: options.publishFaceMap };
+    else if (test.vars) delete test.vars.PUBLISH_FACE_MAP;
   }
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "worker-"));

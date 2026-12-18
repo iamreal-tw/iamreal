@@ -540,10 +540,17 @@ export class FaceCatalog extends DurableObject<Env> {
     return this.#sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray()[0]?.face ?? null;
   }
 
+  // Track listing, removal, relisting and default changes, even if undone.
+  #displayVersion = crypto.randomUUID();
+
+  displayVersion(): string {
+    return this.#displayVersion;
+  }
+
   /** Only the codes needed to draw the current cards, including stopped offerings. */
   displayCodes() {
     const listed = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE unlisted_at IS NULL ORDER BY code").toArray();
-    return { listed: listed.map(row => row.code), defaultFace: this.#defaultFace() };
+    return { listed: listed.map(row => row.code), defaultFace: this.#defaultFace(), version: this.#displayVersion };
   }
 
   /**
@@ -638,6 +645,7 @@ export class FaceCatalog extends DurableObject<Env> {
   }
 
   #commitListing({ face, work, categories, terms, initialThreads }: FirstListing): void {
+    this.#displayVersion = crypto.randomUUID();
     const { code, name, credit, creditUrl, ink, shade, sha256, licence, designer, listedAt } = face;
     if (initialThreads) this.#sql.exec("INSERT OR IGNORE INTO designers (designer, threads) VALUES (?, ?)", designer, initialThreads);
     this.#sql.exec(`INSERT INTO faces (code, name, credit, credit_url, ink, shade, crop, sha256, licence, designer, work, listed_at, first_at, original, max_ordinal, designer_position)
@@ -1125,6 +1133,7 @@ export class FaceCatalog extends DurableObject<Env> {
   }
 
   #applyFaceChange(face: Face, change: FaceChange): void {
+    this.#displayVersion = crypto.randomUUID();
     const { code, time } = change;
     this.#sql.exec("UPDATE faces SET version = version + 1 WHERE code = ?", code);
     if (removes(change)) {
@@ -1529,6 +1538,7 @@ export class FaceCatalog extends DurableObject<Env> {
         if (face.maxOrdinal !== undefined) throw new NotSet("limited_face");
         this.#sql.exec("INSERT INTO default_face (id, face) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET face = excluded.face", code);
       }
+      this.#displayVersion = crypto.randomUUID();
     });
   }
 }

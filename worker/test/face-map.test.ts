@@ -168,6 +168,17 @@ test("owner settings follow the current account, even when the settings file lag
   assert.ok(!(await read(worker, "account-owner-settings.jsonl")).includes("bob"));
   await change("2026-11-24", { username: "alice", choice: "clear" });
   await check("2026-11-25", [b]);
+
+  // The values at the two ends match, but @alice could have been hidden at as_of.
+  const previous = await read(worker);
+  assert.equal((await worker.fetch("/__test/display-stops/read-version", { method: "POST" })).status, 204);
+  await change("2026-11-25", displayFields(""));
+  await change("2026-11-25", { username: "alice", choice: "clear" });
+  await publish(worker, "2026-11-26");
+  assert.equal(await read(worker), previous);
+  await publish(worker, "2026-11-26", "00:01:05");
+  assert.notEqual(await read(worker), previous);
+  assert.deepEqual(await entries(worker), [{ scoped_id: b, face: null }]);
 });
 
 test("redacted cards are absent until restored", async t => {

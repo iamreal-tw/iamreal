@@ -349,7 +349,8 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * secret set on the Worker with `wrangler secret` is not in the configuration
  * and is not seen here.)
  */
-export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test"): void {
+export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test", publishFaceMap?: unknown): void {
+  if (publishFaceMap !== undefined) assert.equal(publishFaceMap, kind, "PUBLISH_FACE_MAP must match the proof log");
   const common = {
     PROOF_LOG: "Durable Object",
     PROOF_CONTAINER: "Durable Object",
@@ -378,6 +379,7 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     FEEDBACK_NOTICE: "Environment Variable",
     PROOF_LOG_OBJECT_NAME: "Environment Variable",
     PROOF_LOG_KIND: "Environment Variable",
+    ...(publishFaceMap !== undefined && { PUBLISH_FACE_MAP: "Environment Variable" }),
     CARD_PROOFS_PAUSED: "Environment Variable",
     REBUILD_PROOF_LOG: "Environment Variable",
     ADMIN: "Environment Variable",
@@ -832,7 +834,8 @@ export function checkDeployBuild(dir: string, wranglerOutput: string, kind: Proo
   checkOgImagePath(b);
   checkKeys(b);
   checkNothingOfTheTestBuild(b);
-  checkBindings(wranglerOutput, kind);
+  const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env: kind }, { hideWarnings: true });
+  checkBindings(wranglerOutput, kind, vars.PUBLISH_FACE_MAP);
   checkBundleModules(b);
   checkCpuLimit(configuredCpuMs());
   checkSiteFiles(configuredSites(kind));

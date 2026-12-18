@@ -7,27 +7,25 @@ import { facesOf } from "./faces.ts";
 import { shownFace } from "./face-list.ts";
 import { PLATFORM } from "./pages/proof.ts";
 
-async function settings(env: Env) {
-  const [owners, catalog] = await Promise.all([displayStopsOf(env).displayChoices(), facesOf(env).displayCodes()]);
-  return { owners, ...catalog };
-}
-
 export function dropFaceMap(sql: SqlStorage): void {
   sql.exec("DROP TABLE IF EXISTS face_map_snapshot");
 }
 
 /** Freeze live choices and declarations before yielding between batches, as for the card state file. */
 export async function faceMap(sql: SqlStorage, env: Env, kind: ProofLogKind) {
-  const before = await settings(env);
+  const stops = displayStopsOf(env);
+  const faces = facesOf(env);
+  const [ownerVersion, faceVersion] = await Promise.all([stops.displayVersion(), faces.displayVersion()]);
   const as_of = now().toISOString();
   sql.exec(`CREATE TABLE face_map_snapshot AS
     SELECT s.scoped_id, s.current AS username, f.face FROM view_slots s
     LEFT JOIN card_faces f USING (scope_string, scoped_id)
     WHERE s.scope_string = ? AND s.platform = ? AND s.current <> ''
     ORDER BY s.scoped_id`, scopeOf(kind), PLATFORM);
-  if (JSON.stringify(before) !== JSON.stringify(await settings(env))) throw new Error("display settings changed");
-  const owners = new Map(before.owners.map(row => [row.username, row]));
-  const listed = new Set(before.listed);
+  const [choices, catalog] = await Promise.all([stops.displayChoices(), faces.displayCodes()]);
+  if (ownerVersion !== choices.version || faceVersion !== catalog.version) throw new Error("display settings changed");
+  const owners = new Map(choices.owners.map(row => [row.username, row]));
+  const listed = new Set(catalog.listed);
   const listedCode = (code: string) => listed.has(code) ? code : null;
   const encoder = new TextEncoder();
   return async function* chunks() {
@@ -40,7 +38,7 @@ export async function faceMap(sql: SqlStorage, env: Env, kind: ProofLogKind) {
       let text = "";
       for (const { scoped_id, username, face } of rows) {
         if (hiddenOn(scoped_id, owners.get(username))) continue;
-        text += JSON.stringify({ scoped_id, face: shownFace(face, before.defaultFace, listedCode) }) + "\n";
+        text += JSON.stringify({ scoped_id, face: shownFace(face, catalog.defaultFace, listedCode) }) + "\n";
       }
       if (text) yield encoder.encode(text);
       after = rows.at(-1)!.id;
