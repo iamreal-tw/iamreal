@@ -513,7 +513,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 **中斷與回退。** 啟用後每次都發同一個提交。上傳有先後，改 `ForStudio` 時先讓新版後端也接受舊版後台的請求，等兩邊同版才用新操作。中斷時先核對兩站實際流量，暫停受影響的審核與上架。主站可能已更新，即使金鑰複查或後台上傳失敗也不會自動退回。修正設定後對同一標籤選 **Re-run all jobs**，重新查證和核准。需要改程式或設定檔就走新提交和新標籤。回退時選兩邊都能用、支援現有資料且含正式後台設定的舊標籤，重跑全部工作並核對兩個版本。舊標籤缺有效證據就用新提交修復。緊急時依 [ADR-0029](../docs/adr/0029-production-deploys-only-from-github-actions.md#緊急時) 由維護者在儀表板先退後台、再退後端，核對流量並開公開 issue。退程式不還原帳號、作品或已上架的紀錄。
 
-**只驗證建置。** 在 `studio/` 跑 `node --experimental-strip-types scripts/build-deploy.ts "$(mktemp -d)" production`。設定檔已有正式 `REVIEW`，預期成功；缺了就失敗。`test/config.test.ts` 用暫存設定和假的 AUD 驗證這兩種情況。兩者都不上傳。
+**只驗證建置。** 在 `studio/` 跑 `node --experimental-strip-types scripts/build-deploy.ts "$(mktemp -d)" production`。預期成功，缺正式 `REVIEW` 就失敗。`test/config.test.ts` 用暫存設定和假的 AUD 驗證有和沒有 `REVIEW` 的情況。指令和測試都不上傳。
 
 ## 套件
 
