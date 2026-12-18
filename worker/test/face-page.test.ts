@@ -224,6 +224,14 @@ test("only the official portfolio drops a full limited face, counting withdrawn 
     [[first, withdrawn, second, third], false],
   ] as const) {
     await pagesWorld(worker, "2026-11-09", records);
+    const [, , , limited, , , badge] = block("browse-faces.md", "頁面");
+    const gallery = await (await worker.fetch("/faces")).text();
+    assert.equal(gallery.includes(`href="/faces?topic=local:limited">${limited}</a>`), available);
+    for (const path of ["/faces", "/faces?topic=animals", "/faces?topic=local:limited"]) {
+      const page = path === "/faces" ? gallery : await (await worker.fetch(path)).text();
+      assert.equal(page.includes('href="/faces/a-early"'), available, path);
+      assert.equal(page.includes(badge!.replace("{上限}", "2")), available, path);
+    }
     const portfolio = await (await worker.fetch("/designers/official")).text();
     assert.equal(portfolio.includes('href="/faces/a-early"'), available);
     assert.equal(portfolio.includes('property="og:image:alt" content="千島醬"'), available);

@@ -33,7 +33,8 @@
       "how",
       "hang",
       "face",
-      "designer"
+      "designer",
+      "faces"
     ],
     "steps": {
       "open": [
@@ -1021,6 +1022,18 @@
         "short_id": "7K2Q9FM4XD"
       },
       "taken": false
+    },
+    {
+      "name": "the gallery without the topic",
+      "count": {
+        "client": "web",
+        "visit_id": "00112233445566778899aabbccddeeff",
+        "browser": "safari",
+        "os": "ios",
+        "event": "page",
+        "page": "faces"
+      },
+      "taken": true
     },
     {
       "name": "a designer's page, without the designer number or Threads account",
