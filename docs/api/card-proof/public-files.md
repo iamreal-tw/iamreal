@@ -52,8 +52,8 @@ update first.
 
 ### Face map
 
-The test site publishes this file. The production site does not until
-approved under
+The test site publishes this file. The production site does not publish
+it until that is separately approved under
 [ADR-0043](../../adr/0043-designer-studio.md#公布對照檔之前要完成).
 
 The first line gives the snapshot time `as_of` in UTC. Each following

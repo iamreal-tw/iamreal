@@ -161,7 +161,7 @@
         // and test/environments.test.ts fails before that.
         "PROOF_LOG_KIND": "test",
         // Publishes the face map (docs/face-list.md, "公布卡面對照檔之前"). The same value as PROOF_LOG_KIND;
-        // without it nothing is published. The production site does not have it (#1965).
+        // without it the file is not written or updated. The production site does not have it (#1965).
         "PUBLISH_FACE_MAP": "test",
         // Temporary live diagnostics for #1433. Set to "0" and redeploy after the measurement.
         "SUBMIT_TIMING": "0",
