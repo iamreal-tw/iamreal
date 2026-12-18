@@ -503,11 +503,13 @@ export class FaceCatalog extends DurableObject<Env> {
     const threads = sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0]?.threads ?? null;
     if (designer !== OFFICIAL && threads === null) return null;
     // A face whose offering is stopped is no longer shown to choose from (#1690), nor any of a closed designer (#1691).
+    // The official portfolio is in the order the admin gives the official category; a face not in it comes last.
     const faces = sql.exec<FaceRow>(
-      `SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? AND designer NOT IN (SELECT designer FROM closed_designers)
+      `SELECT faces.* FROM faces LEFT JOIN category_faces ON category = ? AND face = code
+       WHERE unlisted_at IS NULL AND designer = ? AND designer NOT IN (SELECT designer FROM closed_designers)
        AND code NOT IN (SELECT code FROM face_offering WHERE stopped_by IS NOT NULL)
-       ORDER BY ${designer === OFFICIAL ? "code" : "designer_position, code"}`,
-      designer,
+       ORDER BY ${designer === OFFICIAL ? "position IS NULL, position, code" : "designer_position, code"}`,
+      OFFICIAL_CATEGORY, designer,
     ).toArray().map(faceOfRow);
     if (faces.length === 0) return null;
     return { threads, faces };

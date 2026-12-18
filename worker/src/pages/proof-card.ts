@@ -271,6 +271,15 @@ export function fullCardFace(face: PictureFace, { priority = false }: { priority
   return faceFrame(face, facePicture(facePicturePath(face.sha256), false, priority));
 }
 
+/**
+ * The same large picture for a card far enough down that a browser asks for
+ * it when it is about to be seen, and on a phone, where the card is half as
+ * wide, the list's thumbnail in its place: a large one is over a megabyte.
+ */
+export function fullCardFaceOnDesktop(face: PictureFace): Html {
+  return faceFrame(face, html`<picture><source media="(width < 760px)" srcset="${faceThumbnailPath(face.sha256)}">${facePicture(facePicturePath(face.sha256), true)}</picture>`);
+}
+
 /** A wordless card from a picture on the site or embedded in the shared preview. */
 export function pictureFrame(path: string, ink: PictureFace["ink"], lazy = false): Html {
   return faceFrame({ ink }, facePicture(path, lazy));

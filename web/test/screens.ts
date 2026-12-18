@@ -66,6 +66,7 @@ interface Shot {
   readonly name: string;
   readonly path: string;
   readonly widths?: readonly WidthKind[];
+  /** Desktop widths of the designer's pages; with `widths` "phone", a phone's too. */
   readonly designerWidths?: boolean;
   readonly faceState?: "listed" | "unlisted";
   /** The demonstration of /hang: as the page opens, at its last frame, or not there because its player is not loaded. */
@@ -76,6 +77,8 @@ const ALICE = "7K2Q9FM4XD";
 const MISSING = "7K2Q9FM4XE";
 const PROOF = `/p/${ALICE}`;
 const FACE = "/faces/black-bear";
+/** The works of the example designer, in their order: enough for every row of their page. */
+const DESIGNER_WORKS = ["夏夜", "晨光", "午後", "山嵐", "海風", "初雪", "稻浪", "星空"];
 const PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /** What the proof logs are made with: the Worker, and the tools of its tests, loaded only when the pages are taken. */
@@ -188,17 +191,17 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
   },
   {
     make: async ({ worker, facePicture, lightFacePicture }) => {
-      for (const [i, name] of ["夏夜", "晨光", "午後"].entries()) {
+      for (const [i, name] of DESIGNER_WORKS.entries()) {
         const result = await worker.faces.listForStudio({
           id: String(i + 1).repeat(32), name, code: "alice-" + i, threads: "alice", designer: "ds-7k2q9fm4",
-          categories: ["animals"], terms: REVIEW_TERMS_SHA256, ink: i === 1 ? "dark" : "light",
-          shade: i === 2 ? "deep" : "none", picture: await (i === 1 ? lightFacePicture() : facePicture()),
+          categories: ["animals"], terms: REVIEW_TERMS_SHA256, ink: i % 2 ? "dark" : "light",
+          shade: i === 2 ? "deep" : "none", picture: await (i % 2 ? lightFacePicture() : facePicture()),
         });
         if (result.came !== "listed") throw new Error("could not list the example face: " + JSON.stringify(result));
       }
     },
     shots: [
-      { name: "designer-works", path: "/designers/ds-7k2q9fm4", designerWidths: true },
+      { name: "designer-works", path: "/designers/ds-7k2q9fm4", designerWidths: true, widths: ["phone"] },
       { name: "designer-related", path: "/faces/alice-0", designerWidths: true },
     ],
   },
@@ -209,9 +212,10 @@ const WIDTHS = [["desktop", 1280], ["phone", 390]] as const;
 type WidthKind = (typeof WIDTHS)[number][0];
 
 function shotsAtWidths(shot: Shot): { file: string; width: number; kind: WidthKind }[] {
-  if (shot.designerWidths) return [1024, 1440, 1920].map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" }));
-  return WIDTHS.filter(([kind]) => shot.widths?.includes(kind) ?? true)
+  const named = WIDTHS.filter(([kind]) => shot.widths?.includes(kind) ?? !shot.designerWidths)
     .map(([kind, width]) => ({ file: `${shot.name}-${kind}.png`, width, kind }));
+  if (!shot.designerWidths) return named;
+  return [...[1024, 1440, 1920].map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" as const })), ...named];
 }
 
 /** The files the page group takes, at the widths requested for each page. */
@@ -241,9 +245,10 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
   // Pictures below the window are loaded only when they come near it.
   await page.eval(`document.fonts.ready.then(() => Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); }))).then(() => true)`);
   if (shot.designerWidths) {
-    const shown = await page.eval<string[]>(`[...document.querySelectorAll(".face-related a span")].map((s) => s.textContent)`);
-    const expected = shot.name === "designer-works" ? ["夏夜", "晨光", "午後"] : ["晨光", "午後"];
-    if (JSON.stringify([...shown].sort()) !== JSON.stringify([...expected].sort())) throw new Error(`unexpected faces on ${shot.name}: ${JSON.stringify(shown)}`);
+    const works = shot.name === "designer-works";
+    const shown = await page.eval<string[]>(`[...document.querySelectorAll("${works ? ".designer-works .caption > a" : ".face-related a span"}")].map((s) => s.textContent)`);
+    const expected = works ? DESIGNER_WORKS : DESIGNER_WORKS.slice(1);
+    if (JSON.stringify(shown) !== JSON.stringify(expected)) throw new Error(`unexpected faces on ${shot.name}: ${JSON.stringify(shown)}`);
   }
   if (faceState !== undefined) {
     await page.waitFor(`(() => {
