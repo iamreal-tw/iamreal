@@ -70,7 +70,7 @@ export async function facePage(face: Face, now: Pick<FacesNow, "faces" | "stoppe
       <section className="face-main">
         <h1>{face.name}</h1>
         {listed ? raw(fullCardFace(pictureFaceOf(face))) : null}
-        <p className="face-credit small">繪：<DesignerCredit credit={face.credit} designer={face.designer} /></p>
+        <p className="face-credit small">設計：<DesignerCredit credit={face.credit} designer={face.designer} /></p>
         {!listed ? <p className="face-status">這張卡面已下架。</p> : offered ? <UseFace face={face} showStores={showStores} appHost={appHost} lastOrdinal={lastOrdinal} /> : <p className="face-status">這張卡面已停止提供，無法再選用。</p>}
         <p className="small"><a id="report-problem" href={`/feedback#${facePagePath(face.code)}`}>回報問題</a></p>
       </section>

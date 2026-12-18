@@ -58,6 +58,8 @@ test("the finished work has its current credit, topics, first listing and latest
     'href="https://test.iamreal.tw/faces/d-7k2q9fm4"', 'id="preview-contexts"', 'id="preview-account"', 'class="preview-mark"']) {
     assert.ok(page.includes(text), text);
   }
+  const credited = block("studio.md", "情境預覽", 1).at(-1)!;
+  assert.ok(page.includes(`<p class="preview-face-credit">${credited.replace("海棠花玻璃・夜晚", work.name!)}</p>`), credited);
   assert.doesNotMatch(page, /\/series"/, "no link to organize series");
   assert.doesNotMatch(page, /id="(?:work-editor|picture-form|picture-history|work-appearance)"|\/delete"/);
 });

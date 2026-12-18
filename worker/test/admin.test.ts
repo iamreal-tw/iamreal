@@ -1475,6 +1475,7 @@ describe("the pages of faces", () => {
     const { code, confirm, preview } = await check.json() as { code: string; confirm: string; preview: string };
     assert.match(code, /^d-[a-z0-9]{8}$/);
     assert.match(preview, /@alice/);
+    assert.ok(preview.includes(`<p>${block("admin.md", "卡面網格與詳情", 2)[2]!.replace("{署名}", "島民證明")}</p>`));
     assert.doesNotMatch(preview, /系列/);
     assert.deepEqual(await dataFiles(), before);
     assert.equal((await list({ code, confirm, name: "另一張卡面" })).status, 409);
@@ -1559,9 +1560,9 @@ describe("the pages of faces", () => {
     assert.deepEqual([res.status, res.headers.get("location")], [303, "/admin/faces#face-from-form"], await res.clone().text());
     const page = await facePage();
     assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
-    assert.ok(page.includes('<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>'));
-    const [, category, , white, dark, shade, plain, , terms, only] = block("admin.md", "卡面網格與詳情", 2);
+    const [, category, credit, white, dark, shade, plain, , terms, only] = block("admin.md", "卡面網格與詳情", 2);
     const licence = block("admin.md", "卡面網格與詳情", 1)[30]!;
+    assert.ok(page.includes(`<p>${credit!.replace("{署名}", '<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>')}</p>`));
     assert.ok(page.includes(terms!) && !page.includes("政治類"));
     assert.ok(page.includes(`${white} · ${shade}`) && page.includes(category!.replace("{分類名稱}", "測試")) && page.includes("<p>島民證明</p>"));
     // Ink words have no shade, whatever the form said (#881).

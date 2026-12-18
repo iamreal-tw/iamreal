@@ -34,7 +34,7 @@ before(async () => {
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   for (const [code, title] of [[FACE, name], ["sika-deer", "台灣梅花鹿"], ["hare", "山兔"], ["leopard", "石虎"]] as const) {
     const listing = await worker.faces.list({
-      code, name: title, credit: credit!.replace("繪：", ""), creditUrl: "https://example.com/bear",
+      code, name: title, credit: credit!.replace("設計：", ""), creditUrl: "https://example.com/bear",
       designer: "official",
       ink: code === "sika-deer" ? "dark" : "light", shade: "standard", licence: "repository",
     }, ["animals"], code === "sika-deer" ? otherPicture : picture);
@@ -80,7 +80,7 @@ test("an official face has its own preview and only its credit links to the port
   assert.equal(response.status, 200);
   const page = await response.text();
   assert.ok(page.includes(`<h1>${name}</h1>`));
-  assert.ok(page.includes(`${credit!.replace("繪：", '繪：<a href="/designers/official">')}</a></p>`));
+  assert.ok(page.includes(`${credit!.replace("設計：", '設計：<a href="/designers/official">')}</a></p>`));
   assert.ok(!page.includes("https://example.com/bear"), "the credit goes to the portfolio");
   assert.ok(!page.includes("card-account") && !page.includes("card-signed"));
   assert.doesNotMatch(page, /class="face-related"|href="\/faces\/sika-deer"/);

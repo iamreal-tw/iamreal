@@ -309,7 +309,7 @@ function Previews({ work, at, switchable, live, owner }: { work: Work; at: strin
           <div className="preview-card-window">
             <div className="preview-card-stage">
               {each}
-              {work.listed ? <p className="preview-face-credit">{`卡面：${nameOf(work)}　繪：@${owner ?? CHECK_ACCOUNTS[0]}`}</p> : null}
+              {work.listed ? <p className="preview-face-credit">{`卡面：${nameOf(work)}　設計：@${owner ?? CHECK_ACCOUNTS[0]}`}</p> : null}
             </div>
           </div>
           {work.listed ? <div className="preview-link-caption">
