@@ -34,7 +34,7 @@ before(async () => {
   // whether the page is there, and what scripts it has.
   proofFiles = mkdtempSync(join(tmpdir(), "site-check-"));
   writeFileSync(join(proofFiles, "index.html"), '<!DOCTYPE html><title>proof</title><script type="module" crossorigin src="/proof/assets/index.js"></script><body></body>');
-  worker = await startWorker({ proofFiles });
+  worker = await startWorker({ proofFiles, publishFaceMap: "test" });
   await freshProofLog(worker, { clearedOn: CLEARED_ON });
   // A usable CRL of each issuer key, dated 2026-11-20 in Taiwan.
   await publishCrl(worker, { issuer: "G2", number: 1, thisUpdate: CRL_TIME });
@@ -54,7 +54,12 @@ const site: Reader = (path, headers) => worker.fetch(path, { redirect: "manual",
 const data: Reader = async (path, headers) => {
   const file = (await worker.files(path.slice(1))).find((f) => `/${f.key}` === path);
   if (file === undefined) return new Response(null, { status: 404 });
-  return new Response(new Blob([new Uint8Array(file.bytes)]), { headers: { "Cache-Control": file.cacheControl ?? "", ...(headers?.Origin !== undefined && { "Access-Control-Allow-Origin": "*" }) } });
+  const etag = `"${file.etag}"`;
+  const unchanged = headers?.["If-None-Match"] === etag;
+  return new Response(unchanged ? null : new Uint8Array(file.bytes), {
+    status: unchanged ? 304 : 200,
+    headers: { ETag: etag, "Cache-Control": file.cacheControl ?? "", ...(headers?.Origin !== undefined && { "Access-Control-Allow-Origin": "*" }) },
+  });
 };
 
 const keys: Reader = async (path, headers) => {
@@ -69,7 +74,7 @@ const keyWith = (path: string, answer: (headers?: Readonly<Record<string, string
   (p, headers) => p === path ? Promise.resolve(answer(headers)) : keys(p, headers);
 
 type Parts = Parameters<typeof checkSite>[0];
-const AS_DEPLOYED: Parts = { site, data, keys, today: "2026-11-21", clearedOn: CLEARED_ON, provingKeys: FIXTURE_KEYS };
+const AS_DEPLOYED: Parts = { site, data, keys, faceMap: true, today: "2026-11-21", clearedOn: CLEARED_ON, provingKeys: FIXTURE_KEYS };
 /** What each failing line is about: its text up to the problem. */
 const failed = async (parts: Partial<Parts>): Promise<string[]> => (await checkSite({ ...AS_DEPLOYED, ...parts })).filter((l) => !l.ok).map((l) => l.what);
 /** The site, with the answer for one path changed. */
@@ -93,7 +98,7 @@ async function failsOnly(parts: Partial<Parts>, line: string, saying?: RegExp): 
 test("every check passes on the Worker as it is deployed, with a card proof page and CRLs of both issuer keys", async () => {
   const lines = await checkSite(AS_DEPLOYED);
   assert.deepEqual(lines.filter((l) => !l.ok), []);
-  assert.equal(lines.length, 38, "a line for each thing checked");
+  assert.equal(lines.length, 39, "a line for each thing checked");
   // The day after, before the alarm of midnight has run, the last line is yesterday's: that passes too.
   assert.deepEqual(await failed({ today: "2026-11-22" }), []);
 });
@@ -251,6 +256,20 @@ test("the data domain's CORS: not allowing the site fails, and so does allowing 
     return new Response(res.body, { headers: out });
   });
   await failsOnly({ data: siteOnly }, line, new RegExp(`for ${SITE_ORIGIN}, Access-Control-Allow-Origin is "${SITE_ORIGIN}"`));
+});
+
+test("the face map must be readable cross-origin and revalidate with its ETag", async () => {
+  const line = "the data domain: GET /face-map.jsonl";
+  const path = "/face-map.jsonl";
+  await failsOnly({ data: dataWith(path, () => new Response(null, { status: 404 })) }, line, /404/);
+  for (const header of ["Access-Control-Allow-Origin", "ETag", "Cache-Control"]) {
+    await failsOnly({ data: dataWith(path, res => {
+      res.headers.delete(header);
+      return res;
+    }) }, line, new RegExp(header));
+  }
+  await failsOnly({ data: dataWith(path, res => res.status === 304 ? new Response() : res) }, line, /304/);
+  assert.deepEqual(await failed({ faceMap: false, data: dataWith(path, () => { throw new Error("not published"); }) }), []);
 });
 
 test("on the local Worker of `pnpm local` (local: true), the data is the site's own origin: no CORS is asked, and a proof log that was never published passes whenever it was cleared", async () => {

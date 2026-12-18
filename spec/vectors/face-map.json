@@ -1,0 +1,8 @@
+{
+  "as_of": "2026-11-20T16:00:05.000Z",
+  "cards": [
+    { "scoped_id": "7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D800", "face": "black-bear" },
+    { "scoped_id": "7K2Q9FM4XDN9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D800", "face": null }
+  ],
+  "file": "{\"as_of\":\"2026-11-20T16:00:05.000Z\"}\n{\"scoped_id\":\"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D800\",\"face\":\"black-bear\"}\n{\"scoped_id\":\"7K2Q9FM4XDN9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D800\",\"face\":null}\n"
+}

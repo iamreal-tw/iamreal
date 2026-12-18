@@ -90,7 +90,7 @@ function headersProblem(res: Response, want: Readonly<Record<string, string>>): 
  * site is the local Worker of `pnpm local`, whose data domain is its own
  * origin; the two lines about Cloudflare's running of the proof log are left out.
  */
-export async function checkSite(parts: { site: Reader; data: Reader; keys: Reader; today: string; clearedOn: string; siteOrigin?: string; local?: boolean; provingKeys: readonly PackedProvingKey[] }): Promise<CheckLine[]> {
+export async function checkSite(parts: { site: Reader; data: Reader; keys: Reader; today: string; clearedOn: string; siteOrigin?: string; local?: boolean; faceMap?: boolean; provingKeys: readonly PackedProvingKey[] }): Promise<CheckLine[]> {
   const siteOrigin = parts.siteOrigin ?? "https://test.iamreal.tw";
   // Every request for the site is sent as a browser sends it: what stands between the Worker and the visitor may
   // answer a request that accepts HTML otherwise than one that does not say (README.md, "Cloudflare 上看過的").
@@ -250,6 +250,20 @@ export async function checkSite(parts: { site: Reader; data: Reader; keys: Reade
     }
     return null;
   });
+  if (!parts.local && parts.faceMap) await check("the data domain: GET /face-map.jsonl", async () => {
+    const path = "/face-map.jsonl";
+    const Origin = "https://example.com";
+    const response = await parts.data(path, { Origin });
+    await response.body?.cancel();
+    if (response.status !== 200) return `HTTP ${response.status}`;
+    if (response.headers.get("Access-Control-Allow-Origin") !== "*") return "expected Access-Control-Allow-Origin: *";
+    if (response.headers.get("Cache-Control") !== PROOF_LOG_PAGE_REVALIDATE) return "unexpected Cache-Control";
+    const etag = response.headers.get("ETag");
+    if (!etag) return "no ETag";
+    const again = await parts.data(path, { Origin, "If-None-Match": etag });
+    await again.body?.cancel();
+    return again.status === 304 ? null : `expected 304, got ${again.status}`;
+  });
   if (parts.local !== true) {
     for (const key of parts.provingKeys) {
       await check(`the proving key domain: GET ${provingKeyPath(key)}`, async () => {
@@ -284,7 +298,8 @@ export async function checkSite(parts: { site: Reader; data: Reader; keys: Reade
 export async function runSiteCheck(site: string, data: string): Promise<number> {
   const { unstable_readConfig } = await import("wrangler");
   const config = join(fileURLToPath(new URL("..", import.meta.url)), "wrangler.jsonc");
-  const clearedOn = String(unstable_readConfig({ config, env: "test" }, { hideWarnings: true }).vars.TEST_PROOF_LOG_CLEARED_ON);
+  const { vars } = unstable_readConfig({ config, env: "test" }, { hideWarnings: true });
+  const clearedOn = String(vars.TEST_PROOF_LOG_CLEARED_ON);
   const reader = (origin: string): Reader => (path, headers) => fetch(new URL(path, origin), { redirect: "manual", cache: "no-store", headers: { ...headers }, signal: AbortSignal.timeout(300_000) });
   const today = formatDay(taiwanDay(Date.now()));
   // The data domain at the site's own origin: the local Worker of `pnpm local`.
@@ -294,7 +309,7 @@ export async function runSiteCheck(site: string, data: string): Promise<number> 
   const provingKeys = local ? [] : readPublishedProvingKeys(packed!);
   console.log(`${site} and ${data}, ${today} in Taiwan; wrangler.jsonc says the test log was last cleared on ${clearedOn}`);
   if (local) console.log("the data domain is the site's own origin (pnpm local): skipping CORS, daily publication and the deployed proving keys");
-  const lines = await checkSite({ site: reader(site), data: reader(data), keys: reader(PROVING_KEY_ORIGINS.test), provingKeys, today, clearedOn, siteOrigin: new URL(site).origin, local });
+  const lines = await checkSite({ site: reader(site), data: reader(data), keys: reader(PROVING_KEY_ORIGINS.test), provingKeys, today, clearedOn, faceMap: vars.PUBLISH_FACE_MAP === "test", siteOrigin: new URL(site).origin, local });
   for (const line of lines) console.log(`${line.ok ? "ok    " : "FAIL  "} ${line.what}`);
   const failures = lines.filter((l) => !l.ok).length;
   console.log(failures ? `${failures} check(s) failed` : "all checks passed");

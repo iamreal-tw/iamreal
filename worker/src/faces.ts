@@ -49,7 +49,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { BucketTimeout, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf, thumbnailOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, faceSnapshot, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, faceThumbnailKey, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, mayBeIn, moved, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, faceSnapshot, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, faceThumbnailKey, STARTING_DESCRIPTIONS, isCode, isDescription, isServerCategory, isThreadsUsername, isUnlistReason, isWords, mayBeIn, moved, shownFace, threadsProfileUrl, unusedCode, validCrop, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -313,10 +313,9 @@ export class FaceCatalog extends DurableObject<Env> {
       .toArray()
       .map((c) => ({ code: c.code, name: c.name, description: c.description, position: c.position, faces: members.filter((m) => m.category === c.code).map((m) => m.face) }));
     const row = sql.exec<{ face: string }>("SELECT face FROM row_faces ORDER BY position, face").toArray().map((r) => r.face);
-    const set = sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray();
     const designerOrder = sql.exec<{ code: string }>(`SELECT code FROM faces WHERE designer IS NOT NULL AND designer != ?
       ORDER BY designer, designer_position, code`, OFFICIAL).toArray().map((r) => r.code);
-    return { faces, categories, row, defaultFace: set[0]?.face ?? null, stopped: [...this.#stopped()].sort(), designerOrder };
+    return { faces, categories, row, defaultFace: this.#defaultFace(), stopped: [...this.#stopped()].sort(), designerOrder };
   }
 
   topics(): Topic[] {
@@ -537,18 +536,23 @@ export class FaceCatalog extends DurableObject<Env> {
     return "saved";
   }
 
+  #defaultFace(): string | null {
+    return this.#sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray()[0]?.face ?? null;
+  }
+
+  /** Only the codes needed to draw the current cards, including stopped offerings. */
+  displayCodes() {
+    const listed = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE unlisted_at IS NULL ORDER BY code").toArray();
+    return { listed: listed.map(row => row.code), defaultFace: this.#defaultFace() };
+  }
+
   /**
    * The face a card is drawn with: the one it chose (`chosen`, a code, or
    * null for none) if that is listed now, or else the default one if that
    * is; null for the one the Worker draws itself.
    */
   shown(chosen: string | null): PictureFace | null {
-    for (const code of [chosen, this.now().defaultFace]) {
-      if (code === null) continue;
-      const face = this.#face(code);
-      if (face !== null && face.unlistedAt === null) return pictureFaceOf(this.#credited(face));
-    }
-    return null;
+    return shownFace(chosen, this.#defaultFace(), code => this.listed(code));
   }
 
   /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). A card may choose only a face this gives (api.ts, `postCardFace`). */

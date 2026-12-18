@@ -16,7 +16,7 @@ export type OwnerChoice = { readonly only: string | null };
  * Whether an account owner's choice keeps the account off a card's pages. It
  * decides display only: the proof log and its published files never ask it.
  */
-const hiddenOn = (card: string, owner: OwnerChoice | undefined): boolean => owner !== undefined && owner.only !== card;
+export const hiddenOn = (card: string, owner: OwnerChoice | undefined): boolean => owner !== undefined && owner.only !== card;
 
 export interface Declaration {
   readonly scopedId: string;
@@ -163,6 +163,13 @@ export class DisplayStops extends DurableObject<Env> {
       if (result !== "changed") return { status: result === "unchanged" ? 409 : 503, impact };
       return { status: 200, impact: { ...impact, pending: this.#ownerSettingsPending() }, at };
     });
+  }
+
+  /** The same full IDs used by hidden(), without private details or abbreviated IDs. */
+  displayChoices() {
+    return this.ctx.storage.sql.exec<Pick<OwnerRow, "username" | "only">>(
+      'SELECT username, only_scoped_id AS "only" FROM owner_settings ORDER BY username',
+    ).toArray();
   }
 
   ownerSettings() {
