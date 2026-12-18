@@ -29,7 +29,7 @@ interface Entry {
 export interface FaqSite {
   /** The most card proofs of one card a day (settings.ts, `dailyLimit`): on a test log's site its setting (design/copy/test-site.md), 3 on the production log's. */
   readonly dailyLimit: number;
-  /** Whether this is a test log's site: only there does the invitation to designers link to the test studio (design/copy/test-site.md). */
+  /** Whether this is a test log's site: its designers' studio is the test one (design/copy/test-site.md, 設計師後台的註冊頁). */
   readonly testLog: boolean;
 }
 
@@ -273,7 +273,7 @@ export const CATEGORIES: readonly Category[] = [
           <p>你可以用以下方式幫助我們：</p>
           <ul className="dots">
             <li><strong>如果你是 Threads 使用者</strong>，請把島民證明放到你的個人檔案，並邀請身邊的朋友一起使用。</li>
-            <li><strong>如果你喜歡畫畫或設計</strong>，歡迎為島民證明{site.testLog ? <a href="https://test-studio.iamreal.tw/signup">設計卡面</a> : "設計卡面"}，讓更多人願意分享自己的島民證明。</li>
+            <li><strong>如果你喜歡畫畫或設計</strong>，歡迎為島民證明<a href={site.testLog ? "https://test-studio.iamreal.tw/signup" : "https://studio.iamreal.tw/signup"}>設計卡面</a>，讓更多人願意分享自己的島民證明。</li>
             <li><strong>如果你是軟體開發者</strong>，歡迎<a href="/developers">利用島民證明的公開資料開發外掛或其他服務</a>，讓更多人受益。</li>
           </ul>
         </>,

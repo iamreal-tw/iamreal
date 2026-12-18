@@ -1,14 +1,14 @@
 // design/copy/privacy/01-opening.md, section 1: the page's title, and the
 // paragraphs after the day of the last change (../privacy.tsx). The last
 // sentence of the first paragraph names the sites it also covers: on the
-// production site its data site, as 01-opening.md writes it, on
+// production site its data and designers' studio, as 01-opening.md writes it, on
 // a test log's site the test ones (design/copy/test-site.md, 隱私權說明).
 import { CONTACT } from "./contact.ts";
 
 export const TITLE = "隱私權說明";
 
 const ALSO_APPLIES = {
-  production: "本說明也適用於存放公開檔案的 data.iamreal.tw。",
+  production: "本說明也適用於存放公開檔案的 data.iamreal.tw 和設計師後台 studio.iamreal.tw。",
   test: "本說明也適用於測試網站 test.iamreal.tw、test-data.iamreal.tw 和設計師後台的測試站 test-studio.iamreal.tw。",
 } as const;
 
