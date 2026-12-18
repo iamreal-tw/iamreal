@@ -153,8 +153,11 @@ describe("with the back end", () => {
     const id = await submit(alice, { shade: "deep", crop: "0-0-150" });
     const small = `/admin/works/${id}/small.png`;
     assert.ok((await review(`/admin/works/${id}`)).includes(small));
+    const digest = async (response: Response) => createHash("sha256").update(new Uint8Array(await response.arrayBuffer())).digest("hex");
     const preview = await studio.fetch(small, { headers: await jwt() });
     assert.equal(preview.status, 200);
+    // Read immediately: collecting Miniflare's original response can cancel the shared stream.
+    const previewDigest = await digest(preview);
     const whole = Buffer.from(String((await studio.stored()).pictures.find((p) => p.kind === "whole" && p.part === 0)!.bytes), "base64");
     const done = await approve(id, { revision: "4" });
     assert.deepEqual([done.status, done.headers.get("Location")], [303, `/admin/works?listed=${id}`]);
@@ -172,8 +175,7 @@ describe("with the back end", () => {
     assert.equal(face.crop, "0-0-150");
     const published = await backEnd.fetch(`/face-img/${face.sha256}.small.${face.crop}.png`);
     assert.equal(published.status, 200);
-    const digest = async (response: Response) => createHash("sha256").update(new Uint8Array(await response.arrayBuffer())).digest("hex");
-    assert.equal(await digest(published), await digest(preview));
+    assert.equal(await digest(published), previewDigest);
     assert.match(raw, /"shade":"deep"/, "the appended public record writes the actual level");
     assert.equal(raw, faceSnapshot(now.faces));
     assert.ok(!(await listFile()).includes("alice@example.com"));
@@ -197,12 +199,18 @@ describe("with the back end", () => {
 
     // A second work is listed under the code the maintainer gives it.
     const second = await submit(alice);
-    assert.equal((await approve(second, { code: "qx-night" })).status, 303);
+    assert.equal((await approve(second, { code: "qx-dusk" })).status, 303);
     const later = await backEnd.faces.now();
     assert.equal(later.faces.length, 2);
+    assert.ok(later.faces.some(f => f.code === "qx-dusk"));
   });
 
   test("refused: the review page says what did not pass, the work is in review, and the list and the public data have nothing more", async () => {
+    // Reserve the code in the back end even when this test runs on its own.
+    const taken = await submit(await designer());
+    assert.equal((await approve(taken, { code: "qx-night" })).status, 303);
+    await start();
+
     const alice = await designer("bob@example.com");
     const id = await submit(alice);
     const number = (await studio.stored()).accounts[0]!.designer;
