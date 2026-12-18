@@ -400,7 +400,8 @@ test("the documented owner settings download agrees with the lookup page", async
 
   const a = cardStarting(CARD_A);
   const b = cardStarting(CARD_B);
-  await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+  await mustSubmit(worker, await sub(worker, a, root, "threads:bob"), "threads first");
+  await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads switch");
   let time = tw("2026-11-21", "00:00:00");
   await worker.setClock(time);
   await worker.proofLog.runAlarm();
@@ -432,7 +433,11 @@ test("the documented owner settings download agrees with the lookup page", async
   await worker.setClock(time);
   await worker.proofLog.runAlarm();
   const summary = decoder.decode((await worker.files("summary/latest.jsonl"))[0]!.bytes);
-  assert.ok(summary.includes(b));
+  // The owner selected only a. Both cards retain their own counts in the next publication.
+  assert.deepEqual(summary.trimEnd().split("\n").map(line => {
+    const card = JSON.parse(line);
+    return [card.scoped_id, card.switch_count.threads];
+  }), [[a, 1], [b, 0]]);
   assert.equal(await readSettings(), row(a));
   await compareLookup([a]);
   await change({ username: "alice", choice: "clear" });

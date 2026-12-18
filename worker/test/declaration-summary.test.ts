@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { type SummaryCard, declarationSummaryWriter } from "iamreal-protocol/declaration-summary.ts";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { type StoredFile, type TestWorker, startWorker } from "./harness.ts";
 import { PROOF_LOG_FILE_TYPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
 
@@ -45,10 +46,11 @@ async function cardsOfDate(date: string): Promise<number> {
 
 const d = (s: string): number => parseDay(s)!;
 /** A row of the test log's summary, by hand: spans are [username, from, to]. */
-function row(scopedId: string, first: string, last: string, accounts: Record<string, [string, string, string | null][]>): string {
+function row(scopedId: string, first: string, last: string, accounts: Record<string, [string, string, string | null][]>, counts: Record<string, number>): string {
   const card: SummaryCard = {
     scopedId,
     first: d(first),
+    switchCount: new Map(Object.entries(counts)),
     lastCardProof: d(last),
     accounts: new Map(Object.entries(accounts).map(([p, spans]) => [p, spans.map(([username, from, to]) => ({ username, from: d(from), to: to === null ? null : d(to) }))])),
   };
@@ -83,8 +85,8 @@ describe("the declaration summary of each date", () => {
     assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", LATEST]);
     assert.equal(
       text(files.get("2026-11-21.jsonl")),
-      row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", "2026-11-20"], ["carol", "2026-11-20", null]] }) +
-        row(b, "2026-11-20", "2026-11-20", { "test-example": [["bob-example", "2026-11-20", null]], threads: [["bob", "2026-11-20", null]] }),
+      row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", "2026-11-20"], ["carol", "2026-11-20", null]] }, { threads: 1 }) +
+        row(b, "2026-11-20", "2026-11-20", { "test-example": [["bob-example", "2026-11-20", null]], threads: [["bob", "2026-11-20", null]] }, { "test-example": 0, threads: 0 }),
     );
     assert.equal(text(files.get(LATEST)), text(files.get("2026-11-21.jsonl")));
     assert.equal(linesOf(files.get(LATEST)).length, await cardsOfDate("2026-11-21"));
@@ -104,14 +106,78 @@ describe("the declaration summary of each date", () => {
     assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", "2026-11-22.jsonl", LATEST]);
     assert.equal(
       text(files.get("2026-11-22.jsonl")),
-      row(a, "2026-11-20", "2026-11-21", { threads: [["alice", "2026-11-20", "2026-11-20"], ["carol", "2026-11-20", "2026-11-21"], ["alice", "2026-11-21", null]] }) +
-        row(b, "2026-11-20", "2026-11-21", { "test-example": [["bob-example", "2026-11-20", null]], threads: [["bob", "2026-11-20", "2026-11-21"]] }) +
-        row(c, "2026-11-21", "2026-11-21", { threads: [["alice", "2026-11-21", null]] }),
+      row(a, "2026-11-20", "2026-11-21", { threads: [["alice", "2026-11-20", "2026-11-20"], ["carol", "2026-11-20", "2026-11-21"], ["alice", "2026-11-21", null]] }, { threads: 2 }) +
+        row(b, "2026-11-20", "2026-11-21", { "test-example": [["bob-example", "2026-11-20", null]], threads: [["bob", "2026-11-20", "2026-11-21"]] }, { "test-example": 0, threads: 0 }) +
+        row(c, "2026-11-21", "2026-11-21", { threads: [["alice", "2026-11-21", null]] }, { threads: 0 }),
     );
     assert.equal(text(files.get(LATEST)), text(files.get("2026-11-22.jsonl")));
     assert.deepEqual(files.get("2026-11-21.jsonl"), first.get("2026-11-21.jsonl"), "the summary of the day before stays");
     assert.equal(linesOf(files.get(LATEST)).length, await cardsOfDate("2026-11-22"));
     assert.equal(notPublished(), 0);
+  });
+
+  test("redaction and restoration change names only, even when identical spans hide different switch counts", async () => {
+    await freshProofLog(worker, { dailyLimit: "4" });
+    const root = await publishG3(worker);
+    const [same, different] = [newCard(), newCard()];
+    const openings: { seq: number; history: number; salt: string }[] = [];
+    for (const card of [same, different]) {
+      await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+      await mustSubmit(worker, await sub(worker, card, root), "threads withdraw");
+      const next = await sub(worker, card, root, card === same ? "threads:alice" : "threads:bob");
+      const { seq } = await mustSubmit(worker, next, card === same ? "threads refresh" : "threads switch");
+      if (card === different) openings.push({ seq, history: 1, salt: next.accounts[0]!.salt });
+    }
+    await alarmAt("2026-11-21", "00:00:00");
+    await day(worker, 1);
+    for (const card of [same, different]) await mustSubmit(worker, await sub(worker, card, root, "threads:carol"), "threads switch");
+    await alarmAt("2026-11-22", "00:00:00");
+
+    const check = async (alice: string | null, bob: string | null) => {
+      const files = await summaries();
+      const rows = (file: string) => linesOf(files.get(file)).map(line => JSON.parse(line));
+      const earlier = rows("2026-11-21.jsonl");
+      const latest = rows(LATEST);
+      assert.equal(text(files.get(LATEST)), text(files.get("2026-11-22.jsonl")));
+      for (const [i, second] of [alice, bob].entries()) {
+        const spans = [
+          { username: alice, from: "2026-11-20", to: "2026-11-20" },
+          { username: second, from: "2026-11-20", to: null },
+        ];
+        assert.deepEqual(earlier[i].accounts.threads, spans);
+        assert.deepEqual(earlier[i].switch_count, { threads: i });
+        assert.deepEqual(latest[i].accounts.threads, [
+          spans[0], { ...spans[1], to: "2026-11-21" }, { username: "carol", from: "2026-11-21", to: null },
+        ]);
+        assert.deepEqual(latest[i].switch_count, { threads: i + 1 });
+      }
+    };
+    const key = await signingKey("summary-redaction");
+    await worker.setAccessCerts(certsOf(key));
+    const origin = "https://" + ADMIN.host;
+    const jwt = await accessJwt(key, maintainerClaims(tw("2026-11-22", "00:00:00")));
+    const post = async (step: string, scoped_id: string, username: string, extra: Record<string, string> = {}) => {
+      const response = await worker.fetch(origin + "/admin/redactions/" + step, {
+        method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ scoped_id, username, reason: "law", ...extra }).toString(),
+      });
+      const body = await response.text();
+      assert.equal(response.status, 200, body);
+      return body;
+    };
+    const redact = async (card: string, username: string) => {
+      const preview = await post("preview", card, username);
+      const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview)![1]!;
+      await post("confirm", card, username, { confirmation });
+    };
+    await check("alice", "bob");
+    await redact(same, "alice");
+    await redact(different, "alice");
+    await check(null, "bob");
+    await redact(different, "bob");
+    await check(null, null);
+    await post("restore", different, "bob", { reason: "error", openings: JSON.stringify(openings) });
+    await check(null, "bob");
   });
 
   test("a proof log without a record: the empty file, under both names", async () => {
@@ -144,7 +210,7 @@ describe("the declaration summary of each date", () => {
     await publishing;
 
     const files = await summaries();
-    const expected = row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] });
+    const expected = row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] }, { threads: 0 });
     assert.equal(text(files.get("2026-11-21.jsonl")), expected);
     assert.equal(text(files.get(LATEST)), expected);
     assert.match(text((await worker.files("proof-log/")).find((f) => f.key === FINGERPRINTS)), /^\{"date":"2026-11-21","count":1,/);
@@ -167,10 +233,11 @@ describe("the declaration summary of each date", () => {
 
     // Tried again a minute later, of the line's count: the record written meanwhile is not in it.
     await worker.proofLog.setBucketFault(null);
+    await mustSubmit(worker, await sub(worker, a, root, "threads:bob"), "threads switch");
     await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     await alarmAt("2026-11-21", "00:01:00");
     const files = await summaries();
-    const expected = row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] });
+    const expected = row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] }, { threads: 0 });
     assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", LATEST]);
     assert.equal(text(files.get("2026-11-21.jsonl")), expected);
     assert.equal(text(files.get(LATEST)), expected);
@@ -202,7 +269,7 @@ describe("the declaration summary of each date", () => {
     const files = await summaries();
     assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", "2026-11-23.jsonl", LATEST], "the date skipped has none");
     const expected =
-      row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] }) + row(b, "2026-11-21", "2026-11-21", { threads: [["bob", "2026-11-21", null]] });
+      row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] }, { threads: 0 }) + row(b, "2026-11-21", "2026-11-21", { threads: [["bob", "2026-11-21", null]] }, { threads: 0 });
     assert.equal(text(files.get("2026-11-23.jsonl")), expected);
     assert.equal(text(files.get(LATEST)), expected);
     assert.equal(linesOf(await fingerprints()).length, 3);

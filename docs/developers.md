@@ -41,7 +41,7 @@
 宣告總覽從證明紀錄算出，每天公布一份：一張卡片一行 JSON，列出這張卡片各次宣告的帳號和起訖日期。帳號已遮蔽時仍會列出起訖日期。下載整份宣告總覽後，即可在自己的程式內查詢未遮蔽的帳號。
 
 ```
-{"scoped_id":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D820","first":"2026-11-02","last_card_proof":"2026-11-28","accounts":{"threads":[{"username":"alice","from":"2026-11-02","to":null}]}}
+{"scoped_id":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D820","first":"2026-11-02","last_card_proof":"2026-11-28","accounts":{"threads":[{"username":"alice","from":"2026-11-02","to":null}]},"switch_count":{"threads":0}}
 ```
 
 | 欄位 | 內容 |
@@ -50,11 +50,16 @@
 | `first` | 這張卡片第一筆有效紀錄的日期 |
 | `last_card_proof` | 上次過卡日：這張卡片最後一筆有效紀錄的日期 |
 | `accounts` | 每個平台各列出一組宣告期間，依宣告順序排列。`username` 是帳號名稱（不含 `@`）。`username` 為 `null` 表示該期間的帳號已遮蔽。`from` 是開始宣告的日期，`to` 是拿掉該帳號（包括停用島民證明）或更換帳號的日期。`to` 為 `null` 表示這張卡片在該平台仍宣告該帳號，即使帳號名稱已遮蔽 |
+| `switch_count` | 這張島民證明在各平台改成別的帳號的累計次數。`switch_count` 與 `accounts` 列出的平台代號相同。即使島民證明已停用，`switch_count` 仍會列出各平台的累計次數。在該平台從未改成別的帳號時，次數為 `0` |
 
 - 每一行照這張卡片第一筆有效紀錄的順序排。後來才第一次過卡的卡片加在最後面。
 - 已停用島民證明的卡片也有一行，只是沒有 `to` 為 `null` 的帳號。
 - 每一份宣告總覽，是從證明紀錄算到同一天指紋檔那一行的筆數為止的結果（[`spec/declaration-summary.md`](../spec/declaration-summary.md#the-summary-of-a-date)「The summary of a date」）。
 - 偶爾會缺某一天：伺服器在隔天指紋檔的那一行寫好之前，都未能產生當天的宣告總覽時，指紋檔照樣多一行，那一天沒有 `summary/<日期>.jsonl`，`summary/latest.jsonl` 維持前一份。要最新的一份，請讀 `summary/latest.jsonl`。
+
+若要查詢這張島民證明在 Threads 改成別的帳號的次數，請讀取 `switch_count.threads`。若 `accounts` 列有 `threads`，卻缺少 `switch_count` 或其中的 `threads`，表示資料不完整，不能視為 `0`。
+
+停用島民證明後再填回原帳號，次數不變。改成別的帳號再改回原帳號，則算兩次。遮蔽或恢復帳號名稱，以及變更帳號擁有者的顯示設定，都不影響次數。請勿根據宣告期間的段數推算改成別的帳號的次數。從 `switch_count.threads` 也無法判斷帳號改過幾次名稱，或持卡人是誰。
 
 ### 帳號擁有者的設定
 
@@ -113,7 +118,7 @@
 下面這些改動不算不相容，我們不會另外預告，你的程式要能照常運作：
 
 - 宣告總覽多一個欄位：它的唯一寫法跟著多一個欄位。請照欄位名稱讀，不要照位置讀
-- 平台表多一個平台：紀錄的帳號清單和宣告總覽的 `accounts` 會出現新的平台代號
+- 平台表多一個平台：紀錄的帳號清單和宣告總覽的 `accounts`、`switch_count` 會出現新的平台代號
 - 資料網域多一個檔案或目錄
 
 **請略過不認得的欄位和不認得的平台代號**，不要因為多了一個欄位就把整行當成錯誤。
@@ -152,7 +157,7 @@
 
 最簡單的做法不必下載任何資料：在 Threads 的帳號旁邊放一個連結，連到查詢頁，例如 `https://iamreal.tw/threads/@alice`。
 
-若要在帳號旁顯示上次過卡日，可以每天下載一次宣告總覽，再搭配帳號擁有者最新的設定，在自己的程式裡比對。查的是哪個帳號只在你的程式裡，伺服器不會知道。下面以測試網站為例，從最新一份宣告總覽中找出當時仍宣告 Threads 帳號 `@alice` 的島民證明，再依帳號擁有者的設定篩選，印出每張島民證明的網址和上次過卡日。
+若要在帳號旁顯示上次過卡日，可以每天下載一次宣告總覽，再搭配帳號擁有者最新的設定，在自己的程式裡比對。查的是哪個帳號只在你的程式裡，伺服器不會知道。下面以測試網站為例，從最新一份宣告總覽中找出當時仍宣告 Threads 帳號 `@alice` 的島民證明，再依帳號擁有者的設定篩選，印出每張島民證明的網址、上次過卡日及在 Threads 改成別的帳號的累計次數。
 
 ```js
 const data = "https://test-data.iamreal.tw";
@@ -180,7 +185,9 @@ function cardsToDisplay(summary, ownerSettings, platform, username) {
 
 for (const card of cardsToDisplay(summary, ownerSettings, "threads", "alice")) {
   const shortId = card.scoped_id.slice(0, 10);
-  console.log(`https://test.iamreal.tw/p/${shortId}`, card.last_card_proof);
+  const switches = card.switch_count?.threads;
+  if (!Number.isSafeInteger(switches) || switches < 0) throw new Error("Invalid or missing switch_count.threads");
+  console.log(`https://test.iamreal.tw/p/${shortId}`, card.last_card_proof, switches);
 }
 ```
 

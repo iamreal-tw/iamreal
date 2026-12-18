@@ -16,6 +16,7 @@ type summaryCase struct {
 	RecordRulesCase string `json:"record_rules_case"`
 	ProofLog        string `json:"proof_log"`
 	Count           int    `json:"count"`
+	Redacted        bool   `json:"redacted"`
 	Content         string `json:"content"`
 }
 
@@ -54,6 +55,14 @@ func TestVectorsDeclarationSummary(t *testing.T) {
 			st, err := prooflog.Apply(records[:s.Count], proofLogOf(t, c.ProofLog), proofs, archive)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if s.Redacted {
+				// Hide the names, keeping the kinds already assigned by the rules.
+				for _, r := range records[:s.Count] {
+					for i := range r.Accounts {
+						r.Accounts[i].Username = ""
+					}
+				}
 			}
 			got, err := prooflog.DeclarationSummary(records[:s.Count], st.Records)
 			if err != nil {
