@@ -721,6 +721,31 @@ describe("a publication that cannot be finished", () => {
     assert.equal(notPublished(), failures);
   });
 
+  // Also the test build's (test-build/index.ts, `testRunAlarm`): a test that moves the clock and runs the alarm finds the
+  // alarm set by that run, also when another run was under way and ended, by the new clock, with work still due.
+  test("an alarm a test starts while another runs leaves the alarm set for the next work, not a second ahead", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
+    const extra = tw("2026-11-21", "12:00:00");
+    await worker.proofLog.setExtraWork(extra, 24 * 3600 * 1000);
+    // The run of midnight is writing when the clock moves to noon, when the extra work is due.
+    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put waits" });
+    await worker.setClock(tw("2026-11-21", "00:00:00"));
+    const underWay = worker.proofLog.runAlarm();
+    await worker.proofLog.untilWriteWaits();
+    await worker.setClock(extra);
+    const started = worker.proofLog.runAlarm();
+    // One more request to the same object, so that the run just started has in practice reached it before the first one ends.
+    await worker.proofLog.alarmInMs();
+    await worker.proofLog.setBucketFault(null);
+    await Promise.all([underWay, started]);
+    assert.deepEqual(await worker.proofLog.extraWorkRuns(), [extra]);
+    // The next work is the publication at midnight, 12 hours on.
+    const alarm = await worker.proofLog.alarmInMs();
+    assert.ok(alarm !== null && alarm > 11 * 3600 * 1000, `the alarm is ${alarm} ms ahead`);
+  });
+
   test("a paused proof log is not published, and is once it is no longer paused", async () => {
     await freshProofLog(worker);
     const root = await publishG3(worker);

@@ -736,8 +736,9 @@ export class ProofLog extends DeployedProofLog {
     return this.#runAlarm();
   }
 
-  #runAlarm(): Promise<void> {
-    const run = this.#alarms.then(() => super.alarm());
+  /** Runs the handler once the runs before it have ended, and `first` right before it. */
+  #runAlarm(first?: () => Promise<void>): Promise<void> {
+    const run = this.#alarms.then(first).then(() => super.alarm());
     this.#alarms = run.catch(() => undefined);
     return run;
   }
@@ -762,11 +763,13 @@ export class ProofLog extends DeployedProofLog {
   /**
    * Runs the alarm now, whatever time it is set for. As when it rings by
    * itself, the alarm that was set is spent first: the handler then finds
-   * none set, and sets the next one.
+   * none set, and sets the next one. It is spent only once a run under way
+   * has ended: that run sets an alarm as it ends, a second ahead if the test
+   * has moved the clock to where work is due, and the handler would leave
+   * that one as it is (src/proof-log.ts, `setAlarmForTimedWork`).
    */
-  async testRunAlarm(): Promise<void> {
-    await this.ctx.storage.deleteAlarm();
-    await this.#runAlarm();
+  testRunAlarm(): Promise<void> {
+    return this.#runAlarm(() => this.ctx.storage.deleteAlarm());
   }
 
   /** The time the alarm is set for, in milliseconds since the epoch on the runtime's clock, or null. */
