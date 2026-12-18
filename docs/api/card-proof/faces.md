@@ -37,13 +37,10 @@ through [`limited-faces`](limited-faces.md).
     public, max-age=86400, must-revalidate`). `designer`
     identifies the project (`official`) or a designer (`ds-` followed by
     eight lowercase letters or digits). `designer_sees_use` is true for
-    submitted faces and false for official faces. For every face, clients say
-    that anyone can find out which proofs use it. When true, the notice also
-    says that the designer can see them, and is shown before a
+    submitted faces and false for official faces. When true, show the notice before a
     cardholder applies the face. The designer can see the account names
     and proof links for proofs whose cardholders chose the face and still
-    display it. Clients treat an absent field as false. Apps released before
-    the notice for every face show a notice only when this is true.
+    display it. Clients treat an absent field as false.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The

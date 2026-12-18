@@ -18,8 +18,7 @@ internal class FacesPageView(
     val credit: String?,
     val creditLinked: String?,
     val designerPath: String?,
-    /** Which proofs show the face is public, and whether its designer sees them in the studio too (ADR-0043). */
-    val notice: String,
+    val designerNotice: String?,
     val categories: List<Category>,
     /** Under the name of each limited face: up to which ordinal it can be chosen (#1918). */
     val badges: Map<String, String>,
@@ -157,7 +156,7 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
         credit = credit?.text,
         creditLinked = credit?.linked,
         designerPath = credit?.designerPath,
-        notice = c.say(if (listed?.designerSeesUse == true) "faces.designer_notice" else "faces.public_notice"),
+        designerNotice = if (listed?.designerSeesUse == true) c.say("faces.designer_notice") else null,
         categories = categories,
         badges = s.list?.faces.orEmpty().mapNotNull { f -> f.limit?.let { f.code to c.say("faces.limited_badge", "limit" to Messages.thousands(it)) } }.toMap(),
         marked = shown,

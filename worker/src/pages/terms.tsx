@@ -13,7 +13,7 @@ import { fromReact } from "./react.ts";
 const TITLE = "使用條款";
 
 /** The day this edition of the terms applies from (terms.md: change it with the words). */
-const EFFECTIVE = "生效日期：2026-12-15";
+const EFFECTIVE = "生效日期：2026-12-18";
 
 function Fold({ id, summary, children }: { id: string; summary: string; children: ReactNode }): ReactNode {
   return <details className="detail" id={id}><summary>{summary}</summary>{children}</details>;
@@ -58,7 +58,8 @@ export async function termsPage(): Promise<Document> {
         <p>你可以儲存、分享或展示完整的島民證明，也可以在圖片外加上自己的評論。這項授權不包括把卡面單獨取出當作素材使用。</p>
         <Fold id="faces" summary="卡面使用">
           <ul className="dots">
-            <li>你可以選用已上架的卡面來呈現島民證明。</li>
+            <li>你可以選用已上架的卡面來呈現島民證明。你使用的卡面是公開的，任何人都能查到哪些島民證明使用同一張卡面。</li>
+            <li>外掛及其他外部服務可以在顯示島民證明時使用卡面，條件見<a href="https://github.com/iamreal-tw/iamreal/blob/main/design/face-terms.md#外部服務">卡面投稿及授權條款</a>。</li>
             <li>本條款未另行授權你將卡面與島民證明分開作為獨立素材使用、修改卡面的顏色或內容、重新投稿卡面、冒充設計師、移除署名、修改帳號或證明內容以誤導他人、用卡面製作實體商品，以及販售或轉授權卡面原圖。</li>
             <li>本條款不影響你依法進行合理使用、新聞報導或評論，也不影響你依法享有的其他權利。</li>
             <li>簽署人選用卡面，不表示設計師認同、支持或推薦島民證明上的帳號，也不表示設計師認同、支持或推薦該帳號的言論或行為。設計師不得因不認同特定簽署人而要求禁止該簽署人選用卡面。</li>

@@ -212,7 +212,7 @@ export async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
     await facesLoaded(page, "the linked designer face is drawn");
     const shown = await page.eval<string>(`document.querySelector('[data-face-card]').dataset.drawn`);
     check(shown === o.linkedDesignerFace, `the face from the entry link is previewed (${shown})`);
-    check(await page.text("[data-face-notice]") === C.faces.designer_notice, "the linked designer face shows the notice before confirmation");
+    check(await page.text("[data-face-designer-notice]:not([hidden])") === C.faces.designer_notice, "the linked designer face shows the notice before confirmation");
     check(chosenInAll() === tally.choicesAtSubmission, "opening the linked designer preview does not choose it");
     await page.clickButton(C.common.back);
     await waitStep("your-card", "back from the linked designer preview");

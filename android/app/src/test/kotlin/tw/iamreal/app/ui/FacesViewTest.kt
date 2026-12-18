@@ -68,14 +68,13 @@ class FacesViewTest {
     }
 
     @Test
-    fun `every face says its use is public, a designer's also that the designer sees it`() {
-        val designers = card.say("faces.designer_notice")
-        val public = card.say("faces.public_notice")
-        assertEquals(designers, firstFaceView(card, state(picked = "black-bear")).notice)
-        assertEquals(designers, page(state(picked = "black-bear", permit = false)).notice)
-        assertEquals(public, page(state()).notice)
-        assertEquals(public, page(state(picked = "blue-magpie")).notice)
-        assertEquals(public, firstFaceView(card, state(face = null)).notice)
+    fun `the face shown controls the designer notice on both screens`() {
+        val notice = card.say("faces.designer_notice")
+        assertEquals(notice, firstFaceView(card, state(picked = "black-bear")).designerNotice)
+        assertEquals(notice, page(state(picked = "black-bear", permit = false)).designerNotice)
+        assertNull(page(state()).designerNotice)
+        assertNull(page(state(picked = "blue-magpie")).designerNotice)
+        assertNull(firstFaceView(card, state(face = null)).designerNotice)
     }
 
     @Test
