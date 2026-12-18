@@ -79,6 +79,11 @@ for (const [env, expected] of Object.entries(ENVIRONMENTS)) {
   });
 }
 
+test("only the test environment publishes the face map (#1965)", () => {
+  assert.equal(read("test").vars.PUBLISH_FACE_MAP, "test");
+  assert.equal(read("production").vars.PUBLISH_FACE_MAP, undefined);
+});
+
 test("the environments of wrangler.jsonc are the ones checked here", () => {
   const { rawConfig } = experimental_readRawConfig({ config: join(WORKER_DIR, "wrangler.jsonc") });
   assert.deepEqual(Object.keys(rawConfig.env ?? {}).sort(), Object.keys(ENVIRONMENTS).sort());
