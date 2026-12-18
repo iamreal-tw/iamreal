@@ -61,13 +61,12 @@ export const CODE_LIMIT_SETTINGS = { perEmail: "CODES_PER_EMAIL_PER_DAY", perNet
 
 /** The most a limit may be set to. */
 const MOST = 100_000;
+export const dailyLimit = (value: unknown): number | null =>
+  typeof value === "string" && /^(0|[1-9][0-9]{0,5})$/.test(value) && Number(value) <= MOST ? Number(value) : null;
 
 /** The three limits as the environment sets them: each plain digits, 0 to 100,000; null if one is anything else. */
 export function codeLimitsOf(vars: Readonly<Record<string, unknown>>): CodeLimits | null {
-  const read = (name: string): number | null => {
-    const set = vars[name];
-    return typeof set === "string" && /^(0|[1-9][0-9]{0,5})$/.test(set) && Number(set) <= MOST ? Number(set) : null;
-  };
+  const read = (name: string) => dailyLimit(vars[name]);
   const perEmail = read(CODE_LIMIT_SETTINGS.perEmail);
   const perNetwork = read(CODE_LIMIT_SETTINGS.perNetwork);
   const all = read(CODE_LIMIT_SETTINGS.all);

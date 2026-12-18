@@ -4,9 +4,9 @@
 // mail binding, says what the stand-in for the back end answers, reads what its object keeps, and sets its clock. Nothing
 // here needs a Cloudflare account, and no mail is sent.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createTestHarness, unstable_readConfig } from "wrangler";
+import { createTestHarness, experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import type { ReviewCounts, StudioListing } from "../../worker/src/studio-listing.ts";
 import { block } from "../../worker/test/copy.ts";
 import { type TestWorker, startWorker } from "../../worker/test/harness.ts";
@@ -18,8 +18,12 @@ export const VARS = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jso
   CODES_PER_EMAIL_PER_DAY: string;
   CODES_PER_NETWORK_PER_DAY: string;
   CODES_PER_DAY: string;
+  NOTICES_PER_DAY: string;
   REVIEW: { team_domain: string; aud: string; notify_to: string };
 };
+
+/** Real production domains and limits. Tests supply a separate fake Access audience. */
+export const PRODUCTION = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jsonc"), env: "production" }, { hideWarnings: true }).vars as Omit<typeof VARS, "REVIEW">;
 
 export { publicationText } from "../test-build/publication-text.ts";
 
@@ -118,24 +122,6 @@ export interface TestStudio {
   close(): Promise<void>;
 }
 
-/** The text of wrangler.jsonc with the limit of each binding named in `limits` replaced. Throws if a binding is not there once. */
-function withRateLimits(config: string, limits: Readonly<Partial<Record<RateBinding, number>>>): string {
-  let out = config;
-  for (const [name, limit] of Object.entries(limits)) {
-    const line = new RegExp(`("name": "${name}", "namespace_id": "[0-9]+", "simple": \\{ "limit": )[0-9]+(, "period": (?:10|60) \\})`, "g");
-    if ([...out.matchAll(line)].length !== 1) throw new Error(`wrangler.jsonc has no one line for the limit of ${name}`);
-    out = out.replace(line, `$1${limit}$2`);
-  }
-  return out;
-}
-
-/** The text of wrangler.jsonc without its one service binding: the local workerd does not start a Worker bound to one that is not there. Throws if it is not there once. */
-function withoutBackEnd(config: string): string {
-  const line = /^ *"services": \[.*\],\n/gm;
-  if ([...config.matchAll(line)].length !== 1) throw new Error("wrangler.jsonc has no one line of services");
-  return config.replace(line, "");
-}
-
 /** The test build in a directory of its own, and beside it the configuration it runs from: the text of wrangler.jsonc, but for other per-IP limits if the test asked for them, and without the back end if that does not run alongside. */
 function built(options: StartOptions, alone: boolean): { readonly worker: { readonly configPath: string; readonly env: string; readonly prebuiltWorkerDir: string }; readonly remove: () => void } {
   mkdirSync(join(STUDIO_DIR, "test-output"), { recursive: true });
@@ -147,8 +133,15 @@ function built(options: StartOptions, alone: boolean): { readonly worker: { read
     rmSync(run, { recursive: true, force: true });
   };
   try {
-    const config = withRateLimits(readFileSync(join(STUDIO_DIR, "wrangler.jsonc"), "utf8"), options.rateLimits ?? {});
-    writeFileSync(configPath, alone ? withoutBackEnd(config) : config);
+    const { rawConfig } = experimental_readRawConfig({ config: join(STUDIO_DIR, "wrangler.jsonc") });
+    const test = rawConfig.env!.test!;
+    for (const [name, limit] of Object.entries(options.rateLimits ?? {})) {
+      const counter = test.ratelimits!.find(binding => binding.name === name);
+      assert.ok(counter, name);
+      counter.simple.limit = limit;
+    }
+    if (alone) delete test.services;
+    writeFileSync(configPath, JSON.stringify({ ...rawConfig, env: { test } }));
     buildStudio("test", dir);
   } catch (e) {
     remove();

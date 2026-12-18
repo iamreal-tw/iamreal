@@ -243,6 +243,7 @@ test("a recovered receipt is saved once, independently of a subsequent removal",
 });
 
 test("an unavailable detail after a recovered receipt still reports failed mail", async () => {
+  await studio.setSettings(enabled);
   const path = await draft();
   await studio.setBackEnd("throws");
   await post(path + "/submit", consent);

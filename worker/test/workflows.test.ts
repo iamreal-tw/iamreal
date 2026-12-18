@@ -217,6 +217,29 @@ test("the production deploy checks this run's public proving keys without creden
     assert.equal(check!.env, undefined);
   }
 });
+test("the optional production studio follows the verified main upload with its own approval and token", () => {
+  const file = PRODUCTION_DEPLOY_WORKFLOW;
+  const jobs = jobsOf(file);
+  assert.equal(jobs.build!.needs, "tested");
+  assert.equal(jobs.deploy!.needs, "build");
+  const build = stepsOf(file, "build");
+  assert.equal(build.find(s => s.id === "studio")?.if, "vars.DEPLOY_STUDIO == 'true'");
+  assert.ok(!JSON.stringify(build).includes("secrets."));
+  assert.deepEqual(jobs.studio!.needs, ["build", "deploy"]);
+  assert.equal(jobs.studio!.if, "needs.build.outputs.studio == 'success'");
+  assert.equal(jobs.studio!.environment, "production");
+  const steps = stepsOf(file, "studio");
+  const upload = steps.at(-1)!;
+  assert.equal(upload.name, "Upload to iamreal-studio");
+  assert.match(upload.run!, /--no-bundle --config wrangler.jsonc --env production /);
+  assert.deepEqual(steps.filter(s => JSON.stringify(s).includes("secrets.")), [upload]);
+  assert.ok(!JSON.stringify(jobs.deploy).includes("CLOUDFLARE_API_TOKEN_STUDIO"));
+  const artifact = (s: Step) => (s.with as unknown as Job)?.name;
+  const name = "studio-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}";
+  assert.equal(build.find(s => artifact(s) === name)?.if, "steps.studio.outcome == 'success'");
+  assert.equal(artifact(steps.at(-2)!), name);
+});
+
 const GO_JOB = "  go:\n";
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
@@ -302,6 +325,10 @@ const CHANGES: Record<string, Change[]> = {
   "26a proof key credentials in the post-deploy check": [replace(D, "      - name: Check the published web proving keys\n", "      - name: Check the published web proving keys\n        env:\n          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}\n          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}\n")],
   "26b the key upload points at the DATA bucket": [replace(D, 'proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"', 'proving-keys.ts upload iamreal-test-data "$RUNNER_TEMP/proving-keys"')],
   "26c the key upload takes an account-wide R2 token": [replace(D, "secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST", "secrets.CLOUDFLARE_API_TOKEN_TEST")],
+  "production studio bypasses the main upload": [replace(PRODUCTION_DEPLOY_WORKFLOW, "needs:\n      - build\n      - deploy", "needs: build")],
+  "production studio uses the main token": [replace(PRODUCTION_DEPLOY_WORKFLOW, "secrets.CLOUDFLARE_API_TOKEN_STUDIO ", "secrets.CLOUDFLARE_API_TOKEN ")],
+  "production studio always uploads": [replace(PRODUCTION_DEPLOY_WORKFLOW, "if: needs.build.outputs.studio == 'success'", "if: always()")],
+  "production studio builds the test environment": [replace(PRODUCTION_DEPLOY_WORKFLOW, 'studio-build" production', 'studio-build" test')],
   "production deploy also runs on a branch push": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    tags:\n", "    branches:\n      - main\n    tags:\n")],
   "production build bypasses the tested commit requirement": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    needs: tested\n", "")],
   "production deploy bypasses its environment": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    environment: production\n", "")],

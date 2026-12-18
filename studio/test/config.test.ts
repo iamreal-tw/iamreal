@@ -3,13 +3,14 @@
 // back end has none to anything of the studio, and the binding that can
 // mail any address is the studio's only.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { experimental_readRawConfig } from "wrangler";
 import { bindingsIn, readBuild } from "../../worker/scripts/deploy-build-checks.ts";
-import { BINDINGS, ENTRYPOINT, MAIL_FROM, NOT_DEPLOYED, REVIEW_BINDING, RETRY_AFTER_SECONDS, backEndAdmins, checkBindings, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
+import { BINDINGS, ENTRYPOINT, MAIL_FROM, NOT_DEPLOYED, RETRY_AFTER_SECONDS, backEndAdmins, checkBindings, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
+import { buildDeploy } from "../scripts/deploy.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
 const BACK_END_CONFIG = join(STUDIO_DIR, "..", "worker", "wrangler.jsonc");
@@ -24,6 +25,20 @@ function changed(change: (test: Record<string, any>, top: Record<string, any>) =
 describe("the studio's configuration", () => {
   test("has no problem", () => {
     assert.deepEqual(configurationProblems(configuredStudio()), []);
+  });
+
+  test("production uses its own accounts, limits, domains and only iamreal#ForStudio", () => {
+    const { production, test } = (configuredStudio() as Record<string, any>).env;
+    assert.equal(production?.name, "iamreal-studio");
+    assert.deepEqual(production.services, [{ binding: "BACK_END", service: "iamreal", entrypoint: "ForStudio" }]);
+    assert.deepEqual(production.vars.STUDIO, { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: MAIL_FROM });
+    for (const field of ["name", "services", "ratelimits"]) {
+      assert.notDeepEqual(configurationProblems(changed((_, top) => top.env.production[field] = test[field])), [], field);
+    }
+    for (const field of ["host", "site", "data"]) {
+      assert.notDeepEqual(configurationProblems(changed((_, top) => top.env.production.vars.STUDIO[field] = test.vars.STUDIO[field])), [], field);
+    }
+    assert.notDeepEqual(configurationProblems(changed((_, top) => top.env.production.durable_objects.bindings[0].script_name = test.name)), []);
   });
 
   test("a binding to the proof log, to a bucket or to anything else is a problem", () => {
@@ -62,8 +77,8 @@ describe("the studio's configuration", () => {
   });
 
   test("the review pages' Access application, once it is set, is one of their own: of the admin's team, never of the admin's AUD", () => {
-    const admins = { test: { team_domain: "https://example-team.cloudflareaccess.com", aud: "cd".repeat(32) } };
-    const review = { team_domain: admins.test.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
+    const admins = { ...backEndAdmins(), test: { team_domain: "https://example-team.cloudflareaccess.com", aud: "cd".repeat(32) } };
+    const review = { team_domain: admins.test.team_domain, aud: "ab".repeat(32), notify_to: (configuredStudio().env as any).test.vars.REVIEW.notify_to };
     const withReview = (r: Record<string, unknown>): string[] => configurationProblems(changed((t) => (t.vars.REVIEW = r)), admins);
     assert.deepEqual(withReview(review), []);
     assert.notDeepEqual(withReview({ ...review, aud: admins.test.aud }), [], "the admin's own AUD: a JWT sent to the admin would be taken by the review pages");
@@ -80,19 +95,44 @@ describe("the studio's configuration", () => {
     assert.deepEqual(configurationProblems(changed((t) => (t.vars.REVIEW = { ...review, team_domain: backEnd.test!.team_domain }))), []);
   });
 
-  test("the mails of a day are under the 200 the whole Cloudflare account sends, however its day and Taiwan's lie to each other", () => {
-    const vars = (configuredStudio() as Record<string, any>).env.test.vars;
-    const backEnd = experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig as Record<string, any>;
-    // Two of Taiwan's days can be in one of Cloudflare's. Two notices an hour here (src/notice.ts), and the back end's one of new feedback (worker/src/feedback-notice.ts).
-    const most = 2 * Number(vars.CODES_PER_DAY) + 2 * 24 + (backEnd.env.test.vars.FEEDBACK_NOTICE === undefined ? 0 : 24);
-    assert.equal(most, 172, "README.md, \"每天 200 封怎麼分\"");
-    assert.ok(most < 200);
+  test("a production upload needs its own review application and the maintainer's address", () => {
+    const config = changed((t, top) => top.env.production.vars.REVIEW = { ...t.vars.REVIEW, aud: "ab".repeat(32) }) as Record<string, any>;
+    const review = config.env.production.vars.REVIEW;
+    assert.deepEqual(configurationProblems(config), []);
+    for (const aud of [config.env.test.vars.REVIEW.aud, ...Object.values(backEndAdmins()).map(a => a.aud)]) {
+      assert.notDeepEqual(configurationProblems(changed((_, top) => top.env.production.vars.REVIEW = { ...review, aud })), []);
+    }
+    assert.notDeepEqual(configurationProblems(changed((_, top) => top.env.production.vars.REVIEW = { ...review, notify_to: "other@example.com" })), []);
+    const dir = mkdtempSync(join(tmpdir(), "studio-production-"));
+    try {
+      config.main = join(STUDIO_DIR, "src/index.ts");
+      const path = join(dir, "wrangler.jsonc");
+      writeFileSync(path, JSON.stringify(config));
+      const output = buildDeploy(join(dir, "build"), "production", path);
+      assert.match(output, /env\.BACK_END \(iamreal#ForStudio\)/);
+      assert.deepEqual(bindingsIn(output), BINDINGS);
+      delete config.env.production.vars.REVIEW;
+      writeFileSync(path, JSON.stringify(config));
+      assert.throws(() => buildDeploy(join(dir, "closed"), "production", path), /REVIEW/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
-  test("the notices go to the address the back end's mail binding names, which is a verified one", () => {
-    const vars = (configuredStudio() as Record<string, any>).env.test.vars;
-    const backEnd = experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig as Record<string, any>;
-    assert.equal(vars.REVIEW.notify_to, backEnd.env.test.send_email[0].destination_address);
+  test("both studios fit two Taiwan days in the account quota, with four hourly notices to a verified address", () => {
+    const { production, test } = (configuredStudio() as Record<string, any>).env;
+    const backEnds = experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig.env!;
+    for (const backEnd of [backEnds.test!, backEnds.production!]) {
+      assert.equal(backEnd.send_email![0]!.destination_address, test.vars.REVIEW.notify_to);
+      assert.deepEqual((backEnd.vars!.FEEDBACK_NOTICE as { to: string }).to, test.vars.REVIEW.notify_to);
+    }
+    const bothDays = (key: string) => 2 * (Number(production.vars[key]) + Number(test.vars[key]));
+    assert.equal(bothDays("CODES_PER_DAY"), 120);
+    assert.equal(bothDays("NOTICES_PER_DAY"), 70);
+    for (const key of ["CODES_PER_DAY", "NOTICES_PER_DAY"]) {
+      assert.notDeepEqual(configurationProblems(changed((_, top) => top.env.production.vars[key] = "99")), []);
+      assert.notDeepEqual(configurationProblems(changed(t => delete t.vars[key])), []);
+    }
   });
 
   test("a build command, or any other key at the top, is a problem", () => {
@@ -119,7 +159,7 @@ describe("the studio's configuration", () => {
     assert.notDeepEqual(configurationProblems(changed((t) => (t.name = "iamreal-test"))), []);
     assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.PROOF_LOG_KIND = "test"))), []);
     assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.CODES_PER_DAY = "many"))), []);
-    assert.notDeepEqual(configurationProblems(changed((_, top) => (top.env.production = structuredClone(top.env.test)))), [], "an environment this file does not know");
+    assert.notDeepEqual(configurationProblems(changed((_, top) => (top.env.other = structuredClone(top.env.test)))), [], "an environment this file does not know");
   });
 
   test("a per-IP limit of another period than the page says, or of none, is a problem", () => {
@@ -132,7 +172,7 @@ describe("the studio's configuration", () => {
     const ids = (config: string): string[] => [...readFileSync(config, "utf8").matchAll(/"namespace_id": "([0-9]+)"/g)].map((m) => m[1]!);
     const own = ids(join(STUDIO_DIR, "wrangler.jsonc"));
     const backEnd = ids(BACK_END_CONFIG);
-    assert.equal(own.length, 2);
+    assert.equal(own.length, 4);
     assert.ok(backEnd.length >= 7);
     assert.equal(new Set([...own, ...backEnd]).size, own.length + backEnd.length);
   });
@@ -169,22 +209,21 @@ describe("the deploy build", () => {
   after(() => rmSync(dir, { recursive: true, force: true }));
 
   test("passes every check of a deploy", () => {
-    checkDeployBuild(dir, output);
+    checkDeployBuild(dir, output, "test");
   });
 
   test("its bindings are the studio's own: none to the proof log, the public data or the connection log, and of the back end the one entrypoint that confirms an account, lists a face and reports review counts", () => {
     assert.match(readBuild(dir).code, /\.BACK_END\.hasValidThreadsProof\(/);
     const bindings = bindingsIn(output);
-    assert.deepEqual(bindings, { ...BINDINGS, ...REVIEW_BINDING });
+    assert.deepEqual(bindings, BINDINGS);
     for (const backEnds of ["PROOF_LOG", "DATA", "CONNECTION_LOG", "COUNTS", "STARTS", "CARD_PROOFS_SWITCH", "FEEDBACK_MAIL"]) assert.equal(bindings[backEnds], undefined, backEnds);
     assert.deepEqual(Object.entries(bindings).filter(([, kind]) => /R2|Service|Worker|KV|D1|Queue/.test(kind)), [["BACK_END", "Worker"]]);
     assert.match(output, new RegExp(`env\\.BACK_END \\(iamreal-test#${ENTRYPOINT}\\)`), "what wrangler bound it to");
   });
 
-  test("an environment without the setting REVIEW has the same bindings but that one", () => {
-    checkBindings(output, true);
-    assert.throws(() => checkBindings(output, false));
-    assert.deepEqual(Object.keys(REVIEW_BINDING), ["REVIEW"]);
+  test("an upload without the review binding or with a different back end is rejected", () => {
+    assert.throws(() => checkBindings(output.replace(/^env\.REVIEW .*$/m, "")));
+    assert.throws(() => checkDeployBuild(dir, output.replace("iamreal-test#ForStudio", "iamreal#ForStudio"), "test"), /wrong back end/);
   });
 
   test("asks one host for anything: the Access team domain, for its keys", () => {

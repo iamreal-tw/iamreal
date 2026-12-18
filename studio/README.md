@@ -24,7 +24,12 @@ pnpm typecheck   # 型別檢查
 
 ## 設定檔
 
-[`wrangler.jsonc`](wrangler.jsonc)。最上層是各環境共用的，每個環境是 `env` 底下的一塊；現在只有測試環境 `test`（Worker `iamreal-studio-test`，網域 `test-studio.iamreal.tw`）。沒有 `build`：部署不執行這個程式庫的任何指令。
+[`wrangler.jsonc`](wrangler.jsonc)。最上層是各環境共用的，兩個環境各有自己的 Worker 和帳號儲存空間。沒有 `build`，上傳時 wrangler 不執行程式庫的指令。
+
+| 環境 | 後台 Worker | 後台網域 | 後端入口 |
+|---|---|---|---|
+| `test` | `iamreal-studio-test` | `test-studio.iamreal.tw` | `iamreal-test#ForStudio` |
+| `production` | `iamreal-studio` | `studio.iamreal.tw` | `iamreal#ForStudio` |
 
 綁定恰好是這幾個，多一個、少一個，部署前的檢查和測試都不過（[`scripts/deploy-build-checks.ts`](scripts/deploy-build-checks.ts) 的 `BINDINGS`、`configurationProblems`；[`test/config.test.ts`](test/config.test.ts)）：
 
@@ -33,10 +38,11 @@ pnpm typecheck   # 型別檢查
 | `ACCOUNTS` | 存帳號的 Durable Object（SQLite），這個 Worker 自己的類別。不公開，只有這個 Worker 讀得到 |
 | `MAIL` | 寄信（`send_email`）。沒有 `destination_address`，所以寄得到任何地址；`allowed_sender_addresses` 只有 `no-reply@studio.iamreal.tw` |
 | `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口提供[確認帳號](docs/accounts-and-workers.md)、[上架](#上架)、[停用或刪除帳號時停止提供卡面](#停用設計師帳號)、讀和存本人作品的順序（`designerOrder`、`changeOrder`）和[上報審核件數](docs/review-counts.md)。後端的頁面、API 和管理後台經這個綁定都叫不到 |
-| `RATE_STUDIO`、`RATE_STUDIO_CODES` | 照 IP 的上限（[限流](#限流)）。`namespace_id` 是 2001、2002，和後端的 1001 到 1007 不重複 |
-| `REVIEW` | 審核頁的設定：`team_domain`、`aud`（審核頁自己的 Access 應用程式）、`notify_to`（通知信寄給誰）。**可以沒有**：沒有時審核頁是 `404`、不寄通知信。測試環境有 |
+| `RATE_STUDIO`、`RATE_STUDIO_CODES` | 照 IP 的上限（[限流](#限流)）。測試用 2001、2002，正式用 4001、4002，和後端的計數器分開 |
+| `REVIEW` | 審核頁的設定：`team_domain`、`aud`（審核頁自己的 Access 應用程式）、`notify_to`（通知信寄給誰）。要部署的環境必填。尚未設定時，審核頁回 `404`，不寄送審通知 |
 | `STUDIO` | 設定：`host`（後台的網域）、`site`（它所屬的網站的網域，頁面連到隱私權說明和首頁用）、`data`（那個網站的資料網域，寫上架的圖檔的網址用）、`mail_from`（寄件地址，和 `MAIL` 允許的那一個相同） |
 | `CODES_PER_EMAIL_PER_DAY`、`CODES_PER_NETWORK_PER_DAY`、`CODES_PER_DAY` | 寄驗證碼每天的三個上限 |
+| `NOTICES_PER_DAY` | 每天寄給設計師的通知上限，和驗證碼分開計算 |
 
 沒有的東西才是重點：沒有證明紀錄的 Durable Object、沒有公開資料的儲存桶、沒有連線紀錄的儲存桶、沒有 R2、KV、D1。連到後端的 service binding 只能是上面那一個：換一個 Worker、換一個入口、不寫入口、多一個，檢查都不過。設定檔的最上層和環境裡能出現哪些鍵是白名單（`TOP_KEYS`、`ENV_KEYS`），加任何一種新的綁定都要先改那張清單。同一個測試檔也看後端的設定檔：它每一個寄信綁定都寫死一個收件地址，沒有任何一樣設計師後台的東西。
 
@@ -112,7 +118,7 @@ pnpm typecheck   # 型別檢查
 | `kept` | `works_notice_tried` 記錄上次試著寄送新送審通知的 UTC 小時；舊資料可能有 `notice_tried` | 一直留著 |
 | `codes` | 一個 email 最多一組驗證碼：雜湊、到期的時間、錯了幾次；email 還沒有帳號時，連同註冊表單填的 Threads 帳號 | 10 分鐘。用過、錯 5 次、要了新的一組，都馬上刪 |
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
-| `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊。也記每個帳號當天上傳了幾次，照設計師編號 | 只留當天的 |
+| `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊。另記當天寄給設計師的通知總數，以及每個設計師編號上傳的次數 | 只留當天的 |
 | `works` | 一件作品，已上架的也在這裡：代號、設計師編號、上傳的時間、名稱、字的顏色、漸層、分類、每塊字的對比、改過幾次；狀態、最近一次送審的時間和那時同意的條款是哪一版、通知信有沒有算過它、退回的理由、維護者通過時填的代號（[送審](#送審)）；上架的時間、圖檔在資料網域的位置，代號換成後端上架用的那一個（[上架](#上架)） | 設計師刪除（通過之後就不能刪），或帳號停用時刪。退回的理由在再次送審時刪 |
 | `pictures` | 作品的三張圖（原尺寸、畫預覽用的 1200 寬、縮圖），每張切成 1 MiB 一列 | 和作品一起刪；換圖時換掉。原尺寸的那一張在作品上架時刪：它已經在資料網域上，後面用不到了 |
 
@@ -310,7 +316,7 @@ pnpm typecheck   # 型別檢查
 
 Access 把維護者的 JWT 放在每個請求的標頭裡交給 Worker，所以後端的 Worker 看得到維護者送給管理後台的每一個 JWT。兩邊共用一個應用程式的話 AUD 相同，後端被入侵時可以拿那個 JWT 來問審核頁，讀到設計師的 email：「後端拿不到設計師的 email」（ADR-0043）就不成立了。AUD 不同，管理後台的 JWT 在這裡驗不過（`test/review.test.ts`、`test/apart.test.ts`）。
 
-部署前的檢查擋這件事（[`scripts/deploy-build-checks.ts`](scripts/deploy-build-checks.ts) 的 `configurationProblems`）：`REVIEW.aud` 和後端設定檔裡任何一個環境的 `ADMIN.aud` 相同就不過；`REVIEW.team_domain` 要和同一個環境的 `ADMIN.team_domain` 相同。
+部署前的檢查擋這件事（[`scripts/deploy-build-checks.ts`](scripts/deploy-build-checks.ts) 的 `configurationProblems`）：兩個環境的 `REVIEW.aud` 彼此相同，或和任一環境的 `ADMIN.aud` 相同，都不過；`REVIEW.team_domain` 要和同一個環境的 `ADMIN.team_domain` 相同。
 
 反過來也一樣：設計師後台被入侵時，拿得到的是審核頁的 JWT，在管理後台驗不過。
 
@@ -325,11 +331,14 @@ Access 把維護者的 JWT 放在每個請求的標頭裡交給 Worker，所以�
 | 驗證碼 | 輸入的 email | 註冊頁、登入頁送出 |
 | 還沒有註冊 | 輸入的 email | 登入頁送出，這個 email 沒有帳號 |
 | 帳號已經停用 | 輸入的 email | 註冊頁、登入頁送出，這個 email 的帳號被停用過 |
+| 更換 Email 的驗證碼 | 新信箱 | 申請更換 Email |
+| 已更換 Email | 原信箱 | 更換成功 |
+| 帳號已確認 | 設計師 | 確認 Threads 帳號 |
 | 被退回 | 設計師 | 維護者按「退回」 |
 | 已上架 | 設計師 | 維護者按「通過」（或之後按「上架」），後端上架了 |
 | 有新的送審 | 維護者（`REVIEW.notify_to`） | 每小時的排程，有還沒通知過的送審時 |
 
-每天的三個上限只算驗證碼、還沒有註冊、帳號已經停用三種信。
+註冊、登入、更換 Email 的驗證碼和「還沒有註冊」「帳號已經停用」共用驗證碼上限。更換成功、確認帳號和審核結果用[通知額度](#每天-200-封怎麼分)。
 
 Email Service 的文件怎麼寫的（2026-12-02 讀的；儀表板上的數字沒有對，見「還沒對過的」）：
 
@@ -337,7 +346,7 @@ Email Service 的文件怎麼寫的（2026-12-02 讀的；儀表板上的數字�
 |---|---|---|
 | 寄給沒有驗證過的收件人要什麼 | Workers 的付費方案，加一個登記過的寄件網域 | [Limits](https://developers.cloudflare.com/email-service/platform/limits/) |
 | 每月含幾封 | 付費方案每月 3,000 封，之後每 1,000 封 0.35 美元 | [Pricing](https://developers.cloudflare.com/email-service/platform/pricing/) |
-| 新帳號每天能寄幾封 | 沒有數字：「New accounts start with a conservative daily quota and scale up over time.」到了上限，綁定丟 `E_DAILY_LIMIT_EXCEEDED`；可以填表申請調高。**這個帳號現在是每天 200 封**（儀表板，2026-12-05） | 同 Limits |
+| 新帳號每天能寄幾封 | 沒有數字：「New accounts start with a conservative daily quota and scale up over time.」到了上限，綁定丟 `E_DAILY_LIMIT_EXCEEDED`；可以填表申請調高。2026-12-05 在儀表板查到每天 200 封，啟用前要再查 | 同 Limits |
 | 信的內容留多久 | Message preview 約 7 天，新的寄件網域預設打開 | [Logs](https://developers.cloudflare.com/email-service/observability/logs/)、[Domains](https://developers.cloudflare.com/email-service/configuration/domains/) |
 | 寄送紀錄（有收件的 email）留多久 | 活動紀錄那一頁沒有寫保存多久，只寫可以篩選 30 分鐘到 30 天或自訂的範圍。數據那一頁寫「Metrics can be queried (and are retained) for the past 31 days.」，它的事件資料裡有收件地址那一欄 | Logs、[Metrics and analytics](https://developers.cloudflare.com/email-service/observability/metrics-analytics/) |
 | 還在 Beta 嗎 | 首頁標「Email Sending Beta」 | [Email Service](https://developers.cloudflare.com/email-service/) |
@@ -365,30 +374,29 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 |---|---|---|
 | `CODES_PER_EMAIL_PER_DAY` | 寄到同一個 email 的信 | 5 |
 | `CODES_PER_NETWORK_PER_DAY` | 同一個網路要來的信 | 20 |
-| `CODES_PER_DAY` | 整個後台寄出的信 | 50 |
+| `CODES_PER_DAY` | 整個後台寄出的驗證碼等信件 | 正式 40，測試 20 |
 
-到了任何一個上限，回「今天寄出的驗證碼已達上限，請明天再試」，不寫是哪一個；那一次不寄信、三個數字都不加。信寄不出去的那一次照算。三個數字都是起點，由維護者照實際的量調；`CODES_PER_DAY` 的 50 是從下面的 200 封算出來的。
+到了任何一個上限，回「今天寄出的驗證碼已達上限，請明天再試」，不寫是哪一個；那一次不寄信、三個數字都不加。信寄不出去的那一次照算。調整上限時要把兩個環境合起來算。
 
 ### 每天 200 封怎麼分
 
-Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 在儀表板看的），後端的回饋通知信也從這裡寄。文件沒有寫它的一天從幾點起算，所以照最壞的情形算：
+兩個環境和後端的回饋通知共用同一個 Cloudflare 帳號。依 [Email Service 的限制](https://developers.cloudflare.com/email-service/platform/limits/)（2026-12-18 核對），每天的額度按帳號算，可能自動調整。寄到這個帳號已驗證的收件地址不計入每日額度，仍受短時間寄送量的限制。
 
-| 信 | 一天最多 |
-|---|---|
-| 驗證碼、還沒有註冊、帳號已經停用 | `CODES_PER_DAY` 的兩倍，100 封。上限照台灣時間換日，Cloudflare 的一天可能橫跨兩個台灣日 |
-| 有新的送審（每小時一封） | 24 封 |
-| 後端的回饋通知信（每小時一封，[回饋](../worker/docs/feedback.md)） | 24 封 |
-| 合計 | 148 封 |
-| 留給被退回、已上架 | 52 封。由維護者按出來，程式沒有限制 |
+| 每個台灣日 | 正式 | 測試 | 兩個台灣日合計 |
+|---|---:|---:|---:|
+| 驗證碼等信件 `CODES_PER_DAY` | 40 | 20 | 120 |
+| 設計師通知 `NOTICES_PER_DAY` | 25 | 10 | 70 |
+| 合計 | 65 | 30 | 190 |
 
-- 送審與回饋的通知信寄到維護者的信箱。那是帳號裡驗證過的收件地址，文件寫寄到驗證過的地址不算進每天的額度（[Limits](https://developers.cloudflare.com/email-service/platform/limits/)，2026-12-05 讀的）。上面照樣算進去：哪天換了沒驗證過的信箱，也不會超過
-- 超過時，寄不出去的是沒驗證過的地址：設計師看到「現在寄不出驗證碼，請稍後再試」，維護者退回或上架時看到「通知信沒有寄出」
-- [`test/config.test.ts`](test/config.test.ts) 照兩邊的設定檔算這個總和，超過 200 就不過
-- **正式環境和測試環境共用這 200 封。** 正式的後台上線之前要重新分，或先向 Cloudflare 申請調高
+文件沒寫換日時間，按一個額度日橫跨兩個台灣日算。以 2026-12-05 查到的 200 封為準，剩 10 封。兩個後台的送審通知和兩個後端的[回饋通知](../worker/docs/feedback.md)各每個 UTC 小時最多試一次，合計每 24 個整點最多 96 封。四處都要寄到同一個已驗證的維護者地址。若收件地址失去驗證，190 封以外還要算這些信，先停下來重分額度或申請調高。
+
+部署建置檢查兩個環境的上限和收件地址。[測試](test/config.test.ts)讀兩個 Worker 的設定檔，無法查帳號目前的額度和驗證狀態。維護者在 Email Service 核對這兩項、其他寄件用量和寄件網域能否寄到未驗證地址，確認可用額度足夠才啟用。改額度時一起改設定、檢查和測試。
+
+兩種額度都先計數，寄送失敗也算。驗證碼寄送失敗會作廢，畫面回報寄不出去。設計師通知達上限或寄送失敗時，畫面提示通知信沒寄出，已確認的帳號、更換的 Email 或審核結果照樣生效，不自動補寄。送審與回饋通知失敗，下個小時再計入。
 
 一個 email 一天 5 組驗證碼、每組 5 次，一天最多猜 25 次，一百萬種裡面。
 
-**這些上限可以被拿來擋人，這是已知的代價。** 知道一個設計師 email 的人，對它要 5 次驗證碼，那個 email 當天就登不進來；對一組還有效的驗證碼連錯 5 次，那一組就作廢；從三個以上的網路要滿 50 次，整個後台當天就寄不出驗證碼。已經登入的人不受影響（登入狀態 30 天）。上限放寬就是讓別人能對同一個信箱寄更多信，兩邊只能取一個；被擋的那一天，設計師看到的是「今天寄出的驗證碼已達上限，請明天再試」。
+**這些上限可以被拿來擋人，這是已知的代價。** 知道一個設計師 email 的人，對它要 5 次驗證碼，那個 email 當天就登不進來；對一組還有效的驗證碼連錯 5 次，那一組就作廢；全站要滿當天的上限，整個後台當天就寄不出驗證碼。已經登入的人不受影響（登入狀態 30 天）。上限放寬就是讓別人能對同一個信箱寄更多信，兩邊只能取一個；被擋的那一天，設計師看到的是「今天寄出的驗證碼已達上限，請明天再試」。
 
 **照網路算一天，要記住網路一天。** `sends` 表裡存的是「日期加網路」的 SHA-256，不是位址本身，隔天就刪；IPv4 只有四十多億種，讀得到儲存的人算得回來，所以這不算不存。它不進連線紀錄，也沒有別的地方存 IP：被擋下的請求、其他的請求都不寫任何東西，設計師後台不寫連線紀錄、不送使用統計（它沒有那兩個綁定）。
 
@@ -455,11 +463,15 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ## 部署
 
-設計師後台只從 GitHub Actions 部署。[配對入口](../.github/workflows/deploy-verified-test.yml)在同一提交的後端部署成功後呼叫 [`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml)。沒有從電腦部署的指令。
+設計師後台只從 GitHub Actions 部署。正式發版見[正式環境](#正式環境)。
+
+### 測試環境
+
+[配對入口](../.github/workflows/deploy-verified-test.yml)在同一提交的後端部署成功後呼叫 [`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml)。沒有從電腦部署的指令。
 
 它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）：
 
-1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那九個（有 `REVIEW` 時十個）、沒有測試專用的程式、程式裡寫的網址只有自己、網站的首頁和隱私權說明、上架的圖檔和這個程式庫在 GitHub 上的樣板、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build-<完整 SHA>-<run ID>-<attempt>`
+1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是設定檔列出的十一個、沒有測試專用的程式、程式裡寫的網址只有自己、網站的首頁和隱私權說明、上架的圖檔和這個程式庫在 GitHub 上的樣板、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build-<完整 SHA>-<run ID>-<attempt>`
 2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、核對同一提交並拿回該次嘗試的成品，用 `--no-bundle` 原樣上傳。建置不拿權杖。上傳步驟使用 `CLOUDFLARE_API_TOKEN_STUDIO_TEST` 和 `CLOUDFLARE_ACCOUNT_ID`，有獨立的[上傳收據](../worker/docs/deploy-test.md#兩站的部署紀錄)。配對入口另在不取出程式碼的工作用同一站的權杖讀取生效版本。缺權杖、未上傳、收據不完整或生效版本對不上就停止。
 
 兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）。
@@ -474,7 +486,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 
-部署的權杖做不到的事，由維護者在儀表板做（ADR-0029）。測試環境的做到哪裡寫在每一列的「做完」；第一次部署是 2026-12-05（提交 `97edc3ae`），之後合併到 `main` 就自動部署。
+部署的權杖做不到的事，由維護者在儀表板做（ADR-0029）。測試環境的做到哪裡寫在每一列的「做完」；第一次部署是 2026-12-05（提交 `97edc3ae`），現在由配對入口部署測試環境。
 
 | 在哪裡 | 要設什麼 | 靠它的地方 | 做完 |
 |---|---|---|---|
@@ -486,7 +498,22 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | 測試網站的管理後台 →「分類和排列」 | 依[上架](#上架)最後一點核對並開放投稿題材 | 送審和上架都需要仍開放的題材 | 在編輯和審核頁核對開放的選項 |
 | 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久（上面「還沒對過的」） | | 還沒做 |
 
-正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式正式環境另建一個，只涵蓋 `studio.iamreal.tw` 的路徑 `admin`。
+### 正式環境
+
+[正式部署](../.github/workflows/deploy-production.yml)沿用[主站的發布條件](../worker/docs/deploy-test.md#部署正式網站)。合併 PR 不會發布正式站。GitHub 的 repository variable `DEPLOY_STUDIO` 未設定時，推版本標籤只發布主站，仍須查證兩個測試站曾經同版。開關只影響下一次建置，關掉不會讓已上線的後台停機。
+
+**首次啟用由維護者操作。**
+
+1. 建立 `iamreal-studio`，關閉 workers.dev 和預覽網址，先不接自訂網域。首次部署由 `v1` 建立空的 `Accounts`，不匯入測試帳號、作品或紀錄。核對[寄信額度和已驗證地址](#每天-200-封怎麼分)，沿用已登記的寄件網域。
+2. 在 Access 建獨立的 self-hosted 應用程式，涵蓋 `studio.iamreal.tw/admin` 和所有子路徑。只允許維護者名單以一次性密碼登入，不開 service token 或 Bypass。用另一個 PR 在 `env.production.vars` 加入 `REVIEW`。填這個應用程式的 `aud`、正式管理後台的 `team_domain` 和與正式 `FEEDBACK_NOTICE.to` 相同的 `notify_to` 收件地址。建置缺任何一項就停止。部署前逐一核對 Access 的網域、路徑、名單和 AUD，建置只能查設定檔。
+3. 確認 GitHub 的 `production` environment 只接受 `v*` 標籤、要求維護者核准。把只授予 `iamreal-studio` 的 Individual Workers Editor 權杖存為這個 environment 的 `CLOUDFLARE_API_TOKEN_STUDIO`，核對 `CLOUDFLARE_ACCOUNT_ID`。不給後端、Container 或 R2 權限。等設定 PR 合併、完整驗證和兩個測試站同版部署都成功，再將 repository variable `DEPLOY_STUDIO` 設為 `true`。
+4. 依下節發版。核對兩個 Worker 後，接上自訂網域 `studio.iamreal.tw`。以未登入的瀏覽器 GET `/login`、`/trial` 應為 200，`/admin/`、`/admin/registrations`、`/admin/works` 應轉到 Access。用維護者身分登入核對兩張清單和管理後台連結。依[上架](#上架)核對投稿題材，另行驗收收件。
+
+**每次發版。** 維護者依主站步驟推日期標籤。核對 `tested` 摘要的完整 SHA、完整驗證、兩站 `Pair` 和查證時間。啟用後，`build` 必須同時產出這次 SHA、run ID 和 attempt 的兩份 Worker 成品。缺後台成品就不要核准。先核准 `deploy`，等後端上傳和公開金鑰複查成功，再核准 `studio`。只有各自的上傳步驟使用對應的權杖。記下兩個上傳步驟各自的版本 ID，在 Cloudflare 的兩個 Worker 各查目前部署，確認該 ID 接到全部流量，並把兩個 ID 對回同一次執行的 SHA。兩個 ID 各自不同。
+
+**中斷與回退。** 啟用後每次都發同一個提交。上傳有先後，改 `ForStudio` 時先讓新版後端也接受舊版後台的請求，等兩邊同版才用新操作。中斷時先核對兩站實際流量，暫停受影響的審核與上架。主站可能已更新，即使金鑰複查或後台上傳失敗也不會自動退回。修正設定後對同一標籤選 **Re-run all jobs**，重新查證和核准。需要改程式或設定檔就走新提交和新標籤。回退時選兩邊都能用、支援現有資料且含正式後台設定的舊標籤，重跑全部工作並核對兩個版本。舊標籤缺有效證據就用新提交修復。緊急時依 [ADR-0029](../docs/adr/0029-production-deploys-only-from-github-actions.md#緊急時) 由維護者在儀表板先退後台、再退後端，核對流量並開公開 issue。退程式不還原帳號、作品或已上架的紀錄。
+
+**只驗證建置。** 在 `studio/` 跑 `node --experimental-strip-types scripts/build-deploy.ts "$(mktemp -d)" production`。缺正式 `REVIEW` 時預期失敗。`test/config.test.ts` 用暫存設定和假的 AUD 驗證完整的正式建置，兩者都不上傳。
 
 ## 套件
 

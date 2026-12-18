@@ -97,6 +97,8 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 #### 部署正式網站
 
+設計師後台尚未啟用時，只上傳主站。啟用後，同一個工作流程在第 5 步成功後再等維護者核准，才上傳同版後台。啟用、核對兩個版本和中斷後的處理見[設計師後台的正式環境](../../studio/README.md#正式環境)。
+
 在 GitHub 的 `production` environment 設定維護者核准，只允許 `v*` 的標籤部署。把正式 Worker 的權杖放在該 environment 的 `CLOUDFLARE_API_TOKEN`，並確認它能上傳正式 Worker 與推送 Container 映像。前一節的一組 R2 憑證只限 `iamreal-keys`。第一次核准正式 Container 部署前，維護者電腦上的測試權杖 `iamreal-test-local` 不帶共用帳號的 `Containers Edit`；GitHub 上的 `iamreal-test-ci` 在過渡期保留（ADR-0029「金鑰分層」、#1352）。
 
 1. 維護者推送指向 S 的日期版號標籤（`vYYYY.MM.DD` 或 `vYYYY.MM.DD.N`）。`tested` 工作在建置前取出 S 和 `main` 的完整歷史，用唯讀的 [`production_evidence.py`](../../.github/workflows/production_evidence.py) 依序查：
