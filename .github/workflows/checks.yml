@@ -12,9 +12,10 @@
 # ("Troubleshooting required status checks", "Handling skipped but required
 # checks"). Every check runs when changes fails, even if it already wrote
 # some outputs. Only a successful changes job with an explicit false output
-# can skip a check. So the if of a required check starts with always(). That
-# of a part starts with !cancelled(): a cancelled run stops its parts and the
-# next push does not wait for them (#1986), and the required check fails.
+# can skip a check. The parts of a check use !cancelled() for this, so a
+# cancelled run stops them and the next push does not wait for them (#1986).
+# The required checks use always(): skipped by a cancellation, they would
+# count as passed. device-core is one, so a cancelled run still finishes it.
 # For a candidate, the script selects every check to test the merged
 # commit even if a dependency was missing from the lists.
 #
