@@ -9,11 +9,13 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { experimental_readRawConfig } from "wrangler";
 import { bindingsIn, readBuild } from "../../worker/scripts/deploy-build-checks.ts";
-import { BINDINGS, ENTRYPOINT, MAIL_FROM, NOT_DEPLOYED, RETRY_AFTER_SECONDS, backEndAdmins, checkBindings, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
+import { BINDINGS, ENTRYPOINT, MAIL_FROM, NOT_DEPLOYED, RETRY_AFTER_SECONDS, checkBindings, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
 import { buildDeploy } from "../scripts/deploy.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
 const BACK_END_CONFIG = join(STUDIO_DIR, "..", "worker", "wrangler.jsonc");
+const backEnds = experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig.env!;
+const adminAudiences = Object.values(backEnds).map(env => (env.vars!.ADMIN as { aud: string }).aud);
 
 /** A copy of the configuration with one thing changed. */
 function changed(change: (test: Record<string, any>, top: Record<string, any>) => void): Record<string, unknown> {
@@ -77,29 +79,26 @@ describe("the studio's configuration", () => {
   });
 
   test("the review pages' Access application, once it is set, is one of their own: of the admin's team, never of the admin's AUD", () => {
-    const admins = { ...backEndAdmins(), test: { team_domain: "https://example-team.cloudflareaccess.com", aud: "cd".repeat(32) } };
-    const review = { team_domain: admins.test.team_domain, aud: "ab".repeat(32), notify_to: (configuredStudio().env as any).test.vars.REVIEW.notify_to };
-    const withReview = (r: Record<string, unknown>): string[] => configurationProblems(changed((t) => (t.vars.REVIEW = r)), admins);
+    const review = (configuredStudio().env as any).test.vars.REVIEW;
+    const withReview = (r: Record<string, unknown>): string[] => configurationProblems(changed((t) => (t.vars.REVIEW = r)));
     assert.deepEqual(withReview(review), []);
-    assert.notDeepEqual(withReview({ ...review, aud: admins.test.aud }), [], "the admin's own AUD: a JWT sent to the admin would be taken by the review pages");
+    for (const aud of adminAudiences) {
+      assert.match(aud, /^[0-9a-f]{64}$/);
+      assert.notDeepEqual(withReview({ ...review, aud }), [], "a JWT sent to either admin must be refused");
+    }
     assert.notDeepEqual(withReview({ ...review, team_domain: "https://another-team.cloudflareaccess.com" }), []);
     assert.notDeepEqual(withReview({ ...review, team_domain: "https://example.com" }), [], "keys of a host that is not Cloudflare Access's");
     assert.notDeepEqual(withReview({ ...review, aud: "short" }), []);
     assert.notDeepEqual(withReview({ ...review, notify_to: "not an address" }), []);
     assert.notDeepEqual(withReview({ team_domain: review.team_domain, aud: review.aud }), []);
     assert.notDeepEqual(withReview({ ...review, host: "test-admin.iamreal.tw" }), []);
-    // The back end's own configuration: an AUD of any of its environments is refused.
-    const backEnd = backEndAdmins();
-    assert.match(String(backEnd.test?.aud), /^[0-9a-f]{64}$/);
-    assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.REVIEW = { ...review, team_domain: backEnd.test!.team_domain, aud: backEnd.test!.aud }))), []);
-    assert.deepEqual(configurationProblems(changed((t) => (t.vars.REVIEW = { ...review, team_domain: backEnd.test!.team_domain }))), []);
   });
 
   test("a production upload needs its own review application and the maintainer's address", () => {
     const config = changed((t, top) => top.env.production.vars.REVIEW = { ...t.vars.REVIEW, aud: "ab".repeat(32) }) as Record<string, any>;
     const review = config.env.production.vars.REVIEW;
     assert.deepEqual(configurationProblems(config), []);
-    for (const aud of [config.env.test.vars.REVIEW.aud, ...Object.values(backEndAdmins()).map(a => a.aud)]) {
+    for (const aud of [config.env.test.vars.REVIEW.aud, ...adminAudiences]) {
       assert.notDeepEqual(configurationProblems(changed((_, top) => top.env.production.vars.REVIEW = { ...review, aud })), []);
     }
     assert.notDeepEqual(configurationProblems(changed((_, top) => top.env.production.vars.REVIEW = { ...review, notify_to: "other@example.com" })), []);
@@ -121,10 +120,9 @@ describe("the studio's configuration", () => {
 
   test("both studios fit two Taiwan days in the account quota, with four hourly notices to a verified address", () => {
     const { production, test } = (configuredStudio() as Record<string, any>).env;
-    const backEnds = experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig.env!;
     for (const backEnd of [backEnds.test!, backEnds.production!]) {
       assert.equal(backEnd.send_email![0]!.destination_address, test.vars.REVIEW.notify_to);
-      assert.deepEqual((backEnd.vars!.FEEDBACK_NOTICE as { to: string }).to, test.vars.REVIEW.notify_to);
+      assert.equal((backEnd.vars!.FEEDBACK_NOTICE as { to: string }).to, test.vars.REVIEW.notify_to);
     }
     const bothDays = (key: string) => 2 * (Number(production.vars[key]) + Number(test.vars[key]));
     assert.equal(bothDays("CODES_PER_DAY"), 120);

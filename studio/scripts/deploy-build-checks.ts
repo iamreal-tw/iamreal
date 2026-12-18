@@ -76,12 +76,6 @@ export function checkBindings(wranglerOutput: string): void {
 /** The one schedule: every hour, the mail of new submissions (src/notice.ts). */
 export const CRONS: readonly string[] = ["0 * * * *"];
 
-/** The AUD and the team domain of the back end's admin's Access application in each environment of its wrangler.jsonc (worker/src/admin/setting.ts). */
-export function backEndAdmins(): Record<string, { readonly team_domain?: unknown; readonly aud?: unknown }> {
-  const envs = (experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig.env ?? {}) as Record<string, { vars?: { ADMIN?: { team_domain?: unknown; aud?: unknown } } }>;
-  return Object.fromEntries(Object.entries(envs).map(([name, env]) => [name, env.vars?.ADMIN ?? {}]));
-}
-
 /** The keys an environment's block may have, and the top level's. */
 const ENV_KEYS = ["durable_objects", "name", "preview_urls", "ratelimits", "send_email", "services", "triggers", "vars", "workers_dev"];
 const TOP_KEYS = ["compatibility_date", "env", "main", "migrations", "send_metrics"];
@@ -92,7 +86,7 @@ export function configuredStudio(config = WRANGLER_CONFIG): Record<string, unkno
 }
 
 /** The problems of a configuration (see the top of this file); empty if none. */
-export function configurationProblems(config: Readonly<Record<string, unknown>>, admins: Readonly<Record<string, { readonly team_domain?: unknown; readonly aud?: unknown }>> = backEndAdmins()): string[] {
+export function configurationProblems(config: Readonly<Record<string, unknown>>): string[] {
   const out: string[] = [];
   const extra = (o: Record<string, unknown>, allowed: readonly string[]): string[] => Object.keys(o).filter((k) => !allowed.includes(k));
   const top = extra(config, TOP_KEYS);
@@ -101,6 +95,8 @@ export function configurationProblems(config: Readonly<Record<string, unknown>>,
   let dailyMail = 0;
   const audiences = new Set<unknown>();
   const backEnds = experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig.env!;
+  const admins = Object.fromEntries(Object.entries(backEnds).map(([name, env]) =>
+    [name, env.vars?.ADMIN as { team_domain?: unknown; aud?: unknown } | undefined]));
   const envs = (config.env ?? {}) as Record<string, Record<string, unknown>>;
   if (Object.keys(envs).sort().join() !== Object.keys(STUDIOS).sort().join()) out.push(`the environments are ${Object.keys(envs).join(", ")}, not ${Object.keys(STUDIOS).join(", ")}`);
   for (const [name, env] of Object.entries(envs)) {
@@ -129,7 +125,7 @@ export function configurationProblems(config: Readonly<Record<string, unknown>>,
         audiences.add(review.aud);
         if (review.notify_to !== backEnds[name]?.send_email?.[0]?.destination_address) p("REVIEW.notify_to is not the maintainer's feedback address");
         const all = Object.values(admins);
-        if (all.some((a) => a.aud === review.aud)) p("REVIEW.aud is the AUD of the back end's admin: the review pages have an Access application of their own");
+        if (all.some((a) => a?.aud === review.aud)) p("REVIEW.aud is the AUD of the back end's admin: the review pages have an Access application of their own");
         if (admins[name]?.team_domain !== review.team_domain) p("REVIEW.team_domain is not the team domain of the back end's admin in this environment");
       }
     }

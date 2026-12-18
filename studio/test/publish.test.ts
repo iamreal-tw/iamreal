@@ -258,12 +258,14 @@ test("an unavailable detail after a recovered receipt still reports failed mail"
     const detail = await page(path);
     assert.ok(detail.includes(mailFailed!) && detail.includes(unavailable!));
     assert.doesNotMatch(detail, /<form/);
+    await studio.failMail(false);
+    await studio.setSettings({ ...enabled, TEST_USAGE_AT: at });
+    assert.ok((await page(path)).includes("/faces/d-standin0"));
+    assert.deepEqual(await studio.mails(), []);
   } finally {
     await studio.failMail(false);
     await studio.setSettings(enabled);
   }
-  assert.ok((await page(path)).includes("/faces/d-standin0"));
-  assert.deepEqual(await studio.mails(), []);
 });
 
 test("a delayed publication success cannot announce a face that has since been removed", async () => {
