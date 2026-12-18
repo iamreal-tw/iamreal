@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../src/face-list.ts";
 import { browseFacesPage } from "../src/pages/browse-faces.tsx";
+import { readPng } from "../src/png-read.ts";
 import { block } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { startWorker } from "./harness.ts";
@@ -34,7 +36,12 @@ test("any visitor can browse the recommended row and all other works, newest fir
   const page = await (await worker.fetch("/faces")).text();
   assert.match(page, /src="\/count.js" defer data-page="faces"/);
   assert.doesNotMatch(page, /data-short-id|data-topic|card-account|card-signed|data-designer|studio\./);
-  assert.match(page, /<img class="face" src="\/face-img\/[a-f0-9]{64}\.png" alt="">/);
+  const hero = /<img class="face" fetchpriority="high" src="(\/face-img\/[a-f0-9]{64}\.png)" alt="">/.exec(page);
+  assert.ok(hero, "the first work's picture is asked for before the others");
+  const heroPicture = await worker.fetch(hero[1]!);
+  assert.equal(heroPicture.status, 200);
+  const copy = await readPng(new Uint8Array(await heroPicture.arrayBuffer()), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+  assert.deepEqual([copy.width, copy.height], [1200, 757], "the copy the pages show, not the picture as it was uploaded");
   assert.ok(page.includes('href="/faces/hare">hare</a>'));
   assert.ok(page.includes(`<h1>${title}</h1>`));
   assert.ok(page.includes(`aria-label="${topics}"`));
@@ -79,4 +86,9 @@ test("the gallery skips repeated and unknown codes and has no recent-listings cu
   assert.equal(new Set(codes).size, 32);
   assert.deepEqual(codes.slice(0, 6), ["art-0", "art-1", "art-2", "art-3", "art-4", "art-31"]);
   assert.equal(codes.at(-1), "art-5");
+  const pictures = doc.content.text.match(/<img [^>]*>/g)!;
+  assert.equal(pictures.length, 32);
+  const [hero, ...rest] = pictures;
+  assert.ok(hero!.includes('fetchpriority="high"') && !hero!.includes("loading="), hero);
+  for (const picture of rest) assert.ok(picture.includes('loading="lazy"') && picture.includes(".360.png") && !picture.includes("fetchpriority"), picture);
 });

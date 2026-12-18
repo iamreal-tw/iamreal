@@ -200,8 +200,9 @@ export function claimSentence(account: string): string {
   return `有人用一張自然人憑證，表示 Threads 的 @${account} 是台灣人`;
 }
 
-/** A face's picture. It says nothing a screen reader is to read (`alt=""`). With `lazy` a browser asks for it when it is about to be seen. */
-const facePicture = (path: string, lazy: boolean): Html => html`<img class="face"${lazy ? new Html(' loading="lazy"') : new Html("")} src="${path}" alt="">`;
+/** A face's picture. It says nothing a screen reader is to read (`alt=""`). With `lazy` a browser asks for it when it is about to be seen; with `first`, before the page's other pictures. */
+const facePicture = (path: string, lazy: boolean, first = false): Html =>
+  html`<img class="face"${new Html(lazy ? ' loading="lazy"' : first ? ' fetchpriority="high"' : "")} src="${path}" alt="">`;
 
 /** A face that is a drawing, or the part of it from (x, y). */
 const faceDrawing = (face: DrawnFace, { x, y, width, height }: FacePart): Html =>
@@ -265,9 +266,9 @@ export function cardFace(face: CardFace = ISLAND_FACE, { whole = false }: { whol
   return faceFrame(face, faceDrawing(face, whole ? { x: 0, y: 0, ...CARD_VIEW } : SMALL_PART));
 }
 
-/** The full-size picture in the same card frame as the small previews. */
-export function fullCardFace(face: PictureFace): Html {
-  return pictureFrame(facePicturePath(face.sha256), face.ink);
+/** The copy of the picture the pages show (PAGE_COPY_WIDTH wide), in the same card frame as the small previews. With `first`, a browser asks for it before the page's other pictures. */
+export function fullCardFace(face: PictureFace, { first = false }: { first?: boolean } = {}): Html {
+  return faceFrame(face, facePicture(facePicturePath(face.sha256), false, first));
 }
 
 /** A wordless card from a picture on the site or embedded in the shared preview. */
