@@ -16,7 +16,7 @@ import { fromReact } from "../pages/react.ts";
 import { taiwanTimeWithZone } from "./time.ts";
 
 /** An item of the sidebar that a page of the admin may be under. */
-export type Section = "overview" | "accounts" | "redactions" | "feedback" | "faces" | "arrange" | "card-proofs" | "display-stops" | "patrol" | "review";
+export type Section = "overview" | "accounts" | "redactions" | "feedback" | "faces" | "arrange" | "card-proofs" | "patrol" | "review";
 
 /** Whether card proofs are taken, as far as it could be read. */
 export type CardProofs = "taken" | "stopped" | "unknown";
@@ -60,7 +60,7 @@ export function sectionOf(pathname: string): Frame["section"] {
   if (pathname === "/admin/") return "overview";
   const first = pathname.startsWith("/admin/") ? pathname.split("/")[2]! : "";
   if (first === "patrol" || first === "accounts" || first === "redactions") return first;
-  return first === "feedback" ? "feedback" : first === "faces" ? "faces" : first === "face-settings" ? "arrange" : first === "card-proofs" ? "card-proofs" : first === "display-stops" ? "display-stops" : null;
+  return first === "feedback" ? "feedback" : first === "faces" ? "faces" : first === "face-settings" ? "arrange" : first === "card-proofs" ? "card-proofs" : null;
 }
 
 /**
@@ -114,7 +114,6 @@ const icons = {
   works: "M6 3h15v14H6zM3 7v14h14M6 14l5-5 5 5 2-2 3 3",
   registrations: "M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20q0-6 6-6h3m3 2h8m-4-4v8",
   "card-proofs": "M2 5h20v14H2zM2 10h20M6 15h4",
-  "display-stops": "M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h6",
   redactions: "M3 3l18 18M9 6q7-2 13 6l-3 4M6 7l-4 5q6 8 14 5",
   task: "M5 5v9h13m-4-4 4 4-4 4",
 };
@@ -186,7 +185,6 @@ function Sidebar({ frame }: { frame: Frame | StudioReviewFrame }) {
           </>}
           <Group name="系統管理" current={current} items={[
             { key: "card-proofs", href: adminLink("/admin/card-proofs"), name: "過卡", says: cardProofs },
-            { key: "display-stops", href: adminLink("/admin/display-stops"), name: "公文處置" },
             { key: "redactions", href: adminLink("/admin/redactions"), name: "遮蔽帳號名稱" },
           ]} />
           {managing(frame) ? <time dateTime={frame.readAt}>{`讀取時間 ${taiwanTimeWithZone(frame.readAt)}`}</time> : null}

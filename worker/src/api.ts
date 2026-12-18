@@ -46,7 +46,7 @@ import { eligibleForFace, type FaceAvailability, type Face, NEW_LISTINGS, POPULA
 import { OFFICIAL } from "./generated-id.ts";
 import { cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { isPicture } from "./pages/proof-card.ts";
-import { cardImageOf, currentRedacted, currentStop, visibleAccount } from "./pages/proof.ts";
+import { cardImageOf, currentHidden, currentRedacted, visibleAccount } from "./pages/proof.ts";
 import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
@@ -689,9 +689,9 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
   const out = [];
   for (const card of cards) {
     const image = cardImageOf({ cards: [card], today }, shown);
-    const stop = currentStop(card);
+    const hidden = currentHidden(card);
     const redacted = currentRedacted(card);
-    if (image === null && !stop && !redacted) continue; // Withdrawn.
+    if (image === null && !hidden && !redacted) continue; // Withdrawn.
     const { proofsOnLastDate, card: state } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
     const common = {
       ordinal: card.ordinal,
@@ -702,7 +702,7 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
       const slot = redacted && state?.slots.get("threads");
       out.push({
         ...common, account: null, face: null, card_image_version: null,
-        display_stop: redacted ? "redacted" : stop,
+        display_stop: redacted ? "redacted" : "account_owner",
         ...(redacted && { redacted_seq: card.redactedSeq }),
         ...(slot && { switches_left: MAX_SWITCHES - slot.switchCount }),
       });

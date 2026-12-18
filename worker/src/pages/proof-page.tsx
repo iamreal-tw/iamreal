@@ -7,30 +7,26 @@ import type { ReactElement } from "react";
 import { buttonVariants } from "iamreal-ui/button.tsx";
 import { formatDay } from "iamreal-protocol/date.ts";
 import type { CardsOfShortId, PageCard } from "../page-data.ts";
-import type { DisplayStop } from "../display-policy.ts";
 import { ownerSettingsPath } from "./display-stops.ts";
 import { thousands } from "./html.ts";
 import { TICK_SVG, type Document, type Site } from "./layout.ts";
 import { faceCredit } from "./face-credit.tsx";
 import { ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
-import { type Faces, NO_FACES, PLATFORM, currentRedacted, currentStop, daysAgo, declaredAccount, embed, isThreadsUsername, overThreeMonths, prefixes, profileLine, visibleAccount } from "./proof.ts";
+import { type Faces, NO_FACES, PLATFORM, currentHidden, currentRedacted, daysAgo, declaredAccount, embed, isThreadsUsername, overThreeMonths, prefixes, profileLine, visibleAccount } from "./proof.ts";
 import { fromReact, raw } from "./react.ts";
 import { recordWords } from "./record-words.ts";
 
-const STOPPED = "本網站已停止顯示這個帳號";
 const OWNER_STOPPED = "這個帳號設定不顯示在這張島民證明上。";
 const NO_ACCOUNT = "這張島民證明現在沒有任何帳號";
 const TERMS = <a href="/terms#display">使用條款「帳號顯示設定」</a>;
-const stoppedWords = (stop: DisplayStop): string => stop === "account_owner" ? OWNER_STOPPED : STOPPED;
 
 function hiddenTitle(card: PageCard): string {
   if (currentRedacted(card)) return "這個帳號名稱已停止公開。";
-  const stop = currentStop(card);
-  return stop === undefined ? NO_ACCOUNT : stoppedWords(stop);
+  return currentHidden(card) ? OWNER_STOPPED : NO_ACCOUNT;
 }
 
 function OwnerStopCount({ card }: { card: PageCard }): ReactElement | null {
-  const count = [...(card.displayStops?.values() ?? [])].filter((stop) => stop === "account_owner").length;
+  const count = card.hiddenAccounts?.size ?? 0;
   return count === 0 ? null : <p className="small">這張卡片宣告過的帳號中，有 {thousands(count)} 個設定不顯示在這張島民證明上</p>;
 }
 
@@ -71,7 +67,6 @@ function LastCardProofAndRecord({ card, today }: { card: PageCard; today: number
   const giving = visibleAccount(card) !== null;
   // The account of the latest withdrawal on Threads, if there is one.
   const withdrawn = declaredAccount(card) === null && !currentRedacted(card) ? (rows.find((row) => row.kind === "withdraw")?.before ?? null) : null;
-  const withdrawnStop = withdrawn === null ? undefined : card.displayStops?.get(withdrawn);
   return (
     <section className="last">
       <p className="when">上次用自然人憑證簽署：{daysAgo(card.lastCardProof, today)}<span className="date">（{formatDay(card.lastCardProof)}）</span></p>
@@ -83,13 +78,13 @@ function LastCardProofAndRecord({ card, today }: { card: PageCard; today: number
           </ul>
         </>
       )}
-      {withdrawn !== null && (withdrawnStop !== undefined
-        ? <p className="small">{stoppedWords(withdrawnStop)} {TERMS}</p>
+      {withdrawn !== null && (card.hiddenAccounts?.has(withdrawn)
+        ? <p className="small">{OWNER_STOPPED} {TERMS}</p>
         : <p className="small">持卡人在那一天停用了這張島民證明，當時寫的是 Threads 的 @{withdrawn}。</p>)}
       <h2 className="records">這張島民證明的紀錄</h2>
       <ol className="log">
         {rows.map((row, i) => (
-          <li key={i}><time>{formatDay(row.date)}</time> <span>{recordWords(row, (name) => card.displayStops?.has(name) ? "〔已隱去的帳號〕" : `@${name}`)}</span></li>
+          <li key={i}><time>{formatDay(row.date)}</time> <span>{recordWords(row, (name) => card.hiddenAccounts?.has(name) ? "〔已隱去的帳號〕" : `@${name}`)}</span></li>
         ))}
       </ol>
       {giving && <p className="small advice">建議每三個月用自然人憑證簽署一次島民證明</p>}
@@ -166,7 +161,7 @@ function CardSections({ site, card, shortId, today, nested, what, faces }: { sit
           <p className="ordinal">{ordinalOf(card)}</p>
           <OwnerStopCount card={card} />
           {nested ? <h2 className="title">{title}</h2> : <h1 className="title">{title}</h1>}
-          {currentStop(card) !== undefined && <p>{TERMS}</p>}
+          {currentHidden(card) && <p>{TERMS}</p>}
         </section>
         <LastCardProofAndRecord card={card} today={today} />
       </div>

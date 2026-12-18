@@ -2,8 +2,6 @@ import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { applyOwnerReply } from "../owner-replies.ts";
 import { SITE_HOSTS } from "../site-hosts.ts";
 
-export const DISPLAY_STOPS_PATH = "/admin/display-stops";
-
 const replyFields = new Set(["reply_id", "reply_username", "reply_text", "reply_time", "verified_reply"]);
 
 function hasFields(form: URLSearchParams, allowed: ReadonlySet<string>): boolean {

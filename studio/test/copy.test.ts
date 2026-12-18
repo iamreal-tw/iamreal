@@ -560,7 +560,7 @@ const reviewBar = (): string => {
   const [, , feedback, , faces, arrange, proofs] = block("admin.md", "側欄和總覽的審核件數");
   const [production, , menu, daily, accounts, gallery, designers, system, redact] = block("admin.md", "分組導覽");
   return [title, production, SETTING.host, menu, back, daily, feedback, accounts, gallery, faces, arrange,
-    block("admin.md", "作品巡查")[0], designers, ...lists.slice(0, 3), system, proofs, block("display-stops.md", "管理後台")[0], redact,
+    block("admin.md", "作品巡查")[0], designers, ...lists.slice(0, 3), system, proofs, redact,
     ...lists].join("");
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
@@ -658,7 +658,7 @@ test("only interactive lists load the local script, no review page has an inline
     assert.deepEqual([...page.matchAll(/(?:src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
     assert.deepEqual(
       [...page.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")),
-      ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/display-stops", "/admin/redactions"].map((path) => `https://admin.iamreal.tw${path}`),
+      ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/redactions"].map((path) => `https://admin.iamreal.tw${path}`),
     );
   }
 });

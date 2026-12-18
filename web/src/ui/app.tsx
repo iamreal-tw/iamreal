@@ -2024,11 +2024,6 @@ export function startApp(o: AppOptions): void {
                 <Secondary onClick={() => void copy()} data-owner-proof-copy="">{copied ? COPY.done.copied : COPY.hang.copy}</Secondary>
                 <p className="small" aria-live="polite">{feedback}</p>
               </>
-            ) : page.displayStop === "other" ? (
-              <>
-                <p className="stop">{words.other_hidden}</p>
-                <p className="small"><NewTab href={`${TERMS_HREF}#display`}>{words.terms}</NewTab></p>
-              </>
             ) : null}
           </div>
           <Actions end>

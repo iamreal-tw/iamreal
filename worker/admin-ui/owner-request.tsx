@@ -22,18 +22,18 @@ const wording = {
   },
   only: {
     after: "只顯示一張", save: "確認只顯示這一張",
-    scope: "只有這張島民證明能顯示這個帳號。這項設定沒有到期日，公文限制仍然有效。",
+    scope: "只有這張島民證明能顯示這個帳號。這項設定沒有到期日。",
     publication: "公開設定檔會列出平台名稱（Threads）、帳號、指定卡片的完整島民編號和設定日期。",
   },
   clear: {
     after: "未設定", save: "確認恢復顯示",
-    scope: "取消設定後，日後的島民證明也能顯示這個帳號。公文限制仍然有效。",
+    scope: "取消設定後，日後的島民證明也能顯示這個帳號。",
     publication: "公開設定檔會移除這個帳號的設定。",
   },
 };
 
 function Changes({ review, title = "查詢頁的變化" }: { review: Review; title?: string }) {
-  const { before, choice, after, hidden, shown, limited } = review;
+  const { before, choice, after, hidden, shown } = review;
   return <div className="changes">
     <h2>{title}</h2>
     <div className="comparison">
@@ -44,7 +44,6 @@ function Changes({ review, title = "查詢頁的變化" }: { review: Review; tit
     {hidden.length + shown.length === 0 && <p>目前列出的島民證明不變。</p>}
     {hidden.map(id => <p key={id}>隱去帳號　<code>{id}</code></p>)}
     {shown.map(id => <p key={id}>重新顯示　<code>{id}</code></p>)}
-    {limited.map(id => <p key={id}>仍受公文限制　<code>{id}</code></p>)}
     {review.selectedAbsent && <p>這次指定的島民證明目前沒有列出這個帳號。</p>}
     {review.previousAbsent && review.available && <p>原先指定的島民證明目前沒有列出這個帳號。</p>}
     {review.declarations === 0 && <p>目前沒有島民證明列出這個帳號。</p>}
@@ -219,7 +218,7 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
         compare(status === 409 ? review : undefined);
         show(result);
         update(result);
-        tell(status === 409 ? "帳號設定、公文限制或列出這個帳號的島民證明已變動。這次沒有儲存，請重新核對。" : "設定未儲存。請重新核對後再試一次。");
+        tell(status === 409 ? "帳號設定或列出這個帳號的島民證明已變動。這次沒有儲存，請重新核對。" : "設定未儲存。請重新核對後再試一次。");
       } else if (result.saved && result.date) {
         finish(result);
         const setting = result.choice === "clear" ? null : { only: result.selected, date: result.date };

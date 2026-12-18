@@ -226,9 +226,6 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://data.iamreal.tw/card-proof-pauses.jsonl",
   // Test admin /admin/card-proofs: public log link only. The Worker sends no request.
   "https://test-data.iamreal.tw/card-proof-pauses.jsonl",
-  // Production and test admin /admin/display-stops: public log links only. The Worker sends no request.
-  "https://data.iamreal.tw/display-stops.jsonl",
-  "https://test-data.iamreal.tw/display-stops.jsonl",
   // Production and test admin /admin/redactions: public log links only. The Worker sends no request.
   "https://data.iamreal.tw/proof-log/redactions.jsonl",
   "https://test-data.iamreal.tw/proof-log/redactions.jsonl",
