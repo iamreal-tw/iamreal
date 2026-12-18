@@ -33,7 +33,7 @@
 | `summary/latest.jsonl` | 最新的一份宣告總覽 | [`spec/declaration-summary.md`](../spec/declaration-summary.md) |
 | `summary/<日期>.jsonl`，例如 `summary/2026-11-30.jsonl` | 每一天的宣告總覽。保存最新一份往前 7 天內的日期；未能產生的日子沒有檔案 | 同上 |
 | `account-owner-settings.jsonl` | 帳號擁有者的現行顯示設定 | [帳號擁有者的設定](#帳號擁有者的設定) |
-| `face-map.jsonl` | 卡面對照檔（尚未公布） | [Face map](api/card-proof/public-files.md#face-map) |
+| `face-map.jsonl` | 卡面對照檔（測試網站已公布，正式網站還沒） | [Face map](api/card-proof/public-files.md#face-map) |
 | `faces/index.jsonl` | 公開的卡面清單 | [Reading the face list](api/card-proof/public-files.md#reading-the-face-list) |
 
 紀錄檔、雜湊清單、指紋檔和遮蔽紀錄怎麼核對，寫在 [`spec/record.md`](../spec/record.md#the-published-proof-log)；從紀錄算出每張卡片現況的規則，寫在 [`spec/record-rules.md`](../spec/record-rules.md)。
