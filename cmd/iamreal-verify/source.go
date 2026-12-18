@@ -48,8 +48,7 @@ const (
 	// maxHashList is a full record hash list: one fingerprint and one
 	// hash per record, each 64 hex digits and LF (spec/record.md, "Record hash lists").
 	maxHashList = (prooflog.LinesPerFile + 1) * 65
-	// maxFingerprintFile: a line is at most 128 bytes (a count of 16
-	// digits), one line per day; 8 MiB holds more than 170 years.
+	// The fingerprint file is limited to 8 MiB.
 	maxFingerprintFile = 8 << 20
 	// maxIndex: an archive index line is under 400 bytes; 16 MiB holds
 	// more than 40,000 CRLs, decades of MOICA's two daily CRLs.

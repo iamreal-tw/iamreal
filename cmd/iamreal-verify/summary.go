@@ -27,9 +27,9 @@ const summaryDir = "summary"
 const summaryLatest = summaryDir + "/latest.jsonl"
 
 // maxSummary is the largest declaration summary the command reads. A row of
-// a card with one span on Threads is at most 230 bytes (a username of 30
+// a card with one span on Threads is at most 259 bytes (a username of 30
 // characters, a span that has closed), and each span more adds at most 84:
-// 4 GiB holds more than 18.6 million rows of one span, 6.6 million of six.
+// 4 GiB holds more than 16.5 million rows of one span, 6.3 million of six.
 const maxSummary = 4 << 30
 
 // maxShownLine is how much of a line that differs is printed.

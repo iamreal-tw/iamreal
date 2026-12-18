@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { dayOf, parseDay } from "../src/date.ts";
-import { type SummaryCard, type SummaryRecord, declarationSummary, declarationSummaryWriter, summaryCards } from "../src/declaration-summary.ts";
+import { type SummaryCard, type SummaryRecord, declarationSummary, declarationSummaryWriter, readDeclarationSummaryRow, summaryCards } from "../src/declaration-summary.ts";
 import { RULES_VERSION } from "../src/record-rules.ts";
 import { summaryRecordsOf } from "./summary-records.ts";
 import { vectors } from "./vectors.ts";
@@ -30,11 +30,16 @@ describe("declaration-summary.json: the summary of the first records of a case",
       const c = caseOf(s.record_rules_case);
       assert.ok(c !== undefined, "the case is in record-rules.json");
       assert.equal(c.proof_log, s.proof_log);
-      const records = summaryRecordsOf(c, s.count);
+      const records = summaryRecordsOf(c, s.count, s.redacted);
       assert.equal(declarationSummary(s.proof_log, records), s.content);
       // One row at a time, the cards in the order summaryCards gives them.
       const write = declarationSummaryWriter(s.proof_log);
       assert.equal(summaryCards(records).map(write).join(""), s.content);
+      for (const line of (s.content as string).split("\n").slice(0, -1)) {
+        const row = readDeclarationSummaryRow(s.proof_log, line + "\n");
+        assert.ok(row);
+        assert.equal(write(row), line + "\n");
+      }
       // `cards` is the file's rows as JSON.
       assert.deepEqual(
         s.content === "" ? [] : s.content.trimEnd().split("\n").map((line: string) => JSON.parse(line)),
@@ -62,6 +67,7 @@ const card = (accounts: Record<string, { username: string; from: string; to: str
   first: d("2026-01-01"),
   lastCardProof: d("2026-01-02"),
   accounts: new Map(Object.entries(accounts).map(([p, spans]) => [p, spans.map((s) => ({ username: s.username, from: d(s.from), to: s.to === null ? null : d(s.to) }))])),
+  switchCount: new Map(Object.keys(accounts).filter((p) => accounts[p]!.length > 0).map((p) => [p, 0])),
   ...more,
 });
 
@@ -73,6 +79,16 @@ for (const { scoped_id: scopedId, content } of v.scoped_id_format as { scoped_id
   });
 }
 
+test("the reader requires the exact switch_count keys, order and integer spelling", () => {
+  const line = (v.summaries as Json[]).find(s => s.cards.length === 1 && s.cards[0].switch_count["test-example"] === 0 && s.cards[0].switch_count.threads === 1)!.content;
+  const counts = ',"switch_count":{"test-example":0,"threads":1}';
+  assert.ok(line.includes(counts));
+  for (const replacement of [
+    "", ',"switch_count":{"threads":1}', ',"switch_count":{"threads":1,"test-example":0}',
+    counts.replace(":1", ":1.0"), counts.replace(":1", ':"1"'), counts.replace(":1", ":-1"),
+  ]) assert.equal(readDeclarationSummaryRow("test", line.replace(counts, replacement)), null);
+});
+
 describe("writing a row", () => {
   test("platforms in ascending order of their ID, whatever order they are given in; a platform without a span is not written", () => {
     const row = declarationSummaryWriter("test")(
@@ -80,13 +96,13 @@ describe("writing a row", () => {
     );
     assert.equal(
       row,
-      `{"scoped_id":"${ID}","first":"2026-01-01","last_card_proof":"2026-01-02","accounts":{"test-example":[{"username":"a-b","from":"2026-01-02","to":null}],"threads":[{"username":"alice","from":"2026-01-01","to":null}]}}\n`,
+      `{"scoped_id":"${ID}","first":"2026-01-01","last_card_proof":"2026-01-02","accounts":{"test-example":[{"username":"a-b","from":"2026-01-02","to":null}],"threads":[{"username":"alice","from":"2026-01-01","to":null}]},"switch_count":{"test-example":0,"threads":0}}\n`,
     );
   });
 
   test("a history the rules cannot leave is written as it is: the format checks each value by itself", () => {
     const row = declarationSummaryWriter("production")(card({}, { first: d("2026-02-01"), lastCardProof: d("2026-01-01") }));
-    assert.equal(row, `{"scoped_id":"${ID}","first":"2026-02-01","last_card_proof":"2026-01-01","accounts":{}}\n`);
+    assert.equal(row, `{"scoped_id":"${ID}","first":"2026-02-01","last_card_proof":"2026-01-01","accounts":{},"switch_count":{}}\n`);
   });
 
   test("a value outside its format is refused; the message names the item, not the card or the value", () => {
@@ -102,6 +118,11 @@ describe("writing a row", () => {
       [card(span("alice"), { lastCardProof: dayOf(2050, 1, 1) }), "last_card_proof"],
       [card({ "test-example": [{ username: "a-b", from: "2026-01-01", to: null }] }), "accounts"],
       [card(span("Alice")), "accounts"],
+      [card(span("alice"), { switchCount: new Map() }), "switch_count"],
+      [card(span("alice"), { switchCount: new Map([["threads", 0], ["extra", 0]]) }), "switch_count"],
+      [card(span("alice"), { switchCount: new Map([["threads", -1]]) }), "switch_count"],
+      [card(span("alice"), { switchCount: new Map([["threads", 0.5]]) }), "switch_count"],
+      [card(span("alice"), { switchCount: new Map([["threads", 2 ** 53]]) }), "switch_count"],
       [withSpan(dayOf(2050, 1, 1), null), "accounts"],
       [withSpan(d("2026-01-01"), dayOf(1999, 1, 1)), "accounts"],
     ];
