@@ -19,7 +19,6 @@
   // emails, and the works with their pictures.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }],
   "env": {
-    // The production review application must be added by PR before enabling the upload.
     // No Accounts object, migration source or rate counter is shared with test.
     "production": {
       "name": "iamreal-studio",
@@ -37,6 +36,12 @@
       ],
       "vars": {
         "STUDIO": { "host": "studio.iamreal.tw", "site": "iamreal.tw", "data": "data.iamreal.tw", "mail_from": "no-reply@studio.iamreal.tw" },
+        // The production review pages' own Access application; the fields are described in the test environment, below.
+        "REVIEW": {
+          "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",
+          "aud": "b9444f5f032f94d23c09b80f6127e4e83726cec09669e2fea9b49744fbbb69f6",
+          "notify_to": "th33ts@gmail.com"
+        },
         "CODES_PER_EMAIL_PER_DAY": "5",
         "CODES_PER_NETWORK_PER_DAY": "20",
         "CODES_PER_DAY": "40",
