@@ -11,7 +11,7 @@ import { readCardStateFile } from "iamreal-protocol/card-state-file.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, fingerprintLine, hashList, hashListName, proofLogFileName } from "iamreal-protocol/record.ts";
 import { type StoredFile, type TestWorker, startWorker } from "./harness.ts";
-import { HASH_LIST_TYPE, PROOF_LOG_FILE_TYPE, TEST_SCOPE, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw, wantNoAlarmSoon } from "./records.ts";
+import { HASH_LIST_TYPE, PROOF_LOG_FILE_TYPE, TEST_SCOPE, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -736,12 +736,14 @@ describe("a publication that cannot be finished", () => {
     await worker.proofLog.untilWriteWaits();
     await worker.setClock(extra);
     const started = worker.proofLog.runAlarm();
-    // Answered by the same object, so the run just started has reached it before the first one may end.
+    // One more request to the same object, so that the run just started has in practice reached it before the first one ends.
     await worker.proofLog.alarmInMs();
     await worker.proofLog.setBucketFault(null);
     await Promise.all([underWay, started]);
     assert.deepEqual(await worker.proofLog.extraWorkRuns(), [extra]);
-    await wantNoAlarmSoon(worker);
+    // The next work is the publication at midnight, 12 hours on.
+    const alarm = await worker.proofLog.alarmInMs();
+    assert.ok(alarm !== null && alarm > 11 * 3600 * 1000, `the alarm is ${alarm} ms ahead`);
   });
 
   test("a paused proof log is not published, and is once it is no longer paused", async () => {
