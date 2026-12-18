@@ -148,7 +148,7 @@ export class FaceChoosing {
   async load(): Promise<CardPage | null> {
     const page = await this.readPage();
     // A face chosen meanwhile is newer than this answer.
-    if (this.current === undefined) this.current = page?.face ?? null;
+    if (this.current == null) this.current = page?.face ?? null;
     return page;
   }
 

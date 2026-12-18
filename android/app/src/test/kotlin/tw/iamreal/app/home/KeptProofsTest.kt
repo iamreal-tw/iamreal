@@ -205,8 +205,8 @@ class KeptProofsTest {
         keepAlice()
         storage.pendingHide = PendingHide("AB3CD4EF5G", ProofDisplay.REDACTED)
         assertEquals("alice", KeptProofs(storage, server).kept?.account)
-        storage.pendingHide = PendingHide("7K2Q9FM4XD", ProofDisplay.OTHER)
-        assertEquals(ProofDisplay.OTHER, KeptProofs(storage, server).kept?.hiddenBy)
+        storage.pendingHide = PendingHide("7K2Q9FM4XD", ProofDisplay.ACCOUNT_OWNER)
+        assertEquals(ProofDisplay.ACCOUNT_OWNER, KeptProofs(storage, server).kept?.hiddenBy)
         storage.failPendingHideDelete = true
         assertFalse(proofs.forget())
         storage.failPendingHideDelete = false
@@ -432,9 +432,26 @@ class KeptProofsTest {
         assertNull(proofs.image)
     }
 
-    private fun stopped(reason: String) = cards(
-        """{"account":null,"ordinal":128,"last_card_proof":"2026-12-01","face":null,"card_image_version":null,"proofs_today":0,"display_stop":"$reason"}""",
-    )
+    private fun hiddenCard(reason: String, ordinal: Long = 128) =
+        """{"account":null,"ordinal":$ordinal,"last_card_proof":"2026-12-01","face":null,"card_image_version":null,"proofs_today":0,"display_stop":"$reason"}"""
+
+    private fun stopped(reason: String) = cards(hiddenCard(reason))
+
+    @Test
+    fun `only the selected card of two with the same short ID shows the account`() {
+        keepAlice()
+        server.image = png
+        server.page = cards(card(ordinal = 7), hiddenCard("account_owner"))
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertEquals(ProofDisplay.ACCOUNT_OWNER, proofs.display)
+        assertEquals("", proofs.kept?.account)
+        assertNull(proofs.imageNow)
+        server.page = cards(hiddenCard("account_owner", 7), card())
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertNull(proofs.display)
+        assertEquals("alice", proofs.kept?.account)
+        assertArrayEquals(png, proofs.imageNow)
+    }
 
     @Test
     fun `the stop reaches the home screen before a late image and the image is discarded`() {
@@ -459,7 +476,7 @@ class KeptProofsTest {
 
     @Test
     fun `a stopped card loses its name and image across restarts until it is visible again`() {
-        for ((reason, status) in listOf("account_owner" to ProofDisplay.ACCOUNT_OWNER, "other" to ProofDisplay.OTHER)) {
+        for ((reason, status) in listOf("account_owner" to ProofDisplay.ACCOUNT_OWNER, "redacted" to ProofDisplay.REDACTED)) {
             keepAlice()
             server.image = png
             proofs.fillImage()
@@ -473,9 +490,13 @@ class KeptProofsTest {
             assertEquals(128L, reopened.kept?.ordinal)
             assertEquals("", reopened.kept?.account)
             assertNull(reopened.image)
-            server.page = "{}"
-            assertEquals(Refreshed.FAILED, reopened.refresh())
-            assertEquals(status, reopened.display)
+            for (unreadable in listOf("{}", stopped("unknown"), cards(card(account = null)))) {
+                server.page = unreadable
+                assertEquals(Refreshed.FAILED, reopened.refresh())
+                assertEquals(status, reopened.display)
+                assertEquals("", reopened.kept?.account)
+                assertNull(reopened.image)
+            }
             server.page = cards(card())
             assertEquals(Refreshed.KEPT, reopened.refresh())
             assertNull(reopened.display)
@@ -536,7 +557,7 @@ class KeptProofsTest {
     }
 
     @Test
-    fun `the server has no card page for the short ID, or the card has no account, deleted`() {
+    fun `only a missing proof confirms withdrawal, a missing name alone does not`() {
         keepAlice()
         server.fail = ServerException("proof_unknown", 404, null)
         assertEquals(Refreshed.GONE, proofs.refresh())
@@ -544,8 +565,9 @@ class KeptProofsTest {
         keepAlice()
         server.fail = null
         server.page = cards(card(account = null))
-        assertEquals(Refreshed.GONE, proofs.refresh())
-        assertNull(proofs.kept)
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals(ProofDisplay.UNAVAILABLE, proofs.display)
+        assertEquals("alice", proofs.kept?.account)
     }
 
     @Test

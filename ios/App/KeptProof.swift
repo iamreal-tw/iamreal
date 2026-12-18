@@ -490,7 +490,7 @@ final class KeptProofs {
             let account = card["account"] as? String
             let display = ProofDisplay(flag: card["display_stop"])
             if display == .redacted && !(card["account"] is NSNull) { return nil }
-            guard display?.hidesCard == true || account.map(Self.isAccount) == true,
+            guard display != .unavailable, display?.hidesCard == true || account.map(Self.isAccount) == true,
                   let ordinal = card["ordinal"] as? Int, ordinal > 0,
                   let last = card["last_card_proof"] as? String, Day(iso: last) != nil
             else { return nil }

@@ -1554,21 +1554,25 @@ export function startApp(o: AppOptions): void {
     const view = doneView(d, single);
     if (!view.withdrawAll) {
       const st = facesOf(d, single);
-      if (!linkedFace) return yourCard(st);
-      void st.listed.then(async () => {
-        const category = st.list === null || st.list === "unavailable" ? null : categoryOfFace(st.list, linkedFace);
-        if (st.choosing.stopped) return;
-        if (category === null) return yourCard(st);
-        await st.cardPage;
-        if (st.choosing.stopped) return;
-        st.choosing.preview(linkedFace);
-        facesPage(st, { linkedCategory: category });
-      });
-      return;
+      return showCardOrLinkedFace(st);
     }
     // Nothing else is left to say it: the card's page does not know what step 5 said.
     if (view.mismatch) return withdrawnOtherwise(view);
     toCardPage(d.shortId);
+  }
+
+  function showCardOrLinkedFace(st: Faces): void {
+    if (!linkedFace) return yourCard(st);
+    void st.listed.then(async () => {
+      const category = st.list === null || st.list === "unavailable" ? null : categoryOfFace(st.list, linkedFace);
+      if (st.choosing.stopped) return;
+      if (category === null) return yourCard(st);
+      await st.cardPage;
+      if (st.choosing.stopped) return;
+      if (needsDisplayCheck(st)) return yourCard(st);
+      st.choosing.preview(linkedFace);
+      facesPage(st, { linkedCategory: category });
+    });
   }
 
   /** Follows a link that is on no screen: `href`, with no Referer; in a new tab when `newTab`. */
@@ -1629,6 +1633,10 @@ export function startApp(o: AppOptions): void {
     /** The images of `images` that came. */
     drawn: Map<string, ImageBitmap>;
     thumbnails: Map<string, HTMLImageElement>;
+  }
+
+  function needsDisplayCheck(st: Faces): boolean {
+    return st.lookupState !== null && st.done.accounts.some((a) => a.platform === "threads");
   }
 
   function loadCardDisplay(st: Faces): Promise<void> {
@@ -2059,8 +2067,6 @@ export function startApp(o: AppOptions): void {
     const nextAt = createRef<HTMLButtonElement>();
     /** The list of faces as the screen shows it: as it was when the screen came, then once card-page and the list are in. */
     let list = st.list;
-    /** card-page answered: whether the card is shown is said (display_stop.after_unavailable when it could not be asked). */
-    let displayDrawn = false;
     let retrying = false;
     const pick = pressesOf(st, sc, (code) => st.choosing.pick(code));
 
@@ -2068,7 +2074,7 @@ export function startApp(o: AppOptions): void {
       retrying = true;
       draw();
       void loadCardDisplay(st).then(() => {
-        if (s.current) displayDrawn = true;
+        if (s.current && st.lookupState === null) showCardOrLinkedFace(st);
       }).finally(() => {
         retrying = false;
         draw();
@@ -2109,20 +2115,31 @@ export function startApp(o: AppOptions): void {
 
     function draw(): void {
       if (!s.current) return;
+      if (needsDisplayCheck(st)) {
+        s.draw(
+          <section className="step" data-step="your-card">
+            <h1>{f.title}</h1>
+            <div aria-live="polite" data-display-stop="" data-display-ready={st.lookupState !== undefined ? "" : undefined}>
+              {st.lookupState === "unavailable" ? (
+                <>
+                  <p className="stop">{COPY.display_stop.after_unavailable}</p>
+                  <Secondary onClick={retryDisplay} disabled={retrying}>{COPY.progress.retry}</Secondary>
+                  <Actions end>
+                    <Primary onClick={() => toCardPage(st.done.shortId)}>{COPY.common.done}</Primary>
+                  </Actions>
+                </>
+              ) : null}
+            </div>
+          </section>,
+        );
+        return;
+      }
       s.draw(
-        <section className="step" data-step="your-card">
+        <section className="step" data-step="your-card" data-display-ready={st.lookupState !== undefined ? "" : undefined}>
           {note}
           {view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{t.kinds_unreadable}</p> : null}
           <h1>{f.title}</h1>
           {card.view()}
-          <div aria-live="polite" data-display-stop="" data-display-ready={displayDrawn ? "" : undefined} hidden={!displayDrawn || st.lookupState === null}>
-            {displayDrawn && st.lookupState === "unavailable" ? (
-              <>
-                <p className="stop">{COPY.display_stop.after_unavailable}</p>
-                <Secondary onClick={retryDisplay} disabled={retrying}>{COPY.progress.retry}</Secondary>
-              </>
-            ) : null}
-          </div>
           <div className="faces" data-faces="">{faces()}</div>
           {shares()}
           {/* The web has no reminder: when to come back, in words. */}
@@ -2143,16 +2160,12 @@ export function startApp(o: AppOptions): void {
     }
 
     draw();
-    void st.cardPage.then(() => {
-      if (!s.current) return;
-      displayDrawn = true;
-      draw();
-    });
+    void st.cardPage.then(draw);
     Promise.all([st.cardPage, st.listed]).then(() => {
       if (!s.current) return;
       list = st.list;
       draw();
-      if (!view.hadAccount) void drawRow(st);
+      if (!view.hadAccount && !needsDisplayCheck(st)) void drawRow(st);
     });
   }
 

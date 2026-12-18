@@ -333,7 +333,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
                 },
             )
             for (other in view.others) Small(other, rest.testTag("home-others"))
-            KeptDisplayNotice(m, outside)
+            KeptDisplayNotice(m)
             // As above the introduction's button (card-proof.md, step 1): card proofs stopped, or too many people now; 更新島民證明 stays to be pressed again.
             m.pauseReason?.let { Problem(m.copy.pauseNotice(it), Modifier.padding(top = 6.dp)) }
             if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))

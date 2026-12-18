@@ -66,21 +66,16 @@ internal val ProofDisplay.noticeKey: String?
     get() = when (this) {
         ProofDisplay.ACCOUNT_OWNER -> "display_stop.owner_hidden"
         ProofDisplay.REDACTED -> "display_stop.redacted"
-        ProofDisplay.OTHER -> "display_stop.other_hidden"
         ProofDisplay.UNAVAILABLE -> "display_stop.after_unavailable"
         ProofDisplay.PENDING -> null
     }
 
 @Composable
-internal fun KeptDisplayNotice(m: Model, outside: Outside) {
+internal fun KeptDisplayNotice(m: Model) {
     val key = m.keptDisplay?.noticeKey ?: return
     DisplayNotice(m.copy, key, "kept-display-stop")
     when (m.keptDisplay) {
         ProofDisplay.ACCOUNT_OWNER -> Small(m.copy.say("display_stop.replacement_card"))
-        ProofDisplay.OTHER -> {
-            val terms = m.copy.say("display_stop.terms")
-            LinkInSentence(terms, terms, "display-terms", small = true) { outside.open("${m.site}/terms#display") }
-        }
         ProofDisplay.UNAVAILABLE -> Button(m.copy.say("progress.retry"), Modifier.testTag("kept-display-retry"), enabled = !m.refreshing) { m.refreshKept() }
         null, ProofDisplay.PENDING, ProofDisplay.REDACTED -> {}
     }

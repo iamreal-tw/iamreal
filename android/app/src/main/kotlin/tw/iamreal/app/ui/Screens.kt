@@ -625,7 +625,7 @@ private fun HangFromHome(m: Model, outside: Outside) {
     if (m.keptDisplay == null) {
         val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
         HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
-    } else KeptDisplayNotice(m, outside)
+    } else KeptDisplayNotice(m)
     HangDone(c) { m.backFromHangFromHome() }
 }
 
@@ -944,7 +944,7 @@ private fun Hang(m: Model, outside: Outside) {
     if (m.keptDisplay == ProofDisplay.PENDING ||
         (m.kept?.shortId == d.shortId && m.kept?.ordinal == d.answer.ordinal && m.keptDisplay != null)
     ) {
-        KeptDisplayNotice(m, outside)
+        KeptDisplayNotice(m)
         HangDone(c, waits = m.finishing) { m.finishHanging() }
         return
     }

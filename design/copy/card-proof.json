@@ -200,13 +200,11 @@
     "before_unavailable": "目前無法查詢這個帳號的顯示設定。公開後，這個帳號可能不會顯示在本網站。",
     "after_unavailable": "目前無法查詢這張島民證明的顯示狀態。",
     "owner_hidden": "這個帳號設定不顯示在這張島民證明上。",
-    "other_hidden": "本網站已停止顯示這個帳號",
     "record_public": "本網站仍會在證明紀錄中公開這個帳號。",
     "record_intro": "以下是將公開的證明紀錄：",
     "before_replacement_card": "如果這是你的帳號，而且你換了新卡，請在公開島民證明後用這個帳號私訊 @iamreal.tw，並附上這張島民證明的連結。",
     "replacement_card": "如果這是你的帳號，而且你換了新卡，請用這個帳號私訊 @iamreal.tw，並附上這張島民證明的連結。",
-    "copy_failed": "無法複製連結。請選取上方的網址並手動複製。",
-    "terms": "使用條款「帳號顯示設定」"
+    "copy_failed": "無法複製連結。請選取上方的網址並手動複製。"
   },
   "progress": {
     "title": "進行中",

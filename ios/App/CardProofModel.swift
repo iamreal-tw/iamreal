@@ -445,10 +445,6 @@ final class CardProofModel: ObservableObject {
         case .openFAQ: deps.open(deps.site.appendingPathComponent("faq"))
         case .openPrivacy: deps.open(deps.site.appendingPathComponent("privacy"))
         case .openTerms: deps.open(deps.site.appendingPathComponent("terms"))
-        case .openDisplayTerms:
-            var terms = URLComponents(url: deps.site.appendingPathComponent("terms"), resolvingAgainstBaseURL: false)
-            terms?.fragment = "display"
-            if let page = terms?.url { deps.open(page) }
         case .retryOwnerDisplay: lookupOwnerDisplay(retry: true)
         case .retryKeptDisplay: Task { await refreshKept() }
         case .declare: declare()

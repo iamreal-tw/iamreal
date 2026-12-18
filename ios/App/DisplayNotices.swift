@@ -41,7 +41,6 @@ enum ProofDisplay: String, Codable {
     case pending
     case accountOwner
     case redacted
-    case other
     case unavailable
 
     var hidesCard: Bool { hiddenNotice != nil }
@@ -50,7 +49,6 @@ enum ProofDisplay: String, Codable {
         switch self {
         case .accountOwner: return "display_stop.owner_hidden"
         case .redacted: return "display_stop.redacted"
-        case .other: return "display_stop.other_hidden"
         case .pending, .unavailable: return nil
         }
     }
@@ -60,7 +58,6 @@ enum ProofDisplay: String, Codable {
         case nil: return nil
         case "redacted" as String: self = .redacted
         case "account_owner" as String: self = .accountOwner
-        case "other" as String: self = .other
         default: self = .unavailable
         }
     }
@@ -72,10 +69,6 @@ enum ProofDisplay: String, Codable {
         case .redacted: return notice
         case .accountOwner:
             return notice + [.small(copy("display_stop.replacement_card"))]
-        case .other:
-            return notice + [
-                .linked("", Button(label: copy("display_stop.terms"), action: .openDisplayTerms), "", small: true),
-            ]
         case .unavailable:
             return [
                 .strong(copy("display_stop.after_unavailable")),
