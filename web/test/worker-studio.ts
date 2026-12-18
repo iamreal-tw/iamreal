@@ -1217,7 +1217,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await studio.mails();
   const firstLine = "右上角的「第 N 張」後面的花太密。";
   const writtenReason = firstLine + "\n請留出空間。";
-  const [, curation] = block("studio.md", "退回時引用的規範");
+  const curation = block("studio.md", "退回時引用的規範").at(-1);
   must(curation !== undefined && curation !== "", "the copy file gives the curation sentence");
   await reviewer.click('input[name="rule"][value="text-contrast"]');
   await reviewer.click('input[name="rule"][value="curation-direction"]');

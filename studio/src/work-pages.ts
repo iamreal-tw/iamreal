@@ -118,10 +118,10 @@ const citedRules = (work: Work) => GUIDELINE_RULES.filter(({ id }) => work.reaso
 /** IDs of rules the guidelines no longer have stay in the works returned for them. */
 const citesRetiredRule = (work: Work) =>
   work.reasonRules.some((id) => id !== CURATION_DIRECTION && GUIDELINE_RULES.every((rule) => rule.id !== id));
-const retiredReason = "這件作品不符合退回當時的一條規範，這一條後來已移除。";
+const retiredReason = "這件作品被退回時，不符合當時的規範；引用的條文後來已移除。";
 const ruleReason = ({ number, title, type }: (typeof GUIDELINE_RULES)[number]) =>
   type === "not-open" ? `目前還沒開放這類卡面，請見規範第 ${number} 條：${title}`
-    : number === null ? `不符合規範：${title}` : `不符合規範第 ${number} 條：${title}`;
+    : number === null ? `不符合規範的「${title}」` : `不符合規範第 ${number} 條：${title}`;
 
 /** One short reason on the wall. The canvas keeps the complete reason and links. */
 export function shortReturnReason(work: Work): Html {

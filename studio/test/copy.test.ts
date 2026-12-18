@@ -17,7 +17,7 @@ import { WORKS_MOST, type Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
 import { submitPage } from "../src/submit-page.tsx";
-import { GUIDELINE_RULES, RETURN_RULES } from "../src/guidelines.ts";
+import { RETURN_RULES } from "../src/guidelines.ts";
 import { deskPage } from "../src/works-wall.tsx";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
@@ -32,6 +32,8 @@ const COPY = "studio.md";
 const GUIDELINES = readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8");
 /** The six numbered rules, as the source writes them. */
 const RULES = [...GUIDELINES.matchAll(/^(\d+)\. \{#([a-z-]+)\} \*\*([^*]+)。\*\*/gm)].map(([, number, id, title]) => ({ id: id!, title: title!, number: number! }));
+/** The rules outside the numbered list, in the order the copy file names them. */
+const UNNUMBERED = ["account-neutrality", "wording", "public-names", "text-shade", "text-contrast", "mark-visibility", "canvas", "artwork-only", "png-file", "submission-conduct"];
 /** The production studio, as the copy file's examples write it. */
 const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" };
 
@@ -344,6 +346,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.deepEqual(listings.map((home) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(home)![1]), states);
   const [numbered, unnumbered, notOpen, retired] = block(COPY, "退回時引用的規範");
   const titles = block(COPY, "退回時引用的規範", 1);
+  assert.equal(titles.length, UNNUMBERED.length);
   const citedIds = ["canvas", "text-contrast", "mark-visibility", "public-names", "impersonation", "implied-assurance", "targeted-attacks", "account-stance", "brand-marks"];
   const cited = work({ ...returned, reasonRules: ["china-symbols", ...citedIds] });
   const citedPage = await workPage(SETTING, cited);
@@ -353,9 +356,8 @@ test("what the list and the page of a work say of its state is the copy file's",
     if (rule) {
       const sentence = id === "account-stance" || id === "brand-marks" ? notOpen! : numbered!;
       assert.equal(label, sentence.replace("N", rule.number).replace("規範名稱", rule.title), id);
-    } else assert.ok(titles.some((title) => label === unnumbered!.replace("規範名稱", title)), id);
+    } else assert.equal(label, unnumbered!.replace("規範名稱", titles[UNNUMBERED.indexOf(id)]!), id);
   }
-  assert.deepEqual(GUIDELINE_RULES.filter(({ number }) => number === null).map(({ title }) => title).sort(), [...titles].sort());
   // A work returned under a rule the guidelines no longer have still says why, on its page and on the wall.
   assert.ok(citedPage.includes(`<p class="reason">${retired}</p>`));
   const onlyRetired = work({ ...returned, reason: null, reasonRules: ["china-symbols"] });
@@ -622,9 +624,11 @@ test("the review pages of works are the copy file's, with one and with none, and
     const outcome = await reviewWorksPage(SETTING, [], [], { name: IN_REVIEW.work.name, state, code });
     assert.ok(textOf(outcome).includes(shown([line])));
   }
-  const reviewRules = RETURN_RULES.map(({ id, number, title }) => {
-    const suffix = id === "account-stance" || id === "brand-marks" ? "（會告訴設計師「目前還沒開放」）" : "";
-    return `${number === null ? "" : `第 ${number} 條　`}${title}${suffix}`;
+  const titles = block(COPY, "退回時引用的規範", 1);
+  const reviewRules = RETURN_RULES.map(({ id }) => {
+    const rule = RULES.find((rule) => rule.id === id);
+    if (rule === undefined) return titles[UNNUMBERED.indexOf(id)]!;
+    return `第 ${rule.number} 條　${rule.title}${id === "account-stance" || id === "brand-marks" ? "（會告訴設計師「目前還沒開放」）" : ""}`;
   });
   const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);

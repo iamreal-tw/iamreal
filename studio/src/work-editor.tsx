@@ -199,7 +199,7 @@ function SmallCardPreview({ work, at }: { work: Work; at: string }) {
   const thumb = (path: string, name: string, current = false) =>
     <Marked key={path} classes="preview-thumbnail" content={html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`} />;
   const comment = <>
-    <p className="note">供外掛使用，島民證明的用戶留言旁會顯示這種裁切後的 mini 卡面。</p>
+    <p className="note">瀏覽器外掛可以在 Threads 留言旁顯示這樣的 mini 卡面，標示帳號有島民證明。</p>
     <Marked classes="preview-comment-face" content={html`<img data-crop-value="${work.crop ?? ""}" src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`} />
   </>;
   return <>

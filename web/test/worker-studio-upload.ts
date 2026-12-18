@@ -189,8 +189,8 @@ async function exercise(ctx: StudioBrowser) {
   assert.ok(!await visible(submit));
   assert.equal(await page.eval('getComputedStyle(document.querySelector(".guideline-content")).fontSize'), "18px");
   assert.equal(await page.eval('getComputedStyle(document.querySelector(".guideline-outline")).fontSize'), "16px");
-  await page.click('a[href="#contrast"]');
-  await page.waitForFocus("#contrast", "the chapter link focuses the heading");
+  await page.click('a[href="#legibility"]');
+  await page.waitForFocus("#legibility", "the chapter link focuses the heading");
   const readingScroll = await page.eval<number>("window.scrollBy(0, 240); window.scrollY");
   await page.click(guidelines);
   assert.equal(await page.eval("window.scrollY"), readingScroll, "the active navigation link leaves the reading position alone");
@@ -209,7 +209,7 @@ async function exercise(ctx: StudioBrowser) {
   await page.waitFor(`!document.querySelector("${submit}").disabled`, "the failed picture can be retried");
   const retry = await pause("Response", () => page.click(submit));
   await page.eval("history.back()");
-  await page.waitFor('location.hash === "#contrast" && !document.querySelector(".desk-guidelines").hidden', "return to the reading pane during the retry");
+  await page.waitFor('location.hash === "#legibility" && !document.querySelector(".desk-guidelines").hidden', "return to the reading pane during the retry");
   await page.send("Fetch.continueResponse", { requestId: retry });
   await page.send("Fetch.disable");
   await waitForRows(["saved", "saved", "invalid", "invalid", "invalid", "ready"]);
@@ -219,7 +219,7 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await page.eval("location.search"), "?state=returned");
   assert.ok(await visible('a[href="/?state=returned#works"][aria-current="page"]'), "the filter stays on returned works");
   await page.eval("history.back()");
-  await page.waitFor('location.hash === "#contrast" && window.scrollY === ' + readingScroll, "Back restores the reading position below the chapter heading", 5000);
+  await page.waitFor('location.hash === "#legibility" && window.scrollY === ' + readingScroll, "Back restores the reading position below the chapter heading", 5000);
   await page.click(wall);
   await page.click(guidelines);
   assert.equal(await page.eval("window.scrollY"), readingScroll);

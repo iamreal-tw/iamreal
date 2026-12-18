@@ -1042,7 +1042,7 @@ describe("submitting a work", () => {
     assert.equal(returned.status, 303);
     const links = [
       '<p class="reason"><a href="/guidelines#account-stance">目前還沒開放這類卡面，請見規範第 5 條：目前不開放特定政治立場的表態</a>',
-      '<p class="reason"><a href="/guidelines#public-names">不符合規範：作品名稱</a>',
+      '<p class="reason"><a href="/guidelines#public-names">不符合規範的「作品名稱」</a>',
       '<p class="reason"><a href="/guidelines#text-contrast">',
       '<p class="reason"><a href="/guidelines#mark-visibility">',
     ];

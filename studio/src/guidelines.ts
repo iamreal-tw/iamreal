@@ -6,7 +6,7 @@ import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../../worker/src/pages/card-image.ts";
 import { GUIDELINES } from "./guidelines-assets.ts";
-import { LAYERS_SIZE, MINI_CARD_SIZE } from "./guidelines-figures.ts";
+import { LAYERS_ALT, LAYERS_SIZE, MINI_CARD_SIZE } from "./guidelines-figures.ts";
 
 const [heading, ...lines] = GUIDELINES.split("\n");
 export const GUIDELINES_TITLE = heading!.slice(2);
@@ -19,7 +19,7 @@ const templatePsd = "https://github.com/iamreal-tw/iamreal/raw/main/design/face-
 
 type RuleId = keyof typeof contract.rules;
 
-/** Names for what a return can cite outside the numbered list (design/copy/studio.md, 退回時引用的規範). */
+/** Names for the rules outside the numbered list, as returns and the checks beside a work cite them (design/copy/studio.md, 退回時引用的規範). */
 const UNNUMBERED_TITLES: Partial<Record<RuleId, string>> = {
   "account-neutrality": "配上任何帳號都適用",
   "wording": "圖上的文字和用語",
@@ -93,7 +93,7 @@ function renderExamples(rows: string[]): Html {
   const pictures = (shared === null ? rows : rows.slice(0, -1)).map((row) => {
     const [, caption, path] = figure.exec(row)!;
     const [width, height] = pictureSize(path!);
-    return html`<figure><img src="${path!}" alt="" width="${width}" height="${height}" loading="lazy"><figcaption>${caption!}</figcaption></figure>`;
+    return html`<figure><img src="${path!}" alt="${path === "/guidelines/layers.svg" ? LAYERS_ALT : ""}" width="${width}" height="${height}" loading="lazy"><figcaption>${caption!}</figcaption></figure>`;
   });
   const row = html`<div class="guideline-examples">${pictures}</div>`;
   return shared === null ? row : html`<figure class="guideline-comparison">${row}<figcaption>${shared}</figcaption></figure>`;
