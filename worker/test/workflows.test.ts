@@ -1067,10 +1067,13 @@ for (const [description, original, replacement, problem] of [
 }
 
 for (const [job, output] of Object.entries(GATED_JOBS)) {
-  const IF = `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
+  const selected = `(needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
+  const required = REQUIRED_CHECKS.includes(job);
+  const IF = required ? `always() && ${selected}` : `\${{ !cancelled() && ${selected} }}`;
   const ifProblem = `${C}: job ${job}: its if is not ${IF}`;
   const cases: Record<string, [(job: string) => string, string]> = {
-    "without always(), so that it is skipped, and passes, when the changes job fails": [(t) => t.replace("    if: always() && ", "    if: "), ifProblem],
+    "without a status function, so that it is skipped when the changes job fails": [(t) => t.replace(/always\(\) && |!cancelled\(\) && /, ""), ifProblem],
+    [required ? "skipped, and so passed, when the run is cancelled" : "still running after the run is cancelled (#1986)"]: [(t) => t.replace(`    if: ${IF}\n`, `    if: ${required ? `\${{ !cancelled() && ${selected} }}` : `always() && ${selected}`}\n`), ifProblem],
     "without an if": [(t) => t.replace(/    if: .*\n/, ""), ifProblem],
     "by another job's output": [(t) => t.replace(`outputs.${output} !=`, "outputs.other !="), ifProblem],
     "not when the changes job did not succeed": [(t) => t.replace("needs.changes.result != 'success' || ", ""), ifProblem],

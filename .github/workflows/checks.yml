@@ -10,9 +10,11 @@
 # On merge_group, changes skips all four via the same job conditions
 # (#1652). A job skipped by its if reports success for the ruleset
 # ("Troubleshooting required status checks", "Handling skipped but required
-# checks"). Each if starts with always() so every check runs when changes
-# fails, even if it already wrote some outputs. Only a successful changes
-# job with an explicit false output can skip a check.
+# checks"). Every check runs when changes fails, even if it already wrote
+# some outputs. Only a successful changes job with an explicit false output
+# can skip a check. So the if of a required check starts with always(). That
+# of a part starts with !cancelled(): a cancelled run stops its parts and the
+# next push does not wait for them (#1986), and the required check fails.
 # For a candidate, the script selects every check to test the merged
 # commit even if a dependency was missing from the lists.
 #
@@ -120,7 +122,7 @@ jobs:
 
   go-tests:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.go != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -192,7 +194,7 @@ jobs:
 
   go-container:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.go != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -297,7 +299,7 @@ jobs:
   # split the selected tests and the fourth does the selected typechecks.
   typescript-parts:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.typescript != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.typescript != 'false') }}
     outputs:
       part0: ${{ steps.complete.outputs.part0 }}
       part1: ${{ steps.complete.outputs.part1 }}
@@ -564,7 +566,7 @@ jobs:
   # (.github/docs/README.md, on caches).
   android-apk:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') }}
     runs-on: ubuntu-24.04
     # Rebuilding the circuits and running Gradle without caches can take over 30 minutes.
     timeout-minutes: 45
@@ -751,7 +753,7 @@ jobs:
   # The JVM tests need the host JNI library and the same circuit assets as the app.
   android-jvm:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
