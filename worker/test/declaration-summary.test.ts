@@ -7,8 +7,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { type SummaryCard, declarationSummaryWriter } from "iamreal-protocol/declaration-summary.ts";
-import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
+import { type SummaryCard, declarationSummaryWriter, readDeclarationSummaryRow } from "iamreal-protocol/declaration-summary.ts";
+import { redactionForms } from "./redaction-forms.ts";
+import { accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { type StoredFile, type TestWorker, startWorker } from "./harness.ts";
 import { PROOF_LOG_FILE_TYPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
 
@@ -135,7 +136,10 @@ describe("the declaration summary of each date", () => {
 
     const check = async (alice: string | null, bob: string | null) => {
       const files = await summaries();
-      const rows = (file: string) => linesOf(files.get(file)).map(line => JSON.parse(line));
+      const rows = (file: string) => linesOf(files.get(file)).map(line => {
+        assert.ok(readDeclarationSummaryRow("test", line + "\n"), file);
+        return JSON.parse(line);
+      });
       const earlier = rows("2026-11-21.jsonl");
       const latest = rows(LATEST);
       assert.equal(text(files.get(LATEST)), text(files.get("2026-11-22.jsonl")));
@@ -154,30 +158,25 @@ describe("the declaration summary of each date", () => {
     };
     const key = await signingKey("summary-redaction");
     await worker.setAccessCerts(certsOf(key));
-    const origin = "https://" + ADMIN.host;
     const jwt = await accessJwt(key, maintainerClaims(tw("2026-11-22", "00:00:00")));
-    const post = async (step: string, scoped_id: string, username: string, extra: Record<string, string> = {}) => {
-      const response = await worker.fetch(origin + "/admin/redactions/" + step, {
-        method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ scoped_id, username, reason: "law", ...extra }).toString(),
-      });
-      const body = await response.text();
-      assert.equal(response.status, 200, body);
-      return body;
-    };
-    const redact = async (card: string, username: string) => {
-      const preview = await post("preview", card, username);
-      const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview)![1]!;
-      await post("confirm", card, username, { confirmation });
-    };
+    const bob = redactionForms(worker, jwt, different, "bob");
     await check("alice", "bob");
-    await redact(same, "alice");
-    await redact(different, "alice");
+    await redactionForms(worker, jwt, same, "alice").redact();
+    await redactionForms(worker, jwt, different, "alice").redact();
     await check(null, "bob");
-    await redact(different, "bob");
+    await bob.redact();
     await check(null, null);
-    await post("restore", different, "bob", { reason: "error", openings: JSON.stringify(openings) });
+    await bob.restore(openings);
     await check(null, "bob");
+
+    // Redaction must not depend on unrelated metadata in a retained snapshot.
+    const keyWithoutCounts = "summary/2026-11-21.jsonl";
+    const retained = text((await summaries()).get("2026-11-21.jsonl"));
+    const missing = retained.replace(',"switch_count":{"threads":1}', "");
+    assert.notEqual(missing, retained);
+    await worker.putFile(keyWithoutCounts, missing);
+    await bob.redact();
+    assert.equal(text((await summaries()).get("2026-11-21.jsonl")), missing.replace('"bob"', "null"));
   });
 
   test("a proof log without a record: the empty file, under both names", async () => {

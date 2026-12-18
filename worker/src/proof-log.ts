@@ -44,7 +44,7 @@ import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type CardRow, cardStateFileWriter, readCardStateFile } from "iamreal-protocol/card-state-file.ts";
-import { declarationSummaryWriter, readDeclarationSummaryRow, summaryCards } from "iamreal-protocol/declaration-summary.ts";
+import { declarationSummaryWriter, summaryCards } from "iamreal-protocol/declaration-summary.ts";
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
@@ -1919,17 +1919,20 @@ export class ProofLog extends DurableObject<Env> {
       await rewriteIfChanged(key, () => this.#rewriteSnapshotRows(key, job, line => {
         // A failed daily PUT can leave latest at an older prefix. Each stored
         // span has the same position and start, but may still be open there.
-        const row = readDeclarationSummaryRow(this.settings.kind, line + "\n");
-        if (!row) throw new Error("invalid declaration summary row");
-        const stored = row.accounts.get(platform);
-        if (!stored) return line;
-        const accounts = new Map(row.accounts);
-        accounts.set(platform, stored.map((span, i) => {
+        // Only rewrite names. Missing or malformed counts must not block
+        // redaction or be silently replaced with zero.
+        const row = JSON.parse(line);
+        const stored: { from: string; username: string | null }[] = row.accounts[platform] ?? [];
+        let changed = false;
+        for (const [i, span] of stored.entries()) {
           const expected = spans[i];
-          if (!expected || expected.from !== span.from) throw new Error("summary span differs from the record history");
-          return span.username === fromName && expected.username === toName ? { ...span, username: toName } : span;
-        }));
-        return declarationSummaryWriter(this.settings.kind)({ ...row, accounts }).trimEnd();
+          if (!expected || formatDay(expected.from) !== span.from) throw new Error("summary span differs from the record history");
+          if (span.username === fromName && expected.username === toName) {
+            span.username = toName;
+            changed = true;
+          }
+        }
+        return changed ? JSON.stringify(row) : line;
       }));
     };
     // Retention is by file: a failed daily job can leave gaps, or an older latest summary.

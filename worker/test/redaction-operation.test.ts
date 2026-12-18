@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { LINES_PER_FILE, hashListName, proofLogFileName } from "iamreal-protocol/record.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
+import { redactionForms } from "./redaction-forms.ts";
 import { WORKER_DIR } from "./build.ts";
 import { startWorker } from "./harness.ts";
 import { BAD_PROOF, wantError, cardState, freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
@@ -516,29 +517,15 @@ test("three actions survive an object rebuild and delayed first publication", as
   const { seq } = await mustSubmit(worker, submission, "threads first");
   const key = await signingKey("deferred-three-actions");
   await worker.setAccessCerts(certsOf(key));
-  let jwt = await accessJwt(key, maintainerClaims(today));
-  const origin = "https://" + ADMIN.host;
-  const post = async (step: string, extra: Record<string, string> = {}) => {
-    const response = await worker.fetch(origin + "/admin/redactions/" + step, {
-      method: "POST",
-      headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ scoped_id: card, username: "alice", reason: "law", ...extra }).toString(),
-    });
-    const body = await response.text();
-    assert.equal(response.status, 200, body);
-    return body;
-  };
+  const forms = redactionForms(worker, await accessJwt(key, maintainerClaims(today)), card, "alice");
   const redact = async () => {
-    const preview = await post("preview");
+    const preview = await forms.redact();
     // The record is not yet published: its redaction lines wait for it.
     assert.ok(preview.includes("受影響的紀錄：共 1 筆，已公布 0 筆，待公布 1 筆。"), preview);
     assert.ok(preview.includes("待公布</span>"));
-    const match = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview);
-    assert.ok(match);
-    await post("confirm", { confirmation: match[1]! });
   };
   await redact();
-  await post("restore", { reason: "error", openings: JSON.stringify([{ seq, history: 1, salt: submission.accounts[0]!.salt }]) });
+  await forms.restore([{ seq, history: 1, salt: submission.accounts[0]!.salt }]);
   await redact();
   const auditKey = "proof-log/redactions.jsonl";
   assert.deepEqual(await worker.files(auditKey), []);
@@ -563,8 +550,8 @@ test("three actions survive an object rebuild and delayed first publication", as
   assert.equal(last.redactions, 3);
   assert.equal(last.redactions_hash, createHash("sha256").update(audit.bytes).digest("hex"));
   await verifyDirectory(t, worker, { seqs: [seq], redacted: true });
-  jwt = await accessJwt(key, maintainerClaims(tw("2026-11-22", "00:00:10")));
-  await post("restore", { reason: "error", openings: JSON.stringify([{ seq, history: 3, salt: submission.accounts[0]!.salt }]) });
+  const jwt = await accessJwt(key, maintainerClaims(tw("2026-11-22", "00:00:10")));
+  await redactionForms(worker, jwt, card, "alice").restore([{ seq, history: 3, salt: submission.accounts[0]!.salt }]);
   await verifyDirectory(t, worker, { seqs: [seq], redacted: false });
   const newRoot = await publishCrl(worker, { issuer: "G3", number: 2, thisUpdate: tw("2026-11-22", "00:00:00") });
   const again = await mustSubmit(worker, await sub(worker, card, newRoot, "threads:alice"), "threads refresh");
