@@ -243,6 +243,7 @@ card proof, sent with the card proof's own IDs.
 | `hang` | `/hang` and everything under it |
 | `face` | `/faces/<code>`: a listed or unlisted card face's page, without its code |
 | `designer` | `/designers/<number>`: a designer’s portfolio, including the official one, without its number or Threads account |
+| `faces` | `/faces`: the gallery, without the topic |
 
 ### Steps
 

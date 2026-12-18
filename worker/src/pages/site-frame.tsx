@@ -13,12 +13,13 @@ import { LOGO } from "./logo.ts";
 import { OG_IMAGE_PATH } from "./og-image-path.ts";
 import { fromReact, raw } from "./react.ts";
 
-/** The five links of the navigation bar (home.md, 導覽列), each the whole title of its page. */
+/** The six links of the navigation bar (home.md, 導覽列), each the whole title of its page. */
 function NavLinks() {
   return <>
     <a href="/why">為什麼需要島民證明</a>{"\n"}
     <a href="/check">如何檢查島民證明</a>{"\n"}
     <a href="/proof-log">所有島民證明</a>{"\n"}
+    <a href="/faces">瀏覽卡面</a>{"\n"}
     <a href="/faq">常見問題</a>{"\n"}
     <a href="https://github.com/iamreal-tw/iamreal">GitHub</a>
   </>;
@@ -65,6 +66,7 @@ export function Foot() {
       <a href="/why">為什麼需要島民證明</a>{"\n"}
       <a href="/check">如何檢查島民證明</a>{"\n"}
       <a href="/proof-log">所有島民證明</a>{"\n"}
+      <a href="/faces">瀏覽卡面</a>{"\n"}
       <a href="/how">島民證明如何運作</a>{"\n"}
       <a href="/verify">如何驗證證明紀錄</a>{"\n"}
       <a href="/faq">常見問題</a>{"\n"}

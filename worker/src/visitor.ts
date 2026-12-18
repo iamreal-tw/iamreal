@@ -5,6 +5,7 @@
 //   /p/…              the page of a card (design/copy/proof-page.md)
 //   /p/…/card.png     the link preview's image of a card, a PNG
 //                     (proof-page.md, section 7, 預覽圖; pages/card-image.ts)
+//   /faces           the gallery (design/copy/browse-faces.md)
 //   /faces/…         the page of a card face (design/copy/face-page.md)
 //   /designers/…     the portfolio of a designer (design/copy/designer-page.md)
 //   /face-img/….png   the picture of a card's face, as the page of a card
@@ -59,6 +60,7 @@
 // itself fails, one line says which kind of page and where, never the short
 // ID, the account or anything else of the address.
 import { now } from "#target";
+import type { PAGES } from "iamreal-protocol/counts.ts";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { configuredAppDomainHost } from "./app-domain.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
@@ -67,6 +69,7 @@ import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.tsx";
 import { accountOwnerSettingsPage } from "./pages/account-owner-settings.tsx";
 import { checkPage } from "./pages/check.tsx";
+import { browseFacesPage } from "./pages/browse-faces.tsx";
 import { designerPage } from "./pages/designer.tsx";
 import { LLMS_TXT, developersPage } from "./pages/developers.tsx";
 import { type ExampleFaces, exampleFaces } from "./pages/example-faces.ts";
@@ -83,8 +86,9 @@ import { preparePage } from "./pages/prepare.tsx";
 import { termsPage } from "./pages/terms.tsx";
 import { privacyPage } from "./pages/privacy.tsx";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
-import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, isFaceCode } from "./face-list.ts";
+import { type Face, FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, isFaceCode } from "./face-list.ts";
 import { localCache, removeFromLocalCache } from "./local-cache.ts";
+import { isOfferedFace } from "./faces.ts";
 import { smallOf } from "./face-copies.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { type CardFace, isPicture } from "./pages/proof-card.ts";
@@ -152,7 +156,7 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "face" | "designer" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "terms" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = (typeof PAGES)[number] | "card_image" | "face_picture" | "face_thumbnail" | "face_small" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
@@ -160,6 +164,7 @@ function kindOf(pathname: string): Kind {
   if (FACE_PICTURE.test(pathname)) return "face_picture";
   if (FACE_THUMBNAIL.test(pathname)) return "face_thumbnail";
   if (FACE_SMALL.test(pathname)) return "face_small";
+  if (pathname === "/faces") return "faces";
   if (pathname.startsWith("/faces/")) return "face";
   if (pathname.startsWith("/designers/")) return "designer";
   if (pathname.startsWith("/p/")) return "card";
@@ -335,13 +340,19 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
   return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });
 }
 
+/** Both the gallery and the official portfolio retire limited works at the same ordinal. */
+async function beforeLimit(parts: VisitorParts, offered: readonly Face[]): Promise<readonly Face[]> {
+  if (!offered.some(face => face.maxOrdinal !== undefined)) return offered;
+  const last = await ask(() => parts.pageData.lastOrdinal());
+  return offered.filter(face => face.maxOrdinal === undefined || last < face.maxOrdinal);
+}
+
 async function oneDesigner(site: Site, parts: VisitorParts, pathname: string): Promise<Answer> {
   const designer = pathname.slice("/designers/".length);
   if (!isDesigner(designer)) return page(site, 404, await notFoundPage());
   let works = await parts.faces.designerWorks(designer).catch((e: unknown) => { throw new Internal("faces", e); });
-  if (designer === OFFICIAL && works?.faces.some(face => face.maxOrdinal !== undefined)) {
-    const lastOrdinal = await ask(() => parts.pageData.lastOrdinal());
-    const faces = works.faces.filter(face => face.maxOrdinal === undefined || lastOrdinal < face.maxOrdinal);
+  if (designer === OFFICIAL && works !== null) {
+    const faces = await beforeLimit(parts, works.faces);
     works = faces.length === 0 ? null : { ...works, faces };
   }
   if (works === null) return withoutCache(await page(site, 404, await notFoundPage()));
@@ -589,6 +600,13 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "home") return home(site, parts);
   if (kind === "card") return card(site, parts, pathname);
   if (kind === "card_image") return cardImage(site, parts, url);
+  if (kind === "faces") {
+    const catalog = await parts.faces.now().catch((e: unknown) => { throw new Internal("faces", e); });
+    const stopped = new Set(catalog.stopped);
+    const faces = await beforeLimit(parts, catalog.faces.filter(face => isOfferedFace(face, stopped)));
+    const gallery = await browseFacesPage({ ...catalog, faces }, url.searchParams.get("topic"));
+    return withoutCache(await page(site, 200, gallery, { page: kind }));
+  }
   if (kind === "face") return oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "", env);
   if (kind === "designer") return oneDesigner(site, parts, pathname);
   if (kind === "face_picture") return facePicture(site, parts, pathname);

@@ -66,6 +66,8 @@ const cases: Case[] = [
   taken("an account's page, without the account", { ...visitor, event: "page", page: "account" }),
   taken("a face's page, without the face code", { ...visitor, event: "page", page: "face" }),
   dropped("a face's page cannot carry a short ID", { ...visitor, event: "page", page: "face", short_id: "7K2Q9FM4XD" }),
+  taken("the gallery without the topic", { ...visitor, event: "page", page: "faces" }),
+  dropped("the gallery cannot carry the topic", { ...visitor, event: "page", page: "faces", topic: "animal" }),
   taken("a designer's page, without the designer number or Threads account", { ...visitor, event: "page", page: "designer" }),
   dropped("a designer's page cannot carry the designer number", { ...visitor, event: "page", page: "designer", designer: "ds-7k2q9fm4" }),
   dropped("a designer's page cannot carry a short ID", { ...visitor, event: "page", page: "designer", short_id: "7K2Q9FM4XD" }),

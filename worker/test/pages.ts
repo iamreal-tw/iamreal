@@ -143,6 +143,7 @@ export function checkVisitorHeaders(what: string, res: Response, expect: { cache
 const LINK_HREFS: Readonly<Record<string, string>> = {
   如何檢查島民證明: "/check",
   所有島民證明: "/proof-log",
+  瀏覽卡面: "/faces",
   如何驗證證明紀錄: "/verify",
   常見問題: "/faq",
   GitHub: "https://github.com/iamreal-tw/iamreal",
@@ -194,7 +195,7 @@ export function checkNavAndFoot(what: string, page: string): void {
   const button = desktop[desktop.length - 1]!;
   const navLinks = desktop.slice(0, -1).map((words): [string, string] => [LINK_HREFS[words]!, words]);
   const buttonLink: [string, string] = [LINK_HREFS[button]!, button];
-  assert.equal(navLinks.length, 5, "home.md 導覽列 has five links and the button");
+  assert.equal(navLinks.length, 6, "home.md 導覽列 has six links and the button");
 
   const bar = piece(what, page, '<header class="top">', "</header>");
   // The mark, the name and the domain: one link, to the home page.
@@ -208,7 +209,7 @@ export function checkNavAndFoot(what: string, page: string): void {
   assert.ok(bar.includes(` nav-button" href="${buttonLink[0]}" data-count="start_card_proof">${button}</a>`) && /<a class="[^"]*\bbg-primary\b[^"]* nav-button"/.test(bar), `${what}: the bar's button, counted when it is pressed`);
   const menu = piece(what, bar, '<details class="menu">', "</details>");
   assert.ok(menu.startsWith(`<details class="menu"><summary>${phone[1]}</summary>`), `${what}: the menu is a <details> whose <summary> says ${phone[1]}`);
-  assert.deepEqual(links(menu), [...navLinks, buttonLink], `${what}: the menu has the five links and the button`);
+  assert.deepEqual(links(menu), [...navLinks, buttonLink], `${what}: the menu has the six links and the button`);
   // The button outside the menu, which a narrow desktop keeps (the one in the menu is for a phone).
   assert.ok(bar.slice(0, bar.indexOf('<details class="menu">')).includes(` nav-button" href="${buttonLink[0]}"`), `${what}: the bar's button is outside the menu`);
   // How to verify the proof log is in the foot, not in the bar (#335).
