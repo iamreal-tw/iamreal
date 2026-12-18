@@ -11,7 +11,7 @@ import { readCardStateFile } from "iamreal-protocol/card-state-file.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, fingerprintLine, hashList, hashListName, proofLogFileName } from "iamreal-protocol/record.ts";
 import { type StoredFile, type TestWorker, startWorker } from "./harness.ts";
-import { HASH_LIST_TYPE, PROOF_LOG_FILE_TYPE, TEST_SCOPE, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
+import { HASH_LIST_TYPE, PROOF_LOG_FILE_TYPE, TEST_SCOPE, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw, wantNoAlarmSoon } from "./records.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -719,6 +719,29 @@ describe("a publication that cannot be finished", () => {
     await Promise.all([worker.proofLog.runAlarm(), worker.proofLog.runAlarm(), worker.proofLog.runAlarm()]);
     assert.equal(text((await directory()).get(FINGERPRINTS)!).split("\n").length, 2);
     assert.equal(notPublished(), failures);
+  });
+
+  // Also the test build's (test-build/index.ts, `testRunAlarm`): a test that moves the clock and runs the alarm finds the
+  // alarm set by that run, also when another run was under way and ended, by the new clock, with work still due.
+  test("an alarm a test starts while another runs leaves the alarm set for the next work, not a second ahead", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
+    const extra = tw("2026-11-21", "12:00:00");
+    await worker.proofLog.setExtraWork(extra, 24 * 3600 * 1000);
+    // The run of midnight is writing when the clock moves to noon, when the extra work is due.
+    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put waits" });
+    await worker.setClock(tw("2026-11-21", "00:00:00"));
+    const underWay = worker.proofLog.runAlarm();
+    await worker.proofLog.untilWriteWaits();
+    await worker.setClock(extra);
+    const started = worker.proofLog.runAlarm();
+    // Answered by the same object, so the run just started has reached it before the first one may end.
+    await worker.proofLog.alarmInMs();
+    await worker.proofLog.setBucketFault(null);
+    await Promise.all([underWay, started]);
+    assert.deepEqual(await worker.proofLog.extraWorkRuns(), [extra]);
+    await wantNoAlarmSoon(worker);
   });
 
   test("a paused proof log is not published, and is once it is no longer paused", async () => {
