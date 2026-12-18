@@ -1424,8 +1424,15 @@ export const GATED_JOBS: Readonly<Record<string, string>> = {
   "android-apk": "android", "android-jvm": "android", android: "android",
 };
 
-/** always() lets the check run if changes fails. Only an explicit false from a successful changes job allows a skip. */
-const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
+/**
+ * Both conditions let a job run if changes fails: only an explicit false from a successful changes job allows a skip.
+ * A required check keeps always(): skipped, even by a cancellation, it would count as passed. The parts stop when the
+ * run is cancelled, so the next push does not wait for them (#1986); their required check then fails.
+ */
+const gatedIf = (job: string, output: string): string => {
+  const selected = `(needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
+  return REQUIRED_CHECKS.includes(job) ? `always() && ${selected}` : `\${{ !cancelled() && ${selected} }}`;
+};
 
 /**
  * PRs select checks by path (#206, #1379). Merge groups skip all four
@@ -2206,7 +2213,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       if (!isMap(job)) continue;
       const needs = typeof job.needs === "string" ? [job.needs] : Array.isArray(job.needs) ? job.needs : [];
       if (!needs.includes(CHANGES_JOB)) p(`job ${name}: does not need ${CHANGES_JOB}`);
-      if (job.if !== gatedIf(output)) p(`job ${name}: its if is not ${gatedIf(output)}`);
+      if (job.if !== gatedIf(name, output)) p(`job ${name}: its if is not ${gatedIf(name, output)}`);
     }
   }
 
