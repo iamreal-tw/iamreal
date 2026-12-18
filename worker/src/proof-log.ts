@@ -1919,6 +1919,8 @@ export class ProofLog extends DurableObject<Env> {
       await rewriteIfChanged(key, () => this.#rewriteSnapshotRows(key, job, line => {
         // A failed daily PUT can leave latest at an older prefix. Each stored
         // span has the same position and start, but may still be open there.
+        // Only rewrite names. Missing or malformed counts must not block
+        // redaction or be silently replaced with zero.
         const row = JSON.parse(line);
         const stored: { from: string; username: string | null }[] = row.accounts[platform] ?? [];
         let changed = false;

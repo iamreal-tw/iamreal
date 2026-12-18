@@ -73,6 +73,16 @@ func TestSummary(t *testing.T) {
 		want string
 	}{
 		{
+			name: "a changed switch count",
+			file: bytes.Replace(same, line3, bytes.Replace(line3, []byte(`"switch_count":{"threads":0}`), []byte(`"switch_count":{"threads":1}`), 1), 1),
+			want: "summary/2026-11-20.jsonl: line 3 differs from the summary of the proof log",
+		},
+		{
+			name: "a missing switch count",
+			file: bytes.Replace(same, line3, bytes.Replace(line3, []byte(`,"switch_count":{"threads":0}`), nil, 1), 1),
+			want: "summary/2026-11-20.jsonl: line 3 differs from the summary of the proof log",
+		},
+		{
 			// The last character of the username of line 3.
 			name: "one character changed",
 			file: bytes.Replace(same, line3, bytes.Replace(line3, []byte(`","from"`), []byte(`x","from"`), 1), 1),

@@ -51,6 +51,8 @@ export interface SummaryCard {
   readonly lastCardProof: Day;
   /** The spans of each platform, in the order they opened. A platform without a span is not written. */
   readonly accounts: ReadonlyMap<string, readonly Span[]>;
+  /** Valid switches through the same record as the spans, including zero for each listed platform. */
+  readonly switchCount: ReadonlyMap<string, number>;
 }
 
 interface Building {
@@ -58,6 +60,7 @@ interface Building {
   first: Day;
   lastCardProof: Day;
   accounts: Map<string, Span[]>;
+  switchCount: Map<string, number>;
 }
 
 /** The span of a platform that is open, or undefined. */
@@ -106,7 +109,7 @@ export function summaryCards(records: Iterable<SummaryRecord>): SummaryCard[] {
   for (const r of records) {
     let card = cards.get(r.scopedId);
     if (card === undefined) {
-      card = { scopedId: r.scopedId, first: r.date, lastCardProof: r.date, accounts: new Map() };
+      card = { scopedId: r.scopedId, first: r.date, lastCardProof: r.date, accounts: new Map(), switchCount: new Map() };
       cards.set(r.scopedId, card);
     }
     card.lastCardProof = r.date;
@@ -115,8 +118,10 @@ export function summaryCards(records: Iterable<SummaryRecord>): SummaryCard[] {
       if (spans === undefined) {
         spans = [];
         card.accounts.set(change.platform, spans);
+        card.switchCount.set(change.platform, 0);
       }
       apply(spans, change, r.date);
+      if (change.kind === "switch") card.switchCount.set(change.platform, card.switchCount.get(change.platform)! + 1);
     }
   }
   return [...cards.values()];
@@ -134,20 +139,26 @@ function rowProblem(proofLog: ProofLog, card: SummaryCard): string | null {
   if (!isDate(card.first)) return "first";
   if (!isDate(card.lastCardProof)) return "last_card_proof";
   const table = platformsOf(proofLog);
-  for (const [platform, spans] of listedAccounts(card)) {
+  const listed = listedAccounts(card);
+  for (const [platform, spans] of listed) {
     const row = table.find((p) => p.platform === platform);
     if (row === undefined) return "accounts";
     for (const s of spans) if ((s.username !== null && !row.format.accepts(s.username)) || !isDate(s.from) || (s.to !== null && !isDate(s.to))) return "accounts";
+    const count = card.switchCount.get(platform);
+    if (count === undefined || !Number.isSafeInteger(count) || count < 0) return "switch_count";
   }
+  if (card.switchCount.size !== listed.length) return "switch_count";
   return null;
 }
 
 /** The row written from the template and followed by LF. It does not check the values. */
 function rowLine(card: SummaryCard): string {
-  const accounts = listedAccounts(card).map(
+  const listed = listedAccounts(card);
+  const counts = listed.map(([platform]) => `"${platform}":${card.switchCount.get(platform)}`);
+  const accounts = listed.map(
     ([platform, spans]) => `"${platform}":[${spans.map((s) => `{"username":${JSON.stringify(s.username)},"from":"${formatDay(s.from)}","to":${s.to === null ? "null" : `"${formatDay(s.to)}"`}}`).join(",")}]`,
   );
-  return `{"scoped_id":"${card.scopedId}","first":"${formatDay(card.first)}","last_card_proof":"${formatDay(card.lastCardProof)}","accounts":{${accounts.join(",")}}}\n`;
+  return `{"scoped_id":"${card.scopedId}","first":"${formatDay(card.first)}","last_card_proof":"${formatDay(card.lastCardProof)}","accounts":{${accounts.join(",")}},"switch_count":{${counts.join(",")}}}\n`;
 }
 
 /**
@@ -175,4 +186,44 @@ export function declarationSummaryWriter(proofLog: ProofLog): (card: SummaryCard
 export function declarationSummary(proofLog: ProofLog, records: Iterable<SummaryRecord>): string {
   const write = declarationSummaryWriter(proofLog);
   return summaryCards(records).map(write).join("");
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Reads one row including its LF. Writing it back checks the exact spelling, including both platform orders. */
+export function readDeclarationSummaryRow(proofLog: ProofLog, line: string): SummaryCard | null {
+  let row: unknown;
+  try {
+    row = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!isObject(row)) return null;
+  const { scoped_id, first, last_card_proof, accounts, switch_count } = row;
+  if (typeof scoped_id !== "string" || typeof first !== "string" || typeof last_card_proof !== "string" || !isObject(accounts) || !isObject(switch_count)) return null;
+  const start = parseDay(first);
+  const lastCardProof = parseDay(last_card_proof);
+  if (start === null || lastCardProof === null) return null;
+  const spans = new Map<string, Span[]>();
+  for (const [platform, entries] of Object.entries(accounts)) {
+    if (!Array.isArray(entries)) return null;
+    const history: Span[] = [];
+    for (const entry of entries) {
+      if (!isObject(entry)) return null;
+      const { username, from, to } = entry;
+      if ((username !== null && typeof username !== "string") || typeof from !== "string" || (to !== null && typeof to !== "string")) return null;
+      const opened = parseDay(from);
+      const closed = to === null ? null : parseDay(to);
+      if (opened === null || (closed === null && to !== null)) return null;
+      history.push({ username, from: opened, to: closed });
+    }
+    spans.set(platform, history);
+  }
+  const switchCount = new Map<string, number>();
+  for (const [platform, count] of Object.entries(switch_count)) {
+    if (typeof count !== "number") return null;
+    switchCount.set(platform, count);
+  }
+  const card = { scopedId: scoped_id, first: start, lastCardProof, accounts: spans, switchCount };
+  return rowProblem(proofLog, card) === null && rowLine(card) === line ? card : null;
 }

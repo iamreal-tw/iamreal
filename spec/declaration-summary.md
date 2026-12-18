@@ -5,18 +5,18 @@ Status: **Draft**.
 The **declaration summary** is a file computed from the proof log and
 published once a day, for developers to read: one row per card, with every
 account the card has declared on each platform and the dates it was
-declared from and to, the date of the card's first valid record and its
-last card proof. A program that downloads it can look up any account
-without the records themselves, which are some 20 KB each
-([`record.md`](record.md)).
+declared from and to, the number of switches on each platform, the date of
+the card's first valid record and its last card proof. A program that
+downloads it can look up any unredacted account without downloading the
+records themselves ([`record.md`](record.md)).
 
 It is computed from the records alone, by the results the record rules give
 them ([`record-rules.md`](record-rules.md)): whoever has the proof log
 computes the same bytes, and a re-verifier compares the published file with
 its own ("Comparing"). Its format is apart from the state the rules keep
 (the card state file, [`record-rules.md`](record-rules.md), "The card state
-file"): it has no `last_seq`, no `switch_count`, no ordinal, and a change to
-the rules does not change its format.
+file"): it has no `last_seq` or ordinal, and a change to the rules does
+not change its format.
 
 ## Input
 
@@ -42,6 +42,19 @@ record:
 - For each platform, its **spans**: each one account the card declared on
   that platform, the date from which and the date to which. A span is
   **open** while the card still declares the account: it has no `to` yet.
+- For each platform with a span, `switch_count`: the number of valid
+  records of this full `scoped_id` among the first `count` records whose
+  kind on that platform is `switch`. Start at zero. Count each switch,
+  even on the same date or back to an earlier account. A withdrawal
+  preserves the count. Declaring the same account after withdrawal is a
+  `refresh`. Declaring a different one is a `switch`.
+
+Use the kinds assigned by the record rules, including for redacted
+accounts. Redacting or restoring names changes only the affected
+`username` values in each summary, never its counts. Two spans with
+redacted names may represent either a switch or a refresh after
+withdrawal. Neither the spans nor the redaction log give the counts.
+Account owners' display settings are not an input.
 
 The spans come from the valid records of the card, in `seq` order. For a
 valid record of date `d`, each (`platform`, kind) of its kinds does this on
@@ -112,8 +125,8 @@ has a row. A proof log without a valid record gives the empty file.
 of the cards' ordinals ([`record-rules.md`](record-rules.md), "The
 ordinal"); the ordinal is not written. A card that gets its first valid
 record later is added at the end, so the rows of an earlier date are the
-first rows of a later one, each possibly with more spans and a later
-`last_card_proof`.
+first rows of a later one, each possibly with more spans, more switches
+and a later `last_card_proof`.
 
 ### A row
 
@@ -122,7 +135,7 @@ A row is one line, in the same one-spelling form as a proof log line
 one `LF` (`0x0A`).
 
 ```
-{"scoped_id":"SCOPED_ID","first":"FIRST","last_card_proof":"LAST_CARD_PROOF","accounts":ACCOUNTS}
+{"scoped_id":"SCOPED_ID","first":"FIRST","last_card_proof":"LAST_CARD_PROOF","accounts":ACCOUNTS,"switch_count":SWITCH_COUNTS}
 ```
 
 | Field | Format |
@@ -131,6 +144,7 @@ one `LF` (`0x0A`).
 | `first` | The date of the card's first valid record |
 | `last_card_proof` | The card's last card proof ("A card's history") |
 | `accounts` | The card's spans, below |
+| `switch_count` | The number of switches on each platform in `accounts`, below |
 
 A date is written `YYYY-MM-DD`, as in a challenge
 ([`challenge.md`](challenge.md)): a year from `2000` to `2049`, a date that
@@ -143,12 +157,16 @@ PLATFORM = "PLATFORM_ID":[ SPAN { "," SPAN } ]
 SPAN     = {"username":USERNAME,"from":"FROM","to":TO}
 TO       = null
          | "DATE"
+SWITCH_COUNTS = "{" "}"
+              | "{" COUNT_ENTRY { "," COUNT_ENTRY } "}"
+COUNT_ENTRY   = "PLATFORM_ID":SWITCH_COUNT
 ```
 
 | Part | Format |
 |---|---|
 | `PLATFORM_ID` | One of the platform IDs of this proof log, exactly as in the platform table ([`scope.md`](scope.md)) |
 | `USERNAME` | `null` for a redacted span; otherwise a quoted string in the `username` format of the platform ([`scope.md`](scope.md)) |
+| `SWITCH_COUNT` | `0` or a positive decimal integer without leading zeros, at most `9007199254740991`, unquoted |
 | `FROM` | The date the span opened |
 | `TO` | `null` while the span is open; otherwise the date it closed, in double quotes |
 
@@ -159,6 +177,9 @@ TO       = null
   added to the table ([`scope.md`](scope.md), "Adding a platform").
 - The spans of a platform are in the order they opened ("A card's
   history"); a listed platform has at least one.
+- `switch_count` has exactly the keys of `accounts`, in the same order,
+  including platforms with only closed spans. A missing count is an
+  error, even when the count is zero.
 - Keys are in the order of the template, all of them. No whitespace, no
   escape sequence, no other key.
 
@@ -170,10 +191,10 @@ allowed one of them could not be added without changing this template and
 the record's.
 
 Under the record rules every row has at least one span, at most one open
-span per platform, and the dates of its spans between `first` and
-`last_card_proof`. A row is written from the history whatever it is: the
-format does not check these, and a wrong history then shows as a row that
-differs ("Comparing").
+span and at most five switches per platform, and the dates of its
+spans between `first` and `last_card_proof`. A row is written from the
+history whatever it is: the format does not check these, and a wrong
+history then shows as a row that differs ("Comparing").
 
 ### The file
 
@@ -213,9 +234,9 @@ too many each show as a line that differs.
 ## Not the state of the rules
 
 The card state file is there to be checked: it is the state the server
-judges records by, with what the rules need for that (`last_declared`,
-`switch_count`, `last_seq`). The summary is there to be read: the history,
-without what only the rules need.
+judges records by. The summary gives a history. Both files give the
+number of switches at the same cutoff, but the summary omits
+`last_declared` and `last_seq`.
 
 - **A change to the record rules does not change this format.** The
   results of records already written do not change ([`record-rules.md`](record-rules.md),
@@ -243,10 +264,13 @@ summary of a proof log with records of two is specified with retiring.
   of [`vectors/record-rules.json`](vectors/record-rules.json), named by
   `record_rules_case`, with that case's results. `count` 0 is a proof log
   without a record. `content` is the file; `cards` is its rows as JSON, in
-  the order of the file.
+  the order of the file. When `redacted` is true, hide every account name
+  in the input to the summary, keeping the kinds the rules assigned.
 - The cases cover a first declaration, a switch, a withdrawal, withdrawing
   everything, a record that changes no span, an account declared again
   after it was withdrawn, two platforms, cards in the order of their first
-  valid record, invalid records, and the empty proof log.
+  valid record, invalid records, and the empty proof log. They include
+  identical redacted spans with different counts, two switches on one
+  date with a cutoff between them, and a rejected sixth switch.
 - `scoped_id_format` gives the summary at 2^248 minus one and a rejected
   scoped ID equal to 2^248, with `content` set to null for rejection.

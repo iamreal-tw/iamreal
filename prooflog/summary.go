@@ -30,6 +30,7 @@ type history struct {
 	first         verifier.Date
 	lastCardProof verifier.Date
 	spans         map[string][]span // by platform; only platforms with a span
+	switchCount   map[string]int
 }
 
 // open returns the index of the open span of the platform, or -1.
@@ -77,7 +78,7 @@ func DeclarationSummary(records []*verifier.Record, results []RecordResult) ([]b
 			if _, err := verifier.ParseRecordScopedID(r.ScopedID); err != nil {
 				return nil, fmt.Errorf("seq %d: %w", r.Seq, err)
 			}
-			h = &history{scopedID: r.ScopedID, first: d, spans: map[string][]span{}}
+			h = &history{scopedID: r.ScopedID, first: d, spans: map[string][]span{}, switchCount: map[string]int{}}
 			cards[r.ScopedID] = h
 			order = append(order, h)
 		}
@@ -85,6 +86,9 @@ func DeclarationSummary(records []*verifier.Record, results []RecordResult) ([]b
 		for _, k := range res.Kinds {
 			if err := h.apply(k, r, d); err != nil {
 				return nil, fmt.Errorf("seq %d: %s %s: %w", r.Seq, k.Platform, k.Kind, err)
+			}
+			if k.Kind == KindSwitch {
+				h.switchCount[k.Platform]++
 			}
 		}
 	}
@@ -156,6 +160,13 @@ func (h *history) write(b *bytes.Buffer) {
 			b.WriteString(`{"username":` + name + `,"from":"` + s.from.String() + `","to":` + dateText(s.to) + `}`)
 		}
 		b.WriteByte(']')
+	}
+	b.WriteString(`},"switch_count":{`)
+	for i, p := range platforms {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(b, `"%s":%d`, p, h.switchCount[p])
 	}
 	b.WriteString("}}\n")
 }

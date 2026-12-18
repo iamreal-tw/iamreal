@@ -9,7 +9,7 @@ import type { Kind } from "../src/record-rules.ts";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = Record<string, any>;
 
-export function summaryRecordsOf(c: Json, count: number): SummaryRecord[] {
+export function summaryRecordsOf(c: Json, count: number, redacted = false): SummaryRecord[] {
   if (count > c.events.length) throw new Error(`${c.name}: a count beyond its events`);
   const records: SummaryRecord[] = [];
   for (let i = 0; i < count; i++) {
@@ -23,7 +23,8 @@ export function summaryRecordsOf(c: Json, count: number): SummaryRecord[] {
       changes: r.kinds.map((k: { platform: string; kind: Kind }) => ({
         platform: k.platform,
         kind: k.kind,
-        username: (e.accounts as { platform: string; username: string }[]).find((a) => a.platform === k.platform)?.username ?? null,
+        ...(redacted && k.kind !== "withdraw" && { redacted: true as const }),
+        username: redacted ? null : (e.accounts as { platform: string; username: string }[]).find((a) => a.platform === k.platform)?.username ?? null,
       })),
     });
   }
