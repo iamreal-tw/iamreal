@@ -22,8 +22,8 @@ export const VARS = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jso
   REVIEW: { team_domain: string; aud: string; notify_to: string };
 };
 
-/** Real production domains and limits. Tests supply a separate fake Access audience. */
-export const PRODUCTION = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jsonc"), env: "production" }, { hideWarnings: true }).vars as Omit<typeof VARS, "REVIEW">;
+/** The real production settings. Tests of the review pages replace REVIEW with a fake one. */
+export const PRODUCTION = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jsonc"), env: "production" }, { hideWarnings: true }).vars as typeof VARS;
 
 export { publicationText } from "../test-build/publication-text.ts";
 

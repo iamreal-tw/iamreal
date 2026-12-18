@@ -505,7 +505,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 **首次啟用由維護者操作。**
 
 1. 建立 `iamreal-studio`，關閉 workers.dev 和預覽網址，先不接自訂網域。首次部署由 `v1` 建立空的 `Accounts`，不匯入測試帳號、作品或紀錄。核對[寄信額度和已驗證地址](#每天-200-封怎麼分)，沿用已登記的寄件網域。
-2. 在 Access 建獨立的 self-hosted 應用程式，涵蓋 `studio.iamreal.tw/admin` 和所有子路徑。只允許維護者名單以一次性密碼登入，不開 service token 或 Bypass。用另一個 PR 在 `env.production.vars` 加入 `REVIEW`。填這個應用程式的 `aud`、正式管理後台的 `team_domain` 和與正式 `FEEDBACK_NOTICE.to` 相同的 `notify_to` 收件地址。建置缺任何一項就停止。部署前逐一核對 Access 的網域、路徑、名單和 AUD，建置只能查設定檔。
+2. 在 Access 建獨立的 self-hosted 應用程式，涵蓋 `studio.iamreal.tw/admin` 和所有子路徑。只允許維護者名單以一次性密碼登入，不開 service token 或 Bypass。用另一個 PR 在 `env.production.vars` 加入 `REVIEW`。填這個應用程式的 `aud`、正式管理後台的 `team_domain` 和與正式 `FEEDBACK_NOTICE.to` 相同的 `notify_to` 收件地址。建置缺任何一項就停止。部署前逐一核對 Access 的網域、路徑、名單和 AUD，建置只能查設定檔。應用程式 `iamreal-studio-review` 於 2026-12-18 建立，AUD 前 8 碼是 `b9444f5f`。
 3. 確認 GitHub 的 `production` environment 只接受 `v*` 標籤、要求維護者核准。把只授予 `iamreal-studio` 的 Individual Workers Editor 權杖存為這個 environment 的 `CLOUDFLARE_API_TOKEN_STUDIO`，核對 `CLOUDFLARE_ACCOUNT_ID`。不給後端、Container 或 R2 權限。等設定 PR 合併、完整驗證和兩個測試站同版部署都成功，再將 repository variable `DEPLOY_STUDIO` 設為 `true`。
 4. 依下節發版。核對兩個 Worker 後，接上自訂網域 `studio.iamreal.tw`。以未登入的瀏覽器 GET `/login`、`/trial` 應為 200，`/admin/`、`/admin/registrations`、`/admin/works` 應轉到 Access。用維護者身分登入核對兩張清單和管理後台連結。依[上架](#上架)核對投稿題材，另行驗收收件。
 
@@ -513,7 +513,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 **中斷與回退。** 啟用後每次都發同一個提交。上傳有先後，改 `ForStudio` 時先讓新版後端也接受舊版後台的請求，等兩邊同版才用新操作。中斷時先核對兩站實際流量，暫停受影響的審核與上架。主站可能已更新，即使金鑰複查或後台上傳失敗也不會自動退回。修正設定後對同一標籤選 **Re-run all jobs**，重新查證和核准。需要改程式或設定檔就走新提交和新標籤。回退時選兩邊都能用、支援現有資料且含正式後台設定的舊標籤，重跑全部工作並核對兩個版本。舊標籤缺有效證據就用新提交修復。緊急時依 [ADR-0029](../docs/adr/0029-production-deploys-only-from-github-actions.md#緊急時) 由維護者在儀表板先退後台、再退後端，核對流量並開公開 issue。退程式不還原帳號、作品或已上架的紀錄。
 
-**只驗證建置。** 在 `studio/` 跑 `node --experimental-strip-types scripts/build-deploy.ts "$(mktemp -d)" production`。缺正式 `REVIEW` 時預期失敗。`test/config.test.ts` 用暫存設定和假的 AUD 驗證完整的正式建置，兩者都不上傳。
+**只驗證建置。** 在 `studio/` 跑 `node --experimental-strip-types scripts/build-deploy.ts "$(mktemp -d)" production`。預期成功，缺正式 `REVIEW` 就失敗。`test/config.test.ts` 用暫存設定和假的 AUD 驗證有和沒有 `REVIEW` 的情況。指令和測試都不上傳。
 
 ## 套件
 
