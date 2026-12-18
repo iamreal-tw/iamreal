@@ -218,7 +218,7 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
         compare(status === 409 ? review : undefined);
         show(result);
         update(result);
-        tell(status === 409 ? "帳號設定或列出這個帳號的島民證明已變動。這次沒有儲存，請重新核對。" : "設定未儲存。請重新核對後再試一次。");
+        tell(status === 409 ? "帳號設定已變動，或列出這個帳號的島民證明已變動。這次沒有儲存，請重新核對。" : "設定未儲存。請重新核對後再試一次。");
       } else if (result.saved && result.date) {
         finish(result);
         const setting = result.choice === "clear" ? null : { only: result.selected, date: result.date };

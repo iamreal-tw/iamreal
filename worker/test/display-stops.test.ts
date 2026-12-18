@@ -102,6 +102,7 @@ test("an account owner's setting hides the account on every page and leaves the 
 
   const clear = (username = "alice") => change({ username, choice: "clear" });
   await failWrites("before");
+  assert.equal((await change(displayFields("", "@bob"))).status, 503, "an identical previous line is not a confirmed append");
   assert.equal((await clear()).status, 503);
   assert.deepEqual(await usage(), [usingB], "a line that was not written changes no display");
   await failWrites("after");

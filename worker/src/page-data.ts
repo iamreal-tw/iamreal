@@ -128,9 +128,13 @@ export function pageDataOfProofLog(env: Env): PageData {
         }
         return [...names];
       });
-      const stops = await hidden(found.cards.flatMap(({ scopedId }, i) => accounts[i]!.map((username) => ({ scopedId, username }))));
+      const flags = await hidden(found.cards.flatMap(({ scopedId }, i) => accounts[i]!.map((username) => ({ scopedId, username }))));
       let next = 0;
-      const cards = found.cards.map((card, i) => ({ ...card, hiddenAccounts: new Set(accounts[i]!.filter(() => stops[next++])) }));
+      const cards = found.cards.map((card, i) => {
+        const hiddenAccounts = new Set<string>();
+        for (const username of accounts[i]!) if (flags[next++]) hiddenAccounts.add(username);
+        return { ...card, hiddenAccounts };
+      });
       return { ...found, cards };
     },
     account: async (platform, username, withOrdinals = false) => {

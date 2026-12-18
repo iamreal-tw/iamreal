@@ -74,6 +74,8 @@ export class DisplayStops extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    // What was kept of the stops by official document (#1946): nothing reads it.
+    ctx.storage.sql.exec("DROP TABLE IF EXISTS display_stops");
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_settings (
       username TEXT PRIMARY KEY NOT NULL, only_scoped_id TEXT,
       source TEXT NOT NULL CHECK (source IN ('reply', 'manual')), set_at INTEGER NOT NULL,

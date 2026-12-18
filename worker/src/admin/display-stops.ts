@@ -19,6 +19,6 @@ export async function singleChoiceStopCount(env: Env): Promise<number | null> {
 export const REPLY_PROBLEMS = {
   invalid: "請核對島民編號、帳號和依據欄位。",
   missing: "島民編號和帳號必須對應到一張島民證明。請先核對島民證明頁。",
-  unchanged: "顯示狀態未變更，請核對目前的處置。",
+  unchanged: "顯示狀態未變更，請核對目前的設定。",
   not_written: "無法確認公開紀錄已寫入，顯示狀態未變更。請再試一次。",
 };

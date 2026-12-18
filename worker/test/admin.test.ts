@@ -383,7 +383,7 @@ describe("the frame every page is in", () => {
       const feedbackWorkspace = status === 200 && init?.method !== "POST" && path.startsWith("/admin/feedback");
       const policy = init?.method === "POST" ? undefined : workspacePolicies.get(path);
       assert.equal(res.headers.get("content-security-policy"), feedbackWorkspace ? FEEDBACK_CSP : policy ?? ADMIN_CSP, which);
-      assert.equal(sidebar(body).length, 15, which);
+      assert.equal(sidebar(body).length, 14, which);
       assert.deepEqual(current(body), marked, which);
       assert.doesNotMatch(body, /<a [^>]*>停止收過卡<\/a>/, which);
     }
