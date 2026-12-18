@@ -71,14 +71,15 @@ test("any visitor can browse the recommended row and all other works, newest fir
   assert.deepEqual(works(await busy.text()), []);
 });
 
+const faces = Array.from({ length: 32 }, (_, i) => ({
+  code: `art-${i}`, name: `作品 ${i}`, credit: "島民證明", creditUrl: "", designer: "official",
+  ink: "light", shade: "standard", licence: "repository", sha256: "a".repeat(64),
+  listedAt: new Date(Date.UTC(2025, 0, i + 1)).toISOString(), unlistedAt: null,
+} as const));
+
 // The admin prevents duplicate codes in a row. Exercise a stale or
 // repeated entry directly at the page boundary, with more than 30 works.
 test("the gallery skips repeated and unknown codes and has no recent-listings cutoff", async () => {
-  const faces = Array.from({ length: 32 }, (_, i) => ({
-    code: `art-${i}`, name: `作品 ${i}`, credit: "島民證明", creditUrl: "", designer: "official",
-    ink: "light", shade: "standard", licence: "repository", sha256: "a".repeat(64),
-    listedAt: new Date(Date.UTC(2025, 0, i + 1)).toISOString(), unlistedAt: null,
-  } as const));
   const row = ["art-0", "missing", "art-0", "art-1", "art-2", "art-3", "art-4", "art-5"];
   const doc = await browseFacesPage({ faces, row, categories: [] }, null);
   const codes = works(doc.content.text);
@@ -86,6 +87,10 @@ test("the gallery skips repeated and unknown codes and has no recent-listings cu
   assert.equal(new Set(codes).size, 32);
   assert.deepEqual(codes.slice(0, 6), ["art-0", "art-1", "art-2", "art-3", "art-4", "art-31"]);
   assert.equal(codes.at(-1), "art-5");
+});
+
+test("the first work's picture is asked for before the others, which are thumbnails asked for when about to be seen", async () => {
+  const doc = await browseFacesPage({ faces, row: [], categories: [] }, null);
   const pictures = doc.content.text.match(/<img [^>]*>/g)!;
   assert.equal(pictures.length, 32);
   const [hero, ...rest] = pictures;
