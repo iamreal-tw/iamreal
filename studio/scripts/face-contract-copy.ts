@@ -11,6 +11,8 @@ const values = new Map<string, number | string>([
   ["sourceMinWidthPx", sourceImage.minWidthPx],
   ["sourceMinHeightPx", sourceImage.minHeightPx],
   ["sourceMaxMiB", sourceImage.maxBytes / (1024 * 1024)],
+  ["sourceMaxSidePx", sourceImage.maxSidePx],
+  ["sourceMaxPixelsWan", sourceImage.maxPixels / 10_000],
   ["contrastMinimumRatio", contract.contrastMinimumRatio],
   ["cardWidthMm", card.widthUnits / 10],
   ["cardHeightMm", card.heightUnits / 10],
