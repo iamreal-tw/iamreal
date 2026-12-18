@@ -208,36 +208,41 @@ test("the production deploy checks this run's public proving keys without creden
     "Check the public web proving keys before deploying",
     "Upload to iamreal",
     "Check the published web proving keys",
+    "Upload to iamreal-studio",
   ]);
   assert.equal(jobsOf(P).deploy!.environment, "production");
   assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
   assert.equal(deploy[upload]!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts upload production "$RUNNER_TEMP/proving-keys"');
-  for (const check of [deploy[upload + 1], deploy.at(-1)]) {
+  for (const check of [deploy[upload + 1], deploy[upload + 3]]) {
     assert.equal(check!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts check production "$RUNNER_TEMP/proving-keys"');
     assert.equal(check!.env, undefined);
   }
 });
-test("the optional production studio follows the verified main upload with its own approval and token", () => {
+
+test("one production approval covers both uploads, each with its own token", () => {
   const file = PRODUCTION_DEPLOY_WORKFLOW;
   const jobs = jobsOf(file);
+  assert.deepEqual(Object.keys(jobs).filter(name => jobs[name]!.environment === "production"), ["deploy"]);
   assert.equal(jobs.build!.needs, "tested");
   assert.equal(jobs.deploy!.needs, "build");
   const build = stepsOf(file, "build");
   assert.equal(build.find(s => s.id === "studio")?.if, "vars.DEPLOY_STUDIO == 'true'");
   assert.ok(!JSON.stringify(build).includes("secrets."));
-  assert.deepEqual(jobs.studio!.needs, ["build", "deploy"]);
-  assert.equal(jobs.studio!.if, "needs.build.outputs.studio == 'success'");
-  assert.equal(jobs.studio!.environment, "production");
-  const steps = stepsOf(file, "studio");
+  const steps = stepsOf(file, "deploy");
   const upload = steps.at(-1)!;
   assert.equal(upload.name, "Upload to iamreal-studio");
+  assert.equal(upload.if, "needs.build.outputs.studio == 'success'");
   assert.match(upload.run!, /--no-bundle --config wrangler.jsonc --env production /);
-  assert.deepEqual(steps.filter(s => JSON.stringify(s).includes("secrets.")), [upload]);
-  assert.ok(!JSON.stringify(jobs.deploy).includes("CLOUDFLARE_API_TOKEN_STUDIO"));
+  assert.deepEqual(steps.filter(s => JSON.stringify(s).includes("secrets.CLOUDFLARE_API_TOKEN")).map(s => [s.name, s.env]), [
+    ["Upload to iamreal", { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }],
+    ["Upload to iamreal-studio", { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }],
+  ]);
   const artifact = (s: Step) => (s.with as unknown as Job)?.name;
   const name = "studio-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}";
   assert.equal(build.find(s => artifact(s) === name)?.if, "steps.studio.outcome == 'success'");
-  assert.equal(artifact(steps.at(-2)!), name);
+  const download = steps.find(s => artifact(s) === name)!;
+  assert.equal(download.if, upload.if);
+  assert.ok(steps.indexOf(download) < steps.findIndex(s => s.name === "Publish the web proving keys"));
 });
 
 const GO_JOB = "  go:\n";
@@ -325,9 +330,9 @@ const CHANGES: Record<string, Change[]> = {
   "26a proof key credentials in the post-deploy check": [replace(D, "      - name: Check the published web proving keys\n", "      - name: Check the published web proving keys\n        env:\n          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}\n          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}\n")],
   "26b the key upload points at the DATA bucket": [replace(D, 'proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"', 'proving-keys.ts upload iamreal-test-data "$RUNNER_TEMP/proving-keys"')],
   "26c the key upload takes an account-wide R2 token": [replace(D, "secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST", "secrets.CLOUDFLARE_API_TOKEN_TEST")],
-  "production studio bypasses the main upload": [replace(PRODUCTION_DEPLOY_WORKFLOW, "needs:\n      - build\n      - deploy", "needs: build")],
+  "production studio runs after a failed main upload or key check": [replace(PRODUCTION_DEPLOY_WORKFLOW, "Upload to iamreal-studio\n        if: ", "Upload to iamreal-studio\n        if: always() && ")],
   "production studio uses the main token": [replace(PRODUCTION_DEPLOY_WORKFLOW, "secrets.CLOUDFLARE_API_TOKEN_STUDIO ", "secrets.CLOUDFLARE_API_TOKEN ")],
-  "production studio always uploads": [replace(PRODUCTION_DEPLOY_WORKFLOW, "if: needs.build.outputs.studio == 'success'", "if: always()")],
+  "production studio downloads a skipped build": [replace(PRODUCTION_DEPLOY_WORKFLOW, "        if: needs.build.outputs.studio == 'success'\n", "")],
   "production studio builds the test environment": [replace(PRODUCTION_DEPLOY_WORKFLOW, 'studio-build" production', 'studio-build" test')],
   "production deploy also runs on a branch push": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    tags:\n", "    branches:\n      - main\n    tags:\n")],
   "production build bypasses the tested commit requirement": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    needs: tested\n", "")],
