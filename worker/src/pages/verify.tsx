@@ -9,7 +9,7 @@ import type { Document } from "./layout.ts";
 import { fromReact } from "./react.ts";
 
 /** The prompt for an AI assistant, exactly as verify.md has it. */
-const PROMPT = `請幫我驗證島民證明（iamreal）的公開的證明紀錄。
+const PROMPT = `請幫我驗證島民證明（iamreal.tw）的公開的證明紀錄。
 1. 取得公開的程式庫 github.com/iamreal-tw/iamreal，
    讀 cmd/iamreal-verify/README.md。
 2. 照說明編譯 iamreal-verify，下載證明紀錄和廢止清冊的存檔，完整重算。

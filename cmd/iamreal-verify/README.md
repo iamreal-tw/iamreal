@@ -9,7 +9,7 @@
 「如何驗證證明紀錄」那一頁（`design/copy/verify.md` 第 3 塊）給的提示詞，逐字放在這裡，讓人可以對照兩邊有沒有被改過：
 
 ```
-請幫我驗證島民證明（iamreal）的公開的證明紀錄。
+請幫我驗證島民證明（iamreal.tw）的公開的證明紀錄。
 1. 取得公開的程式庫 github.com/iamreal-tw/iamreal，
    讀 cmd/iamreal-verify/README.md。
 2. 照說明編譯 iamreal-verify，下載證明紀錄和廢止清冊的存檔，完整重算。
