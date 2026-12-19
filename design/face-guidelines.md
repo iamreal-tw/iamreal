@@ -81,7 +81,7 @@
 ![台灣藍鵲](/guidelines/lily.png?artwork=p-magpie)
 ![你的作品](/guidelines/lily.png?artwork=lily)
 ![台灣黑熊・近看](/guidelines/lily.png?artwork=p-bear-face)
-示意：在網頁上選卡面時，你的作品會以縮圖和其他卡面並排，大約這麼大。
+示意：你的作品上架後，在網頁選卡面的清單裡會和其他縮圖並排，最小大約這麼大。
 
 ![示意：瀏覽器外掛可以在 Threads 留言的作者旁邊顯示 mini 卡面。](/guidelines/mini-card.svg)
 
