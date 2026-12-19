@@ -97,7 +97,9 @@ ${d.preview === false ? new Html("") : html`<meta property="og:title" content="$
 <meta property="og:image:width" content="${width}">
 <meta property="og:image:height" content="${height}">
 <meta property="og:image:alt" content="${image.alt}">
+<meta name="twitter:card" content="summary_large_image">
 `}${d.description === undefined ? new Html("") : html`<meta property="og:description" content="${d.description}">
+`}${d.description === undefined || d.noindex === true ? new Html("") : html`<meta name="description" content="${d.description}">
 `}<link rel="stylesheet" href="${CSS_PATH}">
 <link rel="icon" href="${FAVICON_PATH}">
 ${d.count === undefined ? new Html("") : html`<script src="${COUNT_JS_PATH}" defer data-page="${d.count.page}"${d.count.shortId === undefined ? new Html("") : html` data-short-id="${d.count.shortId}"`}></script>

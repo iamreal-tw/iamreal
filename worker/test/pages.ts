@@ -9,7 +9,7 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { parseScopedId } from "../../protocol/test/noir-scoped-id.ts";
 import { FONT_FILES, FONT_STYLE_FILE, OG_IMAGE_SOURCE } from "../scripts/site-files.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
-import { block, previewImageAlt, squash, testProofLogLine, unescapeHtml, visibleText } from "./copy.ts";
+import { block, OG_DESCRIPTION, previewImageAlt, squash, testProofLogLine, unescapeHtml, visibleText } from "./copy.ts";
 import type { TestWorker } from "./harness.ts";
 import { freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
 
@@ -289,6 +289,9 @@ export const cardImageMeta = (host: string, shortId: string, version: string, al
     `<meta property="og:image:alt" content="${alt}">`,
   ].join("\n");
 
+/** What a page with a link preview says of its image's size in a post (home.md and proof-page.md, 連結被貼出去時的預覽). */
+export const LARGE_CARD = '<meta name="twitter:card" content="summary_large_image">';
+
 /** The copy buttons' script, as the page writes it, after the counts'. */
 export const COPY_SCRIPT = '<script src="/copy.js" defer></script>';
 
@@ -319,7 +322,7 @@ export const NOT_INDEXED = /^\/(?:p\/|threads\/@|hang\/)/;
  * not the counts', and nothing inline); every link to the
  * card proof page counted when it is pressed; no inline style, no
  * event attribute and no description (but the home page's, and og:description on the page of one card with an account); the link
- * preview's one image if the page has a link preview (`previewImageMeta`);
+ * preview's one image, and the large card for it, if the page has a link preview (`previewImageMeta`, `LARGE_CARD`);
  * the navigation bar and the foot; and, on a test log, the mark with the date it was
  * last cleared on, above everything else, and `noindex`, which the pages of
  * `NOT_INDEXED` have on the production log's too. Returns the status and
@@ -365,9 +368,12 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   if (own !== null) assert.ok(res.status === 200 && path.split("?")[0] === `/p/${own[1]}`, `${path}: the image of a card, on the page of that card`);
   assert.equal(own !== null || page.includes(previewImageMeta(host)), preview, `${path}: the link preview's image`);
   assert.equal(page.split("og:image").length - 1, preview ? 5 : 0, `${path}: the image once, and no other`);
+  assert.deepEqual(page.match(/<meta[^>]*twitter:[^>]*>/g) ?? [], preview ? [LARGE_CARD] : [], `${path}: the large card, with a link preview only`);
   // The home page and the page of one card with an account, the page with the image of its own, have og:description; no other.
-  assert.doesNotMatch(page, /name="description"/i, `${path}: no description`);
-  assert.equal(page.split("og:description").length - 1, path.split("?")[0] === "/" || own !== null ? 1 : 0, `${path}: og:description`);
+  const home = path.split("?")[0] === "/";
+  assert.equal(page.split("og:description").length - 1, home || own !== null ? 1 : 0, `${path}: og:description`);
+  // The description for search results: the home page's alone, the same sentence (home.md, 連結被貼出去時的預覽).
+  assert.deepEqual([...page.matchAll(/<meta name="description" content="([^"]*)">/g)].map((m) => m[1]), home ? [OG_DESCRIPTION.exec(page)?.[1]] : [], `${path}: the description`);
   assert.ok(page.includes('<link rel="stylesheet" href="/pages.css">'), `${path}: the page has the style sheet`);
   assert.equal(page.split('rel="icon"').length - 1, 1, `${path}: one icon`);
   assert.ok(page.includes(FAVICON_LINK) && page.indexOf(FAVICON_LINK) < page.indexOf("</head>"), `${path}: the icon is /favicon.ico, in the head`);

@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, cardStarting, pagesWorld, r } from "./pages.ts";
+import { CARD_A, CARD_B, cardStarting, LARGE_CARD, pagesWorld, r } from "./pages.ts";
 import { newCard } from "./records.ts";
 import { designerPage } from "../src/pages/designer.tsx";
 import { facePage } from "../src/pages/face-page.tsx";
@@ -100,6 +100,7 @@ test("an official face has its own preview and only its credit links to the port
   const png = Buffer.from(await image.arrayBuffer());
   assert.ok(page.includes(`property="og:image:width" content="${png.readUInt32BE(16)}"`));
   assert.ok(page.includes(`property="og:image:height" content="${png.readUInt32BE(20)}"`));
+  assert.ok(page.includes(LARGE_CARD));
 });
 
 test("Android and iPhone visitors can open the same face in the app or install it; other visitors get the web entry", async () => {
@@ -192,7 +193,7 @@ test("an unlisted face still has its page without a picture or preview, while a 
   assert.ok(page.includes(unlisted!));
   assert.doesNotMatch(page, /class="face-related"|href="\/faces\//);
   assert.ok(page.includes('data-page="face"'));
-  assert.doesNotMatch(page, /property="og:|class="face-picture|\/face-img\/[a-f0-9]{64}\.png/);
+  assert.doesNotMatch(page, /property="og:|twitter:|class="face-picture|\/face-img\/[a-f0-9]{64}\.png/);
   assert.equal((await (await worker.fetch("/faces/hare", { headers: { "User-Agent": "Macintosh" } })).text()), page);
   assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE) && !page.includes("class=\"face-use") && !page.includes(`${APP}/faces/`));
   for (const path of ["/faces/unknown", "/faces/%ZZ", "/faces/black-bear/extra"]) {
