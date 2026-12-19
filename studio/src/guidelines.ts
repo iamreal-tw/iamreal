@@ -2,7 +2,7 @@
 // paragraphs, lists, a specs table, figures, and links. A block or list item
 // may start with the stable IDs that returned works and other pages link to.
 import contract from "../../design/face-contract.json" with { type: "json" };
-import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
+import { THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../../worker/src/face-list.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../../worker/src/pages/card-image.ts";
 import { GUIDELINES } from "./guidelines-assets.ts";
@@ -14,7 +14,7 @@ const chapterHeading = /^## \{#([a-z-]+)\} (.+)$/;
 const subheading = /^### \{#([a-z-]+)\} (.+)$/;
 const anchors = /^(?:\{#[a-z-]+\} )+/;
 const rule = /^(\d+)\. \{#([a-z-]+)\} \*\*([^*]+)。\*\* (.+)$/;
-const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(?:png|svg)(?:\?artwork=[a-z-]+)?)\)$/;
+const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(?:png|svg)(?:\?artwork=[a-z0-9-]+)?)\)$/;
 const templatePsd = "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd";
 
 type RuleId = keyof typeof contract.rules;
@@ -84,18 +84,22 @@ function renderTable(rows: string[]): Html {
 function pictureSize(path: string): readonly [number, number] {
   if (path === "/guidelines/layers.svg") return LAYERS_SIZE;
   if (path === "/guidelines/mini-card.svg") return MINI_CARD_SIZE;
-  return path.includes("?artwork=") ? [PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT] : [IMAGE_WIDTH, IMAGE_HEIGHT];
+  return path.includes("?artwork=") ? [THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT] : [IMAGE_WIDTH, IMAGE_HEIGHT];
 }
 
-/** One picture, or a row of them. A last line that is no picture is the caption of the whole row. */
+/** The example artwork that stands for the reader's own work among the thumbnails. */
+const ownThumbnail = "/guidelines/lily.png?artwork=lily";
+
+/** One picture, or a row of them. A last line that is no picture is the caption of the whole row. Bare artwork is shown at the size of the face picker's thumbnails. */
 function renderExamples(rows: string[]): Html {
   const shared = figure.test(rows.at(-1)!) ? null : rows.at(-1)!;
   const pictures = (shared === null ? rows : rows.slice(0, -1)).map((row) => {
     const [, caption, path] = figure.exec(row)!;
     const [width, height] = pictureSize(path!);
-    return html`<figure><img src="${path!}" alt="${path === "/guidelines/layers.svg" ? LAYERS_ALT : ""}" width="${width}" height="${height}" loading="lazy"><figcaption>${caption!}</figcaption></figure>`;
+    return html`<figure><img src="${path!}" alt="${path === "/guidelines/layers.svg" ? LAYERS_ALT : ""}" width="${width}" height="${height}" loading="lazy"${path === ownThumbnail ? html` class="current-face"` : ""}><figcaption>${caption!}</figcaption></figure>`;
   });
-  const row = html`<div class="guideline-examples">${pictures}</div>`;
+  const thumbnails = rows[0]!.includes("?artwork=");
+  const row = html`<div class="guideline-examples${thumbnails ? " guideline-thumbnails" : ""}">${pictures}</div>`;
   return shared === null ? row : html`<figure class="guideline-comparison">${row}<figcaption>${shared}</figcaption></figure>`;
 }
 

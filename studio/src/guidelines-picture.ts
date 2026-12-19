@@ -8,9 +8,11 @@ import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { readPng } from "../../worker/src/png-read.ts";
 import { LILY_PNG, POSTER_THUMBNAILS } from "./guidelines-assets.ts";
 
-/** Artwork used side by side in the editor, in the order it appears. */
 const bundledFaces = [...POSTER_THUMBNAILS, { code: "lily", name: "台灣百合", png: LILY_PNG }];
-export const PREVIEW_FACES = bundledFaces.map(({ code, name }) => ({ code, name }));
+/** Artwork the editor sets beside the work, in the order it appears. The guidelines' example shows every bundled face. */
+export const PREVIEW_FACES = bundledFaces
+  .filter(({ code }) => ["p-turtle-2", "p-temple", "p-hsr", "lily"].includes(code))
+  .map(({ code, name }) => ({ code, name }));
 
 const decodePicture = (png: string): Uint8Array =>
   Uint8Array.from(atob(png), (character) => character.charCodeAt(0));

@@ -75,7 +75,14 @@
 
 在設計師後台的畫布切換至「mini 卡面」，可以預覽，並調整要顯示哪一部分。
 
-![縮圖](/guidelines/lily.png?artwork=lily)
+![龜山島](/guidelines/lily.png?artwork=p-turtle-2)
+![廟的屋脊](/guidelines/lily.png?artwork=p-temple)
+![高鐵](/guidelines/lily.png?artwork=p-hsr)
+![台灣藍鵲](/guidelines/lily.png?artwork=p-magpie)
+![你的作品](/guidelines/lily.png?artwork=lily)
+![台灣黑熊](/guidelines/lily.png?artwork=p-bear-face)
+示意：在網頁上選卡面時，你的作品會和其他卡面並排，大約這麼大。
+
 ![示意：瀏覽器外掛可以在 Threads 留言的作者旁邊顯示 mini 卡面。](/guidelines/mini-card.svg)
 
 ## {#technical} 技術規格

@@ -41,6 +41,8 @@ const saysEntryProblem = (page: string, problem: string): boolean => {
 };
 
 
+/** The faces in the guidelines' thumbnail example, in order; the lily stands for the designer's own work. */
+const THUMBNAILS = ["p-turtle-2", "p-temple", "p-hsr", "p-magpie", "lily", "p-bear-face"];
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
 const ROUTES = ["GET /", "POST /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/layers.svg", "GET /guidelines/mini-card.svg", "GET /studio.css", "GET /desk.js", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
 /** The routes that change something. */
@@ -290,7 +292,7 @@ test("the guidelines are public, with stable rule links and the source text", as
   assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]), [
     "/guidelines/layers.svg", "/guidelines/lily.png",
     ...Object.entries(contract.shade.levels).sort(([, a], [, b]) => a.displayOrder - b.displayOrder).map(([level]) => `/guidelines/${level}.png`),
-    "/guidelines/lily.png?artwork=lily", "/guidelines/mini-card.svg",
+    ...THUMBNAILS.map((code) => `/guidelines/lily.png?artwork=${code}`), "/guidelines/mini-card.svg",
   ]);
   for (const [name, words] of [["layers", block("studio.md", "卡面設計規範的示意圖")], ["mini-card", block("studio.md", "卡面設計規範的示意圖", 1)]] as const) {
     const illustration = await get(`/guidelines/${name}.svg`);
@@ -309,6 +311,20 @@ test("the guidelines are public, with stable rule links and the source text", as
     assert.match(body, /<meta name="robots" content="noindex">/);
     assert.match(body, /<header[^>]*>[^\n]*href="\/guidelines"/);
   }
+});
+
+test("the thumbnail example sets one marked work among other listed faces", async () => {
+  const page = await (await get("/guidelines")).text();
+  const example = page.match(/<div class="guideline-examples guideline-thumbnails">[\s\S]*?<\/div>/)?.[0] ?? "";
+  const figures = [...example.matchAll(/<figure><img src="[^"]+artwork=([a-z0-9-]+)"([^>]*)><figcaption>([^<]+)<\/figcaption><\/figure>/g)];
+  assert.deepEqual(figures.map(([, code]) => code), THUMBNAILS);
+  assert.deepEqual(figures.filter(([, , attributes]) => attributes!.includes('class="current-face"')).map(([, code, , caption]) => [code, caption]), [["lily", "你的作品"]]);
+  for (const code of THUMBNAILS) {
+    const response = await get(`/guidelines/lily.png?artwork=${code}`);
+    assert.equal(response.status, 200, code);
+    assertSameBytes(await response.arrayBuffer(), readFileSync(new URL(`../../design/faces/${code}.png`, import.meta.url)), code);
+  }
+  assert.equal((await get("/guidelines/lily.png?artwork=unknown")).status, 404);
 });
 
 test("the guidelines outline links to keyboard-focusable headings for each topic", async () => {

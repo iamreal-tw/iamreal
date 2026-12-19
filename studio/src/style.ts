@@ -215,6 +215,17 @@ a[href="/guidelines"] {
 .guideline-comparison { margin: 16px 0 24px; }
 .guideline-comparison > .guideline-examples { grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr)); gap: 12px; margin-block: 0 8px; }
 .guideline-examples img { display: block; width: 100%; height: auto; }
+/* The editor's thumbnails (.preview-thumbnails), at the same size: three to a row, two on a very narrow phone. */
+.guideline-comparison > .guideline-thumbnails {
+  grid-template-columns: repeat(auto-fill, 108px);
+  gap: 12px clamp(4px, (100% - 3 * 108px - 1px) / 2, 10px);
+  max-width: 345px;
+  margin-block-end: 12px;
+}
+.guideline-thumbnails img { border-radius: 4px; }
+.guideline-thumbnails .current-face { outline: 2px solid var(--ink); }
+.guideline-thumbnails figcaption { margin-block-start: 6px; font-size: var(--size-small); }
+.guideline-thumbnails figure:has(.current-face) figcaption { color: var(--ink); font-weight: var(--weight-heading); }
 .guideline-chapter figcaption { margin-block-start: 8px; color: var(--mute); font-size: var(--size-body-phone); line-height: 1.5; }
 
 /* What is wrong with a form, above it: a line of ink on the soft grey, never red. */
