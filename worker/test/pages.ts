@@ -338,7 +338,8 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   const copies = withScript(path) && res.status === 200;
   const demo = withDemo(path) && res.status === 200;
   // The home page alone has the deck of cards and its script (design/copy/home.md, 現在有幾張).
-  const deck = path.split("?")[0] === "/" && res.status === 200;
+  const home = path.split("?")[0] === "/";
+  const deck = home && res.status === 200;
   // The proof log page alone has the script of 更多 (design/copy/proof-log-page.md, 更多).
   const more = path.split(/[?#]/)[0] === "/proof-log" && res.status === 200;
   const script = counted || copies || demo || feedback;
@@ -370,10 +371,9 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   assert.equal(page.split("og:image").length - 1, preview ? 5 : 0, `${path}: the image once, and no other`);
   assert.deepEqual(page.match(/<meta[^>]*twitter:[^>]*>/g) ?? [], preview ? [LARGE_CARD] : [], `${path}: the large card, with a link preview only`);
   // The home page and the page of one card with an account, the page with the image of its own, have og:description; no other.
-  const home = path.split("?")[0] === "/";
   assert.equal(page.split("og:description").length - 1, home || own !== null ? 1 : 0, `${path}: og:description`);
   // The description for search results: the home page's alone, the same sentence (home.md, 連結被貼出去時的預覽).
-  assert.deepEqual([...page.matchAll(/<meta name="description" content="([^"]*)">/g)].map((m) => m[1]), home ? [OG_DESCRIPTION.exec(page)?.[1]] : [], `${path}: the description`);
+  assert.deepEqual(page.match(/<meta[^>]*name="description"[^>]*>/gi) ?? [], home ? [`<meta name="description" content="${OG_DESCRIPTION.exec(page)?.[1]}">`] : [], `${path}: the description`);
   assert.ok(page.includes('<link rel="stylesheet" href="/pages.css">'), `${path}: the page has the style sheet`);
   assert.equal(page.split('rel="icon"').length - 1, 1, `${path}: one icon`);
   assert.ok(page.includes(FAVICON_LINK) && page.indexOf(FAVICON_LINK) < page.indexOf("</head>"), `${path}: the icon is /favicon.ico, in the head`);

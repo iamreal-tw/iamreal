@@ -89,8 +89,8 @@ export interface Document {
   readonly image?: { readonly path: string; readonly alt: string; readonly size?: { readonly width: number; readonly height: number } };
   /**
    * og:description, for a page that has one: the home page, and the page of
-   * one card with an account. The description for search results too, but on
-   * a page that asks not to be indexed (`noindex`): the home page alone.
+   * one card with an account. Also written as <meta name="description">, for
+   * search results, unless `noindex` is set: today on the home page alone.
    */
   readonly description?: string;
   /**
