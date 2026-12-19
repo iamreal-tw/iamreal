@@ -330,6 +330,17 @@ try {
   check(home.includes(squash("現在有 1 張島民證明")) && home.includes(squash("其中 1 張在過去三個月內用自然人憑證簽署過")) && home.includes(squash("現在有 1 張島民證明。")), "the home page counts the card (design/copy/home.md, 現在有幾張 and 結尾)");
   await shot(visitor, "home-desktop.png", 1100);
   await shot(visitor, "home-phone.png", 390);
+  // The pictures of steps 2 and 3 (home.md, 三個步驟): what is drawn in step 3's is nowhere nearer to the edges of its
+  // panel than step 2's box is to its own, to 4px, the typefaces of this computer being what they are.
+  for (const width of [320, 390, 430, 1100]) {
+    await visitor.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+    const [margin2, margin3] = await visitor.eval<[number, number]>(`document.fonts.ready.then(() => [".field", ".holder"].map((kind) => {
+      const panel = document.querySelector(".get .draw" + kind);
+      const p = panel.getBoundingClientRect();
+      return Math.min(...[...panel.children].map((c) => c.getBoundingClientRect()).flatMap((c) => [c.left - p.left, p.right - c.right, c.top - p.top, p.bottom - c.bottom]));
+    }))`);
+    check(margin3 >= margin2 - 4, `the home page at ${width}: step 3's picture keeps ${margin3.toFixed(1)}px at its edges, step 2's ${margin2.toFixed(1)}px`);
+  }
   check(await visitor.eval<boolean>("document.cookie === ''"), "the pages set no cookie");
 
   // How to check a proof (design/copy/check.md): on a phone's 390 no scrolling sideways, the three things one under
