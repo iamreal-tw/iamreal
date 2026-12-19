@@ -70,7 +70,7 @@ export interface Document {
   /** The title of the link preview (og:title); the <title> is it followed by ｜島民證明, or `tabTitle` if there is one. */
   readonly title: string;
   readonly tabTitle?: string;
-  /** False for a page with no link preview at all (no og:title, no og:site_name, no image). */
+  /** False for a page with no link preview at all (no og:title, no og:site_name, no image, no twitter:card). */
   readonly preview?: boolean;
   /** True for a page that loads the copy buttons' script (`COPY_JS_PATH`). */
   readonly script?: boolean;
@@ -87,7 +87,11 @@ export interface Document {
    * differs from the site's 1200 by 630 preview. Without it, use the site's image.
    */
   readonly image?: { readonly path: string; readonly alt: string; readonly size?: { readonly width: number; readonly height: number } };
-  /** og:description, for a page that has one: the home page, and the page of one card with an account. */
+  /**
+   * og:description, for a page that has one: the home page, and the page of
+   * one card with an account. Also written as <meta name="description">, for
+   * search results, unless `noindex` is set: today on the home page alone.
+   */
   readonly description?: string;
   /**
    * True for a page that asks not to be indexed on the production log's site

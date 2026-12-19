@@ -9,7 +9,7 @@ import { block } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
-import { CARD_A, cardStarting, pagesWorld, r } from "./pages.ts";
+import { CARD_A, cardStarting, LARGE_CARD, pagesWorld, r } from "./pages.ts";
 import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 const ALICE = "ds-7k2q9fm4";
@@ -67,6 +67,7 @@ test("a designer's public page links to Threads, the account page and every list
   assert.doesNotMatch(page, /href="\/faces\/(lily|orchid|hare|fox)"/);
 
   assert.ok(page.includes(`property="og:title" content="${account}"`));
+  assert.ok(page.includes(LARGE_CARD));
   const image = /property="og:image" content="([^"]+)"/.exec(page);
   assert.ok(image);
   const imagePath = new URL(image[1]!).pathname;

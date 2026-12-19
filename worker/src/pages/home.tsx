@@ -39,7 +39,7 @@ export interface HomeNumbers {
 /** The six questions of 常見問題, in its order, by their ids on the FAQ page: the same words and the same markup as there (faq.tsx). */
 const QUESTIONS: readonly Question[] = ["personal-data", "government", "not-a-troll", "someone-else", "free", "who"].map(question);
 
-/** The link preview (home.md, 連結被貼出去時的預覽): its title, the <title>, and the headline followed by the sentence under it. */
+/** The link preview (home.md, 連結被貼出去時的預覽): its title, the <title>, and the headline followed by the sentence under it, which is the description for search results too. */
 const TITLE = "島民證明";
 const TAB_TITLE = "島民證明｜iamreal.tw";
 const DESCRIPTION = "在 Threads 上證明你是台灣人。用自然人憑證簽署一張島民證明，放到 Threads 個人檔案上，不必公開姓名和身分證字號。";
