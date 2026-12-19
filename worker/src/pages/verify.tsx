@@ -9,7 +9,7 @@ import type { Document } from "./layout.ts";
 import { fromReact } from "./react.ts";
 
 /** The prompt for an AI assistant, exactly as verify.md has it. */
-const PROMPT = `請幫我驗證島民證明（iamreal）的公開的證明紀錄。
+const PROMPT = `請幫我驗證島民證明（iamreal.tw）的公開的證明紀錄。
 1. 取得公開的程式庫 github.com/iamreal-tw/iamreal，
    讀 cmd/iamreal-verify/README.md。
 2. 照說明編譯 iamreal-verify，下載證明紀錄和廢止清冊的存檔，完整重算。
@@ -47,7 +47,7 @@ export async function verifyPage(): Promise<Document> {
       <section className="assistant">
         <div className="warning">
           <h2>讓你的 AI 程式助理幫你驗證</h2>
-          <p>這段文字會讓你的 AI 程式助理下載並執行程式。貼上之前，請確認裡面的網址是 <code>github.com/iamreal-tw/iamreal</code>。</p>
+          <p>這段文字會讓你的 AI 程式助理下載並執行程式。貼上之前，請確認裡面的程式庫網址是 <code>github.com/iamreal-tw/iamreal</code>。</p>
         </div>
         <div className="prompt-box">
           <pre className="prompt" id="prompt">{PROMPT}</pre>

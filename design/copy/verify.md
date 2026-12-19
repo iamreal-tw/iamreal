@@ -42,13 +42,13 @@
 ```
 讓你的 AI 程式助理幫你驗證
 
-這段文字會讓你的 AI 程式助理下載並執行程式。貼上之前，請確認裡面的網址是 github.com/iamreal-tw/iamreal。
+這段文字會讓你的 AI 程式助理下載並執行程式。貼上之前，請確認裡面的程式庫網址是 github.com/iamreal-tw/iamreal。
 ```
 
 第一行是小標，下面是提醒；再下面是提示詞。提示詞要逐字照這一段，一個字都不改：
 
 ```
-請幫我驗證島民證明（iamreal）的公開的證明紀錄。
+請幫我驗證島民證明（iamreal.tw）的公開的證明紀錄。
 1. 取得公開的程式庫 github.com/iamreal-tw/iamreal，
    讀 cmd/iamreal-verify/README.md。
 2. 照說明編譯 iamreal-verify，下載證明紀錄和廢止清冊的存檔，完整重算。
