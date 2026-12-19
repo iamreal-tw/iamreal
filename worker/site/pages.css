@@ -1323,7 +1323,8 @@ body.home .get .needs .or {
   color: var(--mute);
 }
 
-/* The small pictures: a panel on the soft grey; their words no smaller than the text under them. */
+/* The small pictures: a panel on the soft grey; their words no smaller than the text under them,
+   but for the link of step 3 on a phone (home.md, 三個步驟). */
 body.home .get .draw {
   display: flex;
   align-items: center;
@@ -1400,10 +1401,12 @@ body.home .field .caret {
   background: var(--ink);
 }
 
-/* 3: an avatar, @alice, and the link framed in raspberry red. */
+/* 3: an avatar, @alice, and the link framed in raspberry red: about as far from the panel's
+   sides as the box of step 2 (web/test/worker-card-proof.ts measures it).
+   The avatar's column is as wide as the avatar, so that what the link is wider by does not part it from @alice. */
 body.home .get .draw.holder {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: 22px auto;
   justify-content: center;
   align-content: center;
   gap: 8px 8px;
@@ -1418,15 +1421,18 @@ body.home .holder .avatar {
 
 body.home .holder b {
   font-size: 17px;
+  line-height: 1.3;
   color: var(--ink);
 }
 
 body.home .holder .link {
   grid-column: 1 / -1;
-  padding: 1px 12px;
+  padding: 2px 5px;
   border: 2px solid var(--you);
   border-radius: 16px;
   font-size: 16px;
+  line-height: 1.3;
+  text-align: center;
   font-weight: 700;
   color: var(--you);
 }
@@ -1731,8 +1737,22 @@ body.home .end .row .proof-card {
     height: 19px;
   }
 
+  body.home .get .draw.holder {
+    grid-template-columns: 18px auto;
+    gap: 7px 6px;
+  }
+
+  body.home .holder .avatar {
+    width: 18px;
+    height: 18px;
+  }
+
+  body.home .holder b {
+    font-size: 16px;
+  }
+
   body.home .holder .link {
-    padding: 0 8px;
+    font-size: 13px;
   }
 
   body.home .end .row {
