@@ -2,7 +2,7 @@
 
 [原稿](../../design/face-guidelines.md)是規範頁全文。段落和清單項目開頭的 `{#英文代號}` 會成為連結的錨點，一段可以有兩個。退回理由會引用這個代號。換順序時請保留代號。卡面的數值，和每個代號屬於哪一類（人工審查、還沒開放、自動檢查、建議），以[共同定義](../../design/face-contract.json)為準，代號的順序和原稿相同。只有「內容規範」的六點有條號，其他代號引用時用的名稱在 `src/guidelines.ts`。原稿裡的 `{{名稱}}` 由 `scripts/face-contract-copy.ts` 代入。
 
-改原稿後更新最後更新的日期，再在程式庫根目錄產生 Worker 使用的資料。共同定義或台灣百合圖檔換了也用同一個指令。
+改原稿後更新最後更新的日期，再在程式庫根目錄產生 Worker 使用的資料。共同定義、台灣百合圖檔或海報縮圖換了也用同一個指令。
 
 ```sh
 node --experimental-strip-types studio/scripts/guidelines-assets.ts
