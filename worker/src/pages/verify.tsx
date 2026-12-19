@@ -47,7 +47,7 @@ export async function verifyPage(): Promise<Document> {
       <section className="assistant">
         <div className="warning">
           <h2>讓你的 AI 程式助理幫你驗證</h2>
-          <p>這段文字會讓你的 AI 程式助理下載並執行程式。貼上之前，請確認裡面的網址是 <code>github.com/iamreal-tw/iamreal</code>。</p>
+          <p>這段文字會讓你的 AI 程式助理下載並執行程式。貼上之前，請確認裡面的程式庫網址是 <code>github.com/iamreal-tw/iamreal</code>。</p>
         </div>
         <div className="prompt-box">
           <pre className="prompt" id="prompt">{PROMPT}</pre>
