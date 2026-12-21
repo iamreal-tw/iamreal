@@ -112,7 +112,7 @@ jobs:
         run: tar -xzf "$RUNNER_TEMP/ios-proof-products/ios-proof-products.tar.gz" && xcodebuild -version | diff - ios/build/Build/xcode-version.txt && python3 ios/test-checkout.py ios/build/Build/Products/*.xctestrun "$GITHUB_WORKSPACE"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.15.0
+          node-version: 26.15.1
           package-manager-cache: false
       - name: Install pnpm
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
@@ -169,7 +169,7 @@ jobs:
           path: ${{ runner.temp }}/ios-evidence/ios-proof-1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.15.0
+          node-version: 26.15.1
           package-manager-cache: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
