@@ -56,7 +56,7 @@ test("the deploy build reaches MOICA, the private verifier and the pages' declar
   assert.throws(() => checkAddresses({ ...deploy, code: deploy.code.replaceAll("react.dev/errors/", "example.org/") }), /exact (account|face|arrangement) asset/);
   assert.throws(() => checkAddresses({ ...deploy, code: deploy.code + 'fetch("https://tailwindcss.com");' }));
   // The pages' are the repository, Threads, the site's own domain (the link /hang/<short ID> copies), MOICA's site
-  // (the two links of /prepare), the government's certificate policy (the one link of /how's section 6), the maintainer's blog (the FAQ's 誰在做島民證明？), the sign-up page of the designers' studio (the FAQ's 我想支持島民證明) and the privacy policies /privacy links to
+  // (the two links of /prepare), the government's certificate policy (the one link of /how's section 6), the one video /why cites, the maintainer's blog (the FAQ's 誰在做島民證明？), the sign-up page of the designers' studio (the FAQ's 我想支持島民證明) and the privacy policies /privacy links to
   // (Cloudflare's, Apple's, Google's), the production app's closed test on Google Play, which the app domain's page links to, the store pages and the face on the app domain linked from a card face, the same face on the site linked from the fallback, and what /llms.txt
   // lists: the production site's /developers and the repository's raw Markdown, and the admin's list the mail of new feedback
   // links to, each over HTTPS. The admin links to exactly two public logs per environment: card proof pauses and redactions.
@@ -72,7 +72,7 @@ test("the deploy build reaches MOICA, the private verifier and the pages' declar
   ];
   for (const address of PAGE_ADDRESSES) {
     if (publicFiles.includes(address)) continue;
-    assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{image\.path\}$|\$\{(?:site\.host|appHost)\}\$\{facePath\}$|\$\{noticeAdminHost\}\/admin\/$|\$\{reviewStudioHost\}\/admin\/\$\{reviewDestination\}$|\$\{adminHost\}\$\{adminSectionPath\}$|opasschang\.com$|(test-)?studio\.iamreal\.tw\/signup$|grca\.nat\.gov\.tw\/download\/gpki_CP_v2\.0\.3\.pdf$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/(apps\/testing\/tw\.iamreal\.app\.test|store\/apps\/details\?id=tw\.iamreal\.app)$|apps\.apple\.com\/app\/id6837606453$|iamreal\.tw\/(developers|threads\/@alice|llms\.txt)$|raw\.githubusercontent\.com\/iamreal-tw\/iamreal\/main\/)/);
+    assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{image\.path\}$|\$\{(?:site\.host|appHost)\}\$\{facePath\}$|\$\{noticeAdminHost\}\/admin\/$|\$\{reviewStudioHost\}\/admin\/\$\{reviewDestination\}$|\$\{adminHost\}\$\{adminSectionPath\}$|opasschang\.com$|(test-)?studio\.iamreal\.tw\/signup$|grca\.nat\.gov\.tw\/download\/gpki_CP_v2\.0\.3\.pdf$|www\.youtube\.com\/watch\?v=jiIN4ZdYm8A$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/(apps\/testing\/tw\.iamreal\.app\.test|store\/apps\/details\?id=tw\.iamreal\.app)$|apps\.apple\.com\/app\/id6837606453$|iamreal\.tw\/(developers|threads\/@alice|llms\.txt)$|raw\.githubusercontent\.com\/iamreal-tw\/iamreal\/main\/)/);
   }
   // Remove a single exact occurrence of each link, retaining the check for
   // policy origins, duplicate occurrences and any other data-domain path.
