@@ -55,7 +55,7 @@ describe("the FAQ", () => {
     // The six the most asked (#713, #1019).
     assert.deepEqual(mostAsked.questions.map((q) => q.question), ["我的個資會外流嗎？", "政府會知道我是哪個帳號嗎？", "這個服務要錢嗎？", "有島民證明，就代表不是網軍嗎？", "沒有島民證明，就代表不是台灣人嗎？", "我還沒有自然人憑證，怎麼辦？"]);
     const questions = faqQuestions();
-    assert.equal(questions.length, 27, "faq.md has the 27 questions the page writes");
+    assert.equal(questions.length, 28, "faq.md has the 28 questions the page writes");
     // The title, the categories' names (the list of them), then 最多人問的 and each category: its name, its questions and their
     // answers; after the last, the button (faq.md, 最後一題下面).
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
@@ -904,7 +904,10 @@ describe("why a proof", () => {
     // Only the existing service has a solid frame.
     const boxes = [...main.matchAll(/<div class="tier (now|later)"><p class="when">([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
     assert.deepEqual(boxes, [["now", "現在"], ["later", "延伸應用"], ["later", "願景"]]);
+    // The source of the numbers in section 1, out of the site; then the page's own two.
+    const [source] = faqLinks(block("why.md", "1. "));
     assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), [
+      `<a href="${source!.href}">${source!.words}</a>`,
       '<a href="/developers">你是開發者？歡迎一同幫忙。</a>',
       `<a class="${buttonVariants({ size: "xl" })} big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`,
     ]);

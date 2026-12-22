@@ -146,6 +146,14 @@ export const CATEGORIES: readonly Category[] = [
     id: "cat-what",
     questions: [
       {
+        id: "sponsored",
+        question: "有島民證明，就代表貼文不是業配嗎？",
+        answer: <>
+          <p><strong>不代表。</strong>島民證明只說明一件事：有人用一張自然人憑證，表示這個 Threads 帳號是台灣人。使用帳號的人仍然可能收費發文，也可能把帳號交給別人經營。</p>
+          <p>不過，如果有人想用大量帳號假扮成許多人，島民證明能提高這種做法的成本：有多少個帳號要取得島民證明，就需要多少張自然人憑證。</p>
+        </>,
+      },
+      {
         id: "someone-else",
         question: "可以替別人的帳號取得島民證明嗎？",
         answer: <>
