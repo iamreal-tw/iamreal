@@ -73,7 +73,7 @@ function Content({ faces }: { faces: ExampleFaces }) {
           <h1 className="kicker">為什麼需要島民證明？</h1>
           <p className="heading">AI 讓假扮真人越來越容易。</p>
           <p className="lede">當一篇貼文有上千則留言，我們很難知道背後有多少不同的人參與。帳號可以被大量建立，聲量也可能受到協同操作。</p>
-          <p className="lede">一位從事網路行銷超過 20 年的業者，在 YouTube 頻道<a href="https://www.youtube.com/watch?v=jiIN4ZdYm8A">志祺七七 2026 年 12 月 22 日的影片</a>中受訪時說，他手上最多曾同時有 2 萬多個假帳號，一個現成的帳號只要台幣幾十元。現在，連模仿不同的語氣、產生各種不同的觀點，也能交給 AI。隨著 AI 個人助理逐漸普及，一個人就能輕易操作許多帳號，營造出許多人參與討論的假象。</p>
+          <p className="lede">一位從事網路行銷超過 20 年的業者，在 YouTube 頻道<a href="https://www.youtube.com/watch?v=jiIN4ZdYm8A">志祺七七 2026 年 12 月 22 日的影片</a>中受訪時說，他手上最多曾同時有 2 萬多個假帳號，一個現成的帳號大約只要台幣幾十元。現在，連模仿不同的語氣、產生各種不同的觀點，也能交給 AI。隨著 AI 個人助理逐漸普及，一個人就能輕易操作許多帳號，營造出許多人參與討論的假象。</p>
           <p className="lede">我們可以立場不同、對社會議題有不同的看法。但知道彼此是同一國的人，討論才有意義。有島民證明的帳號，每一個都要用掉一張自然人憑證；要開一百個，就要有一百張。</p>
         </div>
         <div className="side">

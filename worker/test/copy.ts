@@ -238,7 +238,7 @@ const LINK = /\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g;
 /** Bold in a copy file's code block: **字**. */
 const BOLD = /\*\*([^*]+)\*\*/g;
 
-/** The links of an answer of faq.md: the words and where they go, in order. */
+/** The links of a code block (an answer of faq.md, a section of why.md): the words and where they go, in order. */
 export function faqLinks(answer: readonly string[]): { words: string; href: string }[] {
   return answer.flatMap((l) => [...l.matchAll(LINK)].map((m) => ({ words: m[1]!, href: m[2]! })));
 }
