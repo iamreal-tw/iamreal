@@ -74,7 +74,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 1. 另外 clone 一份程式庫給排程用，不和開發用的工作目錄共用：排程每次啟動時會把它切到 `origin/main`（[`run.sh`](run.sh)：有一次執行正在跑時什麼都不做，否則 `git fetch`、`git checkout --detach origin/main`，再執行 `full-flow.ts`；`full-flow.ts` 自己不切換提交）
 
    ```sh
-   git clone https://github.com/iamreal-tw/iamreal.git ~/iamreal-full-flow
+   git clone https://github.com/iamreal-tw/iamreal.git ~/tools/iamreal-full-flow
    ```
 
 2. 建立 issue 用的標籤（只要一次）
@@ -96,7 +96,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
      <key>ProgramArguments</key>
      <array>
        <string>/bin/bash</string>
-       <string>/Users/你的帳號/iamreal-full-flow/.github/full-flow/run.sh</string>
+       <string>/Users/你的帳號/tools/iamreal-full-flow/.github/full-flow/run.sh</string>
      </array>
      <key>StartInterval</key><integer>3600</integer>
      <key>EnvironmentVariables</key>
@@ -139,10 +139,10 @@ launchd 每 3600 秒啟動一次 `run.sh`（`StartInterval`）。上一次執行
 在排程用的那一份 clone 裡執行，環境變數和 plist 裡的設定相同：
 
 ```sh
-~/iamreal-full-flow/.github/full-flow/run.sh            # 切到最新的 main；這個提交還沒有 full-flow 才跑
-~/iamreal-full-flow/.github/full-flow/run.sh --force    # 已經有也再跑一次
-~/iamreal-full-flow/.github/full-flow/run.sh --dry-run  # 照樣跑測試，不寫到 GitHub，只印出原本會寫的內容
-~/iamreal-full-flow/.github/full-flow/run.sh --local-android  # 本機跑兩套測試，只供診斷
+~/tools/iamreal-full-flow/.github/full-flow/run.sh            # 切到最新的 main；這個提交還沒有 full-flow 才跑
+~/tools/iamreal-full-flow/.github/full-flow/run.sh --force    # 已經有也再跑一次
+~/tools/iamreal-full-flow/.github/full-flow/run.sh --dry-run  # 照樣跑測試，不寫到 GitHub，只印出原本會寫的內容
+~/tools/iamreal-full-flow/.github/full-flow/run.sh --local-android  # 本機跑兩套測試，只供診斷
 ```
 
 不等下一個小時、要馬上啟動排程的工作時，執行 `launchctl kickstart gui/$(id -u)/tw.iamreal.full-flow`。
