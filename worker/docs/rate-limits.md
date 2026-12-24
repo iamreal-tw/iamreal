@@ -22,12 +22,12 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 
 ### 全站的總量上限
 
-ADR-0026 的「全站的總量上限」：不照 IP，數的是**每分鐘開始過卡的次數**（`src/rate-limit.ts` 的 `withinStarts`，起始值寫在 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，上線時沿用起始值，上線後照被擋的量調整，[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
+ADR-0026 的「全站的總量上限」：不照 IP，數的是**每分鐘開始過卡的次數**（`src/rate-limit.ts` 的 `withinStarts`，起始值寫在 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，上線後照被擋的量調整，[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
 
 現在做的事在 [`src/rate-limit.ts`](../src/rate-limit.ts) 的 `withinStarts` 和 [`src/starts.ts`](../src/starts.ts)，測試在 [`test/busy.test.ts`](../test/busy.test.ts)。
 
 - **為什麼不用綁定**：原本用的是 Rate Limiting binding，整個網站一個鍵（綁定 `RATE_STARTS`）。綁定的計數器在每台機器各一份，實際的上限是 60 乘上收到請求的機器數：測試網站上 2 秒內 80 次 `config?start` 全部回 `200`（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。
-- **為什麼維持 60**：2026-12-24 的負載量測，一個發證者一個實例時，每分鐘 60 筆平均送出沒有錯誤，120 筆就有一部分失敗，先撐不住的是驗證。分到慢的機器時 60 也可能排隊。數字、限制和調高之前要先改什麼，見[上線前的負載量測](pre-launch-measurements.md#上線前的負載量測)
+- **為什麼是 120**：先撐不住的是驗證。2026-12-24 把每一代發證者分到 4 個驗證實例（[#2034](https://github.com/iamreal-tw/iamreal/issues/2034)），上限從 60 調到 120。量到的數字、限制和再調高之前要先改什麼，見[分到 4 個實例之後](pre-launch-measurements.md#分到-4-個實例之後)
 - **改上限**：改 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。
 
 ### Durable Object 撐不住時
