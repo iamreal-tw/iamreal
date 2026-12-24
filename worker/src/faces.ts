@@ -131,7 +131,10 @@ type FaceChange = {
 const removes = (change: FaceChange): change is Exclude<FaceChange, { categories: readonly string[] }> => !("categories" in change);
 
 type FirstListing = { initialThreads?: string; code: string; face: Face; work: string | null; categories: readonly string[]; terms: string | null };
-type Pending = FirstListing | FaceChange | { designer: string; threads: string; code?: never };
+/** The official faces listed for this service's use only, before #2030, go under the repository's licence. */
+type OfficialLicence = { licence: "repository"; code?: never };
+type Pending = FirstListing | FaceChange | OfficialLicence | { designer: string; threads: string; code?: never };
+const underRepository = (face: Face): Face => face.designer === OFFICIAL && face.licence === "iamreal-only" ? { ...face, licence: "repository" } : face;
 const faceOfRow = (r: FaceRow): Face => ({ code: r.code, ...(r.max_ordinal !== null && { maxOrdinal: r.max_ordinal }), name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: storedShade(r.shade)!, ...(r.crop && { crop: r.crop }), licence: r.licence as Licence, designer: r.designer, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 // Keep receipts for faces listed before ordinal limits byte-for-byte unchanged.
@@ -1073,6 +1076,7 @@ export class FaceCatalog extends DurableObject<Env> {
     if (!change) return faceSnapshot(faces);
     if ("face" in change) return faceSnapshot([...faces, this.#credited(withDesignerCredit(change.face, change.initialThreads))]);
     if ("threads" in change) return faceSnapshot(faces.map(f => f.designer === change.designer ? withDesignerCredit(f, change.threads) : f));
+    if ("licence" in change) return faceSnapshot(faces.map(underRepository));
     return faceSnapshot(faces.map(f => f.code === change.code ? { ...f, unlistedAt: removes(change) ? change.time : null } : f));
   }
 
@@ -1128,10 +1132,21 @@ export class FaceCatalog extends DurableObject<Env> {
       if ("face" in change) this.#commitListing(change);
       else if ("threads" in change) {
         this.#sql.exec("INSERT INTO designers (designer, threads) VALUES (?, ?) ON CONFLICT(designer) DO UPDATE SET threads = excluded.threads", change.designer, change.threads);
-      } else this.#applyFaceChange(this.#face(change.code)!, change);
+      } else if ("licence" in change) this.#relicenseOfficial();
+      else this.#applyFaceChange(this.#face(change.code)!, change);
       this.#sql.exec("DELETE FROM pending_face_change WHERE id = 1");
     });
     return true;
+  }
+
+  /** Unlisted faces too, with their receipts, so that one listed again still matches its first listing. A receipt that did not match stays so. */
+  #relicenseOfficial(): void {
+    for (const face of this.now().faces) {
+      const after = underRepository(face);
+      if (after === face) continue;
+      this.#sql.exec("UPDATE faces SET licence = ?, original = CASE original WHEN ? THEN ? ELSE original END WHERE code = ?",
+        after.licence, originalOf(face), originalOf(after), face.code);
+    }
   }
 
   #applyFaceChange(face: Face, change: FaceChange): void {
@@ -1264,9 +1279,13 @@ export class FaceCatalog extends DurableObject<Env> {
     });
   }
 
-  /** The existing hourly schedule also brings pre-takedown pictures up to date. */
+  /** The existing hourly schedule also brings pre-takedown pictures and the licence of official faces up to date. */
   maintainPictures(): Promise<void> {
     return this.#one(async () => {
+      // Once for each environment (#2030): afterwards no such face is left.
+      if (this.now().faces.some(f => underRepository(f) !== f) && !(await this.#write({ licence: "repository" }))) {
+        console.error(JSON.stringify({ event: "official_licence_not_written" }));
+      }
       if (!(await this.ctx.storage.get("face-picture-cache-v1"))) {
         this.#sql.exec("INSERT OR IGNORE INTO face_picture_jobs (sha256) SELECT DISTINCT sha256 FROM faces");
         await this.ctx.storage.put("face-picture-cache-v1", true);

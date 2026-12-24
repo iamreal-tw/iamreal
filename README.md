@@ -42,9 +42,9 @@
 
 [`design/store-badges/`](design/store-badges/README.md) 裡的 App Store 和 Google Play 下載徽章，以及 `worker/src/store-badges.ts` 裡相同的圖檔內容，也不適用 Apache License 2.0。徽章的圖和商標分別屬於 Apple Inc. 和 Google LLC。
 
-**程式庫內的卡面圖檔。** [`design/faces/`](design/faces/README.md) 內的台灣百合例圖和五張 360 × 227 像素的海報縮圖均適用 Apache License 2.0。這五張縮圖的授權不包括網站提供的同款卡面原圖和其他尺寸的圖檔。
+**程式庫內的卡面圖檔。** [`design/faces/`](design/faces/README.md) 內的台灣百合例圖和五張 360 × 227 像素的海報縮圖均適用 Apache License 2.0。
 
-**網站提供的卡面原圖。** 每張原圖的授權以[公開卡面清單](docs/api/card-proof/public-files.md#reading-the-face-list)中的 `licence` 欄位為準。只有標示為 `repository` 的原圖適用 Apache License 2.0。其他官方卡面和設計師投稿的作品，請見[卡面投稿及授權條款](design/face-terms.md)。
+**網站提供的卡面。** 官方卡面的原圖和縮圖均適用 Apache License 2.0。設計師投稿的卡面適用[卡面投稿及授權條款](design/face-terms.md)，不適用 Apache License 2.0。每張卡面的授權標示在[公開卡面清單](docs/api/card-proof/public-files.md#reading-the-face-list)的 `licence` 欄位。
 
 ## 致謝
 

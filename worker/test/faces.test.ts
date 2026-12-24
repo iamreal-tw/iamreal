@@ -327,6 +327,45 @@ test("the hourly schedule withdraws previously unlisted pictures and updates the
   }
 });
 
+test("the hourly schedule puts the official faces listed for this service's use only under the repository's licence, listed or banned, and leaves a designer's terms (#2030)", async () => {
+  const own = await startWorker();
+  try {
+    await own.faces.setCategory("animals", "動物", 1, []);
+    await own.faces.sharePictures(true);
+    const licences = async () => Object.fromEntries((await own.faces.now()).faces.map((f) => [f.code, f.licence]));
+    const add = async (code: string, licence: string) =>
+      assert.equal((await own.faces.list(fields(code, { licence }), ["animals"], dark)).listed, true);
+    await add("only", "iamreal-only");
+    await add("banned", "iamreal-only");
+    await add("terms", "face-terms");
+    await add("open", "repository");
+    assert.equal(await own.faces.ban("banned"), "done");
+    const before = await listFile(own);
+    const old = { only: "iamreal-only", banned: "iamreal-only", terms: "face-terms", open: "repository" };
+
+    // A snapshot that cannot be written changes nothing; the next hour tries again.
+    await own.faces.failWrites("before");
+    await own.runSchedule();
+    await own.faces.failWrites(false);
+    assert.deepEqual([await licences(), await listFile(own)], [old, before]);
+
+    await own.runSchedule();
+    assert.deepEqual(await licences(), { ...old, only: "repository", banned: "repository" });
+    const after = await listFile(own);
+    assert.equal(after, before.replace('"licence":"iamreal-only"', '"licence":"repository"'), "only the licence changes in the public list");
+    assert.ok(!after.includes("iamreal-only"));
+    // The catalogue still takes changes, and a ban made before is lifted against the first listing.
+    assert.equal(await own.faces.unban("banned"), "done");
+    assert.ok(!(await listFile(own)).includes("iamreal-only"));
+
+    const settled = (await own.files(FACES_KEY))[0]!.uploaded;
+    await own.runSchedule();
+    assert.deepEqual((await own.files(FACES_KEY))[0]!.uploaded, settled, "the next hour writes nothing");
+  } finally {
+    await own.close();
+  }
+});
+
 describe("listing a face", () => {
   test("a face that passes is listed: its picture in the data bucket under its SHA-256, byte for byte, the copy the pages show beside it, a line in the public list file, and the list the lines come to is the list", async () => {
     await worker.setClock(new Date("2026-12-02T03:04:05.678Z"));
@@ -390,7 +429,7 @@ describe("listing a face", () => {
   test("ink words on a light picture; a second face of a picture that is there already keeps the file as it was; each of the three licences is in the face's line as it was given", async () => {
     const uploaded = (await worker.files(faceKey(sha256(dark))))[0]!.uploaded;
     assert.equal((await worker.faces.list(fields("sika-deer", { ink: "dark", shade: false, licence: "face-terms" }), ["animals", "plants"], light)).listed, true);
-    // A face this project provides, its picture for this service's use only (#943).
+    // The licence of some of this project's faces before #2030, until the schedule changes it.
     assert.equal((await worker.faces.list(fields("black-deer", { licence: "iamreal-only" }), ["plants"], dark)).listed, true);
     assert.deepEqual((await worker.files(faceKey(sha256(dark))))[0]!.uploaded, uploaded, "the file of a picture is written once");
     const now = await worker.faces.now();
