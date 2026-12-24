@@ -397,11 +397,14 @@ export function beforeView(known: ReadonlySet<string> = KNOWN_PLATFORMS): Before
 export interface ChooseView {
   /** choose.reader_on_computer: where the reader's way is, on this build's site. */
   readerOnComputer: Sentence;
+  /** The address in that sentence as a link: the phone's page has it, to copy or share to a computer. */
+  proofUrl: string;
 }
 
 /** The page before step 1, where a site has an app domain (card-proof.md, the choice of a way): the site the build's links are written with. */
 export function chooseView(domain: string = SITE_DOMAIN): ChooseView {
-  return { readerOnComputer: say(COPY.choose.reader_on_computer, { domain }) };
+  const address = `${domain}/proof`;
+  return { readerOnComputer: say(COPY.choose.reader_on_computer, { proof_address: address }), proofUrl: `https://${address}` };
 }
 
 // Step 4: the card's list ------------------------------------------------------------

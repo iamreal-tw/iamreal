@@ -88,12 +88,13 @@ export async function withinLimit(env: Env, kind: RateClass, request: Request): 
 
 /**
  * The site-wide limit of ADR-0026: how many card proofs may start in a
- * minute, whoever starts them. A card proof starts when the cardholder
+ * minute, whoever starts them, of which one network takes a few at most
+ * (starts.ts). A card proof starts when the cardholder
  * presses the button that begins it, and the client then asks for
  * `GET /api/v1/config?start` (docs/api/card-proof.md); only that request
- * is counted here, so the count is of people starting, not of the other
- * times a client asks for `config`. A request without an address is
- * counted too: there is no network to leave out.
+ * is counted here, not the other times a client asks for `config`. A
+ * request whose network is not known is counted too, each one; the loopback
+ * addresses a local workerd gives are a network like any other.
  *
  * Not a binding like the limits above: with one key for the whole site, the
  * binding's count on each of Cloudflare's machines let a minute's limit
@@ -123,10 +124,11 @@ function startsPerMinuteOf(env: Env): number {
  * does. An overloaded object is one of those: the proof log's object, asked
  * next, answers `busy` itself when it is overloaded (api.ts).
  */
-export async function withinStarts(env: Env): Promise<boolean> {
+export async function withinStarts(env: Env, request: Request): Promise<boolean> {
   try {
     const perMinute = startsPerMinuteOf(env);
-    return await env.STARTS.get(env.STARTS.idFromName(STARTS_OBJECT)).start(perMinute);
+    const ip = request.headers.get("CF-Connecting-IP");
+    return await env.STARTS.get(env.STARTS.idFromName(STARTS_OBJECT)).start(perMinute, ip === null ? null : networkOf(ip));
   } catch (e) {
     console.error(JSON.stringify({ event: "rate_limit_unavailable", class: "starts", error: e instanceof Error ? e.name : "unknown" }));
     return true;

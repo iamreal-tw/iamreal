@@ -2365,11 +2365,16 @@ export function startApp(o: AppOptions): void {
   if (o.mobile) {
     const c = COPY.choose;
     const link = o.appLink;
+    const { readerOnComputer, proofUrl } = chooseView();
     open(true).draw(
       <section className="step" data-step="mobile">
         <h1>{link === null ? c.mobile_reader_title : c.mobile_title}</h1>
         {link === null ? null : <ButtonLink href={link} data-app-link="">{c.use_app}</ButtonLink>}
-        <p className="lead"><Say {...chooseView().readerOnComputer} /></p>
+        <p className="lead">
+          {parts(readerOnComputer.template, readerOnComputer.values).map((p, i) =>
+            p.placeholder === null ? p.text : <a key={i} href={proofUrl} data-proof-link="">{p.text}</a>,
+          )}
+        </p>
       </section>,
     );
     return;

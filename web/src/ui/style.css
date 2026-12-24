@@ -1337,8 +1337,14 @@ time {
   border-top: 1px solid var(--line);
 }
 
-.on-phone .wide {
+/* The app's button under the title: there, and on a phone's own page. */
+.on-phone .wide,
+[data-step="mobile"] .wide {
   margin-top: 32px;
+}
+
+[data-step="mobile"] .wide + .lead {
+  margin-top: 24px;
 }
 
 /* Narrower than --breakpoint: the phone's layout. The card proof on the web is for a computer; on a phone the choice of a way shows the app's way alone (card-proof.md). A narrow window still reads. */

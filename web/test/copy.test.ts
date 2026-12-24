@@ -64,6 +64,8 @@ const EXAMPLES: Record<string, string> = {
   step: "2",
   steps: "7",
   domain: SITE_DOMAIN,
+  // choose.reader_on_computer: the link in the sentence, on a phone.
+  proof_address: `${SITE_DOMAIN}/proof`,
   // done.share_text: the card's ordinal.
   ordinal: "128",
   // faces.limited_badge: a limited face's upper limit.

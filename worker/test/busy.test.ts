@@ -5,6 +5,9 @@
 //   `busy` with Retry-After, while a `config` without the mark answers as
 //   ever, from the same network or any other; the next minute, starts
 //   answer again;
+// - one network takes at most 3 of the site's places in a minute: its
+//   later starts are not counted, and are 503 `busy` only when the site is
+//   full;
 // - the limit is kept by one Durable Object (src/starts.ts), not by a Rate
 //   Limiting binding, whose count on Cloudflare is one to each machine;
 // - asked of the Worker's own code with a made-up environment: an object
@@ -24,8 +27,10 @@ import { block, copyLines, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { TEST_SCOPE, freshProofLog, newCard } from "./records.ts";
 
-/** A site-wide limit of a few starts, so that going over it takes a few requests. */
-const STARTS = 3;
+/** The most starts of one network that count towards the site-wide limit in a minute (src/starts.ts). */
+const PER_NETWORK = 3;
+/** A site-wide limit of a few starts, more than one network can take, so that going over it takes a few requests. */
+const STARTS = 5;
 
 let worker: TestWorker;
 before(async () => {
@@ -78,10 +83,33 @@ describe("the site-wide limit: card proofs that start in a minute", () => {
     assert.equal((await ask("/api/v1/config?start", newIpv4())).status, 503);
   });
 
-  test("a request with no address (in the local workerd: from this computer) is counted too", async () => {
+  test("a network's starts after its third take no place of the site's, and are answered; when the site is full, they are 503 busy as anyone's", async () => {
     await nextMinute();
-    for (let i = 0; i < STARTS; i++) assert.equal((await ask("/api/v1/config?start", null)).status, 200);
-    assert.equal((await ask("/api/v1/config?start", null)).status, 503);
+    const many = newIpv4();
+    for (let i = 0; i < STARTS + 3; i++) assert.equal((await ask("/api/v1/config?start", many)).status, 200, `start ${i + 1} of one network`);
+    for (let i = 0; i < STARTS - PER_NETWORK; i++) assert.equal((await ask("/api/v1/config?start", newIpv4())).status, 200, `another network, ${i + 1}`);
+    for (const ip of [newIpv4(), many]) {
+      const over = await ask("/api/v1/config?start", ip);
+      assert.deepEqual([over.status, JSON.parse(over.body), over.retryAfter], [503, { error: "busy" }, "60"]);
+    }
+    // The next minute the network's own count starts again too: it takes its places once more.
+    await nextMinute();
+    for (let i = 0; i < PER_NETWORK; i++) assert.equal((await ask("/api/v1/config?start", many)).status, 200);
+    for (let i = 0; i < STARTS - PER_NETWORK; i++) assert.equal((await ask("/api/v1/config?start", newIpv4())).status, 200);
+    assert.equal((await ask("/api/v1/config?start", newIpv4())).status, 503);
+  });
+
+  test("the IPv6 addresses of one /64 are one network", async () => {
+    await nextMinute();
+    for (let i = 0; i < STARTS + 1; i++) assert.equal((await ask("/api/v1/config?start", `2001:db8:0:1::${i + 1}`)).status, 200);
+    for (let i = 0; i < STARTS - PER_NETWORK; i++) assert.equal((await ask("/api/v1/config?start", `2001:db8:0:${i + 2}::1`)).status, 200);
+    assert.equal((await ask("/api/v1/config?start", "2001:db8:0:9::1")).status, 503);
+  });
+
+  test("requests whose address is not one are each counted: there is no network to hold them to", async () => {
+    await nextMinute();
+    for (let i = 0; i < STARTS; i++) assert.equal((await ask("/api/v1/config?start", "not an address")).status, 200);
+    assert.equal((await ask("/api/v1/config?start", "not an address")).status, 503);
   });
 
   // The limit was a Rate Limiting binding with one key for the whole site, and on Cloudflare it did not
@@ -102,31 +130,34 @@ describe("the site-wide limit: card proofs that start in a minute", () => {
 
 describe("the site-wide limit, by itself", () => {
   // The module is the Worker's; loaded by a path the type check of the tests does not follow (README.md, 型別檢查).
-  const load = async (): Promise<{ withinStarts(env: unknown): Promise<boolean> }> => (await import(new URL("../src/rate-limit.ts", import.meta.url).href)) as never;
+  const load = async (): Promise<{ withinStarts(env: unknown, request: Request): Promise<boolean> }> => (await import(new URL("../src/rate-limit.ts", import.meta.url).href)) as never;
 
-  /** An environment with `settings` whose starts' object answers `answer`, and the names and numbers it was asked with. */
+  const request = new Request("https://example.test/api/v1/config?start", { headers: { "CF-Connecting-IP": "2001:db8:1:2:3:4:5:6" } });
+  const nowhere = new Request("https://example.test/api/v1/config?start");
+
+  /** An environment with `settings` whose starts' object answers `answer`, and what it was asked with. */
   const withObject = (answer: () => Promise<boolean>, settings: { CARD_PROOF_STARTS_PER_MINUTE?: string } = { CARD_PROOF_STARTS_PER_MINUTE: "60" }) => {
-    const asked: { name: string; perMinute: number }[] = [];
+    const asked: { name: string; perMinute: number; network: string | null }[] = [];
     let name = "";
     const env = {
       ...settings,
       STARTS: {
         idFromName: (n: string) => ((name = n), { name: n }),
-        get: () => ({ start: (n: number) => (asked.push({ name, perMinute: n }), answer()) }),
+        get: () => ({ start: (n: number, network: string | null) => (asked.push({ name, perMinute: n, network }), answer()) }),
       },
     };
     return { env, asked };
   };
 
-  test("the object's answer is the answer; it is asked with the setting's number, and there is one of it", async () => {
+  test("the object's answer is the answer; it is asked with the setting's number and the network the request came from, and there is one of it", async () => {
     const { withinStarts } = await load();
     const yes = withObject(() => Promise.resolve(true));
     const no = withObject(() => Promise.resolve(false), { CARD_PROOF_STARTS_PER_MINUTE: "7" });
-    assert.equal(await withinStarts(yes.env), true);
-    assert.equal(await withinStarts(no.env), false);
+    assert.equal(await withinStarts(yes.env, request), true);
+    assert.equal(await withinStarts(no.env, nowhere), false);
     assert.deepEqual([...yes.asked, ...no.asked], [
-      { name: "starts", perMinute: 60 },
-      { name: "starts", perMinute: 7 },
+      { name: "starts", perMinute: 60, network: "2001:db8:1:2::/64" },
+      { name: "starts", perMinute: 7, network: null },
     ]);
   });
 
@@ -136,11 +167,11 @@ describe("the site-wide limit, by itself", () => {
     const error = console.error;
     console.error = (line: string) => void said.push(line);
     try {
-      assert.equal(await withinStarts(withObject(() => Promise.reject(new Error("no"))).env), true);
-      assert.equal(await withinStarts({ CARD_PROOF_STARTS_PER_MINUTE: "60" }), true);
+      assert.equal(await withinStarts(withObject(() => Promise.reject(new Error("no"))).env, request), true);
+      assert.equal(await withinStarts({ CARD_PROOF_STARTS_PER_MINUTE: "60" }, request), true);
       for (const set of [undefined, "", "-1", "1.5", "07", "sixty", "100001"]) {
         const { env, asked } = withObject(() => Promise.resolve(false), set === undefined ? {} : { CARD_PROOF_STARTS_PER_MINUTE: set });
-        assert.equal(await withinStarts(env), true, String(set));
+        assert.equal(await withinStarts(env, request), true, String(set));
         assert.deepEqual(asked, [], `${set}: the object is not asked`);
       }
     } finally {

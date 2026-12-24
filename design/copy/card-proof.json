@@ -51,7 +51,7 @@
     "use_reader": "用讀卡機開始",
     "use_app": "打開「島民證明」app",
     "no_app": "沒有 app 會先帶你去下載。",
-    "reader_on_computer": "有讀卡機的話，請用電腦打開 {domain}/proof。"
+    "reader_on_computer": "有讀卡機的話，請用電腦打開 {proof_address}。"
   },
   "read": {
     "title": "讀取卡片",
