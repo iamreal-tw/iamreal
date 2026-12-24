@@ -13,7 +13,7 @@ const badge = (href: string, path: string, alt: string, action: string | null) =
   html`<a href="${href}"${action === null ? "" : html` data-count="${action}"`}><img src="${path}" alt="${alt}"></a>`;
 
 /** The two badges, their presses counted or not. */
-export const storeBadges = (counted: boolean) => html`<p class="store-badges">${[
+export const storeBadges = ({ counted }: { counted: boolean }) => html`<p class="store-badges">${[
   badge(APP_STORE, APP_STORE_BADGE_PATH, "在 App Store 下載", counted ? "download_app_ios" : null),
   badge(GOOGLE_PLAY, GOOGLE_PLAY_BADGE_PATH, "在 Google Play 下載", counted ? "download_app_android" : null),
 ]}</p>`;

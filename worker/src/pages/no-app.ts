@@ -41,7 +41,7 @@ ${clearedOn === null ? "" : testProofLogMark(clearedOn)}
 <h1 class="title">${title}</h1>
 <p>用手機感應自然人憑證，取得一張島民證明。不需要讀卡機。</p>
 ${clearedOn === null
-  ? storeBadges(false)
+  ? storeBadges({ counted: false })
   : html`<p class="stores"><a class="button" href="${GOOGLE_PLAY_TEST}">Android：加入 Google Play 測試</a></p>
 <p class="small">Android 要先列入測試名單。</p>`}
 <h2>已經裝了 app？</h2>

@@ -1,8 +1,9 @@
 // Writes src/store-badges.ts again: the two stores' official download badges
 // of design/store-badges/, which the app domain sends (src/app-domain.ts) for
-// its page for a phone without the app. Of design/,
-// worker/ may import only design/ui/ and design/face-contract.json (CLAUDE.md),
-// so this script writes it a copy, byte for byte: neither store allows its badge to be changed.
+// its page for a phone without the app, and the site (src/visitor.ts) for the
+// page of a card face. Of design/, worker/ may import only design/ui/
+// and design/face-contract.json (CLAUDE.md), so this script writes it a copy,
+// byte for byte: neither store allows its badge to be changed.
 //
 // Run it by hand after a badge changes; test/app-domain.test.ts checks that
 // the copy is the one those files give:
@@ -27,7 +28,7 @@ export function storeBadgesModule(): string {
 export const APP_STORE_BADGE_PATH = "/store-badges/app-store.svg";
 export const GOOGLE_PLAY_BADGE_PATH = "/store-badges/google-play.svg";
 
-/** Each store's official badge, an SVG, by its path on the app domain. */
+/** Each store's official badge, an SVG, by its path on the app domain and on the site. */
 export const STORE_BADGES: ReadonlyMap<string, string> = new Map([
   [APP_STORE_BADGE_PATH, ${svg("app-store.svg")}],
   [GOOGLE_PLAY_BADGE_PATH, ${svg("google-play.svg")}],

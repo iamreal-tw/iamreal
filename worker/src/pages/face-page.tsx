@@ -35,7 +35,7 @@ function UseFace({ face, showStores, appHost, lastOrdinal }: { face: Face; showS
       <section className="face-use">
         <h2>我也要用這張</h2>
         {appHost === null ? null : <p><a className={BUTTON} href={`https://${appHost}${facePath}`}>在 app 中開啟</a></p>}
-        {raw(storeBadges(true))}
+        {raw(storeBadges({ counted: true }))}
         <p className="small">{findFaceInApp(face.name)}</p>
         {raw(TRADEMARKS)}
       </section>

@@ -5852,7 +5852,7 @@ body.feedback .done {
   margin: 4px 0 2px;
 }
 
-/* The stores' official badges, as they are, side by side where they fit, on the page of a card face and on the app domain's page. Both rules of use (design/store-badges/README.md) want a clear space of a quarter of the height, 12px. */
+/* The stores' official badges, as they are, side by side where they fit, on the page of a card face and on the app domain's page. Both rules of use (design/store-badges/README.md) want a clear space of a quarter of the height, 12px. The "p" keeps the margin of .face-use a off the badges. */
 .store-badges {
   display: flex;
   flex-wrap: wrap;
