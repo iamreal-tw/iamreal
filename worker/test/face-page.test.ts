@@ -7,12 +7,13 @@ import { CARD_A, CARD_B, cardStarting, LARGE_CARD, pagesWorld, r } from "./pages
 import { newCard } from "./records.ts";
 import { designerPage } from "../src/pages/designer.tsx";
 import { facePage } from "../src/pages/face-page.tsx";
+import { STORE_BADGES } from "../src/store-badges.ts";
 
 const FACE = "black-bear";
 const ALICE = "ds-7k2q9fm4";
 const BOB = "ds-0000zzzz";
 const [name, credit] = block("face-page.md", "卡面");
-const [use, googlePlay, appStore, hint] = block("face-page.md", "使用卡面");
+const [use, appStore, googlePlay, hint, trademarks] = block("face-page.md", "使用卡面");
 const [openInApp] = block("face-page.md", "在 app 中開啟");
 const [viewFace] = block("app-domain.md", "單張卡面連結");
 const [unlisted] = block("face-page.md", "已下架");
@@ -111,8 +112,10 @@ test("Android and iPhone visitors can open the same face in the app or install i
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     const page = await response.text();
     assert.ok(page.includes(`href="${APP}/faces/${FACE}">${openInApp}</a>`), "only the face path on this environment's app domain");
-    assert.ok(page.includes(`href="${GOOGLE_PLAY}" data-count="download_app_android">${googlePlay}</a>`));
-    assert.ok(page.includes(`href="${APP_STORE}" data-count="download_app_ios">${appStore}</a>`));
+    assert.ok(page.includes(`href="${GOOGLE_PLAY}" data-count="download_app_android"><img src="/store-badges/google-play.svg" alt="${googlePlay}"></a>`));
+    assert.ok(page.includes(`href="${APP_STORE}" data-count="download_app_ios"><img src="/store-badges/app-store.svg" alt="${appStore}"></a>`));
+    assert.ok(page.indexOf(APP_STORE) < page.indexOf(GOOGLE_PLAY), "App Store first (design/store-badges/README.md)");
+    assert.ok(page.includes(trademarks!));
     assert.ok(page.includes(hint!.replace("<名稱>", name!)));
     assert.ok(!page.includes(`>${use}</a>`));
   }
@@ -126,8 +129,27 @@ test("Android and iPhone visitors can open the same face in the app or install i
     const page = await response.text();
     assert.ok(page.includes(webEntry));
     assert.ok(!page.includes(`${APP}/faces/`));
-    assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE));
+    assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE) && !page.includes(trademarks!) && !page.includes("/store-badges/"));
   }
+});
+
+test("the site sends the badges itself, with a policy of their own", async () => {
+  for (const [path, svg] of STORE_BADGES) {
+    const response = await worker.fetch(path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get("content-type"), "image/svg+xml");
+    assert.equal(response.headers.get("cache-control"), "public, max-age=3600");
+    assert.equal(response.headers.get("content-security-policy"), "default-src 'none'; style-src 'unsafe-inline'");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("x-robots-tag"), "noindex");
+    assert.equal(await response.text(), svg);
+    const head = await worker.fetch(path, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), "");
+  }
+  const absent = await worker.fetch("/store-badges/other.svg");
+  assert.equal(absent.status, 404);
+  await absent.body?.cancel();
 });
 
 test("the browser fallback for a listed face shows how to find it in the app", async () => {

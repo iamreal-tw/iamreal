@@ -13,12 +13,13 @@
 
 ```
 我也要用這張
-前往 Google Play
-前往 App Store
+在 App Store 下載
+在 Google Play 下載
 在 app 選卡面時找「<名稱>」
+Apple 和 Apple 標誌是 Apple Inc. 在美國及其他國家註冊的商標，App Store 是 Apple Inc. 的服務標誌。Google Play 和 Google Play 標誌是 Google LLC 的商標。
 ```
 
-Android 和 iPhone 顯示小標、兩個商店的連結和找卡面的提示。這個環境有設定 app 網域時，在商店連結之前放「在 app 中開啟」，連到同一卡面的 `/faces/<代號>`，網址只帶路徑。系統沒有把連結交給 app 時，會顯示[備援頁](app-domain.md#單張卡面連結)。
+Android 和 iPhone 顯示小標、兩個商店的連結、找卡面的提示和商標標示。兩個商店的連結用官方的下載徽章，上面第二、三行是徽章的替代文字，排法和商標標示與[沒裝 app 時的那一頁](app-domain.md#正式網站appiamrealtw)相同。沒有徽章時不放商標標示。這個環境有設定 app 網域時，在商店連結之前放「在 app 中開啟」，連到同一卡面的 `/faces/<代號>`，網址只帶路徑。系統沒有把連結交給 app 時，會顯示[備援頁](app-domain.md#單張卡面連結)。
 
 其他裝置顯示「我也要用這張」按鈕，連到 `/proof#face=<代號>`。過卡完成後，如果卡面還在清單中，先在選卡面的頁面預覽它。
 

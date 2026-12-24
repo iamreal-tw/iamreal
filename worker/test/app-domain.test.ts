@@ -303,8 +303,8 @@ describe("the production site's app domain", () => {
     assert.match(page, /<p class="store-badges"><a [^>]*><img [^>]*><\/a>\s*<a [^>]*><img [^>]*><\/a><\/p>/);
     const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8");
     const pixels = (re: RegExp): number => Number(re.exec(css)?.[1]);
-    const height = pixels(/body\.no-app \.store-badges img \{\s*height: (\d+)px;/);
-    const gap = pixels(/body\.no-app \.store-badges \{[^}]*\bgap: (\d+)px;/);
+    const height = pixels(/\n\.store-badges img \{\s*height: (\d+)px;/);
+    const gap = pixels(/\n\.store-badges \{[^}]*\bgap: (\d+)px;/);
     assert.ok(height >= 40, `at least 40px high, Apple's least: ${height}`);
     assert.ok(gap >= height / 4, `a clear space of a quarter of the height: ${gap}`);
   });

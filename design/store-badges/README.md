@@ -1,6 +1,6 @@
 # 商店的下載徽章
 
-Apple 和 Google 官方的正體中文（台灣）下載徽章，用在正式網站沒裝 app 時的那一頁（`design/copy/app-domain.md`）。圖檔照原檔，一個位元組都不改；圖和商標屬於 Apple Inc. 和 Google LLC，不在這個程式庫的 Apache License 2.0 裡。
+Apple 和 Google 官方的正體中文（台灣）下載徽章，用在正式網站沒裝 app 時的那一頁（`design/copy/app-domain.md`）和手機上的單張卡面頁（`design/copy/face-page.md`）。圖檔照原檔，一個位元組都不改；圖和商標屬於 Apple Inc. 和 Google LLC，不在這個程式庫的 Apache License 2.0 裡。
 
 | 檔案 | 出處 | 使用規範 |
 |---|---|---|

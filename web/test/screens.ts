@@ -253,7 +253,7 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
   if (faceState !== undefined) {
     await page.waitFor(`(() => {
       const credit = document.querySelector('.face-credit a[href="/designers/official"]');
-      const action = document.querySelector(${JSON.stringify(faceState === "unlisted" ? ".face-status" : kind === "phone" ? ".face-stores" : ".face-use a")});
+      const action = document.querySelector(${JSON.stringify(faceState === "unlisted" ? ".face-status" : kind === "phone" ? ".store-badges" : ".face-use a")});
       return credit?.checkVisibility() && !document.querySelector(".face-related") && action?.checkVisibility();
     })()`, "the official credit and action or status without recommendations", 5_000);
   }

@@ -37,12 +37,14 @@ export const VISITOR_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Sent with a store's badge on the app domain (app-domain.ts), besides
- * EVERY_RESPONSE. The stores' SVGs hold their colours in a style element or
+ * Sent with a store's badge, on the app domain (app-domain.ts) and on the
+ * site (visitor.ts), besides EVERY_RESPONSE. A cache keeps it an hour. The stores' SVGs hold their colours in a style element or
  * in style attributes, which the pages' policy would refuse, and may not be
  * changed. Nothing else is allowed, and the page's own policy stays as it is.
  */
 export const STORE_BADGE_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Type": "image/svg+xml",
+  "Cache-Control": "public, max-age=3600",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
 };
 

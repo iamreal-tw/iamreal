@@ -5656,23 +5656,6 @@ body.no-app .stores {
   margin: 20px 0 10px;
 }
 
-/* The stores' official badges, as they are, side by side where they fit. Both rules of use (design/store-badges/README.md) want a clear space of a quarter of the height, 12px. */
-body.no-app .store-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin: 20px 0;
-}
-
-body.no-app .store-badges a,
-body.no-app .store-badges img {
-  display: block;
-}
-
-body.no-app .store-badges img {
-  height: 48px;
-}
-
 body.no-app .trademarks {
   margin-top: 36px;
 }
@@ -5869,10 +5852,22 @@ body.feedback .done {
   margin: 4px 0 2px;
 }
 
-.face-stores {
+/* The stores' official badges, as they are, side by side where they fit, on the page of a card face and on the app domain's page. Both rules of use (design/store-badges/README.md) want a clear space of a quarter of the height, 12px. */
+.store-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 16px;
+  margin: 20px 0;
+}
+
+p.store-badges a,
+.store-badges img {
+  display: block;
+  margin: 0;
+}
+
+.store-badges img {
+  height: 48px;
 }
 
 .face-use .small {

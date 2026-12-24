@@ -78,7 +78,7 @@ export async function appDomain(request: Request, env: Env, faces: Pick<CardFace
     return new Response(request.method === "HEAD" ? null : "internal error\n", { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...EVERY_RESPONSE, ...test } });
   }
   const clearedOn = site.testProofLogClearedOn;
-  const answer = (status: number, headers: Record<string, string>, body: string): Response =>
+  const answer = (status: number, headers: Readonly<Record<string, string>>, body: string): Response =>
     new Response(request.method === "HEAD" ? null : body, { status, headers: { ...headers, ...EVERY_RESPONSE, ...(clearedOn !== null ? TEST_SITE_HEADERS : {}) } });
   if (request.method !== "GET" && request.method !== "HEAD") return answer(405, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", Allow: "GET, HEAD" }, "method not allowed\n");
   const json = (body: string): Response => answer(200, { "Content-Type": "application/json", "Cache-Control": APP_DOMAIN_CACHE }, body);
@@ -86,7 +86,7 @@ export async function appDomain(request: Request, env: Env, faces: Pick<CardFace
   if (pathname === "/.well-known/apple-app-site-association") return json(appleAppSiteAssociation(d));
   if (pathname === "/.well-known" || pathname.startsWith("/.well-known/")) return answer(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": APP_DOMAIN_CACHE }, "not found\n");
   const badge = STORE_BADGES.get(pathname);
-  if (badge !== undefined) return answer(200, { "Content-Type": "image/svg+xml", "Cache-Control": APP_DOMAIN_CACHE, ...STORE_BADGE_HEADERS }, badge);
+  if (badge !== undefined) return answer(200, STORE_BADGE_HEADERS, badge);
   const faceCode = pathname.startsWith("/faces/") ? pathname.slice("/faces/".length) : null;
   const facePath = !request.url.includes("?") && isFaceCode(faceCode);
   const listed = facePath ? await faces.listed(faceCode).catch(() => null) : null;
