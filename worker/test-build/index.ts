@@ -161,12 +161,13 @@ const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
         const tree = path === "/crl-tree";
         const row = Object.values(CIRCUITS).find((c) => path === `/verify/${c.verificationKeySha256}` || path === `/warm/${c.verificationKeySha256}`);
         const expected = tree ? "crl-tree" : row && `proof-${row.issuer.toLowerCase()}`;
-        if (name !== expected) throw new Error(`Unexpected Container ${name} for ${path}`);
+        const issuerInstance = tree ? name : name.replace(/-[1-4]$/, "");
+        if (issuerInstance !== expected) throw new Error(`Unexpected Container ${name} for ${path}`);
         const local = __IAMREAL_TEST_PROOF_CONTAINER__;
         // A single local process can hold only one key. Warming both would evict it.
         if (typeof local === "string" && path.startsWith("/warm/")) return new Response(null, { status: 204 });
         const origin = typeof local === "string" ? local || (tree ? __IAMREAL_TEST_MOICA__ : "")
-          : name === "proof-g2" || name === "proof-g3" ? local[name] : __IAMREAL_TEST_MOICA__;
+          : issuerInstance === "proof-g2" || issuerInstance === "proof-g3" ? local[issuerInstance] : __IAMREAL_TEST_MOICA__;
         if (!origin) return binding.getByName(name).fetch(request);
         const body = await request.arrayBuffer();
         let headers = request.headers;
@@ -1231,7 +1232,7 @@ export default {
     const containerDoor = "/__test/proof-container";
     if (request.method === "POST" && pathname.startsWith(`${containerDoor}/`)) {
       const forwarded = new Request(`http://container${pathname.slice(containerDoor.length)}`, request);
-      return deployedEnv.PROOF_CONTAINER.getByName("proof-g3").fetch(forwarded);
+      return deployedEnv.PROOF_CONTAINER.getByName("proof-g3-1").fetch(forwarded);
     }
     if (route === "POST /__test/verifier-stats" || route === "PUT /__test/verifier-stats") {
       const stats = deployedEnv.VERIFIER_STATS.getByName("verifier-stats") as unknown as DurableObjectStub<VerifierStats>;

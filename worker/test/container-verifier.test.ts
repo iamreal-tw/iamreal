@@ -26,28 +26,59 @@ test("the verifier sends the circuit digest, proof and big-endian public inputs 
   assert.equal(await verifier.verify(circuit, proof("valid.proof"), inputs("public-inputs.bin")), true);
 });
 
-test("both warm requests and alternating verifications use the instance of their issuer", async () => {
+const g3 = CIRCUITS.card_proof_rs4096;
+const g3Fields = Array.from({ length: g3.publicInputCount }, () => new Uint8Array(32));
+const g3Proof = new Uint8Array(g3.proofLength);
+const instancesOf = (issuer: string) => [1, 2, 3, 4].map((n) => `proof-${issuer}-${n}`);
+
+test("a warm wakes all four instances of each issuer, even if some fail", async () => {
   const calls: string[] = [];
   const verifier = containerVerifier(async (request, name) => {
     calls.push(`${name} ${request.method} ${new URL(request.url).pathname}`);
-    if (new URL(request.url).pathname.startsWith("/warm/")) {
-      if (name === "proof-g2") throw new Error("G2 unavailable");
-      return new Response(null, { status: 204 });
-    }
-    return new Response("valid\n");
+    if (name.startsWith("proof-g2")) throw new Error("G2 unavailable");
+    return new Response(null, { status: 204 });
   });
   await verifier.warm();
-  const g3 = CIRCUITS.card_proof_rs4096;
-  const g3Fields = Array.from({ length: g3.publicInputCount }, () => new Uint8Array(32));
-  for (let i = 0; i < 2; i++) {
-    await verifier.verify(circuit, proof("valid.proof"), inputs("public-inputs.bin"));
-    await verifier.verify("card_proof_rs4096", new Uint8Array(g3.proofLength), g3Fields);
-  }
-  const pair = [`proof-g2 POST /verify/${record.circuit}`, `proof-g3 POST /verify/${g3.verificationKeySha256}`];
-  assert.deepEqual(calls, [
-    `proof-g2 POST /warm/${record.circuit}`, `proof-g3 POST /warm/${g3.verificationKeySha256}`,
-    ...pair, ...pair,
+  assert.deepEqual([...calls].sort(), [
+    ...instancesOf("g2").map((name) => `${name} POST /warm/${record.circuit}`),
+    ...instancesOf("g3").map((name) => `${name} POST /warm/${g3.verificationKeySha256}`),
   ]);
+});
+
+test("simultaneous verifications spread over the instances of their issuer, and the next goes to the one that is free", async () => {
+  const held: { name: string; answer: () => void }[] = [];
+  const send = (_request: Request, name: string) => new Promise<Response>((resolve) => {
+    held.push({ name, answer: () => resolve(new Response("valid\n")) });
+  });
+  // Each request of the Worker makes its own verifier.
+  const submit = () => containerVerifier(send).verify("card_proof_rs4096", g3Proof, g3Fields);
+  const first = Array.from({ length: 4 }, submit);
+  const other = containerVerifier(send).verify(circuit, proof("valid.proof"), inputs("public-inputs.bin"));
+  assert.deepEqual(held.slice(0, 4).map(({ name }) => name).sort(), instancesOf("g3"));
+  assert.ok(instancesOf("g2").includes(held[4]!.name));
+  held[2]!.answer();
+  assert.equal(await first[2], true);
+  const next = submit();
+  assert.equal(held[5]!.name, held[2]!.name);
+  for (const { answer } of held) answer();
+  assert.deepEqual(await Promise.all([...first, other, next]), Array(6).fill(true));
+});
+
+test("a verification that fails frees its instance", async () => {
+  const names: string[] = [];
+  const verifier = containerVerifier(async (_request, name) => {
+    names.push(name);
+    throw new Error("unavailable");
+  });
+  for (let i = 0; i < 4; i++) await assert.rejects(verifier.verify("card_proof_rs4096", g3Proof, g3Fields));
+  const held: string[] = [];
+  let release!: () => void;
+  const open = new Promise<void>((resolve) => { release = resolve; });
+  const holding = containerVerifier(async (_request, name) => { held.push(name); await open; return new Response("valid\n"); });
+  const all = Array.from({ length: 4 }, () => holding.verify("card_proof_rs4096", g3Proof, g3Fields));
+  assert.deepEqual([...held].sort(), instancesOf("g3"));
+  release();
+  await Promise.all(all);
 });
 
 test("malformed proofs and noncanonical Tom-256 inputs never reach the Container", async () => {

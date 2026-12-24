@@ -60,14 +60,15 @@ function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
     },
     PROOF_CONTAINER: {
       getByName(name: string) {
-        if (name === "proof-g3") {
+        // One object stands for all of an issuer's instances: these tests are about what one does.
+        if (/^proof-g3-[1-4]$/.test(name)) {
           const error = stubError?.(++stubs);
           return { fetch: async (request: Request) => {
             if (error) throw error;
             return g3.fetch(request);
           } };
         }
-        assert.equal(name, "proof-g2");
+        assert.match(name, /^proof-g2-[1-4]$/);
         return { fetch: (request: Request) => g2.fetch(request) };
       },
     },

@@ -3262,14 +3262,14 @@ test("deploying runs no command of the repository: the wrangler configuration ha
   assert.equal(config.build.command, undefined);
 });
 
-test("the G2, G3 and CRL tree objects have room for three instances in each environment's Container application", () => {
+test("the instances of G2 and G3 and the one of the CRL tree all have room in each environment's Container application", () => {
   for (const env of ["test", "production"]) {
     const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env });
     const containers = config.containers ?? [];
     assert.equal(containers.length, 1, env);
     const [application] = containers;
     assert.equal(application!.class_name, "ProofContainer", env);
-    assert.equal(application!.max_instances, 3, env);
+    assert.equal(application!.max_instances, 9, env);
     assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 }, env);
   }
 });
