@@ -1787,7 +1787,8 @@ body.faq .question summary::-webkit-details-marker {
 }
 
 body.home .questions summary::after,
-body.faq .question summary::after {
+body.faq .question summary::after,
+.design-entry summary::after {
   content: "";
   position: absolute;
   right: 6px;
@@ -1801,7 +1802,8 @@ body.faq .question summary::after {
 }
 
 body.home .questions details[open] summary::after,
-body.faq .question[open] summary::after {
+body.faq .question[open] summary::after,
+.design-entry[open] summary::after {
   margin-top: -2px;
   transform: rotate(-135deg);
 }
@@ -5902,6 +5904,75 @@ body.feedback .done {
   letter-spacing: 0.04em;
 }
 
+/* Beside the title, what opens the two ways to design a face (browse-faces.md). Floats, so
+   that with large text the line goes under the title, and the opened part is as wide as the page. */
+.browse-faces .title-row {
+  display: flow-root;
+}
+
+.browse-faces .title-row h1 {
+  float: left;
+}
+
+.design-entry summary {
+  float: right;
+  position: relative;
+  padding-right: 28px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: var(--weight-heading);
+  line-height: var(--min-target);
+  color: var(--ink);
+}
+
+.design-entry summary::-webkit-details-marker {
+  display: none;
+}
+
+.design-entry summary:hover {
+  color: var(--you);
+}
+
+.design-entry[open] summary {
+  margin-bottom: 12px;
+}
+
+.design-entry .ways {
+  clear: both;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--column-gap);
+  padding: 18px 0 24px;
+  border-block: 1px solid var(--line);
+}
+
+.design-entry h2 {
+  margin: 0;
+  font-size: var(--size-lead);
+}
+
+.design-entry h2 a {
+  display: inline-block;
+  line-height: var(--min-target);
+  color: var(--you);
+  text-decoration: underline;
+}
+
+.browse-faces .design-entry h2 a:hover {
+  color: var(--you-hover);
+}
+
+.design-entry p,
+.design-entry ol {
+  max-width: var(--measure);
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.design-entry ol {
+  padding-left: 1.5em;
+}
+
 .browse-faces main nav {
   display: flex;
   flex-wrap: wrap;
@@ -6030,6 +6101,19 @@ body.feedback .done {
 
   .browse-faces h1 {
     font-size: var(--size-heading-phone);
+  }
+
+  .browse-faces .title-row h1 {
+    line-height: var(--min-target);
+  }
+
+  .design-entry h2 {
+    font-size: var(--size-lead-phone);
+  }
+
+  .design-entry .ways {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
   }
 
   .browse-faces main nav {
