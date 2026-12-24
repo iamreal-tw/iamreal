@@ -197,7 +197,7 @@ test("a face whose offering is stopped keeps its page and picture, offers no way
       const page = await (await worker.fetch("/faces/sika-deer", { headers: { "User-Agent": agent } })).text();
       assert.ok(page.includes("<h1>台灣梅花鹿</h1>") && page.includes(stopped!));
       assert.match(page, /property="og:image" content="[^"]+\/face-img\/[a-f0-9]{64}\.png"/, "the cards that have it still show it, and so does its page");
-      assert.ok(!page.includes('class="face-use') && !page.includes("/proof#face=") && !page.includes(GOOGLE_PLAY) && !page.includes(`${APP}/faces/`), agent);
+      assert.ok(!page.includes('class="face-use') && !page.includes("/proof#face=") && !page.includes(trademarks!) && !page.includes(GOOGLE_PLAY) && !page.includes(`${APP}/faces/`), agent);
       assert.doesNotMatch(page, /class="face-related"/);
     }
     assert.ok(!(await (await worker.fetch("/designers/official")).text()).includes('href="/faces/sika-deer"'));
@@ -217,7 +217,7 @@ test("an unlisted face still has its page without a picture or preview, while a 
   assert.ok(page.includes('data-page="face"'));
   assert.doesNotMatch(page, /property="og:|twitter:|class="face-picture|\/face-img\/[a-f0-9]{64}\.png/);
   assert.equal((await (await worker.fetch("/faces/hare", { headers: { "User-Agent": "Macintosh" } })).text()), page);
-  assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE) && !page.includes("class=\"face-use") && !page.includes(`${APP}/faces/`));
+  assert.ok(!page.includes(trademarks!) && !page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE) && !page.includes("class=\"face-use") && !page.includes(`${APP}/faces/`));
   for (const path of ["/faces/unknown", "/faces/%ZZ", "/faces/black-bear/extra"]) {
     const absent = await worker.fetch(path);
     assert.equal(absent.status, 404, path);
