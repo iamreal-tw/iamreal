@@ -45,6 +45,6 @@ export async function phonePageOn(label: string, domain: string, p: Page): Promi
       return { link: link?.href ?? "", text: link?.textContent ?? "", toButton: button.top - title.bottom, toSentence: sentence.top - button.bottom, wide: button.left === title.left && button.right === title.right, fits: document.documentElement.scrollWidth <= innerWidth };
     })()`);
     check(at.link === `https://${domain}/proof` && at.text === `${domain}/proof`, `${label}, ${width} wide: the site's address is a link ${JSON.stringify(at)}`);
-    check(at.toButton >= 24 && at.toSentence >= 16 && at.wide && at.fits, `${label}, ${width} wide: space around the button, as wide as the column ${JSON.stringify(at)}`);
+    check(at.toButton >= 24 && at.toSentence >= 24 && at.wide && at.fits, `${label}, ${width} wide: space around the button, as wide as the column ${JSON.stringify(at)}`);
   }
 }
