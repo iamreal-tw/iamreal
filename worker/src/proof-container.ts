@@ -16,6 +16,9 @@ const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
 const START_TIMEOUT_MS = 20_000;
 const VERIFY_TIMEOUT_MS = 35_000;
+// Longer than KEY_LOAD_TIMEOUT_SECONDS in container-verify.py. Python serves one
+// request at a time, so giving up first would leave health probes waiting on the load.
+const WARM_TIMEOUT_MS = 65_000;
 const TREE_PORT_TIMEOUT_MS = 45_000;
 const ISSUER_BY_DIGEST = new Map<string, IssuerName>(
   Object.values(CIRCUITS).map((circuit) => [circuit.verificationKeySha256, circuit.issuer]),
@@ -56,7 +59,11 @@ export class ProofContainer extends DurableObject<Env> {
     // yielding, including the interval in which the port is still starting.
     if (path.startsWith("/warm/")) {
       if (this.verifying && !this.warming) return new Response(null, { status: 204 });
-      this.warming ??= this.warm(request, issuer).finally(() => { this.warming = undefined; });
+      if (!this.warming) {
+        this.warming = this.warm(request, issuer).finally(() => { this.warming = undefined; });
+        // The Worker's own waitUntil ends 30s after it answers. The load must outlive that disconnect.
+        this.ctx.waitUntil(this.warming);
+      }
       return new Response(null, { status: await this.warming ? 204 : 503 });
     }
     const timing: ContainerTiming | undefined = submitTimingEnabled(this.env)
@@ -103,6 +110,9 @@ export class ProofContainer extends DurableObject<Env> {
     const container = this.container;
     if (!container) throw new Error("Proof Container binding unavailable");
     const started = Date.now();
+    const path = new URL(request.url).pathname;
+    const portTimeout = request.url === TREE_URL ? TREE_PORT_TIMEOUT_MS
+      : path.startsWith("/warm/") ? WARM_TIMEOUT_MS : VERIFY_TIMEOUT_MS;
     if (issuer !== undefined && container.running) this.observe(issuer, started);
     try {
       const replayBy = Number(request.headers.get(RETRY_BY) ?? Infinity);
@@ -117,7 +127,7 @@ export class ProofContainer extends DurableObject<Env> {
         await this.ensureListening(container, startupDeadline, timing, issuer);
         warming = undefined;
       }
-      const deadline = Math.min(replayBy, Date.now() + (request.url === TREE_URL ? TREE_PORT_TIMEOUT_MS : VERIFY_TIMEOUT_MS));
+      const deadline = Math.min(replayBy, Date.now() + portTimeout);
       if (warming) {
         if (timing) timing.stage = "warm";
         const waitStarted = Date.now();
@@ -151,7 +161,7 @@ export class ProofContainer extends DurableObject<Env> {
       } catch (error) {
         if (!retryable(error, "port")) throw error;
         this.listening = false;
-        if (!new URL(request.url).pathname.startsWith("/verify/")) throw error;
+        if (!path.startsWith("/verify/")) throw error;
         return new Response(null, { status: 502, headers: { [RETRY_BY]: String(deadline) } });
       }
     } finally {
