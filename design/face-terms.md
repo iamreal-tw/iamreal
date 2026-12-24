@@ -40,7 +40,7 @@
 
 署名「島民證明」的官方卡面由我們提供，以 AI 繪製。官方卡面的原圖和縮圖均適用 [Apache License 2.0](../LICENSE)。在公開卡面清單中，這些卡面的 `licence` 欄位為 `repository`。
 
-依 Apache License 2.0 第 6 條，這項授權原則上不包含商標的使用權，包括「島民證明」、「iamreal」、「iamreal.tw」等名稱及本專案標誌。這些名稱和標誌的使用方式，請見 [README 的「授權」](../README.md#授權)。
+依 Apache License 2.0 第 6 條，這項授權原則上不包含商標的使用權，包括「島民證明」、「iamreal」、「iamreal.tw」等名稱及本專案標誌。這些名稱和標誌的使用方式，請見[授權與致謝](../docs/licensing.md#授權)。
 
 給設計師的樣板（[`face-template/`](face-template/)）也適用 Apache License 2.0。
 

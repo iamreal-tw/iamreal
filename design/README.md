@@ -12,6 +12,7 @@
 |---|---|
 | `copy/` | 畫面上的文字，一個流程一份；隱私權說明一段一個檔（`copy/privacy/README.md`） |
 | [`faces/`](faces/README.md) | 台灣百合例圖和五張海報縮圖，均適用 Apache License 2.0。台灣百合例圖和網站提供的寬 1200 像素的圖檔相同（`worker/scripts/card-image-screens.ts` 用它畫 `screens/proof-og-image.png`） |
+| [`readme/`](readme/README.md) | 根目錄 `README.md` 和 `README.en.md` 用的三張示意圖，和各圖的授權 |
 | `face-contract.json` | 卡面的共同定義，供上架檢查、卡面繪圖、規範頁和樣板使用 |
 | `face-template/` | 給畫卡面的人的樣板（PSD、SVG、PNG 疊圖）和說明（`face-template/README.md`） |
 | `DESIGN.md` | 看起來怎麼樣，以及為什麼：兩層的視覺、顏色、字、插圖、線、版面、元件、動態、無障礙、不做的 |
