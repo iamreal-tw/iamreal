@@ -205,6 +205,27 @@ test("35s includes the remaining key wait even when the port ignores cancellatio
   assert.deepEqual(calls, ["start", "health", "warm"]);
 });
 
+test("a warm outlasts the verifier's 60s key load, so later submissions still find the key", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const key = gate();
+  const { submit, warm, calls } = site(async (op) => {
+    if (op === "warm") { await key.wait; return warmed(true); }
+    return valid();
+  });
+  const waking = warm();
+  await turn();
+  t.mock.timers.tick(60_000);
+  await turn();
+  const timing: VerificationTiming = { detailed: false };
+  const verification = submit(timing);
+  await turn();
+  key.open();
+  await waking;
+  assert.equal(await verification, true);
+  assert.deepEqual(calls, ["start", "health", "warm", "verify"]);
+  assert.deepEqual(timing, { detailed: false, cold: true });
+});
+
 const transient = () => Object.assign(new Error("disconnected"), { retryable: true });
 
 test("a replay preserves the cold flag from its first attempt with detailed timings disabled", async () => {

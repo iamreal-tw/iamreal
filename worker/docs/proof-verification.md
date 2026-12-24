@@ -8,7 +8,9 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 
 成功[發題目](../../docs/api/card-proof/challenges.md)後，Worker 用 `waitUntil` 在背景並行叫醒兩代。題目請求沒有世代。內部各送一個空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。Python 等 `spartan-verify` 回覆 `ready`，後續驗證重用該行程。若送出時還在載入，同代的驗證會先等叫醒完成，避免在單執行緒的服務忙著載入時再開一條連線。叫醒失敗、持卡人停留到實例休眠或子行程退出，驗證仍可按需載入。 [背景工作的時限](https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil)
 
-HTTP 就緒只表示可以接請求。啟動與探測共用 20 秒期限，之後等金鑰、讀取請求、驗證及必要的重新探測共用 35 秒。連線暫時中斷且還沒收到驗證回應時，Worker 最多用新連線重送一次同一份驗證，題目的送出次數與寫入流程各只執行一次。若連 Durable Object 的回應都沒收到，無法得知啟動耗時，重送的 35 秒從第一次呼叫物件起算。裝置可能先逾時，仍需實測從裝置送出到收到回應的耗時。
+Python 載入一把金鑰最多等 60 秒，叫醒和驗證共用這個上限（`container-verify.py` 的 `KEY_LOAD_TIMEOUT_SECONDS`）。Durable Object 等叫醒的期限是 HTTP 就緒後 65 秒（`proof-container.ts` 的 `WARM_TIMEOUT_MS`），要比 Python 的上限長。Python 一次只處理一個請求，物件若先放棄，接下來的就緒探測會卡在還沒載完的金鑰後面。Worker 的 `waitUntil` 在回應後最多再跑 30 秒，所以載入由 Durable Object 自己的 `waitUntil` 留住，Worker 那一端斷線後仍會做完。 [物件的背景工作](https://developers.cloudflare.com/durable-objects/api/state/#waituntil)
+
+HTTP 就緒只表示可以接請求。啟動與探測共用 20 秒期限，之後等金鑰、讀取請求、驗證及必要的重新探測共用 35 秒。這 35 秒比 Python 載入金鑰的上限短。驗證先逾時的時候，Python 仍會把金鑰載完，之後的送出可以直接用。連線暫時中斷且還沒收到驗證回應時，Worker 最多用新連線重送一次同一份驗證，題目的送出次數與寫入流程各只執行一次。若連 Durable Object 的回應都沒收到，無法得知啟動耗時，重送的 35 秒從第一次呼叫物件起算。裝置可能先逾時，仍需實測從裝置送出到收到回應的耗時。
 
 題目沿用每來源限流。全站另用 `Starts` 的 `verifier-warmup` 物件，每個 UTC 分鐘最多放行一組，覆寫保存最後放行的分鐘，沒有請求或持卡人的欄位。這不占用 `config?start` 的額度。限流服務失敗就略過叫醒，發題目不等限流或容器回應。叫醒不寫連線紀錄。
 

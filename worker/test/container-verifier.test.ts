@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -200,6 +200,42 @@ time.sleep(5)
       assert.equal(response.headers.get("X-Iamreal-Verifier-Cold"), firstByte === 0 ? null : "1");
     });
   }
+});
+
+test("a key that takes over 20s to load serves both a warm and a direct verification", async (t) => {
+  const { startNativeContainer } = await import("./native-container.ts");
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-verifier-slow-key-"));
+  const servers: Awaited<ReturnType<typeof startNativeContainer>>[] = [];
+  t.after(async () => {
+    await Promise.all(servers.map((server) => server.close()));
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const verifier = join(dir, "slow-verifier");
+  writeFileSync(verifier, `#!/usr/bin/env python3
+import sys
+import time
+
+time.sleep(21)
+sys.stdout.buffer.write(b"ready\\n")
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read(8 + int(sys.argv[3]) + 32 * int(sys.argv[4]))
+sys.stdout.buffer.write(b"valid\\n")
+sys.stdout.buffer.flush()
+`, { mode: 0o700 });
+  const body = Buffer.concat([proof("valid.proof"), proof("public-inputs.bin")]);
+  // Each path gets its own service, so both load the key from scratch at the same time.
+  await Promise.all(["warm", "verify"].map(async (operation) => {
+    const out = join(dir, operation);
+    mkdirSync(out);
+    const server = await startNativeContainer(out, { artifacts: dir, verifier });
+    servers.push(server);
+    const response = await fetch(new URL(`/${operation}/${record.circuit}`, endpoint(server.origin)), {
+      method: "POST", ...(operation === "verify" ? { body } : {}),
+    });
+    assert.equal(response.status, operation === "warm" ? 204 : 200);
+    assert.equal(await response.text(), operation === "warm" ? "" : "valid\n");
+    assert.equal(response.headers.get("X-Iamreal-Verifier-Cold"), "1");
+  }));
 });
 
 test("the HTTP verifier agrees with the shared Spartan2 vectors", { skip: !origin }, async () => {
