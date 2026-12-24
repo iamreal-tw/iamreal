@@ -5,7 +5,9 @@
   proof, when the cardholder presses the button that begins it, before a
   card is read. Only that request is counted against the site-wide limit:
   how many card proofs may start in a minute, all networks together
-  (ADR-0026, "全站的總量上限"). Over it, `config` answers `503` `busy`
+  (ADR-0026, "全站的總量上限"). At most 3 starts of one network count in
+  a minute; its later ones take no place and are answered by the same
+  rule. Over the limit, `config` answers `503` `busy`
   with `Retry-After`, and the client tells the cardholder that too many
   people are using it now, before a card is read. Every other time a
   client asks for `config` (when a page opens, while a card is read) it

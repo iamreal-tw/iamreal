@@ -855,7 +855,7 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
   else if (!(await withinLimit(env, endpoint.rate, request))) reply = { ...fail(429, "rate_limited"), retryAfter: RETRY_AFTER_SECONDS };
   // The site-wide limit counts the one `config` a client asks for when a card proof starts, and no other request
   // (rate-limit.ts, withinStarts; ADR-0026). Over it, the cardholder is told before a card is read.
-  else if (pathname === "/api/v1/config" && new URL(request.url).searchParams.has("start") && !(await withinStarts(env))) reply = { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
+  else if (pathname === "/api/v1/config" && new URL(request.url).searchParams.has("start") && !(await withinStarts(env, request))) reply = { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
   else {
     try {
       reply = await endpoint.handle(request, env, parts, notes);

@@ -89,11 +89,14 @@ async function stored(key: string): Promise<any> {
 const dayFile = (day = D): Promise<any> => stored(`count-totals/day/${day}.json`);
 const monthFile = (month = D.slice(0, 7)): Promise<any> => stored(`count-totals/month/${month}.json`);
 
+/** Each submission comes from an address of its own, so that none is over the per-IP limit (ADR-0026) for what another sent. */
+let submitters = 0;
+
 /** Submits a record of `card` with this card proof device ID, and waits for its object in the connection log. */
 async function submitFrom(card: string, device: string | null): Promise<void> {
   const before = (await worker.connectionLog()).filter((o) => o.key.startsWith("connection/")).length;
   const s = await sub(worker, card, root, "threads:alice");
-  const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify({ ...s, ...(device !== null && { device_id: device }) }), headers: { "CF-Connecting-IP": "203.0.113.9" } });
+  const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify({ ...s, ...(device !== null && { device_id: device }) }), headers: { "CF-Connecting-IP": `203.0.113.${++submitters}` } });
   assert.equal(res.status, 201, await res.text());
   for (const until = Date.now() + 5_000; Date.now() < until; await new Promise((r) => setTimeout(r, 50))) {
     if ((await worker.connectionLog()).filter((o) => o.key.startsWith("connection/")).length > before) return;

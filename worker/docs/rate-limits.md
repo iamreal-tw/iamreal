@@ -4,16 +4,18 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 
 程式在 [`src/rate-limit.ts`](../src/rate-limit.ts) 和 [`src/network.ts`](../src/network.ts)，用的是 Workers 的 [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)；測試在 [`test/rate-limit.test.ts`](../test/rate-limit.test.ts)。
 
-**十類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](../wrangler.jsonc) 的 `ratelimits`（起始值，待維護者定）。全站的總量上限不照 IP，也不是綁定，見[下面](#全站的總量上限)。
+**十類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](../wrangler.jsonc) 的 `ratelimits`（起始值，待維護者定）。全站的總量上限是整個網站一個數字，不是綁定，見[下面](#全站的總量上限)。
 
 - **擋得住的是在同一條連線上連發的來源**：綁定的計數器在 Cloudflare 的每台機器各一份（下面「這個綁定的性質」）。每次開新連線的來源，請求散到很多台機器，每一台都沒到上限，這一層擋不住，要靠第二層的 WAF 規則（[維護者的說明](#維護者的說明)）。
 - **`config` 放在公開的讀取**：規格說不帶記號的 `config` 只受照 IP 的上限，沒有說哪一類。它不問 Durable Object；和 `fingerprint`、`rebuild`、`faces` 放在一起是因為都是誰都能隨時問的讀取。一次過卡現在問 `config` 兩次（網頁版），app 在打開、回到主畫面和開始時各問一次。上限照一次過卡最多問 6 次算，所以是題目那一類的 6 倍：題目的上限還沒到之前，`config` 不會先被擋。卡面的清單客戶端在選卡面時才問，而且可以快取 5 分鐘，算在同一類不會讓 `config` 先被擋；客戶端開始問之後照量測再看要不要調。過卡途中問的 `config`（不帶記號）被限流時不停下，用開始時拿到的那一份；沒有那一份時才停在讀卡之前。
+
+- **送出證明（`RATE_RECORDS`）每分鐘 10 次**：一般人一次過卡送一筆，一張卡一天最多 3 筆。代價是共用一個 IP 的地方（辦公室、活動會場、電信業者的 NAT）每分鐘最多 10 人送出，再來的人看到「現在人太多，送不出去」，過一分鐘再按「再試一次」，不必重新插卡。題目（`RATE_CHALLENGES`）維持每分鐘 30 次。
 
 **這個綁定的性質**（[文件](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)，2026-11-26 讀的）：
 
 - 期間只能是 10 或 60 秒（「Must be either 10 or 60」）
 - 「Rate limits are approximate and apply separately in each Cloudflare location.」文件說每個機房各算各的，是近似值。**實際量到的是每台機器各一份**（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)，測試網站，連線都進 SJC）：同一條連線連送 50 次 `POST /api/v1/challenges`，29 次 `200`、21 次 `429`；每次開新連線平行送 100 次，3 秒內全部 `200`；緊接著再用新連線送 40 次，只有 4 次 `429`，是落到剛才那台機器的。文件寫的「Cloudflare updates shared counts in the background within the same Cloudflare location」在一分鐘內看不出效果
-- 文件寫「It is not recommended to use IP addresses or locations (regions or countries)」當鍵，理由是很多人可能共用一個 IP。這裡照 ADR-0026 用 IP：上限訂成共用 IP 的家庭或辦公室也用不完的量，擋的是單一來源的大量請求；之後查詢介面發金鑰時，帶金鑰的請求改用金鑰當鍵
+- 文件寫「It is not recommended to use IP addresses or locations (regions or countries)」當鍵，理由是很多人可能共用一個 IP。這裡照 ADR-0026 用 IP：上限訂成共用 IP 的家庭或辦公室平常用不完的量（送出證明訂得比較緊，見上面），擋的是單一來源的大量請求；之後查詢介面發金鑰時，帶金鑰的請求改用金鑰當鍵
 - `namespace_id` 是帳號裡自己取的正整數，「unique within your Cloudflare account」：兩個綁定用同一個就會算在一起。測試環境用 1001 到 1007 和 1009 到 1011（1009 給預覽卡面、1010 給島民證明的現況、1011 給選卡面那一類用）；正式環境要另外十個。1008 用過（送票，之後是送出水啦，兩類都拿掉了），現在沒有綁定用它。1007 用過（2026-11-26 到 11-27 的全站總量上限），現在給回饋那一類用
 
 **改上限**：改 `wrangler.jsonc` 那一行的 `limit`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。照 Cloudflare 的分析裡被擋的量調；被擋的請求後端自己不留紀錄。新開一個環境（正式的）時要在它底下另外寫 `ratelimits`：綁定不會從別的環境繼承。
@@ -22,10 +24,11 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 
 ### 全站的總量上限
 
-ADR-0026 的「全站的總量上限」：不照 IP，數的是**每分鐘開始過卡的次數**（`src/rate-limit.ts` 的 `withinStarts`，起始值寫在 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，上線時沿用起始值，上線後照被擋的量調整，[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
+ADR-0026 的「全站的總量上限」：整個網站一個數字，數的是**每分鐘開始過卡的次數**（`src/rate-limit.ts` 的 `withinStarts`，起始值寫在 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，上線時沿用起始值，上線後照被擋的量調整，[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
 
 現在做的事在 [`src/rate-limit.ts`](../src/rate-limit.ts) 的 `withinStarts` 和 [`src/starts.ts`](../src/starts.ts)，測試在 [`test/busy.test.ts`](../test/busy.test.ts)。
 
+- **同一個網路每分鐘最多 3 次計入全站**（IPv4 照位址、IPv6 照 /64，`networkOf`）：不分來源的話，少數來源送得多時，其他人會先看到「現在人太多」。第 4 次起不佔全站的名額，照常回答：全站沒滿就放行，滿了和其他人一樣回 `busy`。所以共用 IP 的地方不會因為人多就開始不了；代價是全站實際開始的次數可能比上限多，多出來的只受照 IP 的各類上限和 WAF 的規則限制（各自擋得住什麼，見上面和[維護者的說明](#維護者的說明)）。3 寫在 `src/starts.ts`，和計數一起只放在物件的記憶體裡，不存檔
 - **為什麼不用綁定**：原本用的是 Rate Limiting binding，整個網站一個鍵（綁定 `RATE_STARTS`）。綁定的計數器在每台機器各一份，實際的上限是 60 乘上收到請求的機器數：測試網站上 2 秒內 80 次 `config?start` 全部回 `200`（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。
 - **為什麼維持 60**：2026-12-24 的負載量測，一個發證者一個實例時，每分鐘 60 筆平均送出沒有錯誤，120 筆就有一部分失敗，先撐不住的是驗證。分到慢的機器時 60 也可能排隊。數字、限制和調高之前要先改什麼，見[上線前的負載量測](pre-launch-measurements.md#上線前的負載量測)
 - **改上限**：改 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。
@@ -53,7 +56,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 - **Static Assets 的檔排除**：`/proof` 和它底下的檔、`/pages.css`、`/copy.js`、`/count.js`、`/deck.js`、`/demo.js`、`/feedback.js`、`/more.js`、`/fonts/`、`/favicon.ico`、`/og-image.png`。`site/` 多一個不跑 Worker 的檔時（[Static Assets](pages-and-files.md#static-assets)），也加進排除，不然那個檔的請求也算進這條規則的次數。`/more.js`（[#1027](https://github.com/iamreal-tw/iamreal/issues/1027)）2026-12-16 加進去（[#992](https://github.com/iamreal-tw/iamreal/issues/992)）
 - 照什麼算：IP，完整的位址（Free 方案只能照 IP；IPv6 的 /64 由 Worker 那一層管）
 - 上限：**每 10 秒 100 次**；動作 Block，擋 10 秒（Free 方案的選項）
-- **為什麼是 100**：Worker 裡六類的上限合起來約每分鐘 690 次，約每 10 秒 115 次。這條規則是唯一擋得住每次開新連線的洪水的一層（上面「這個綁定的性質」，[#466](https://github.com/iamreal-tw/iamreal/issues/466)），訂得比 Worker 寬很多就等於沒有作用；訂在 Worker 合起來的上限附近：在一分鐘裡平均送、照 Worker 的上限走的來源，不會先被它擋下；一下子送完一分鐘份量的（例如頁面那一類一分鐘 300 次的一半以上擠在 10 秒裡）會先被它擋 10 秒，因為 Worker 的上限是每 60 秒算的。代價：很多人共用一個 IPv4（電信業者的 NAT）時，一起被擋 10 秒；Worker 裡照 IP 的上限本來就有同樣的情形。上線後看 Security → Events 的量再調（[#52](https://github.com/iamreal-tw/iamreal/issues/52) 的量測也會給數字）。（原本寫的是「訂得比 Worker 裡各類的上限合起來寬很多」，那時以為 Worker 那一層擋得住單一來源的洪水。）
+- **為什麼是 100**：Worker 裡六類的上限合起來約每分鐘 670 次，約每 10 秒 112 次。這條規則是唯一擋得住每次開新連線的洪水的一層（上面「這個綁定的性質」，[#466](https://github.com/iamreal-tw/iamreal/issues/466)），訂得比 Worker 寬很多就等於沒有作用；訂在 Worker 合起來的上限附近：在一分鐘裡平均送、照 Worker 的上限走的來源，不會先被它擋下；一下子送完一分鐘份量的（例如頁面那一類一分鐘 300 次的一半以上擠在 10 秒裡）會先被它擋 10 秒，因為 Worker 的上限是每 60 秒算的。代價：很多人共用一個 IPv4（電信業者的 NAT）時，一起被擋 10 秒；Worker 裡照 IP 的上限本來就有同樣的情形。上線後看 Security → Events 的量再調（[#52](https://github.com/iamreal-tw/iamreal/issues/52) 的量測也會給數字）。（原本寫的是「訂得比 Worker 裡各類的上限合起來寬很多」，那時以為 Worker 那一層擋得住單一來源的洪水。）
 - 打開和關掉：在規則的編輯頁改 Status（Active、Disabled）再存檔。演練挑戰頁時，規則列表上的開關因為表格太寬看不到，改用這裡（下面「二」）。（原本寫的是「規則列表上的開關」。）關掉之後只剩 Worker 裡的那一層，而那一層擋不住每次開新連線的來源
 - 被這一條擋下的請求不會跑到 Worker，後端什麼都不知道；看 Security → Events
 - **實際打過一次**（2026-11-27 01:24 UTC，從一台電腦，每次新連線，30 個平行）：
