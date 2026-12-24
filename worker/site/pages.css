@@ -1787,7 +1787,8 @@ body.faq .question summary::-webkit-details-marker {
 }
 
 body.home .questions summary::after,
-body.faq .question summary::after {
+body.faq .question summary::after,
+.design-entry summary::after {
   content: "";
   position: absolute;
   right: 6px;
@@ -1801,7 +1802,8 @@ body.faq .question summary::after {
 }
 
 body.home .questions details[open] summary::after,
-body.faq .question[open] summary::after {
+body.faq .question[open] summary::after,
+.design-entry[open] summary::after {
   margin-top: -2px;
   transform: rotate(-135deg);
 }
@@ -5915,7 +5917,7 @@ body.feedback .done {
 .design-entry summary {
   float: right;
   position: relative;
-  padding-right: 24px;
+  padding-right: 28px;
   list-style: none;
   cursor: pointer;
   font-weight: var(--weight-heading);
@@ -5931,22 +5933,8 @@ body.feedback .done {
   color: var(--you);
 }
 
-.design-entry summary::after {
-  content: "";
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  width: 9px;
-  height: 9px;
-  margin-top: -7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
-}
-
-.design-entry[open] summary::after {
-  margin-top: -2px;
-  transform: rotate(-135deg);
+.design-entry[open] summary {
+  margin-bottom: 12px;
 }
 
 .design-entry .ways {
@@ -5959,6 +5947,7 @@ body.feedback .done {
 }
 
 .design-entry h2 {
+  margin: 0;
   font-size: var(--size-lead);
 }
 
@@ -5967,6 +5956,10 @@ body.feedback .done {
   line-height: var(--min-target);
   color: var(--you);
   text-decoration: underline;
+}
+
+.browse-faces .design-entry h2 a:hover {
+  color: var(--you-hover);
 }
 
 .design-entry p,
@@ -6108,6 +6101,14 @@ body.feedback .done {
 
   .browse-faces h1 {
     font-size: var(--size-heading-phone);
+  }
+
+  .browse-faces .title-row h1 {
+    line-height: var(--min-target);
+  }
+
+  .design-entry h2 {
+    font-size: var(--size-lead-phone);
   }
 
   .design-entry .ways {

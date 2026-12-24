@@ -39,11 +39,11 @@ function DesignEntry({ testLog }: { testLog: boolean }) {
         </section>
         <section>
           <h2><a href={signUp}>註冊設計師帳號</a></h2>
-          <p>準備好投稿時，可以直接註冊，不用先試作。不需要邀請，我們也不審查設計師資格。</p>
+          <p>準備好投稿時，可以直接註冊，不用先試作。不需要邀請，也不用提供作品集，只要有一個列在有效島民證明上的 Threads 帳號，就能註冊。</p>
           <ol>
-            <li>填寫 Email 和有效島民證明上列出的 Threads 帳號，再輸入寄到 Email 的驗證碼。</li>
-            <li>用這個 Threads 帳號，把一次性代碼私訊給 @iamreal.tw。</li>
-            <li>我們核對署名後，你就能上傳卡面。作品逐件審核，通過後才上架。</li>
+            <li>填寫 Email 和這個 Threads 帳號，再輸入寄到 Email 的驗證碼。</li>
+            <li>登入後，頁面會顯示一次性代碼。請用這個 Threads 帳號，把代碼私訊給 @iamreal.tw。</li>
+            <li>我們核對帳號和代碼後，你就能上傳卡面。我們會逐件審核作品，通過後才上架。</li>
           </ol>
         </section>
       </div>
