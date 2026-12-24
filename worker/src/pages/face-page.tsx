@@ -6,13 +6,13 @@ import type { ReactElement } from "react";
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Face, type FacesNow } from "../face-list.ts";
 import { isSubmission } from "../face-hold.ts";
 import { DesignerCredit } from "./face-credit.tsx";
-import { APP_STORE, GOOGLE_PLAY } from "./face.ts";
 import { facePagePath, findFaceInApp } from "./face-links.ts";
 import { FaceThumbnails } from "./face-thumbnails.tsx";
 import { thousands } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
 import { fromReact, raw } from "./react.ts";
+import { TRADEMARKS, storeBadges } from "./store-badges.ts";
 
 /** A main button of the page (pages.css, .face-use a: the outer space .button had). */
 const BUTTON = buttonVariants({ size: "lg" });
@@ -35,11 +35,9 @@ function UseFace({ face, showStores, appHost, lastOrdinal }: { face: Face; showS
       <section className="face-use">
         <h2>我也要用這張</h2>
         {appHost === null ? null : <p><a className={BUTTON} href={`https://${appHost}${facePath}`}>在 app 中開啟</a></p>}
-        <p className="face-stores">
-          <a className={BUTTON} href={GOOGLE_PLAY} data-count="download_app_android">前往 Google Play</a>{"\n"}
-          <a className={BUTTON} href={APP_STORE} data-count="download_app_ios">前往 App Store</a>
-        </p>
+        {raw(storeBadges({ counted: true }))}
         <p className="small">{findFaceInApp(face.name)}</p>
+        {raw(TRADEMARKS)}
       </section>
     );
   }

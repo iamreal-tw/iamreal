@@ -5642,7 +5642,7 @@ body.account-not-a-name .title {
 
 /* The app domain's page for a phone without the app (app-domain.md) ------------------------------------------- */
 
-/* One column, as the other pages' own content: the title, the two stores' buttons one under the other, as wide as the longer one. */
+/* One column, as the other pages' own content: the title, then the store's test as a button (the test site) or the two stores' badges (the production site). */
 body.no-app .title {
   font-size: var(--size-heading-phone);
   line-height: 1.3;
@@ -5654,6 +5654,10 @@ body.no-app .stores {
   flex-direction: column;
   gap: 10px;
   margin: 20px 0 10px;
+}
+
+body.no-app .trademarks {
+  margin-top: 36px;
 }
 
 body.no-app h2 {
@@ -5848,10 +5852,22 @@ body.feedback .done {
   margin: 4px 0 2px;
 }
 
-.face-stores {
+/* The stores' official badges, as they are, side by side where they fit, on the page of a card face and on the app domain's page. Both rules of use (design/store-badges/README.md) want a clear space of a quarter of the height, 12px. The "p" keeps the margin of .face-use a off the badges. */
+.store-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 16px;
+  margin: 20px 0;
+}
+
+p.store-badges a,
+.store-badges img {
+  display: block;
+  margin: 0;
+}
+
+.store-badges img {
+  height: 48px;
 }
 
 .face-use .small {

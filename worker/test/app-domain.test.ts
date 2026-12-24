@@ -8,7 +8,11 @@
 // environment its app domain with the one app it opens.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { type ConfiguredAppDomain, checkAppDomains, configuredAppDomains } from "../scripts/deploy-build-checks.ts";
+import { STORE_BADGES_FILE, STORE_BADGE_SOURCE_DIR, storeBadgesModule } from "../scripts/store-badges.ts";
+import { WORKER_DIR } from "./build.ts";
 import { block, copyLines, copySection, squash, testProofLogLine, visibleText, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { VISITOR_CSP } from "./pages.ts";
@@ -49,6 +53,9 @@ after(async () => {
 });
 
 const get = (url: string, init: RequestInit = {}): Promise<Response> => worker.fetch(url, { redirect: "manual", ...init });
+
+/** The page with each image as its alternative text, which is what the copy file has in its place. */
+const withAlt = (page: string): string => page.replace(/<img\s[^>]*alt="([^"]*)"[^>]*>/g, "$1");
 
 /** The headers the Worker set, without the ones the local workerd adds or that say how the body is sent. */
 function ownHeaders(res: Response): Record<string, string> {
@@ -251,14 +258,14 @@ describe("the production site's app domain", () => {
     test(`${path}: the production page of app-domain.md, word for word, 200, with no mark of a test log`, async () => {
       const res = await get(`${PRODUCTION}${path}`);
       assert.equal(res.status, 200);
-      const page = await res.text();
+      const page = withAlt(await res.text());
       wantLines(page, copyLines(lines));
       assert.equal(squash(visibleText(page)), squash(copyLines(lines).join("")));
       assert.ok(!page.includes("測試"), "nothing of the test site");
     });
   }
 
-  test("the title is its first line; its links are the copy file's, in order: the two stores as buttons, and back to the production site", async () => {
+  test("the title is its first line; its links are the copy file's, in order: the two stores' badges with their alternative text, and back to the production site", async () => {
     const page = await (await get(`${PRODUCTION}/`)).text();
     assert.match(page, new RegExp(`<title>${lines[0]}｜島民證明</title>`));
     assert.match(page, new RegExp(`<h1 class="title">${lines[0]}</h1>`));
@@ -269,9 +276,37 @@ describe("the production site's app domain", () => {
       { words: "在 Google Play 下載", href: "https://play.google.com/store/apps/details?id=tw.iamreal.app" },
       { words: "回到 iamreal.tw", href: "https://iamreal.tw/" },
     ]);
-    const onPage = [...page.matchAll(/<a\s([^>]*)>([^<]*)<\/a>/g)].map((m) => ({ attrs: m[1]!, words: m[2]! }));
+    const onPage = [...withAlt(page).matchAll(/<a\s([^>]*)>([^<]*)<\/a>/g)].map((m) => ({ attrs: m[1]!, words: m[2]! }));
     assert.deepEqual(onPage.map((a) => ({ words: a.words, href: /href="([^"]*)"/.exec(a.attrs)![1] })), links);
-    assert.deepEqual(onPage.map((a) => /class="([^"]*)"/.exec(a.attrs)?.[1] ?? null), ["button", "button", null]);
+  });
+
+  test("the page's badges are the stores' official files, unchanged, from the app domain itself", async () => {
+    assert.equal(readFileSync(STORE_BADGES_FILE, "utf8"), storeBadgesModule(), "run scripts/store-badges.ts");
+    const page = await (await get(`${PRODUCTION}/`)).text();
+    const images = [...page.matchAll(/<img\s[^>]*src="([^"]*)"/g)].map((m) => m[1]!);
+    assert.deepEqual(images, ["/store-badges/app-store.svg", "/store-badges/google-play.svg"]);
+    for (const path of images) {
+      const res = await get(`${PRODUCTION}${path}`);
+      assert.equal(res.status, 200, path);
+      assert.deepEqual(ownHeaders(res), {
+        "content-type": "image/svg+xml",
+        "cache-control": "public, max-age=3600",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+        "x-content-type-options": "nosniff",
+      });
+      assert.equal(await res.text(), readFileSync(join(STORE_BADGE_SOURCE_DIR, path.slice("/store-badges/".length)), "utf8"), path);
+    }
+  });
+
+  test("the badges keep both stores' rules of size and clear space (design/store-badges/README.md)", async () => {
+    const page = await (await get(`${PRODUCTION}/`)).text();
+    assert.match(page, /<p class="store-badges"><a [^>]*><img [^>]*><\/a>\s*<a [^>]*><img [^>]*><\/a><\/p>/);
+    const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8");
+    const pixels = (re: RegExp): number => Number(re.exec(css)?.[1]);
+    const height = pixels(/\n\.store-badges img \{\s*height: (\d+)px;/);
+    const gap = pixels(/\n\.store-badges \{[^}]*\bgap: (\d+)px;/);
+    assert.ok(height >= 40, `at least 40px high, Apple's least: ${height}`);
+    assert.ok(gap >= height / 4, `a clear space of a quarter of the height: ${gap}`);
   });
 
   test("the production site itself has neither file", async () => {

@@ -9,6 +9,7 @@ ADR-0036，`GLOSSARY.md`「app 網域」。每個網站各有一個 app 網域�
 - 快取一小時（`Cache-Control: public, max-age=3600`）；Apple 的 CDN 和手機自己還會再留更久（[Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains)）。
 - **其他主機（`test.iamreal.tw`、本機的 `localhost`）照舊**：兩個檔是找不到的頁面，`404`。所以 `test.iamreal.tw` 上的連結（過卡第 7 步的 `/hang/<短編號>`）照舊在瀏覽器裡打開。
 - **兩個檔不放 Static Assets**：Static Assets 不分主機，放了 `test.iamreal.tw` 也會送。反過來，Static Assets 的檔案在 app 網域上照樣由 Cloudflare 直接送、不跑 Worker：沒裝 app 時的那一頁用的 `/pages.css`、`/fonts/…`、`/favicon.ico` 靠這一點；`/proof` 在 app 網域上打開的也是過卡的頁面，但它問 `/api/` 拿到的是沒裝 app 時的那一頁，走不下去；`site/_redirects` 的轉址（`/proof/` 等）也照樣轉。所以「其他路徑都是沒裝 app 時的那一頁」不包括這些檔的路徑（`wrangler.jsonc` 的 `run_worker_first` 列的那些）：要讓它們也分主機，Worker 得先跑、再讀 Static Assets 的檔，那就要給 Worker 讀檔的 binding，這是 [Static Assets](pages-and-files.md#static-assets) 刻意不給的。QR code 和按鈕都只連 `/`。
+- **兩個商店徽章由 Worker 送，不放 Static Assets**：徽章的 SVG 自己帶樣式，又不能改圖，要用和頁面不同的 `Content-Security-Policy`；只有這一頁和單張卡面頁用到（主網站上由 `src/visitor.ts` 送同一份），放 Static Assets 還要多改 `run_worker_first`、部署前的檢查和 WAF 限流規則的排除。圖檔的出處和使用規範在 [`design/store-badges/`](../../design/store-badges/README.md)。
 - **不問任何 Durable Object，不算照 IP 的上限**：這裡的回答不讀證明紀錄，Apple 的 CDN 和 Google 的驗證從少數幾個 IP 來抓。整個 zone 的 WAF 限流規則照樣算，資料網域的目錄底下的路徑除外（[維護者的說明](rate-limits.md#維護者的說明)）。不送使用統計（#527）。
 
 ### 設定和部署前的檢查

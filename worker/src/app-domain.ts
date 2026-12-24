@@ -13,6 +13,7 @@
 //   /admin and anything under /admin/            404, before this module runs: the
 //                                                admin's paths (src/admin/), which
 //                                                are on the admin's domain only
+//   /store-badges/<store>.svg                    the stores' official badges on the no-app page
 //   /faces/<code> of a listed face               the no-app page with this face's name
 //   anything else                               the general no-app page
 //
@@ -25,10 +26,11 @@
 import { type AppDomain, appDomainProblem, appleAppSiteAssociation, assetLinks } from "./app-domain-setting.ts";
 import type { CardFaces } from "./card-faces.ts";
 import { isFaceCode } from "./face-list.ts";
-import { EVERY_RESPONSE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
+import { EVERY_RESPONSE, STORE_BADGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { Site } from "./pages/layout.ts";
 import { noAppPage } from "./pages/no-app.ts";
 import { proofLogSettingsOf } from "./settings.ts";
+import { STORE_BADGES } from "./store-badges.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
 const settingOf = (env: Env): unknown => (env as { APP_DOMAIN?: unknown }).APP_DOMAIN ?? undefined;
@@ -76,13 +78,15 @@ export async function appDomain(request: Request, env: Env, faces: Pick<CardFace
     return new Response(request.method === "HEAD" ? null : "internal error\n", { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...EVERY_RESPONSE, ...test } });
   }
   const clearedOn = site.testProofLogClearedOn;
-  const answer = (status: number, headers: Record<string, string>, body: string): Response =>
+  const answer = (status: number, headers: Readonly<Record<string, string>>, body: string): Response =>
     new Response(request.method === "HEAD" ? null : body, { status, headers: { ...headers, ...EVERY_RESPONSE, ...(clearedOn !== null ? TEST_SITE_HEADERS : {}) } });
   if (request.method !== "GET" && request.method !== "HEAD") return answer(405, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", Allow: "GET, HEAD" }, "method not allowed\n");
   const json = (body: string): Response => answer(200, { "Content-Type": "application/json", "Cache-Control": APP_DOMAIN_CACHE }, body);
   if (pathname === "/.well-known/assetlinks.json") return json(assetLinks(d));
   if (pathname === "/.well-known/apple-app-site-association") return json(appleAppSiteAssociation(d));
   if (pathname === "/.well-known" || pathname.startsWith("/.well-known/")) return answer(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": APP_DOMAIN_CACHE }, "not found\n");
+  const badge = STORE_BADGES.get(pathname);
+  if (badge !== undefined) return answer(200, STORE_BADGE_HEADERS, badge);
   const faceCode = pathname.startsWith("/faces/") ? pathname.slice("/faces/".length) : null;
   const facePath = !request.url.includes("?") && isFaceCode(faceCode);
   const listed = facePath ? await faces.listed(faceCode).catch(() => null) : null;

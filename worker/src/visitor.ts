@@ -13,6 +13,8 @@
 //                     thumbnail, as the list of faces gives it (api.ts),
 //                     and the part of it a small card shows (the home page
 //                     and /why, pages/example-faces.ts)
+//   /store-badges/….svg the stores' official badges on the page of a card
+//                     face (store-badges.ts)
 //   /threads/@…       the page of a Threads account (design/copy/account-page.md)
 //   /threads/@…/settings prepares a message for the owner (design/copy/account-owner-settings.md)
 //   /proof-log           the proof log page (design/copy/proof-log-page.md)
@@ -64,7 +66,7 @@ import type { PAGES } from "iamreal-protocol/counts.ts";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { configuredAppDomainHost } from "./app-domain.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
-import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
+import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, STORE_BADGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.tsx";
 import { accountOwnerSettingsPage } from "./pages/account-owner-settings.tsx";
@@ -103,6 +105,7 @@ import { OTHER_SCHEMA } from "./proof-log.ts";
 import { busyPage, tooManyRequestsPage } from "./pages/too-many-requests.tsx";
 import { RETRY_AFTER_SECONDS, isOverloaded, withinLimit } from "./rate-limit.ts";
 import { proofLogSettingsOf } from "./settings.ts";
+import { STORE_BADGES } from "./store-badges.ts";
 import { finishVisitorPage, readVisitorCache, visitorCache, visitorPageKey } from "./visitor-cache.ts";
 
 /** What the pages are given besides the environment: the piece that is behind an interface, so that it can be replaced by itself. */
@@ -156,7 +159,7 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = (typeof PAGES)[number] | "card_image" | "face_picture" | "face_thumbnail" | "face_small" | "feedback" | "llms_txt" | "none";
+type Kind = (typeof PAGES)[number] | "card_image" | "face_picture" | "face_thumbnail" | "face_small" | "store_badge" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
@@ -164,6 +167,7 @@ function kindOf(pathname: string): Kind {
   if (FACE_PICTURE.test(pathname)) return "face_picture";
   if (FACE_THUMBNAIL.test(pathname)) return "face_thumbnail";
   if (FACE_SMALL.test(pathname)) return "face_small";
+  if (STORE_BADGES.has(pathname)) return "store_badge";
   if (pathname === "/faces") return "faces";
   if (pathname.startsWith("/faces/")) return "face";
   if (pathname.startsWith("/designers/")) return "designer";
@@ -204,6 +208,8 @@ interface Answer {
   readonly body: string | Uint8Array | null;
   /** A page that loads a script of this site (the copy buttons', the demonstration's player): its policy lets scripts of this origin run. */
   readonly script?: boolean;
+  /** Headers in place of the ones every page has: a store's badge has a policy of its own. */
+  readonly own?: Readonly<Record<string, string>>;
 }
 
 const text = (status: number, body: string): Answer => ({ status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }, body });
@@ -586,6 +592,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     ...answer.headers,
     ...EVERY_RESPONSE,
     ...(answer.script === true ? SCRIPT_PAGE_HEADERS : VISITOR_HEADERS),
+    ...answer.own,
     // With settings that cannot be read, nothing says this is not a test log's site.
     ...(site === null || site.testProofLogClearedOn !== null ? TEST_SITE_HEADERS : {}),
   });
@@ -612,6 +619,7 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "face_picture") return facePicture(site, parts, pathname);
   if (kind === "face_thumbnail") return cachedFacePicture(site, parts, url, FACE_THUMBNAIL);
   if (kind === "face_small") return cachedFacePicture(site, parts, url, FACE_SMALL);
+  if (kind === "store_badge") return { status: 200, headers: {}, body: STORE_BADGES.get(pathname)!, own: STORE_BADGE_HEADERS };
   if (kind === "proof_log") {
     const answer = await proofLog(site, parts, url.searchParams);
     return url.search === "" ? answer : withoutCache(answer);
