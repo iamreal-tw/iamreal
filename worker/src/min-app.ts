@@ -13,7 +13,8 @@
 //
 // Production: build 1 is the lowest build there is, so no app stops yet.
 // Test: the production app's builds from before launch talk to the test site
-// and stop from launch day; every build of the production app is below
+// and stop. No rule changed: `from` here is the day the stores released the
+// production app. Every build of the production app is below
 // 1,000,000, and the test app and the development build, which go on using
 // the test site, are at or above it (ADR-0036, "測試網站的最低版本").
 import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
