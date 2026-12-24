@@ -3269,7 +3269,8 @@ test("the instances of G2 and G3 and the one of the CRL tree all have room in ea
     assert.equal(containers.length, 1, env);
     const [application] = containers;
     assert.equal(application!.class_name, "ProofContainer", env);
-    assert.equal(application!.max_instances, 9, env);
+    // Four for each of the two issuers and one for the tree. A start beyond the limit fails.
+    assert.ok(application!.max_instances! >= 9, env);
     assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 }, env);
   }
 });

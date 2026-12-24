@@ -77,13 +77,14 @@
       "preview_urls": false,
       // Use Live or wrangler tail for diagnostics without storing Workers Logs.
       "observability": { "enabled": false },
-      // Four objects for each issuer (src/verify.ts) and crl-tree each use an instance of this image.
+      // Four objects for each issuer (src/verify.ts) and crl-tree each use an instance of this image: nine at most.
+      // The other three leave room for the ones an earlier deploy left running, which count too.
       "containers": [{
         "class_name": "ProofContainer",
         "image": "./container.Dockerfile",
         "image_build_context": "..",
         "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
-        "max_instances": 9
+        "max_instances": 12
       }],
       // The CRL mirror, every hour.
       "triggers": { "crons": ["0 * * * *"] },
@@ -245,13 +246,14 @@
       "preview_urls": false,
       // Use Live or wrangler tail for diagnostics without storing Workers Logs, as the test site.
       "observability": { "enabled": false },
-      // Four objects for each issuer (src/verify.ts) and crl-tree each use an instance of this image.
+      // Four objects for each issuer (src/verify.ts) and crl-tree each use an instance of this image: nine at most.
+      // The other three leave room for the ones an earlier deploy left running, which count too.
       "containers": [{
         "class_name": "ProofContainer",
         "image": "./container.Dockerfile",
         "image_build_context": "..",
         "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
-        "max_instances": 9
+        "max_instances": 12
       }],
       "triggers": { "crons": ["0 * * * *"] },
       "durable_objects": {

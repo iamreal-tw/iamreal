@@ -33,8 +33,8 @@ const inFlight = new Map<string, number>();
 /** The instance with the fewest verifications from this isolate. Isolates do not
  * see each other's, so a tie is broken at random: a fixed order would send
  * the first proof of every isolate to the same instance. */
-function pickInstance(issuer: IssuerName): string {
-  const instances = instancesOf(issuer);
+function pickInstance(issuer: IssuerName, except?: string): string {
+  const instances = instancesOf(issuer).filter((name) => name !== except);
   const load = (name: string): number => inFlight.get(name) ?? 0;
   const least = Math.min(...instances.map(load));
   const free = instances.filter((name) => load(name) === least);
@@ -97,10 +97,15 @@ async function readVerdict(response: Response): Promise<boolean> {
   throw new Error("Unexpected proof verification response");
 }
 
+interface Verification {
+  readonly body: Uint8Array<ArrayBuffer>;
+  readonly timing?: VerificationTiming;
+  /** Picks another instance of the issuer for a replay. */
+  another(): string;
+}
+
 /** The verifier's private HTTP interface, reached through its Durable Object. */
-export function containerVerifier(send: (
-  request: Request, instance: string, verification?: { body: Uint8Array<ArrayBuffer>; timing?: VerificationTiming },
-) => Promise<Response>): ContainerVerifier {
+export function containerVerifier(send: (request: Request, instance: string, verification?: Verification) => Promise<Response>): ContainerVerifier {
   return {
     async warm() {
       // Keep the other requests alive even if one instance fails.
@@ -130,18 +135,25 @@ export function containerVerifier(send: (
       const detailed = timing !== undefined && timing.detailed !== false;
       if (detailed) request.headers.set(SUBMIT_TIMING_HEADER, "1");
       const started = detailed ? performance.now() : 0;
-      const instance = pickInstance(row.issuer);
-      inFlight.set(instance, (inFlight.get(instance) ?? 0) + 1);
+      const hold = (name: string, by: 1 | -1) => inFlight.set(name, (inFlight.get(name) ?? 0) + by);
+      let instance = pickInstance(row.issuer);
+      hold(instance, 1);
+      const another = (): string => {
+        hold(instance, -1);
+        instance = pickInstance(row.issuer, instance);
+        hold(instance, 1);
+        return instance;
+      };
       let response: Response | undefined;
       try {
-        response = await send(request, instance, { body, timing });
+        response = await send(request, instance, { body, timing, another });
         if (response.status !== 200) {
           await response.body?.cancel();
           throw new Error("Proof verification unavailable");
         }
         return await readVerdict(response);
       } finally {
-        inFlight.set(instance, inFlight.get(instance)! - 1);
+        hold(instance, -1);
         if (timing !== undefined) {
           if (response?.headers.get(VERIFIER_COLD_HEADER) === "1") timing.cold = true;
           if (detailed) {

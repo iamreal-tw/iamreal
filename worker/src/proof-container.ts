@@ -120,13 +120,19 @@ export class ProofContainer extends DurableObject<Env> {
       if (Number.isFinite(replayBy)) this.listening = false;
       const startupDeadline = Math.min(replayBy, started + START_TIMEOUT_MS);
       try {
-        await this.ensureListening(container, startupDeadline, timing, issuer);
+        try {
+          await this.ensureListening(container, startupDeadline, timing, issuer);
+        } catch (error) {
+          // A verification may have joined a failing warm's startup. Give it
+          // its own chance within the original budget, never a second 20s.
+          if (!warming || isOverloaded(error)) throw error;
+          await this.ensureListening(container, startupDeadline, timing, issuer);
+          warming = undefined;
+        }
       } catch (error) {
-        // A verification may have joined a failing warm's startup. Give it
-        // its own chance within the original budget, never a second 20s.
-        if (!warming || isOverloaded(error)) throw error;
-        await this.ensureListening(container, startupDeadline, timing, issuer);
-        warming = undefined;
+        if (isOverloaded(error) || !path.startsWith("/verify/")) throw error;
+        // Nothing was sent to a container, so another instance may take the proof.
+        return new Response(null, { status: 502, headers: { [RETRY_BY]: String(Math.min(replayBy, Date.now() + VERIFY_TIMEOUT_MS)) } });
       }
       const deadline = Math.min(replayBy, Date.now() + portTimeout);
       if (warming) {
@@ -243,9 +249,9 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
     if (!verification) return env.PROOF_CONTAINER.getByName(instance).fetch(request);
     const metrics = verification.timing;
     const timing = metrics?.detailed === false ? undefined : metrics;
-    const send = async (req: Request, deadline: number) => {
+    const send = async (req: Request, to: string, deadline: number) => {
       try {
-        const response = await beforeDeadline(deadline, env.PROOF_CONTAINER.getByName(instance).fetch(req));
+        const response = await beforeDeadline(deadline, env.PROOF_CONTAINER.getByName(to).fetch(req));
         if (metrics !== undefined && response.headers.get(VERIFIER_COLD_HEADER) === "1") metrics.cold = true;
         if (timing) {
           timing.status = response.status;
@@ -271,12 +277,12 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
     const limit = started + START_TIMEOUT_MS + VERIFY_TIMEOUT_MS;
     let deadline: number;
     try {
-      const response = await send(request, limit);
+      const response = await send(request, instance, limit);
       if (response.status !== 502 || !response.headers.has(RETRY_BY)) return response;
       deadline = Math.min(limit, Number(response.headers.get(RETRY_BY)));
       if (timing) {
         readVerificationTiming(response.headers, timing);
-        timing.retryStage = "port";
+        timing.retryStage = timing.stage === "start" ? "start" : "port";
       }
     } catch (error) {
       if (!retryable(error, "stub")) throw error;
@@ -291,7 +297,9 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
       method: "POST", body: verification.body, headers, redirect: "manual",
       signal: AbortSignal.timeout(remaining(deadline)),
     });
-    return send(replay, deadline);
+    // The instance that failed may take a while to come back, for example when a
+    // deploy stops its container. The verifier keeps nothing of a proof.
+    return send(replay, verification.another(), deadline);
   });
 }
 

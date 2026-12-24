@@ -29,7 +29,7 @@ export interface VerificationTiming {
   joinedStart?: boolean;
   joinedWarm?: boolean;
   warmWaitMs?: number;
-  retryStage?: "port" | "stub";
+  retryStage?: "start" | "port" | "stub";
   retryable?: boolean;
   overloaded?: boolean;
   status?: number;

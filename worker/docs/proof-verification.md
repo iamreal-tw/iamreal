@@ -4,15 +4,17 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 
 ### 分代驗證與提早載入金鑰
 
-每個網站各有一個私有 Container application、一份映像和 `ProofContainer` 類別。每一代發證者有 4 個驗證實例（`proof-g2-1` 到 `proof-g2-4`、`proof-g3-1` 到 `proof-g3-4`），只載入自己那一代的驗證金鑰。`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。`max_instances` 是 9，剛好放得下全部，同時運轉的記憶體上限是 27 GiB。
+每個網站各有一個私有 Container application、一份映像和 `ProofContainer` 類別。每一代發證者有 4 個驗證實例（`proof-g2-1` 到 `proof-g2-4`、`proof-g3-1` 到 `proof-g3-4`），只載入自己那一代的驗證金鑰。`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。同時最多用到 9 個，記憶體合計 27 GiB。`max_instances` 是 12，多的 3 個留給換版時還沒停掉的舊實例，沒用到就不計費。
 
-一個實例一次驗一筆。送出時，Worker 挑同代裡手上最少的實例，一樣少就隨機挑一個。每個 Worker 的執行個體只知道自己送出的，所以流量低時接近隨機分配，偶爾會有兩筆排在同一個實例。沒有用一個集中的物件來分配：那會讓每筆驗證多一個轉送點，它一停，全部的驗證跟著停。重送會送到原本的實例，仍只算一次題目的送出次數。 [實例路由](https://developers.cloudflare.com/containers/configuration/scaling-and-routing/) · [測試環境設定](../wrangler.jsonc)
+一個實例一次驗一筆。送出時，Worker 挑同代裡手上最少的實例，一樣少就隨機挑一個。每個 Worker 的執行個體只知道自己送出的，所以流量低時接近隨機分配，偶爾會有兩筆排在同一個實例。沒有用一個集中的物件來分配：那會讓每筆驗證多一個轉送點，它一停，全部的驗證跟著停。重送會換一個實例，仍只算一次題目的送出次數。 [實例路由](https://developers.cloudflare.com/containers/configuration/scaling-and-routing/) · [測試環境設定](../wrangler.jsonc)
 
 成功[發題目](../../docs/api/card-proof/challenges.md)後，Worker 用 `waitUntil` 在背景並行叫醒兩代的全部 8 個實例。每個實例載入金鑰的快慢差很多，全部叫醒，送出時分到哪一個都不必從頭載入。題目請求沒有世代。內部各送一個空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。Python 等 `spartan-verify` 回覆 `ready`，後續驗證重用該行程。若送出時還在載入，分到同一個實例的驗證會先等叫醒完成，避免在單執行緒的服務忙著載入時再開一條連線。叫醒失敗、持卡人停留到實例休眠或子行程退出，驗證仍可按需載入。 [背景工作的時限](https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil)
 
 Durable Object 等叫醒的期限（`proof-container.ts` 的 `WARM_TIMEOUT_MS`）要比 Python 載入金鑰的上限（`container-verify.py` 的 `KEY_LOAD_TIMEOUT_SECONDS`）長。Python 一次只處理一個請求，物件若先放棄，接下來的就緒探測會卡在還沒載完的金鑰後面。Worker 的 `waitUntil` 在回應後最多再跑 30 秒，所以載入由 Durable Object 自己的 `waitUntil` 留住，Worker 那一端斷線後仍會做完。 [物件的背景工作](https://developers.cloudflare.com/durable-objects/api/state/#waituntil)
 
-HTTP 就緒只表示可以接請求。啟動與探測共用 20 秒期限，之後等金鑰、讀取請求、驗證及必要的重新探測共用 35 秒。這 35 秒比 Python 載入金鑰的上限短。驗證先逾時的時候，Python 仍會把金鑰載完，之後的送出可以直接用。連線暫時中斷且還沒收到驗證回應時，Worker 最多用新連線重送一次同一份驗證，題目的送出次數與寫入流程各只執行一次。若連 Durable Object 的回應都沒收到，無法得知啟動耗時，重送的 35 秒從第一次呼叫物件起算。裝置可能先逾時，仍需實測從裝置送出到收到回應的耗時。
+Cloudflare 有時一時給不出實例，回「There is no container instance that can be provided to this Durable Object, try again later」。這時 `start()` 照樣正常返回，之後 `running` 變回 `false`，接著的呼叫都失敗。Durable Object 在 20 秒的啟動期限內每秒重新啟動一次。同一個實例也可能連續 18 秒以上拿不到，換版部署會關掉正在跑的容器，所以期限到了就換一個實例重送。 [容器的啟動和 `running`](https://developers.cloudflare.com/durable-objects/api/container/)
+
+HTTP 就緒只表示可以接請求。啟動與探測共用 20 秒期限，之後等金鑰、讀取請求、驗證及必要的重新探測共用 35 秒。這 35 秒比 Python 載入金鑰的上限短。驗證先逾時的時候，Python 仍會把金鑰載完，之後的送出可以直接用。連線暫時中斷且還沒收到驗證回應，或實例在 20 秒內起不來時，Worker 最多重送一次同一份驗證，送到同代的另一個實例。題目的送出次數與寫入流程各只執行一次。若連 Durable Object 的回應都沒收到，無法得知啟動耗時，重送的 35 秒從第一次呼叫物件起算。裝置可能先逾時，仍需實測從裝置送出到收到回應的耗時。
 
 題目沿用每來源限流。全站另用 `Starts` 的 `verifier-warmup` 物件，每個 UTC 分鐘最多放行一組，覆寫保存最後放行的分鐘，沒有請求或持卡人的欄位。這不占用 `config?start` 的額度。限流服務失敗就略過叫醒，發題目不等限流或容器回應。叫醒不寫連線紀錄。
 
@@ -47,7 +49,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 | `warm_wait_ms` | HTTP 就緒後等先前叫醒完成的總時間 |
 | `verifier_stage` | 最後一次呼叫停在哪一步。`stub` 表示沒有拿到物件回應，`start` 為啟動或探測，`warm` 為等叫醒，`body` 為讀請求，`port` 為轉送，`reply` 為已取得內部回應 |
 | `verifier_status` | 最後一次物件回應的 HTTP 狀態，物件內部轉送失敗可為 502。對外狀態另看 `records` |
-| `retry_stage` | 觸發重送的 `stub` 或 `port`，沒有觸發為 `null` |
+| `retry_stage` | 觸發重送的 `stub`、`start` 或 `port`，沒有觸發為 `null` |
 | `retryable`、`overloaded` | 是否曾遇到可重試的連線錯誤、最後一次是否過載 |
 | `key_load_ms` | Python 啟動驗證子行程至金鑰就緒，重用為 0 |
 | `verify_ms` | Python 從開始寫入驗證封包到收到判定 |
