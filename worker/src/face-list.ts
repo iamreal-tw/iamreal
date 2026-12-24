@@ -181,9 +181,11 @@ export const isWords = (v: unknown, most: number): v is string => typeof v === "
 
 /**
  * Which licence a face's picture is under (design/face-terms.md): the
- * repository's; the terms for its designer (#748); or, for a face this
- * project provides, for this service's use only (#943). A value is public
- * in the list file and is never renamed.
+ * repository's, which every face this project provides is under (#2030); or
+ * the terms for its designer (#748). `iamreal-only` was for some of the
+ * project's faces before #2030: the schedule turns it into `repository`
+ * (faces.ts, `maintainPictures`). A value is public in the list file and is
+ * never renamed.
  */
 export const LICENCES = ["repository", "face-terms", "iamreal-only"] as const;
 export type Licence = (typeof LICENCES)[number];
