@@ -123,7 +123,7 @@ function Bottom({ shortId, button, accounts }: { shortId: string; button: boolea
   return (
     <section className="bottom">
       <p><a className="to-check" href="/check">完整的檢查方法</a></p>
-      <p className="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href={`/hang/${shortId}`}>放到 Threads 個人檔案上</a></p>
+      <p className="small yours"><span>這是你的島民證明？</span><span><a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href={`/hang/${shortId}`}>放到 Threads 個人檔案上</a></span></p>
       {accounts.map((account, i) => (
         <p key={account} className="small"><span id={`owner-account-${i}`}>{accounts.length === 1 ? question : `@${account} ${question}`}</span><a className="owner-settings-link" href={ownerSettingsPath(account)} aria-describedby={`owner-account-${i}`}>看看你可以怎麼做</a></p>
       ))}

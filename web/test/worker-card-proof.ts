@@ -22,7 +22,8 @@
 //    which opens the card's page in the same tab.
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
-//    Takes screenshots of both at a desktop's and a phone's width. Opens
+//    Takes screenshots of both at a desktop's and a phone's width, and
+//    measures the bottom of the page of the card (proof-bottom.ts). Opens
 //    how to check a proof (/check, design/copy/check.md): on a phone's
 //    390×700, sections 1 and 2 are on the first screen, and item 2 of the
 //    list breaks after its comma. Screenshots of it too.
@@ -104,6 +105,7 @@ import { makeCrl } from "./fixtures/crls.ts";
 import { EXIF_CAMERA, holds, jpegMarkers, jpegSize, pngSize, withExifPlace } from "./fixtures/exif.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
+import { proofBottomProblems } from "./proof-bottom.ts";
 
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -311,6 +313,10 @@ try {
   await visitor.goto(`${ORIGIN}/p/${short}`);
   await shot(visitor, "card-desktop.png", 1100);
   await shot(visitor, "card-phone.png", 390);
+  for (const width of [320, 390, 1100]) {
+    const problems = await proofBottomProblems(visitor, width);
+    check(problems.length === 0, `the bottom of the page of the card at ${width}: ${problems.join("; ") || "even gaps and line heights, the dot between its links"}`);
+  }
   const card = squash(await visitor.text("body"));
   for (const line of section("1. ")) check(card.includes(squash(line)), `the page of the card says "${line}"`);
   // Section 2's heading and the address to look for; section 3: the last card proof today, what was checked that day, the

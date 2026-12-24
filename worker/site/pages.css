@@ -4098,17 +4098,9 @@ body.proof .last .records {
   color: var(--ink);
 }
 
-/* The two small lines after the record: the advice, then the links for the holder. */
+/* The small line after the record: the advice. */
 body.proof .last .advice {
   margin: 16px 0 0;
-}
-
-body.proof .last .yours {
-  margin: 4px 0 0;
-}
-
-body.proof .last .yours a {
-  white-space: nowrap;
 }
 
 /* The heading above the profile, on both pages: one line when it fits; otherwise broken at its comma or a space, never
@@ -4258,8 +4250,8 @@ body.proof .tick {
 }
 
 /* The bottom (proof-page.md, section 4, block 2; design/DESIGN.md, 版面): under a line across the page, under both
-   columns, 64 above and below: 完整的檢查方法, the links for the holder in small words, the button. And the one line at
-   the bottom of the other three cases (block 3), in its place. */
+   columns, 64 above and below (a phone: 28, as the line above the last card proof has): 完整的檢查方法, the links for the holder in
+   small words, the button. And the one line at the bottom of the other three cases (block 3), in its place. */
 body.proof .bottom,
 body.proof .about,
 body.proof-missing .about {
@@ -4269,19 +4261,34 @@ body.proof-missing .about {
 }
 
 body.proof .bottom p {
-  margin: 0 0 8px;
+  margin: 0;
 }
 
-body.proof .bottom .yours {
+body.proof .bottom p + p {
+  margin-top: 12px;
+}
+
+body.proof .bottom p + .mine {
+  margin-top: 24px;
+}
+
+body.proof .bottom .small {
   line-height: var(--leading-small);
 }
 
-body.proof .bottom .yours a {
-  white-space: nowrap;
+/* A question and its links are each kept whole: on a narrow screen the links go under the question, the two of the holder
+   with the dot between them, and a question longer than the line breaks at its comma. */
+body.proof .bottom .small > span {
+  display: inline-block;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
-body.proof .bottom p:last-child {
-  margin: 24px 0 0;
+/* At least --min-target high (design/DESIGN.md, 無障礙) by the padding, which moves no line; with room for a typeface whose
+   own height is less. Links under one another overlap in the space between them, never over the words. */
+body.proof .bottom p:not(.mine) a {
+  padding-block: 14px;
+  white-space: nowrap;
 }
 
 /* A short ID of several cards: the small links, then right under them the one line, with no second line across. */
@@ -5081,7 +5088,6 @@ body.account-owner-settings .settings-confirmation {
   margin-top: 16px;
 }
 
-body.proof .owner-settings-link,
 body.account-owner-settings .settings-proofs li > p a,
 body.account-owner-settings .settings-result a {
   display: inline-flex;
@@ -5577,8 +5583,12 @@ body.account-not-a-name .title {
   body.proof .bottom,
   body.proof .about,
   body.proof-missing .about {
-    margin-top: 40px;
-    padding-top: 40px;
+    margin-top: 28px;
+    padding-top: 28px;
+  }
+
+  body.proof .bottom + .about {
+    margin-top: 28px;
   }
 
   body.proof .what h2 {
