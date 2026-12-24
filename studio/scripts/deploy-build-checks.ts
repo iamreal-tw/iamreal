@@ -177,7 +177,9 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * page and picture of a listed work (src/setting.ts, `addressesOf`), all made
  * from the setting (`checkConfiguration` holds its three domains); and this
  * repository's on GitHub, where the guidelines link to the template and
- * submission terms (src/guidelines.ts). The guidelines sketches declare the SVG
+ * submission terms (src/guidelines.ts); and the Threads account a designer
+ * sends the code to, which the pages that show the code link to
+ * (src/account-forms.tsx, `ThreadsMessage`). The guidelines sketches declare the SVG
  * namespace (src/guidelines.ts). That declaration sends no request.
  */
 export const ADDRESSES: readonly string[] = [
@@ -193,6 +195,7 @@ export const ADDRESSES: readonly string[] = [
   "https://${setting.site}/privacy#designers",
   "https://github.com/iamreal-tw/iamreal/blob/main/design/face-terms.md",
   "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd",
+  "https://www.threads.com/@iamreal.tw",
 ];
 
 export function checkAddresses(b: BuildContents): void {

@@ -94,7 +94,7 @@ test("the designer can use the desktop entry pages, recover from a wrong code, a
   await page.waitFor('!document.querySelector("#copy-registration").hidden', "the copy button");
   await capture(page, "waiting");
   await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#trial-entry",
-    "#registration-message", "#copy-registration", 'form[action="/threads/code"] button', 'form[action="/logout"] button',
+    'a[href="https://www.threads.com/@iamreal.tw"]', "#registration-message", "#copy-registration", 'form[action="/threads/code"] button', 'form[action="/logout"] button',
     'a[href="/account/delete"]', 'a[href="/guidelines#template-downloads"]');
   const message = await page.eval<string>('document.querySelector("#registration-message").value');
   assert.equal(message, `我申請成為島民證明設計師，代碼：${registrationCode(message)}`);

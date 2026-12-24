@@ -51,10 +51,10 @@ function textOf(page: string): string {
   return unescaped.split("\n").map((l) => l.trim()).filter((l) => l !== "").join("");
 }
 
-/** The lines of a code block as a page shows them: a button's [ ] and a link's [ ](網址) taken off, the lines joined. */
+/** The lines of a code block as a page shows them: a button's [ ] and a link's [ ](網址) taken off, with the spaces around a link (`textOf` drops them too), the lines joined. */
 const shown = (lines: readonly string[]): string =>
   lines
-    .map((l) => l.trim().replace(/\[ ([^\]]*) \]/g, "$1").replace(/\[([^\]]*)\]\(網址\)/g, "$1"))
+    .map((l) => l.trim().replace(/\[ ([^\]]*) \]/g, "$1").replace(/ ?\[([^\]]*)\]\(網址\) ?/g, "$1"))
     .filter((l) => l !== "")
     .join("");
 
@@ -117,6 +117,19 @@ test("the pending registration and its other states use the copy file", async ()
 });
 
 const ALICE = { email: "alice@example.com", threads: "alice" } as const;
+
+test("the pages that ask for the Threads message link the account it goes to, in a new tab", async () => {
+  const link = '<a href="https://www.threads.com/@iamreal.tw" target="_blank" rel="noopener noreferrer">$1</a>';
+  const confirmation = { status: "waiting", code: "7K2Q9F" } as const;
+  for (const [page, lines] of [
+    [await registrationPage(SETTING, "alice", confirmation), block(COPY, "等待確認")],
+    [await changeThreadsPage(SETTING, { ...ALICE, threadsChange: { threads: "bob", confirmation } }), block(COPY, "更換 Threads 帳號", 1)],
+  ] as const) {
+    const line = lines.find((l) => l.startsWith("請用 Threads"))!;
+    assert.ok(page.includes(`<p>${line.replace(/\[(@iamreal\.tw)\]\(網址\)/, link)}</p>`), line);
+  }
+});
+
 test("the Threads change form explains what will be public before saving, using the specified wording", async () => {
   assert.equal(textOf(await changeThreadsPage(SETTING, ALICE)), bar() + shown(block(COPY, "更換 Threads 帳號")));
 });

@@ -129,7 +129,7 @@ Threads 帳號
 
 我們會核對私訊的傳訊帳號和代碼，避免別人冒用你的署名。確認後，我們會寄信通知你。你就可以開始上傳卡面。
 
-請用 Threads 帳號 @alice 把下面這句話私訊給 @iamreal.tw。代碼在 7 天內有效。
+請用 Threads 帳號 @alice 把下面這句話私訊給 [@iamreal.tw](網址)。代碼在 7 天內有效。
 
 私訊內容
 我申請成為島民證明設計師，代碼：7K2Q9F
@@ -143,6 +143,7 @@ Threads 帳號
 [卡面樣板](網址)
 ```
 
+- 「@iamreal.tw」連到 `https://www.threads.com/@iamreal.tw`，在新分頁開。更換 Threads 帳號時的同一句也一樣。
 - 複製按鈕只複製欄位中的整句話。成功和失敗分別顯示下面兩句。啟用 JavaScript 時才顯示按鈕；也可以手動選取整句。
 - 取得新代碼會讓上一組作廢。刪除帳號連到 `/account/delete`。
 - 「卡面樣板」連到卡面設計規範的 `/guidelines#template-downloads`，在各種確認狀態皆可查閱。
@@ -204,7 +205,7 @@ Threads 帳號已由其他設計師確認
 目前的 Threads 帳號：@alice
 新的 Threads 帳號：@bob
 
-請用 Threads 帳號 @bob 把下面這句話私訊給 @iamreal.tw。代碼在 7 天內有效。
+請用 Threads 帳號 @bob 把下面這句話私訊給 [@iamreal.tw](網址)。代碼在 7 天內有效。
 私訊內容
 我申請更換島民證明設計師的 Threads 帳號，代碼：7K2Q9F
 [ 複製私訊內容 ]
