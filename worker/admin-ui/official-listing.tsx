@@ -206,12 +206,12 @@ export function OfficialListing({ start }: { start: ListingStart }) {
         </Field>
         <FieldSet className="licence gap-0">
           <FieldLegend>授權</FieldLegend>
-          <p>新的官方卡面選「{start.licences["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「{start.licences.repository}」。上架後不能改。</p>
+          <p>官方卡面選「{start.licences.repository}」，也就是 Apache License 2.0。上架後不能改。</p>
           <RadioGroup name="licence" required defaultValue={typed.licence || undefined} onValueChange={setLicence} className="grid-cols-2 gap-1.5">
-            {(["iamreal-only", "repository", "face-terms"] as const).map(value =>
+            {(["repository", "face-terms"] as const).map(value =>
               <Choice key={value} id={"licence-" + value} value={value} invalid={wrong("licence")}>{start.licences[value]}</Choice>)}
           </RadioGroup>
-          <p className="another" hidden={licence === "iamreal-only"}>現在選的不是「{start.licences["iamreal-only"]}」。授權上架後不能改，送出前再看一次。</p>
+          <p className="another" hidden={licence === "repository"}>現在選的不是「{start.licences.repository}」。授權上架後不能改，送出前再看一次。</p>
         </FieldSet>
         <Field className="field gap-1">
           <FieldLabel htmlFor="listing-picture" className={CAPTION}>圖檔：PNG，{FACE_WIDTH} × {FACE_HEIGHT} 像素，最大 {FACE_MOST_BYTES / 1024 / 1024} MB</FieldLabel>

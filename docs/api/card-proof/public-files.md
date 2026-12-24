@@ -82,7 +82,7 @@ The file says which face the site draws now for each card whose account it shows
 - **Copies.** The whole file is replaced. Only the newest one is served, with no dated copies. `Cache-Control: public, max-age=60, must-revalidate`, with an `ETag`.
 - **Reading it.** Combine it with the newest declaration summary, the account owner settings and the face list below, and show a picture only when all four allow it. The files change at different times, so a code that is no longer in the face list shows no picture, and the reader deletes the pictures it stored for it.
 - **A banned face.** It leaves the face list at once (cached for up to 60 seconds), without waiting for the next face map. Its picture is withdrawn too, unless another listed face uses the same one, and caches may keep it for up to a day.
-- **Permission.** An external service may use and show the pictures when it displays an island proof: with the credit, a link back to the proof, and no other use ([`design/face-terms.md`](../../../design/face-terms.md#外部服務)).
+- **Permission.** An external service may use and show the pictures when it displays an island proof: with the credit, a link back to the proof, and no other use ([`design/face-terms.md`](../../../design/face-terms.md#外部服務)). Official faces are under the Apache License 2.0 and these conditions do not apply to them.
 
 ### Reading the face list
 
@@ -102,9 +102,10 @@ For a submitted face, `designer` is its designer number, `credit` is the current
   or the empty string.
 - `ink` is `light` or `dark`. The shade behind light text is `none`, `light`,
   `standard` or `deep`. Dark text has no shade.
-- `licence` is `repository` (repository licence), `face-terms` (designer terms)
-  or `iamreal-only` (only for displaying island proofs, on this site or an
-  external service). See [`design/face-terms.md`](../../../design/face-terms.md).
+- `licence` is `repository` (Apache License 2.0, every official face) or
+  `face-terms` (designer terms). See [`design/face-terms.md`](../../../design/face-terms.md).
+  Older copies of the list mark some official faces `iamreal-only`. Those
+  faces are now under the Apache License 2.0 too.
   An unknown value grants no known permission.
 - `max_ordinal`, when present, is a positive integer set at first listing.
   It stays fixed, including after relisting. A card meets the limit when

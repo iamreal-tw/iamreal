@@ -264,8 +264,8 @@ export interface FaceForm {
   readonly categories: readonly string[];
 }
 
-/** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
-const NEW_FACE: FaceForm = { maxOrdinal: "", code: "", name: "", credit: OFFICIAL_LABEL, creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, categories: [] };
+/** The form as it opens: the standard shade and the licence of a face this project provides (#2030). */
+const NEW_FACE: FaceForm = { maxOrdinal: "", code: "", name: "", credit: OFFICIAL_LABEL, creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "repository" satisfies Licence, categories: [] };
 
 export function officialPreview(face: FaceFields & { sha256: string }, now: FacesNow, categories: readonly string[]): string {
   const names = now.categories.filter(c => categories.includes(c.code)).map(c => visibleText(c.name)).join("、");

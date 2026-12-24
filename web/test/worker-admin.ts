@@ -779,11 +779,13 @@ try {
   await page.type('input[name="name"]', "範例的卡面三");
   await page.type('input[name="code"]', "third");
   check((await page.eval<string>(`document.querySelector('input[name="credit"]').value`)) === "島民證明", "the form starts with the credit 島民證明");
-  for (const [field, value] of [["ink", "light"], ["licence", "repository"]]) await page.click(`[role=radio][value="${value}"]`);
+  for (const [field, value] of [["ink", "light"], ["licence", "face-terms"]]) await page.click(`[role=radio][value="${value}"]`);
   const shade = 'select[name="shade"]';
   check((await page.eval<string>(`document.querySelector('${shade}').value`)) === "standard", "the form starts with the standard shade");
   await page.eval(`document.querySelector('${shade}').value = "deep"`);
   check((await another()) !== "none", "with another licence the form says once more that it never changes");
+  await page.click('[role=radio][value="repository"]');
+  check((await another()) === "none", "and says nothing more once the usual licence is chosen again");
   const pick = async (file: string, bytes: Uint8Array): Promise<void> => {
     writeFileSync(join(out, file), bytes);
     const { root } = await page.send("DOM.getDocument");
