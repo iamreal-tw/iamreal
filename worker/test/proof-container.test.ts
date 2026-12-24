@@ -173,9 +173,60 @@ for (const failure of ["503", "disconnect", "setup"]) {
     const waking = warm();
     assert.equal(await submit(), true);
     await waking;
-    assert.deepEqual(calls, failure === "setup" ? ["start", "health", "verify"] : ["start", "health", "warm", "health", "verify"]);
+    assert.deepEqual(calls, ["start", "health", "warm", "health", "verify"]);
   });
 }
+
+// What Cloudflare answers when it has no instance to give yet: the start itself
+// returns, then `running` turns false and the calls after it reject.
+for (const noticed of ["setup", "health"]) {
+  test(`a container the platform could not provide yet (${noticed}) is started again within the 20s`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+    const { container, submit, calls, observations } = site(async (op) => {
+      if (op === "health" && !container.running) throw new Error("The container is not running, consider calling start()");
+      return valid();
+    });
+    let starts = 0;
+    let timeouts = 0;
+    const start = container.start;
+    container.start = function () { starts++; start.call(this); };
+    container.setInactivityTimeout = async () => {
+      if (starts < 3) {
+        container.running = false;
+        if (noticed === "setup") throw new Error("There is no container instance that can be provided to this Durable Object, try again later");
+      }
+      timeouts = starts;
+    };
+    const result = submit();
+    result.catch(() => {});
+    // On to the end of the 20s, so that a startup that gives up is seen to.
+    for (let ms = 0; ms <= 20_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
+    assert.equal(await result, true);
+    assert.equal(calls.filter((op) => op === "verify").length, 1);
+    // The container that runs has its idle timeout, and only it counts as a wake.
+    assert.equal(timeouts, 3);
+    await turn();
+    assert.equal(observations.filter(({ wakeDay }) => wakeDay !== undefined).length, 1);
+  });
+}
+
+test("a container the platform never provides fails at the 20s, without a start for every probe", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const { container, submit, calls } = site(async () => valid());
+  container.setInactivityTimeout = async () => {
+    container.running = false;
+    throw new Error("There is no container instance that can be provided to this Durable Object, try again later");
+  };
+  let ended = false;
+  const result = assert.rejects(submit()).then(() => { ended = true; });
+  for (let ms = 0; ms < 19_900; ms += 100) { await turn(); t.mock.timers.tick(100); }
+  await turn();
+  assert.equal(ended, false);
+  t.mock.timers.tick(100);
+  await result;
+  assert.equal(calls.length, 20);
+  assert.ok(calls.every((op) => op === "start"));
+});
 
 test("the absolute 20s startup budget covers setup and health checks", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });

@@ -15,6 +15,7 @@ import { verifierStatsOf } from "./verifier-stats.ts";
 const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
 const START_TIMEOUT_MS = 20_000;
+const RESTART_WAIT_MS = 1_000;
 const VERIFY_TIMEOUT_MS = 35_000;
 // Longer than KEY_LOAD_TIMEOUT_SECONDS in container-verify.py. Python serves one
 // request at a time, so giving up first would leave health probes waiting on the load.
@@ -181,7 +182,7 @@ export class ProofContainer extends DurableObject<Env> {
     const started = Date.now();
     const startup = this.starting ??= {
       coldStart,
-      ready: beforeDeadline(deadline, this.ready(container, coldStart, deadline, issuer))
+      ready: beforeDeadline(deadline, this.ready(container, deadline, issuer))
         .then(() => { this.listening = true; })
         .finally(() => { this.starting = undefined; }),
     };
@@ -200,25 +201,38 @@ export class ProofContainer extends DurableObject<Env> {
     this.ctx.waitUntil(Promise.resolve().then(() => verifierStatsOf(this.env).observe(issuer, through, day)).catch(() => {}));
   }
 
-  private async ready(container: RuntimeContainer, coldStart: boolean, deadline: number, issuer?: IssuerName): Promise<void> {
-    if (coldStart) {
-      container.start({ enableInternet: false });
-      if (issuer !== undefined) this.observe(issuer, Date.now(), true);
-    }
-    await container.setInactivityTimeout(IDLE_MS);
-    // A Container is marked running before its HTTP server binds the port.
+  /** The platform may have no instance to give for a while ("There is no container
+   * instance that can be provided to this Durable Object, try again later").
+   * start() still returns. The container then stops running and later calls
+   * reject, so keep starting it until the deadline. */
+  private async ready(container: RuntimeContainer, deadline: number, issuer?: IssuerName): Promise<void> {
+    let started = false;
+    let idleSet = false;
     while (Date.now() < deadline) {
       try {
+        if (!container.running) {
+          container.start({ enableInternet: false });
+          started = true;
+          idleSet = false;
+        }
+        if (!idleSet) {
+          await container.setInactivityTimeout(IDLE_MS);
+          idleSet = true;
+        }
+        // A Container is marked running before its HTTP server binds the port.
         const health = await container.getTcpPort(PORT).fetch("http://container/health", {
           redirect: "manual", signal: AbortSignal.timeout(Math.min(500, remaining(deadline))),
         });
         void health.body?.cancel().catch(() => {});
-        if (health.status === 200) return;
+        if (health.status === 200) {
+          if (started && issuer !== undefined) this.observe(issuer, Date.now(), true);
+          return;
+        }
       } catch (error) {
         if (isOverloaded(error)) throw error;
-        // The port can refuse connections during startup.
+        // No instance yet, or the port refuses connections during startup.
       }
-      await scheduler.wait(Math.min(100, remaining(deadline)));
+      await scheduler.wait(Math.min(container.running ? 100 : RESTART_WAIT_MS, remaining(deadline)));
     }
     throw new Error("Proof Container did not become ready");
   }
