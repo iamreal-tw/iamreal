@@ -604,7 +604,7 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
     const catalog = await parts.faces.now().catch((e: unknown) => { throw new Internal("faces", e); });
     const stopped = new Set(catalog.stopped);
     const faces = await beforeLimit(parts, catalog.faces.filter(face => isOfferedFace(face, stopped)));
-    const gallery = await browseFacesPage({ ...catalog, faces }, url.searchParams.get("topic"));
+    const gallery = await browseFacesPage({ ...catalog, faces }, url.searchParams.get("topic"), faqSite.testLog);
     return withoutCache(await page(site, 200, gallery, { page: kind }));
   }
   if (kind === "face") return oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "", env);
