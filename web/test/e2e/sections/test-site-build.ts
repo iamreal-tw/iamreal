@@ -10,7 +10,7 @@ import { OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts
 import { startWorkerSite } from "../worker-site.ts";
 import { check, out, web, repo, SCOPE } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
-import { checkHeaderOn, step, stepLine } from "../tools/screen-copy.ts";
+import { checkHeaderOn, phonePageOn, step, stepLine } from "../tools/screen-copy.ts";
 import { screenshot } from "../tools/screenshots.ts";
 
 /** The test site's app domain (design/copy/app-domain.md, src/target-test-site.ts): what the choice of a way links to. */
@@ -37,7 +37,7 @@ async function checkWays(tab: Page): Promise<void> {
   for (const t of onComputer) check(wide.includes(t), `the choice of a way, on a computer, says "${t}"`);
   const order = onComputer.map((t) => wide.indexOf(t));
   check(order.every((at, i) => i === 0 || at > order[i - 1]!), `the choice of a way, on a computer: the phone's way first, then the reader's ${JSON.stringify(order)}`);
-  for (const t of [ch.use_app, ch.no_app, fill(ch.reader_on_computer, { domain: "test.iamreal.tw" })]) check(!wide.includes(t), `the choice of a way, on a computer, does not say "${t}"`);
+  for (const t of [ch.use_app, ch.no_app, fill(ch.reader_on_computer, { proof_address: "test.iamreal.tw/proof" })]) check(!wide.includes(t), `the choice of a way, on a computer, does not say "${t}"`);
   check(!wide.includes(fill(C.common.step, { step: 1, steps: 7 })), "the choice of a way: no 第 1 步");
   const code = await tab.eval<{ link: string; d: string; shown: boolean }>(`(() => {
     const q = document.querySelector("[data-way='phone'] [data-qr]");
@@ -60,7 +60,7 @@ async function checkWays(tab: Page): Promise<void> {
   await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
   try {
     const narrow = await tab.text();
-    const onPhone = [ch.title, ch.use_app, ch.no_app, fill(ch.reader_on_computer, { domain: "test.iamreal.tw" })];
+    const onPhone = [ch.title, ch.use_app, ch.no_app, fill(ch.reader_on_computer, { proof_address: "test.iamreal.tw/proof" })];
     for (const t of onPhone) check(narrow.includes(t), `the choice of a way, on a phone, says "${t}"`);
     const order = onPhone.map((t) => narrow.indexOf(t));
     check(order.every((at, i) => i === 0 || at > order[i - 1]!), `the choice of a way, on a phone: in the order of card-proof.md ${JSON.stringify(order)}`);
@@ -157,6 +157,7 @@ export async function checkBuild(browser: Browser): Promise<void> {
     check((await tab.text("main h1")) === C.choose.mobile_title && (await tab.text()).includes("test.iamreal.tw/proof"), "phone with an app domain: use the app or open the site on a computer");
     check(await tab.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://test-app.iamreal.tw/" && (await tab.text("[data-app-link]")) === C.choose.use_app, "phone: the app button uses the test site's app origin");
     check(!(await tab.eval<boolean>(`!!document.querySelector("main button")`)), "phone with an app domain: no reader path");
+    await phonePageOn("the test site's phone screen", "test.iamreal.tw", tab);
     await screenshot("testsite-mobile-browser", tab);
     await sleep(1000);
     check(browser.requests.slice(mobileRequests).every(r => !/\.wasm(?:$|\?)|\/popupForm/.test(r.url)), "phone: no WASM or component requests");

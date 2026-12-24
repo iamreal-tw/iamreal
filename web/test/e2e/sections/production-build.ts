@@ -9,7 +9,7 @@ import { type Browser, sleep } from "../cdp.ts";
 import { CONTENT_SECURITY_POLICY, OPENER_HEADERS } from "../headers.ts";
 import { out, web, check } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
-import { step, step1LinksOn } from "../tools/screen-copy.ts";
+import { phonePageOn, step, step1LinksOn } from "../tools/screen-copy.ts";
 import { screenshot } from "../tools/screenshots.ts";
 
 // The production build's step 1: it knows Threads only, and there is no platform table yet, so
@@ -73,6 +73,7 @@ export async function checkBuild(browser: Browser): Promise<void> {
     check((await prod.text("main h1")) === C.choose.mobile_title && (await prod.text()).includes("iamreal.tw/proof"), "phone with an app domain: use the app or open the site on a computer");
     check(await prod.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://app.iamreal.tw/" && (await prod.text("[data-app-link]")) === C.choose.use_app, "phone: the app button uses the production site's app origin");
     check(!(await prod.eval<boolean>(`!!document.querySelector("main button")`)), "phone: no reader path");
+    await phonePageOn("the production build's phone screen", "iamreal.tw", prod);
     await screenshot("mobile-browser", prod);
     await prod.send("Emulation.setUserAgentOverride", {
       userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",

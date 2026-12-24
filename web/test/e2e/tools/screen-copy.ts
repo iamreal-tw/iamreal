@@ -34,3 +34,17 @@ export async function step1LinksOn(label: string, p: Page): Promise<void> {
   const want = STEP1_LINKS.map(([text, href]) => [text, href, "_blank noopener noreferrer true"]);
   check(JSON.stringify(links) === JSON.stringify(want), `${label}: the two links of how to get a card, in its question, in new tabs ${JSON.stringify(links)}`);
 }
+
+/** The phone's own page (card-proof.md, on a phone's browser), at 320 and 390 pixels: space between the title, the app's button and the sentence, the button as wide as the column, and the site's own address in the sentence as a link. */
+export async function phonePageOn(label: string, domain: string, p: Page): Promise<void> {
+  for (const width of [320, 390]) {
+    await p.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
+    const at = await p.eval<{ link: string; text: string; toButton: number; toSentence: number; wide: boolean; fits: boolean }>(`(() => {
+      const box = (q) => document.querySelector(q).getBoundingClientRect();
+      const [title, button, sentence, link] = [box("main h1"), box("[data-app-link]"), box(".step .lead"), document.querySelector("[data-proof-link]")];
+      return { link: link?.href ?? "", text: link?.textContent ?? "", toButton: button.top - title.bottom, toSentence: sentence.top - button.bottom, wide: button.left === title.left && button.right === title.right, fits: document.documentElement.scrollWidth <= innerWidth };
+    })()`);
+    check(at.link === `https://${domain}/proof` && at.text === `${domain}/proof`, `${label}, ${width} wide: the site's address is a link ${JSON.stringify(at)}`);
+    check(at.toButton >= 24 && at.toSentence >= 16 && at.wide && at.fits, `${label}, ${width} wide: space around the button, as wide as the column ${JSON.stringify(at)}`);
+  }
+}

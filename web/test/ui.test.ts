@@ -569,6 +569,8 @@ describe("your accounts (step 4)", () => {
     // The production build's site is iamreal.tw; the test site's build writes its own.
     assert.equal(t(chooseView().readerOnComputer), "有讀卡機的話，請用電腦打開 iamreal.tw/proof。");
     assert.equal(t(chooseView("test.iamreal.tw").readerOnComputer), "有讀卡機的話，請用電腦打開 test.iamreal.tw/proof。");
+    assert.equal(chooseView().proofUrl, "https://iamreal.tw/proof");
+    assert.equal(chooseView("test.iamreal.tw").proofUrl, "https://test.iamreal.tw/proof");
   });
 
   test("days between two dates", () => {
