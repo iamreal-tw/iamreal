@@ -193,6 +193,8 @@ export const ADDRESSES: readonly string[] = [
   "https://${setting.site}/privacy#designers",
   "https://github.com/iamreal-tw/iamreal/blob/main/design/face-terms.md",
   "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd",
+  // The account a designer sends the code to, which the pages that show the code link to (src/account-forms.tsx, `ThreadsMessage`). A link only.
+  "https://www.threads.com/@iamreal.tw",
 ];
 
 export function checkAddresses(b: BuildContents): void {

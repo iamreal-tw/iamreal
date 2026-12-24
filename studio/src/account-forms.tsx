@@ -57,7 +57,7 @@ export function Logout() {
 /** The message to send from Threads, with the button that copies it (copy-registration.js shows it). */
 export function ThreadsMessage({ threads, code, message }: { threads: string; code: string; message: string }) {
   return <>
-    <p>{`請用 Threads 帳號 @${threads} 把下面這句話私訊給 @iamreal.tw。代碼在 7 天內有效。`}</p>
+    <p>{`請用 Threads 帳號 @${threads} 把下面這句話私訊給 `}<a href="https://www.threads.com/@iamreal.tw" target="_blank" rel="noopener noreferrer">@iamreal.tw</a>。代碼在 7 天內有效。</p>
     <Label htmlFor="registration-message" className="mt-6 mb-1.5 block text-[length:inherit] leading-[inherit] text-foreground">私訊內容</Label>
     <Textarea id="registration-message" rows={2} readOnly className="min-h-0 bg-background px-2.5 text-[length:inherit]" value={`${message}，代碼：${code}`} />
     <Button id="copy-registration" type="button" size="sm" className="mt-3 min-h-9 text-[length:inherit] max-narrow:min-h-(--min-target)" hidden data-copied="已複製。" data-failed="無法自動複製，請手動複製。">複製私訊內容</Button>
