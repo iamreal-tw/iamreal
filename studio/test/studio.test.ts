@@ -827,6 +827,7 @@ describe("a session", () => {
     assert.equal(changed?.designer, before);
     assert.equal(changed?.threads, "alice");
     assert.equal((await post("/login/code", { email, code: await askCode(email) })).status, 303);
+    IP = `198.51.100.${tests}`; // Another network: this one has asked for its day's mails (CODES_PER_NETWORK_PER_DAY).
     assert.equal((await post("/login", { email: ALICE.email })).status, 200);
     assert.doesNotMatch((await studio.mails())[0]!.text, /驗證碼是/);
   });
@@ -858,6 +859,7 @@ describe("a session", () => {
     assert.deepEqual(kept.sessions.map(({ email }) => email), ["bob@example.com"]);
     assert.deepEqual([kept.codes, kept.email_changes], [[], []], "including other requests that held Alice's email");
     assert.equal(kept.disabled.length, 1);
+    IP = `198.51.100.${tests}`; // Another network: this one has asked for its day's mails (CODES_PER_NETWORK_PER_DAY).
     assert.equal((await post("/signup", ALICE)).status, 200);
     assert.match((await studio.mails())[0]!.text, /無法再註冊/);
   });

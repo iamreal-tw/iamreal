@@ -395,6 +395,8 @@ describe("registration confirmation", () => {
   });
 
   test("designer notices stop at their own daily limit, including failed attempts, without blocking login or confirmation", async () => {
+    // Twelve sign-ups from one network: its own limit is out of the way.
+    await studio.setSettings({ REVIEW, CODES_PER_NETWORK_PER_DAY: "1000" });
     const confirm = async (n: number, fail = false) => {
       const token = await signUp({ email: `alice${n}@example.com`, threads: `alice${n}` }, false);
       const request = registrationFields(await list(), registrationCode(await (await home(token)).text()));
