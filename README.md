@@ -1,54 +1,131 @@
 # 島民證明（iamreal.tw）
 
-持卡人可以用[內政部簽發給本國國民的有效自然人憑證](docs/adr/0011-accept-only-citizen-primary-card-certificates.md)，為一個 Threads 帳號簽署一張島民證明。透過零知識證明，任何人都能驗證這次簽署的紀錄，卻無法從紀錄查出持卡人是誰。
+用一張台灣自然人憑證，為 Threads 帳號簽署一張公開的島民證明。任何人都能驗證，從證明紀錄卻查不出持卡人是誰。
 
-持卡人也可以填別人的帳號。單憑這筆紀錄，[無法判斷誰控制這個帳號](docs/developers.md#限制)。
+<p align="center">
+  <img src="design/readme/cards.webp" width="32%" alt="同一張島民證明換上五款卡面：刈包、海棠花玻璃、台灣黑熊、高鐵和台灣藍鵲。卡上寫著：有人用一張自然人憑證，表示這個 Threads 帳號是台灣人。">
+  <img src="design/readme/link.webp" width="32%" alt="Threads 個人檔案的示意：簡介下面有一個連結，打開後是這個帳號的島民證明頁。">
+  <img src="design/readme/nfc.webp" width="32%" alt="手機 App 的「感應卡片」畫面：把自然人憑證平貼在手機背面的上方。圖中的卡片是樣卡。">
+</p>
 
-<img src="design/screens/proof-og-image.png" width="480" alt="島民證明範例。有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。第 128 張。2026-11-06 簽署。"><br><sub>範例</sub>
+<p align="center">
+  <a href="https://iamreal.tw">網站</a> ·
+  <a href="https://apps.apple.com/app/id6837606453">App Store</a> ·
+  <a href="https://play.google.com/store/apps/details?id=tw.iamreal.app">Google Play</a> ·
+  <a href="docs/developers.md">開發者文件</a> ·
+  <a href="spec/README.md">協定規格（英文）</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-## 現在的狀態
+<p align="center">
+  <a href="https://github.com/iamreal-tw/iamreal/actions/workflows/reverify.yml"><img src="https://github.com/iamreal-tw/iamreal/actions/workflows/reverify.yml/badge.svg?branch=main" alt="每日獨立驗證的執行狀態"></a>
+</p>
 
-[正式網站](https://iamreal.tw)已經上線，手機 App 可以從 [App Store](https://apps.apple.com/app/id6837606453) 和 [Google Play](https://play.google.com/store/apps/details?id=tw.iamreal.app) 下載。
+## 這是什麼
 
-要用公開資料寫程式，請先看[給開發者的承諾](docs/developers.md#承諾)。哪些網址和格式有相容承諾、改動時怎麼處理，以那份文件為準；那份文件沒有列出的網址和檔案不在承諾裡。`/api/v1/*` 介面供本網站和手機 App 使用，我們不承諾它與舊版相容。
+AI 讓假扮真人越來越容易。一則貼文有上千則留言時，很難知道背後有多少不同的人。
 
-## 獨立驗證證明紀錄
+島民證明讓持卡人用內政部簽發給本國國民的自然人憑證，公開表示「這個 Threads 帳號是台灣人」。每張島民證明都有自己的網址，例如 [iamreal.tw/p/FAEHW5FVA2](https://iamreal.tw/p/FAEHW5FVA2)，可以放到 Threads 個人檔案上。
 
-即使沒有自然人憑證，你也可以在自己的電腦上逐筆驗證證明紀錄。請先依照[安裝說明](cmd/iamreal-verify/README.md#安裝)準備驗證工具和驗證金鑰，再依照[測試說明](cmd/iamreal-verify/README.md#測試)驗證程式庫內附的範例紀錄。
+建立 Threads 帳號不需要自然人憑證，但要有一萬張島民證明，得先有一萬張自然人憑證。
 
-一張卡片同一時間最多只能對應一個 Threads 帳號，終身最多只能改 5 次。驗證工具會依照[公開規則](spec/record-rules.md)重算每張卡片的狀態。前後兩次的帳號名稱都已遮蔽時，工具會依照[遮蔽紀錄](docs/developers.md#獨立驗證)判斷是否改了帳號。
+## 它證明什麼、不證明什麼
 
-零知識證明在持卡人的裝置上產生。憑證、公鑰、簽章和 PIN 碼都不會傳送到伺服器。伺服器驗證零知識證明後，才將帳號清單和零知識證明等資料寫入證明紀錄。
+以一張寫著 `@alice` 的島民證明為例。
 
-伺服器和獨立驗證工具各自實作紀錄規則，驗證零知識證明時則[共用 `spartan-verify` 和 Spartan2](docs/adr/0030-go-reverifier-kept-without-end-date.md#兩份實作獨立到哪裡)。
+**它證明：**
 
-## 從哪裡開始讀
+- 有人用一張內政部簽發給本國國民的自然人憑證，表示 Threads 的 `@alice` 是台灣人。簽署時，這張憑證在效期內，也不在檢查時所用的廢止清冊上。
+- 這張卡片同一時間在 Threads 只對應 `@alice` 一個帳號。改成別的帳號，終身最多 5 次。
 
-- 想製作瀏覽器外掛或統計頁，請看[公開資料與範例](docs/developers.md)。
-- 想讀程式碼，請看[各目錄的分工](CLAUDE.md#目錄)、[協定規格](spec/README.md)、[用詞表](GLOSSARY.md)和[設計決策](docs/adr/README.md)。
-- 想參與開發，請先閱讀[貢獻規範](CONTRIBUTING.md)。
+**它不證明：**
 
-發現安全問題時，請依照[安全通報方式](SECURITY.md)私下回報，請勿公開提出 issue 或 PR。
+- **`@alice` 是誰的帳號，或背後是不是真人。** 我們無法事先檢查，別人也可能填上 `@alice`。
+- **`@alice` 承認這張島民證明。** 要看 `@alice` 的 Threads 個人檔案有沒有放上這張島民證明的連結。
+- **簽署的人就是卡片的主人。** 卡片可能被借用、出售或遺失。
+- **這張憑證現在仍然有效。** 證明紀錄只說明簽署那一天的情況。
+
+島民證明不是 Threads 或政府核發的認證。演算法目前只由 AI 做過設計層面的檢查，[還沒有經過外部專家審查](docs/adr/0007-scope-string-format.md)。
+
+## 怎麼運作
+
+```mermaid
+flowchart TB
+  subgraph device["持卡人的裝置"]
+    card["自然人憑證<br>簽署固定文字，以及帳號和題目"]
+    proof["產生零知識證明"]
+    card -->|"憑證和簽章"| proof
+  end
+  server["伺服器<br>驗證零知識證明"]
+  log[("公開的證明紀錄<br>data.iamreal.tw")]
+  anyone["任何人<br>下載並重新驗證"]
+  server -->|"題目：一次性的亂數"| card
+  proof -->|"帳號、島民編號、零知識證明"| server
+  server -->|"驗證通過才寫入"| log
+  log --> anyone
+```
+
+- **固定文字的簽章算出島民編號。** 同一張卡片每次算出的編號都相同，所以能限制一張卡片只對應一個帳號。只有持卡人算得出這個編號。
+- **題目每次都不同。** 卡片必須當場簽署，不能拿以前的簽章重送。
+- **憑證、公鑰、簽章和 PIN 碼不會傳送到伺服器。** 伺服器只收到零知識證明和檢查所需的資料。
+
+電路用 circom 撰寫，證明系統是 Spartan2。完整的定義在[協定規格](spec/README.md)。
+
+## 自己驗證
+
+不需要自然人憑證，也不必相信我們的伺服器：下載公開的證明紀錄，就能在自己的電腦上從第一筆開始重算。
+
+請先準備 Go 1.26、Rust 1.99.1 和[重建電路所需的工具](circuits/card-proof/README.md)，並預留至少 8 GiB 的磁碟空間。
+
+```sh
+git clone https://github.com/iamreal-tw/iamreal.git
+cd iamreal
+rustup toolchain install 1.99.1 --profile minimal
+CGO_ENABLED=0 go build -o iamreal-verify ./cmd/iamreal-verify
+cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml \
+  --target-dir "$PWD/verifier/spartan-verify/target"
+verifier/spartan-verify/rebuild-keys.sh "$PWD/card-proof-build"
+./iamreal-verify -spartan-verify "$PWD/verifier/spartan-verify/target/release/spartan-verify" \
+  -vk-dir "$PWD/card-proof-build/vk"
+```
+
+結束碼 0 表示驗證通過，輸出會列出驗證了幾筆紀錄。結果怎麼讀、怎麼只核對一個檔案，以及可以直接交給 AI 程式助理的提示詞，都在 [`iamreal-verify` 的說明](cmd/iamreal-verify/README.md)。
+
+## 用公開資料寫程式
+
+證明紀錄和每天更新的宣告總覽都能直接下載，不需要註冊或金鑰。你可以用它們做瀏覽器外掛、統計頁或研究。
+
+- [公開了哪些資料、怎麼下載，以及範例程式](docs/developers.md)
+- [哪些網址和格式可以放心寫進程式](docs/developers.md#承諾)
+
+## 程式庫導覽
+
+目錄照「公開這段程式，是為了讓人能檢查哪一件事」來分。
+
+| 目錄 | 你可以檢查什麼 |
+|---|---|
+| [`spec/`](spec/README.md) | 協定規格和標準答案：不同的實作是否算出相同的結果 |
+| [`circuits/`](circuits/README.md) | 電路檢查了哪些事，重新編譯的電路和金鑰是否與發布的相同 |
+| [`verifier/`](verifier/README.md)、[`cmd/`](cmd/iamreal-verify/README.md) | 每一筆紀錄的零知識證明是否成立 |
+| [`prooflog/`](prooflog/README.md) | 照公開的規則重算，是否得到相同的現況 |
+| [`crl/`](crl/README.md) | 用內政部的廢止清冊，是否能重建相同的樹根 |
+| [`protocol/`](protocol/README.md) | 伺服器和網頁版是否使用同一份協定規則 |
+| [`device-core/`](device-core/README.md) | 兩個手機 App 在裝置上做了哪些檢查、怎麼產生證明 |
+| [`web/`](web/README.md)、[`android/`](android/README.md)、[`ios/`](ios/README.md) | 憑證、公鑰、簽章和 PIN 碼是否留在裝置上 |
+| [`worker/`](worker/README.md) | 伺服器是否照規則驗證和寫入紀錄 |
+| [`studio/`](studio/README.md) | 卡面設計師的後台是否和證明紀錄分開 |
+| [`design/`](design/README.md) | 網站和 App 對使用者說的話是否一致 |
+
+想知道為什麼這樣設計，請看[設計決策](docs/adr/README.md)；遇到不熟的詞，請查[用詞表](GLOSSARY.md)。
+
+## 參與開發
+
+歡迎開 [issue](https://github.com/iamreal-tw/iamreal/issues) 回報問題或提出想法。送 PR 之前，請先讀[貢獻規範](CONTRIBUTING.md)。
+
+發現安全問題時，請照[安全通報方式](SECURITY.md)私下回報，不要公開開 issue 或 PR。
 
 ## 授權
 
-本專案採用 Apache License 2.0，授權條款請見 [`LICENSE`](LICENSE)。
+程式碼採用 [Apache License 2.0](LICENSE)。專案的名稱和標誌、字型、商店徽章與部分卡面圖檔另有規定，請見[授權與致謝](docs/licensing.md)。
 
-依 Apache-2.0 的條款，你可以自由使用、修改和散布程式碼。依第 6 條，這項授權原則上不包含「島民證明」、「iamreal」、「iamreal.tw」等名稱及本專案標誌（台灣島和紅色卡片組成的圖形）的使用權。若要用這些名稱或標誌為修改後的版本命名，或以可能讓人誤以為是同一服務的方式使用，請先取得維護者同意。照實說明來源或相容性，例如「改自 iamreal.tw」或「可搭配島民證明使用」，無須另行取得同意。依授權條款重製 `NOTICE` 也無須另行取得同意。
-
-畫出標誌的原始檔，檔頭都註明上一段的限制。由這些原始檔產生的檔案，以及網站與 App 畫面的截圖，其中的標誌也受上一段的限制。
-
-`design/fonts/` 裡的字型，以及 `worker/src/pages/card-glyphs.ts` 裡從字型取出的字的外框，不適用這個授權，而是適用它們各自的授權（見下面的致謝）。
-
-[`design/store-badges/`](design/store-badges/README.md) 裡的 App Store 和 Google Play 下載徽章，以及 `worker/src/store-badges.ts` 裡相同的圖檔內容，也不適用 Apache License 2.0。徽章的圖和商標分別屬於 Apple Inc. 和 Google LLC。
-
-**程式庫內的卡面圖檔。** [`design/faces/`](design/faces/README.md) 內的台灣百合例圖和五張 360 × 227 像素的海報縮圖均適用 Apache License 2.0。這五張縮圖的授權不包括網站提供的同款卡面原圖和其他尺寸的圖檔。
-
-**網站提供的卡面原圖。** 每張原圖的授權以[公開卡面清單](docs/api/card-proof/public-files.md#reading-the-face-list)中的 `licence` 欄位為準。只有標示為 `repository` 的原圖適用 Apache License 2.0。其他官方卡面和設計師投稿的作品，請見[卡面投稿及授權條款](design/face-terms.md)。
-
-## 致謝
-
-- 特別感謝以太坊基金會（Ethereum Foundation）的 [zkID 專案](https://github.com/ethereum/zkID)和所有貢獻者。島民證明採用了 zkID 的部分電路元件，用來驗證 RSA 簽章、檢查憑證效期和金鑰用途。採用的版本和我們做的修改，詳見[電路說明](circuits/README.md#circom-過卡電路)。
-- 標題用的字型是[源流明體 TW](https://github.com/ButTaiwan/genryu-font)（GenRyuMin2 TW），柯志杰（ButTaiwan）製作，以 SIL Open Font License 1.1 授權。這裡用的是粗（B）一個字重的子集，授權和來源寫在 `design/fonts/`。
-- 每一張島民證明的連結預覽圖由伺服器繪製，圖上的黑體字使用 [Noto Sans TC](https://github.com/google/fonts/tree/main/ofl/notosanstc)，由 Google Fonts 發布，著作權屬於 Adobe，以 SIL Open Font License 1.1 授權。用到的字的外框在 `worker/src/pages/card-glyphs.ts`，授權和來源寫在 `worker/README.md`「每一張島民證明的預覽圖」。
-- 畫預覽圖時計算每個像素被蓋住多少的方法，改寫自 [font-rs](https://github.com/raphlinus/font-rs)（Raph Levien，Copyright 2015 Google Inc.，Apache License 2.0），見 `worker/src/raster.ts`。
+特別感謝以太坊基金會的 [zkID 專案](https://github.com/ethereum/zkID)，島民證明採用了它的部分電路元件。

@@ -1,6 +1,6 @@
 # 卡面投稿及授權條款
 
-這個程式庫收錄的[台灣百合例圖和五張海報卡面縮圖](faces/README.md)均適用 Apache License 2.0。設計師投稿的卡面適用下列條款，不適用這個程式庫的 Apache License 2.0。官方卡面原圖與縮圖的授權範圍請見[官方卡面](#官方卡面)。
+這個程式庫收錄的[台灣百合例圖和六張海報卡面縮圖](faces/README.md)均適用 Apache License 2.0。設計師投稿的卡面適用下列條款，不適用這個程式庫的 Apache License 2.0。官方卡面原圖與縮圖的授權範圍請見[官方卡面](#官方卡面)。
 
 ## 條款
 
@@ -38,7 +38,7 @@
 
 ## 官方卡面
 
-署名「島民證明」的官方卡面由我們提供，以 AI 繪製。公開卡面清單中標示為 `iamreal-only` 的卡面，除下列五張縮圖外，圖檔只供顯示島民證明使用，不適用這個程式庫的 Apache License 2.0。
+署名「島民證明」的官方卡面由我們提供，以 AI 繪製。公開卡面清單中標示為 `iamreal-only` 的卡面，除下列六張縮圖外，圖檔只供顯示島民證明使用，不適用這個程式庫的 Apache License 2.0。
 
 - 任何人都可以瀏覽這些卡面，選來當自己島民證明的卡面，也可以分享自己的島民證明，包括連結、連結預覽圖和畫面的截圖。
 - 外部服務可以在顯示島民證明時使用這些卡面，請見[外部服務](#外部服務)。
@@ -48,7 +48,7 @@
 
 官方卡面原圖的授權以公開卡面清單中的 `licence` 欄位為準。標示為 `repository` 的卡面適用 Apache License 2.0，不受上述限制，也不受「外部服務」的條件限制。
 
-[`design/faces/`](faces/README.md) 內的五張 360 × 227 像素縮圖適用 Apache License 2.0，不受上述限制。這五個檔案是 `p-turtle-2.png`、`p-temple.png`、`p-hsr.png`、`p-magpie.png` 和 `p-bear-face.png`。這項授權不包括網站提供的同款卡面原圖和其他尺寸的圖檔。
+[`design/faces/`](faces/README.md) 內的六張 360 × 227 像素縮圖適用 Apache License 2.0，不受上述限制。這六個檔案是 `p-turtle-2.png`、`p-temple.png`、`p-hsr.png`、`p-magpie.png`、`p-bear-face.png` 和 `p-guabao.png`。這項授權不包括網站提供的同款卡面原圖和其他尺寸的圖檔。
 
 ## 如何投稿
 
