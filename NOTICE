@@ -41,3 +41,8 @@ this project's own words and steps; no text is copied.
 
 skills
 Copyright (c) 2026 Matt Pocock
+
+The download badges in design/store-badges/ (and their copy in
+worker/src/store-badges.ts) are the official artwork of Apple Inc. and Google
+LLC, used under each company's guidelines. They are not under this
+repository's license (design/store-badges/README.md).

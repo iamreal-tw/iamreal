@@ -13,6 +13,7 @@
 //   /admin and anything under /admin/            404, before this module runs: the
 //                                                admin's paths (src/admin/), which
 //                                                are on the admin's domain only
+//   /store-badges/<store>.svg                    the stores' official badges on the no-app page
 //   /faces/<code> of a listed face               the no-app page with this face's name
 //   anything else                               the general no-app page
 //
@@ -29,6 +30,7 @@ import { EVERY_RESPONSE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts
 import type { Site } from "./pages/layout.ts";
 import { noAppPage } from "./pages/no-app.ts";
 import { proofLogSettingsOf } from "./settings.ts";
+import { STORE_BADGES } from "./store-badges.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
 const settingOf = (env: Env): unknown => (env as { APP_DOMAIN?: unknown }).APP_DOMAIN ?? undefined;
@@ -51,6 +53,13 @@ export function isAppDomainHost(env: Env, hostname: string): boolean {
 
 /** How long a cache may keep what the app domain answers: an hour. Apple's CDN and a phone keep the files longer by themselves. */
 export const APP_DOMAIN_CACHE = "public, max-age=3600";
+
+/**
+ * The policy of a badge's own answer: the stores' SVGs colour themselves with
+ * style attributes, which the pages' policy would refuse, and may not be
+ * changed. Sent for the badge alone; the page's policy stays as it is.
+ */
+const BADGE_CSP = "default-src 'none'; style-src 'unsafe-inline'";
 
 /**
  * Answers a request to the app domain (`isAppDomainHost`). The test log's
@@ -83,6 +92,8 @@ export async function appDomain(request: Request, env: Env, faces: Pick<CardFace
   if (pathname === "/.well-known/assetlinks.json") return json(assetLinks(d));
   if (pathname === "/.well-known/apple-app-site-association") return json(appleAppSiteAssociation(d));
   if (pathname === "/.well-known" || pathname.startsWith("/.well-known/")) return answer(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": APP_DOMAIN_CACHE }, "not found\n");
+  const badge = STORE_BADGES.get(pathname);
+  if (badge !== undefined) return answer(200, { "Content-Type": "image/svg+xml", "Cache-Control": APP_DOMAIN_CACHE, "Content-Security-Policy": BADGE_CSP }, badge);
   const faceCode = pathname.startsWith("/faces/") ? pathname.slice("/faces/".length) : null;
   const facePath = !request.url.includes("?") && isFaceCode(faceCode);
   const listed = facePath ? await faces.listed(faceCode).catch(() => null) : null;

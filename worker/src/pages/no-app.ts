@@ -11,6 +11,7 @@ import { APP_STORE, GOOGLE_PLAY } from "./face.ts";
 import { facePagePath, findFaceInApp } from "./face-links.ts";
 import { html } from "./html.ts";
 import { CSS_PATH, FAVICON_PATH, type Site, publicSiteRoot, testProofLogMark } from "./layout.ts";
+import { APP_STORE_BADGE_PATH, GOOGLE_PLAY_BADGE_PATH } from "../store-badges.ts";
 
 /**
  * The store's test the test site's page links to (app-domain.md): the test
@@ -41,17 +42,18 @@ ${clearedOn === null ? "" : testProofLogMark(clearedOn)}
 <h1 class="title">${title}</h1>
 <p>用手機感應自然人憑證，取得一張島民證明。不需要讀卡機。</p>
 ${clearedOn === null
-  ? html`<p class="stores"><a class="button" href="${APP_STORE}">在 App Store 下載</a></p>
-<p class="stores"><a class="button" href="${GOOGLE_PLAY}">在 Google Play 下載</a></p>`
+  ? html`<p class="store-badges"><a href="${APP_STORE}"><img src="${APP_STORE_BADGE_PATH}" alt="在 App Store 下載"></a>
+<a href="${GOOGLE_PLAY}"><img src="${GOOGLE_PLAY_BADGE_PATH}" alt="在 Google Play 下載"></a></p>`
   : html`<p class="stores"><a class="button" href="${GOOGLE_PLAY_TEST}">Android：加入 Google Play 測試</a></p>
 <p class="small">Android 要先列入測試名單。</p>`}
 <h2>已經裝了 app？</h2>
-<p>直接從手機的主畫面打開島民證明的 app。${face === null ? "從哪裡打開，接下來的步驟都一樣。" : ""}</p>
+<p>直接從手機的主畫面打開島民證明的 app。</p>
 ${face === null ? "" : html`<p class="small">${findFaceInApp(face.name)}</p>`}
 <p class="small">需要有 NFC 的手機：iPhone（iOS 15 以上）或 Android（10 以上）。</p>
 <p class="back">${facePath === null
   ? html`<a href="${publicSiteRoot(site)}">回到 ${site.host}</a>`
   : html`<a href="https://${site.host}${facePath}">查看卡面</a>`}</p>
+${clearedOn === null ? html`<p class="small trademarks">Apple 和 Apple 標誌是 Apple Inc. 在美國及其他國家註冊的商標，App Store 是 Apple Inc. 的服務標誌。Google Play 和 Google Play 標誌是 Google LLC 的商標。</p>` : ""}
 </main>
 </body>
 </html>

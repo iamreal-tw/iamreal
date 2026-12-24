@@ -19,6 +19,7 @@
 | `tokens.json` | 顏色、字級、間距的數值；key 是 CSS 變數的名稱 |
 | `motion/` | 教操作的兩段示範的時間表：掛上去（`hang.json`）、感應位置（`sense.json`），和格式的說明（`motion/README.md`） |
 | `screens/` | 每一頁、每一個畫面的截圖：清單、怎麼拍、哪些在版控裡 |
+| [`store-badges/`](store-badges/README.md) | Apple、Google 官方的正體中文下載徽章，不改圖；出處和使用規範 |
 | `ui/` | 三站共用的純 UI 元件（React、shadcn/ui、Tailwind），說明在 `ui/README.md` |
 | `fonts/` | 標題用的源流明體 TW：固定字表（`charset.txt`）、照字表做的子集（網頁用切片的 WOFF2、app 用 OpenType）、授權（`OFL.txt`）、重新產生子集的腳本（`fonts/README.md`） |
 
