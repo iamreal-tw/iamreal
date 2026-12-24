@@ -13,12 +13,39 @@ export interface ProofVerifier {
 }
 
 export interface ContainerVerifier extends ProofVerifier {
-  /** Start both issuers' verifiers without sending a proof or waiting for a verdict. */
+  /** Start every instance of both issuers' verifiers without sending a proof or waiting for a verdict. */
   warm(): Promise<void>;
 }
 
 const CONTAINER_ORIGIN = "http://container";
-const INSTANCE: Record<IssuerName, string> = { G2: "proof-g2", G3: "proof-g3" };
+
+/** One instance verifies one proof at a time. `max_instances` in wrangler.jsonc
+ * must fit these for both issuers, and the one that builds the CRL trees. */
+export const INSTANCES_PER_ISSUER = 4;
+
+function instancesOf(issuer: IssuerName): string[] {
+  return Array.from({ length: INSTANCES_PER_ISSUER }, (_, i) => `proof-${issuer.toLowerCase()}-${i + 1}`);
+}
+
+/** Verifications in progress from this isolate. An entry expires, because a request
+ * whose client disconnects may be cancelled before it can remove its own. */
+const inFlight = new Set<{ instance: string; until: number }>();
+const IN_FLIGHT_MS = 60_000;
+
+/** The instance with the fewest verifications from this isolate. Isolates do not
+ * see each other's, so a tie is broken at random: a fixed order would send
+ * the first proof of every isolate to the same instance. */
+function pickInstance(issuer: IssuerName, except?: string): string {
+  const load = new Map(instancesOf(issuer).filter((name) => name !== except).map((name) => [name, 0]));
+  const now = Date.now();
+  for (const entry of inFlight) {
+    if (entry.until <= now) inFlight.delete(entry);
+    else if (load.has(entry.instance)) load.set(entry.instance, load.get(entry.instance)! + 1);
+  }
+  const least = Math.min(...load.values());
+  const free = [...load.keys()].filter((name) => load.get(name) === least);
+  return free[Math.floor(Math.random() * free.length)]!;
+}
 
 const VALID = new TextEncoder().encode("valid\n");
 const INVALID = new TextEncoder().encode("invalid\n");
@@ -76,20 +103,25 @@ async function readVerdict(response: Response): Promise<boolean> {
   throw new Error("Unexpected proof verification response");
 }
 
+interface Verification {
+  readonly body: Uint8Array<ArrayBuffer>;
+  readonly timing?: VerificationTiming;
+  /** Picks another instance of the issuer for a replay. */
+  another(): string;
+}
+
 /** The verifier's private HTTP interface, reached through its Durable Object. */
-export function containerVerifier(send: (
-  request: Request, instance: string, verification?: { body: Uint8Array<ArrayBuffer>; timing?: VerificationTiming },
-) => Promise<Response>): ContainerVerifier {
+export function containerVerifier(send: (request: Request, instance: string, verification?: Verification) => Promise<Response>): ContainerVerifier {
   return {
     async warm() {
-      // Keep the other issuer's request alive even if one instance fails.
-      await Promise.allSettled(Object.values(CIRCUITS).map(async (row) => {
+      // Keep the other requests alive even if one instance fails.
+      await Promise.allSettled(Object.values(CIRCUITS).flatMap((row) => instancesOf(row.issuer).map(async (instance) => {
         const request = new Request(new URL(`/warm/${row.verificationKeySha256}`, CONTAINER_ORIGIN), {
           method: "POST", redirect: "manual",
         });
-        const response = await send(request, INSTANCE[row.issuer]);
+        const response = await send(request, instance);
         await response.body?.cancel();
-      }));
+      })));
     },
     async verify(circuit, proof, publicInputs, timing) {
       if (!Object.hasOwn(CIRCUITS, circuit)) return false;
@@ -109,15 +141,19 @@ export function containerVerifier(send: (
       const detailed = timing !== undefined && timing.detailed !== false;
       if (detailed) request.headers.set(SUBMIT_TIMING_HEADER, "1");
       const started = detailed ? performance.now() : 0;
+      const entry = { instance: pickInstance(row.issuer), until: Date.now() + IN_FLIGHT_MS };
+      inFlight.add(entry);
+      const another = (): string => entry.instance = pickInstance(row.issuer, entry.instance);
       let response: Response | undefined;
       try {
-        response = await send(request, INSTANCE[row.issuer], { body, timing });
+        response = await send(request, entry.instance, { body, timing, another });
         if (response.status !== 200) {
           await response.body?.cancel();
           throw new Error("Proof verification unavailable");
         }
         return await readVerdict(response);
       } finally {
+        inFlight.delete(entry);
         if (timing !== undefined) {
           if (response?.headers.get(VERIFIER_COLD_HEADER) === "1") timing.cold = true;
           if (detailed) {

@@ -15,6 +15,10 @@ import { verifierStatsOf } from "./verifier-stats.ts";
 const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
 const START_TIMEOUT_MS = 20_000;
+// The apps give up on a submission after 30s, so its first instance gets less time
+// to start: enough is left to verify on another one.
+const FIRST_START_TIMEOUT_MS = 10_000;
+const RESTART_WAIT_MS = 1_000;
 const VERIFY_TIMEOUT_MS = 35_000;
 // Longer than KEY_LOAD_TIMEOUT_SECONDS in container-verify.py. Python serves one
 // request at a time, so giving up first would leave health probes waiting on the load.
@@ -33,8 +37,16 @@ function retryable(error: unknown, transport: "stub" | "port"): boolean {
   if (transport === "stub") return false;
   // A port disconnect may surface as a socket error without the DO flag.
   if ("code" in error && ["ECONNRESET", "ECONNREFUSED", "EPIPE"].includes(String(error.code))) return true;
+  // Cloudflare's own words for a connection the container never accepted.
+  if (/container is (?:not running|not listening|taking too long to accept the connection)/i.test(error.message)) return true;
   return /\b(ECONNRESET|ECONNREFUSED|EPIPE|network connection lost|connection (?:refused|reset|closed))\b/i.test(error.message);
 }
+
+/** The container did not start, so nothing was sent to it. */
+class NotStarted extends Error {}
+
+/** Tells the Worker that no verdict was lost, and by when a replay must end. */
+const replayBefore = (deadline: number) => new Response(null, { status: 502, headers: { [RETRY_BY]: String(deadline) } });
 
 type RuntimeContainer = NonNullable<DurableObjectState["container"]>;
 
@@ -116,13 +128,13 @@ export class ProofContainer extends DurableObject<Env> {
     if (issuer !== undefined && container.running) this.observe(issuer, started);
     try {
       const replayBy = Number(request.headers.get(RETRY_BY) ?? Infinity);
-      if (Number.isFinite(replayBy)) this.listening = false;
-      const startupDeadline = Math.min(replayBy, started + START_TIMEOUT_MS);
+      const firstVerify = path.startsWith("/verify/") && !Number.isFinite(replayBy);
+      const startupDeadline = Math.min(replayBy, started + (firstVerify ? FIRST_START_TIMEOUT_MS : START_TIMEOUT_MS));
       try {
         await this.ensureListening(container, startupDeadline, timing, issuer);
       } catch (error) {
         // A verification may have joined a failing warm's startup. Give it
-        // its own chance within the original budget, never a second 20s.
+        // its own chance within the original budget, never a second one.
         if (!warming || isOverloaded(error)) throw error;
         await this.ensureListening(container, startupDeadline, timing, issuer);
         warming = undefined;
@@ -162,8 +174,11 @@ export class ProofContainer extends DurableObject<Env> {
         if (!retryable(error, "port")) throw error;
         this.listening = false;
         if (!path.startsWith("/verify/")) throw error;
-        return new Response(null, { status: 502, headers: { [RETRY_BY]: String(deadline) } });
+        return replayBefore(deadline);
       }
+    } catch (error) {
+      if (!(error instanceof NotStarted) || !path.startsWith("/verify/")) throw error;
+      return replayBefore(Math.min(Number(request.headers.get(RETRY_BY) ?? Infinity), Date.now() + VERIFY_TIMEOUT_MS));
     } finally {
       const finished = Date.now();
       if (issuer !== undefined && verifierMinute(finished) !== verifierMinute(started) && container.running) {
@@ -174,20 +189,23 @@ export class ProofContainer extends DurableObject<Env> {
 
   private async ensureListening(container: RuntimeContainer, deadline: number, timing?: ContainerTiming, issuer?: IssuerName): Promise<void> {
     if (timing) timing.stage = "start";
-    remaining(deadline);
+    if (Date.now() >= deadline) throw new NotStarted();
     const coldStart = !container.running;
     if (coldStart) this.listening = false;
     if (this.listening) return;
     const started = Date.now();
     const startup = this.starting ??= {
       coldStart,
-      ready: beforeDeadline(deadline, this.ready(container, coldStart, deadline, issuer))
+      ready: beforeDeadline(deadline, this.ready(container, deadline, issuer))
         .then(() => { this.listening = true; })
         .finally(() => { this.starting = undefined; }),
     };
     if (timing) timing.coldStart ||= startup.coldStart;
     try {
       await beforeDeadline(deadline, startup.ready);
+    } catch (error) {
+      if (isOverloaded(error)) throw error;
+      throw new NotStarted();
     } finally {
       if (timing) timing.readyMs += Date.now() - started;
     }
@@ -200,25 +218,38 @@ export class ProofContainer extends DurableObject<Env> {
     this.ctx.waitUntil(Promise.resolve().then(() => verifierStatsOf(this.env).observe(issuer, through, day)).catch(() => {}));
   }
 
-  private async ready(container: RuntimeContainer, coldStart: boolean, deadline: number, issuer?: IssuerName): Promise<void> {
-    if (coldStart) {
-      container.start({ enableInternet: false });
-      if (issuer !== undefined) this.observe(issuer, Date.now(), true);
-    }
-    await container.setInactivityTimeout(IDLE_MS);
-    // A Container is marked running before its HTTP server binds the port.
+  /** The platform may have no instance to give for a while ("There is no container
+   * instance that can be provided to this Durable Object, try again later").
+   * start() still returns. The container then stops running and later calls
+   * reject, so keep starting it until the deadline. */
+  private async ready(container: RuntimeContainer, deadline: number, issuer?: IssuerName): Promise<void> {
+    let started = false;
+    let idleSet = false;
     while (Date.now() < deadline) {
       try {
+        if (!container.running) {
+          container.start({ enableInternet: false });
+          started = true;
+          idleSet = false;
+        }
+        if (!idleSet) {
+          await container.setInactivityTimeout(IDLE_MS);
+          idleSet = true;
+        }
+        // A Container is marked running before its HTTP server binds the port.
         const health = await container.getTcpPort(PORT).fetch("http://container/health", {
           redirect: "manual", signal: AbortSignal.timeout(Math.min(500, remaining(deadline))),
         });
         void health.body?.cancel().catch(() => {});
-        if (health.status === 200) return;
+        if (health.status === 200) {
+          if (started && issuer !== undefined) this.observe(issuer, Date.now(), true);
+          return;
+        }
       } catch (error) {
         if (isOverloaded(error)) throw error;
-        // The port can refuse connections during startup.
+        // No instance yet, or the port refuses connections during startup.
       }
-      await scheduler.wait(Math.min(100, remaining(deadline)));
+      await scheduler.wait(Math.min(container.running ? 100 : RESTART_WAIT_MS, remaining(deadline)));
     }
     throw new Error("Proof Container did not become ready");
   }
@@ -229,9 +260,9 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
     if (!verification) return env.PROOF_CONTAINER.getByName(instance).fetch(request);
     const metrics = verification.timing;
     const timing = metrics?.detailed === false ? undefined : metrics;
-    const send = async (req: Request, deadline: number) => {
+    const send = async (req: Request, to: string, deadline: number) => {
       try {
-        const response = await beforeDeadline(deadline, env.PROOF_CONTAINER.getByName(instance).fetch(req));
+        const response = await beforeDeadline(deadline, env.PROOF_CONTAINER.getByName(to).fetch(req));
         if (metrics !== undefined && response.headers.get(VERIFIER_COLD_HEADER) === "1") metrics.cold = true;
         if (timing) {
           timing.status = response.status;
@@ -257,12 +288,12 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
     const limit = started + START_TIMEOUT_MS + VERIFY_TIMEOUT_MS;
     let deadline: number;
     try {
-      const response = await send(request, limit);
+      const response = await send(request, instance, limit);
       if (response.status !== 502 || !response.headers.has(RETRY_BY)) return response;
       deadline = Math.min(limit, Number(response.headers.get(RETRY_BY)));
       if (timing) {
         readVerificationTiming(response.headers, timing);
-        timing.retryStage = "port";
+        timing.retryStage = timing.stage === "start" ? "start" : "port";
       }
     } catch (error) {
       if (!retryable(error, "stub")) throw error;
@@ -277,7 +308,9 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
       method: "POST", body: verification.body, headers, redirect: "manual",
       signal: AbortSignal.timeout(remaining(deadline)),
     });
-    return send(replay, deadline);
+    // The instance that failed may take a while to come back, for example when a
+    // deploy stops its container. The verifier keeps nothing of a proof.
+    return send(replay, verification.another(), deadline);
   });
 }
 

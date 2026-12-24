@@ -148,7 +148,7 @@ async function listenContainer(t: TestContext, handler: RequestListener): Promis
   return `http://127.0.0.1:${address.port}`;
 }
 
-test("successful challenges warm both verifiers in parallel at most once per UTC minute", { timeout: 30_000 }, async (t) => {
+test("successful challenges warm every verifier instance in parallel at most once per UTC minute", { timeout: 30_000 }, async (t) => {
   const calls: string[] = [];
   const replies: (() => void)[] = [];
   const listen = (issuer: string) => listenContainer(t, async (request, response) => {
@@ -157,7 +157,7 @@ test("successful challenges warm both verifiers in parallel at most once per UTC
     calls.push(`${issuer} ${request.method} ${request.url} ${Buffer.concat(body).length}`);
     assert.equal(request.headers["x-iamreal-submit-timing"], undefined);
     assert.equal(request.headers["x-card"], undefined);
-    // Neither verifier answers until the challenges and both warm requests have arrived.
+    // No instance answers until the challenges and all eight warm requests have arrived.
     replies.push(() => response.writeHead(503).end());
   });
   const worker = await startWorker({
@@ -177,7 +177,7 @@ test("successful challenges warm both verifiers in parallel at most once per UTC
     assert.equal((await worker.fetch("/api/v1/config?start")).status, 200);
     const answers = await Promise.all([ask("203.0.113.2"), ask("203.0.113.3")]);
     for (const answer of answers) assert.equal(answer.status, 200);
-    await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
+    await t.waitFor(() => assert.equal(replies.length, 8), { timeout: 3000 });
     for (const reply of replies.splice(0)) reply();
     if (minute === 1) {
       await worker.restart();
@@ -186,8 +186,10 @@ test("successful challenges warm both verifiers in parallel at most once per UTC
       await worker.setSettings({ CARD_PROOF_STARTS_PER_MINUTE: "1" });
     }
   }
-  const pair = [`G2 POST /warm/${circuitOf("G2")} 0`, `G3 POST /warm/${circuitOf("G3")} 0`];
-  assert.deepEqual(calls.sort(), [...pair, ...pair].sort());
+  // Four instances of each issuer, in each of the two minutes.
+  assert.deepEqual(calls.sort(), [
+    ...Array<string>(8).fill(`G2 POST /warm/${circuitOf("G2")} 0`), ...Array<string>(8).fill(`G3 POST /warm/${circuitOf("G3")} 0`),
+  ]);
   assert.deepEqual(await worker.connectionLog(), []);
 });
 
