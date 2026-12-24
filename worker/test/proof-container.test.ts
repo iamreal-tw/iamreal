@@ -353,6 +353,23 @@ test("a replay to an instance that is loading its key waits for the warm instead
   assert.deepEqual(calls, ["start", "health", "warm", "verify"]);
 });
 
+for (const message of [
+  "Container is taking too long to accept the connection; the application could be overwhelmed with load",
+  "The container is not listening in the TCP address 10.0.0.1:8080",
+  "The container is not running, consider calling start()",
+]) {
+  test(`a proof the container never accepted is replayed (${message.slice(0, 40)})`, async () => {
+    let tries = 0;
+    const { submit, instances } = site(async (op) => {
+      if (op === "verify" && ++tries === 1) throw new Error(message);
+      return valid();
+    });
+    assert.equal(await submit(), true);
+    assert.equal(tries, 2);
+    assert.notEqual(instances[0], instances[1]);
+  });
+}
+
 test("a replay goes to another instance of the issuer", async () => {
   let tries = 0;
   const { submit, instances } = site(async (op) => {

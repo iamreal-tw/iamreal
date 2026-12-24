@@ -37,6 +37,8 @@ function retryable(error: unknown, transport: "stub" | "port"): boolean {
   if (transport === "stub") return false;
   // A port disconnect may surface as a socket error without the DO flag.
   if ("code" in error && ["ECONNRESET", "ECONNREFUSED", "EPIPE"].includes(String(error.code))) return true;
+  // Cloudflare's own words for a connection the container never accepted.
+  if (/container is (?:not running|not listening|taking too long to accept the connection)/i.test(error.message)) return true;
   return /\b(ECONNRESET|ECONNREFUSED|EPIPE|network connection lost|connection (?:refused|reset|closed))\b/i.test(error.message);
 }
 
