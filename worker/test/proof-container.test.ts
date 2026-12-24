@@ -72,7 +72,8 @@ function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
       },
     },
   };
-  const waitUntil = (work: Promise<unknown>) => { void work; };
+  const background: Promise<unknown>[] = [];
+  const waitUntil = (work: Promise<unknown>) => { background.push(work); };
   const g3 = new ProofContainer({ container, waitUntil }, env);
   const g2 = new ProofContainer({ waitUntil, container: { ...container, running: true, getTcpPort: () => ({
     fetch: async (url: string) => url.includes("/warm/") ? warmed() : valid(),
@@ -87,7 +88,7 @@ function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
     });
     return verifier.verify(circuit, new Uint8Array(row.proofLength).fill(42), inputs, timing);
   }
-  return { calls, observations, submit, warm: verifier.warm, container };
+  return { calls, observations, background, submit, warm: verifier.warm, container };
 }
 
 test("the first submission waits for both HTTP and the key, independently per issuer", async () => {
@@ -208,14 +209,18 @@ test("35s includes the remaining key wait even when the port ignores cancellatio
 test("a warm outlasts the verifier's 60s key load, so later submissions still find the key", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   const key = gate();
-  const { submit, warm, calls } = site(async (op) => {
+  const { submit, warm, calls, background } = site(async (op) => {
     if (op === "warm") { await key.wait; return warmed(true); }
     return valid();
   });
   const waking = warm();
   await turn();
+  // The object keeps the load alive itself, even if the Worker disconnects.
+  let released = false;
+  void Promise.all(background).then(() => { released = true; });
   t.mock.timers.tick(60_000);
   await turn();
+  assert.equal(released, false);
   const timing: VerificationTiming = { detailed: false };
   const verification = submit(timing);
   await turn();
