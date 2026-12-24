@@ -44,7 +44,7 @@
 
 **程式庫內的卡面圖檔。** [`design/faces/`](design/faces/README.md) 內的台灣百合例圖和五張 360 × 227 像素的海報縮圖均適用 Apache License 2.0。
 
-**網站提供的卡面。** 官方卡面的原圖和縮圖均適用 Apache License 2.0。設計師投稿的卡面不適用 Apache License 2.0，請見[卡面投稿及授權條款](design/face-terms.md)。每張卡面的授權標示在[公開卡面清單](docs/api/card-proof/public-files.md#reading-the-face-list)的 `licence` 欄位。
+**網站提供的卡面。** 官方卡面的原圖和縮圖均適用 Apache License 2.0。設計師投稿的卡面適用[卡面投稿及授權條款](design/face-terms.md)，不適用 Apache License 2.0。每張卡面的授權標示在[公開卡面清單](docs/api/card-proof/public-files.md#reading-the-face-list)的 `licence` 欄位。
 
 ## 致謝
 

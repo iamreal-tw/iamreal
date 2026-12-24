@@ -37,7 +37,7 @@
 |---|---|---|
 | `repository` | 程式庫的授權 | 官方卡面，適用 Apache License 2.0。上架表單預設選這一個 |
 | `face-terms` | 給設計師的條款 | 設計師投稿的卡面 |
-| `iamreal-only` | 只供島民證明使用 | 不再使用。維護者 2026-12-24 決定官方卡面一律改用 `repository`（[#2030](https://github.com/iamreal-tw/iamreal/issues/2030)）。部署後，每小時的排程把原本標這一種的官方卡面連同公開清單一次改成 `repository` |
+| `iamreal-only` | 只供島民證明使用 | 不再使用。維護者 2026-12-24 決定官方卡面一律改用 `repository`（[#2030](https://github.com/iamreal-tw/iamreal/issues/2030)）；原本標這一種的怎麼改過去，見 `src/faces.ts` 的 `maintainPictures` 和 `test/faces.test.ts` |
 
 後端不照這一欄做任何事：它是記錄，給讀清單檔的人看。`GET /api/v1/faces` 的回應沒有這一欄。值的名稱公開之後不改；讀清單檔的程式遇到不認得的值時，不要當成其中任何一種。
 
