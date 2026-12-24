@@ -27,17 +27,23 @@ function instancesOf(issuer: IssuerName): string[] {
   return Array.from({ length: INSTANCES_PER_ISSUER }, (_, i) => `proof-${issuer.toLowerCase()}-${i + 1}`);
 }
 
-/** Verifications in progress from this isolate, by instance. */
-const inFlight = new Map<string, number>();
+/** Verifications in progress from this isolate. An entry expires, because a request
+ * whose client disconnects may be cancelled before it can remove its own. */
+const inFlight = new Set<{ instance: string; until: number }>();
+const IN_FLIGHT_MS = 60_000;
 
 /** The instance with the fewest verifications from this isolate. Isolates do not
  * see each other's, so a tie is broken at random: a fixed order would send
  * the first proof of every isolate to the same instance. */
 function pickInstance(issuer: IssuerName, except?: string): string {
-  const instances = instancesOf(issuer).filter((name) => name !== except);
-  const load = (name: string): number => inFlight.get(name) ?? 0;
-  const least = Math.min(...instances.map(load));
-  const free = instances.filter((name) => load(name) === least);
+  const load = new Map(instancesOf(issuer).filter((name) => name !== except).map((name) => [name, 0]));
+  const now = Date.now();
+  for (const entry of inFlight) {
+    if (entry.until <= now) inFlight.delete(entry);
+    else if (load.has(entry.instance)) load.set(entry.instance, load.get(entry.instance)! + 1);
+  }
+  const least = Math.min(...load.values());
+  const free = [...load.keys()].filter((name) => load.get(name) === least);
   return free[Math.floor(Math.random() * free.length)]!;
 }
 
@@ -135,25 +141,19 @@ export function containerVerifier(send: (request: Request, instance: string, ver
       const detailed = timing !== undefined && timing.detailed !== false;
       if (detailed) request.headers.set(SUBMIT_TIMING_HEADER, "1");
       const started = detailed ? performance.now() : 0;
-      const hold = (name: string, by: 1 | -1) => inFlight.set(name, (inFlight.get(name) ?? 0) + by);
-      let instance = pickInstance(row.issuer);
-      hold(instance, 1);
-      const another = (): string => {
-        hold(instance, -1);
-        instance = pickInstance(row.issuer, instance);
-        hold(instance, 1);
-        return instance;
-      };
+      const entry = { instance: pickInstance(row.issuer), until: Date.now() + IN_FLIGHT_MS };
+      inFlight.add(entry);
+      const another = (): string => entry.instance = pickInstance(row.issuer, entry.instance);
       let response: Response | undefined;
       try {
-        response = await send(request, instance, { body, timing, another });
+        response = await send(request, entry.instance, { body, timing, another });
         if (response.status !== 200) {
           await response.body?.cancel();
           throw new Error("Proof verification unavailable");
         }
         return await readVerdict(response);
       } finally {
-        hold(instance, -1);
+        inFlight.delete(entry);
         if (timing !== undefined) {
           if (response?.headers.get(VERIFIER_COLD_HEADER) === "1") timing.cold = true;
           if (detailed) {

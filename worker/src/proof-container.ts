@@ -15,6 +15,9 @@ import { verifierStatsOf } from "./verifier-stats.ts";
 const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
 const START_TIMEOUT_MS = 20_000;
+// The apps give up on a submission after 30s, so its first instance gets less time
+// to start: enough is left to verify on another one.
+const FIRST_START_TIMEOUT_MS = 10_000;
 const RESTART_WAIT_MS = 1_000;
 const VERIFY_TIMEOUT_MS = 35_000;
 // Longer than KEY_LOAD_TIMEOUT_SECONDS in container-verify.py. Python serves one
@@ -36,6 +39,12 @@ function retryable(error: unknown, transport: "stub" | "port"): boolean {
   if ("code" in error && ["ECONNRESET", "ECONNREFUSED", "EPIPE"].includes(String(error.code))) return true;
   return /\b(ECONNRESET|ECONNREFUSED|EPIPE|network connection lost|connection (?:refused|reset|closed))\b/i.test(error.message);
 }
+
+/** The container did not start, so nothing was sent to it. */
+class NotStarted extends Error {}
+
+/** Tells the Worker that no verdict was lost, and by when a replay must end. */
+const replayBefore = (deadline: number) => new Response(null, { status: 502, headers: { [RETRY_BY]: String(deadline) } });
 
 type RuntimeContainer = NonNullable<DurableObjectState["container"]>;
 
@@ -117,22 +126,16 @@ export class ProofContainer extends DurableObject<Env> {
     if (issuer !== undefined && container.running) this.observe(issuer, started);
     try {
       const replayBy = Number(request.headers.get(RETRY_BY) ?? Infinity);
-      if (Number.isFinite(replayBy)) this.listening = false;
-      const startupDeadline = Math.min(replayBy, started + START_TIMEOUT_MS);
+      const firstVerify = path.startsWith("/verify/") && !Number.isFinite(replayBy);
+      const startupDeadline = Math.min(replayBy, started + (firstVerify ? FIRST_START_TIMEOUT_MS : START_TIMEOUT_MS));
       try {
-        try {
-          await this.ensureListening(container, startupDeadline, timing, issuer);
-        } catch (error) {
-          // A verification may have joined a failing warm's startup. Give it
-          // its own chance within the original budget, never a second 20s.
-          if (!warming || isOverloaded(error)) throw error;
-          await this.ensureListening(container, startupDeadline, timing, issuer);
-          warming = undefined;
-        }
+        await this.ensureListening(container, startupDeadline, timing, issuer);
       } catch (error) {
-        if (isOverloaded(error) || !path.startsWith("/verify/")) throw error;
-        // Nothing was sent to a container, so another instance may take the proof.
-        return new Response(null, { status: 502, headers: { [RETRY_BY]: String(Math.min(replayBy, Date.now() + VERIFY_TIMEOUT_MS)) } });
+        // A verification may have joined a failing warm's startup. Give it
+        // its own chance within the original budget, never a second one.
+        if (!warming || isOverloaded(error)) throw error;
+        await this.ensureListening(container, startupDeadline, timing, issuer);
+        warming = undefined;
       }
       const deadline = Math.min(replayBy, Date.now() + portTimeout);
       if (warming) {
@@ -169,8 +172,11 @@ export class ProofContainer extends DurableObject<Env> {
         if (!retryable(error, "port")) throw error;
         this.listening = false;
         if (!path.startsWith("/verify/")) throw error;
-        return new Response(null, { status: 502, headers: { [RETRY_BY]: String(deadline) } });
+        return replayBefore(deadline);
       }
+    } catch (error) {
+      if (!(error instanceof NotStarted) || !path.startsWith("/verify/")) throw error;
+      return replayBefore(Math.min(Number(request.headers.get(RETRY_BY) ?? Infinity), Date.now() + VERIFY_TIMEOUT_MS));
     } finally {
       const finished = Date.now();
       if (issuer !== undefined && verifierMinute(finished) !== verifierMinute(started) && container.running) {
@@ -181,7 +187,7 @@ export class ProofContainer extends DurableObject<Env> {
 
   private async ensureListening(container: RuntimeContainer, deadline: number, timing?: ContainerTiming, issuer?: IssuerName): Promise<void> {
     if (timing) timing.stage = "start";
-    remaining(deadline);
+    if (Date.now() >= deadline) throw new NotStarted();
     const coldStart = !container.running;
     if (coldStart) this.listening = false;
     if (this.listening) return;
@@ -195,6 +201,9 @@ export class ProofContainer extends DurableObject<Env> {
     if (timing) timing.coldStart ||= startup.coldStart;
     try {
       await beforeDeadline(deadline, startup.ready);
+    } catch (error) {
+      if (isOverloaded(error)) throw error;
+      throw new NotStarted();
     } finally {
       if (timing) timing.readyMs += Date.now() - started;
     }

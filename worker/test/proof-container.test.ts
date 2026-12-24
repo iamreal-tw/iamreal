@@ -182,7 +182,7 @@ for (const failure of ["503", "disconnect", "setup"]) {
 // What Cloudflare answers when it has no instance to give yet: the start itself
 // returns, then `running` turns false and the calls after it reject.
 for (const noticed of ["setup", "health"]) {
-  test(`a container the platform could not provide yet (${noticed}) is started again within the 20s`, async (t) => {
+  test(`a container the platform could not provide yet (${noticed}) is started again within the startup budget`, async (t) => {
     t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
     const { container, submit, calls, observations } = site(async (op) => {
       if (op === "health" && !container.running) throw new Error("The container is not running, consider calling start()");
@@ -201,7 +201,7 @@ for (const noticed of ["setup", "health"]) {
     };
     const result = submit();
     result.catch(() => {});
-    // On to the end of the 20s, so that a startup that gives up is seen to.
+    // On past the end of the budget, so that a startup that gives up is seen to.
     for (let ms = 0; ms <= 20_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
     assert.equal(await result, true);
     assert.equal(calls.filter((op) => op === "verify").length, 1);
@@ -221,24 +221,24 @@ test("a container the platform never provides fails after one replay, without a 
   };
   let ended = false;
   const result = assert.rejects(submit()).then(() => { ended = true; });
-  for (let ms = 0; ms < 39_900; ms += 100) { await turn(); t.mock.timers.tick(100); }
+  for (let ms = 0; ms < 29_900; ms += 100) { await turn(); t.mock.timers.tick(100); }
   await turn();
   assert.equal(ended, false);
   t.mock.timers.tick(100);
   await result;
-  // Twenty seconds for each of the two attempts, a second between starts.
+  // Ten seconds for the first attempt and twenty for the replay, a second between starts.
   assert.equal(instances.length, 2);
-  assert.equal(calls.length, 40);
+  assert.equal(calls.length, 30);
   assert.ok(calls.every((op) => op === "start"));
 });
 
-test("a startup that hangs in setup has an absolute 20s, once for each of the two attempts", async (t) => {
+test("a startup that hangs in setup has an absolute 10s, and 20s on the replay", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   const { container, submit, calls, instances } = site(async () => valid());
   container.setInactivityTimeout = () => new Promise(() => {});
   const result = assert.rejects(submit());
   await turn();
-  t.mock.timers.tick(19_999);
+  t.mock.timers.tick(9_999);
   await turn();
   assert.equal(instances.length, 1);
   t.mock.timers.tick(1);
@@ -333,6 +333,26 @@ test("a stale port is probed again and only the exact verification bytes are rep
   assert.deepEqual(bodies[0], bodies[1]);
 });
 
+test("a replay to an instance that is loading its key waits for the warm instead of probing it", async () => {
+  const key = gate();
+  let loading = false;
+  let replays = 0;
+  const { submit, warm, calls } = site(async (op) => {
+    // Python answers one request at a time.
+    if (op === "health" && loading) throw new Error("no answer while the key loads");
+    if (op === "warm") { loading = true; await key.wait; loading = false; return warmed(true); }
+    return valid();
+  }, () => replays++ === 1 ? transient() : undefined);
+  const waking = warm();
+  await turn();
+  const result = submit();
+  await turn();
+  key.open();
+  await waking;
+  assert.equal(await result, true);
+  assert.deepEqual(calls, ["start", "health", "warm", "verify"]);
+});
+
 test("a replay goes to another instance of the issuer", async () => {
   let tries = 0;
   const { submit, instances } = site(async (op) => {
@@ -349,14 +369,14 @@ test("a verification whose container never starts is replayed once, on another i
   const { container, submit, calls, instances } = site(async () => valid());
   const start = Date.now();
   container.setInactivityTimeout = async () => {
-    if (Date.now() - start < 20_000) {
+    if (Date.now() - start < 10_000) {
       container.running = false;
       throw new Error("There is no container instance that can be provided to this Durable Object, try again later");
     }
   };
   const timing: VerificationTiming = {};
   const result = submit(timing);
-  for (let ms = 0; ms < 21_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
+  for (let ms = 0; ms < 11_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
   assert.equal(await result, true);
   assert.equal(calls.filter((op) => op === "verify").length, 1);
   assert.equal(instances.length, 2);
@@ -364,11 +384,38 @@ test("a verification whose container never starts is replayed once, on another i
   assert.equal(timing.retryStage, "start");
 });
 
-test("a retryable stub failure gets a fresh stub and tests even an already listening port", async () => {
+test("a retryable stub failure is replayed on a fresh stub", async () => {
   const { submit, calls } = site(async () => valid(), (n) => n === 2 ? transient() : undefined);
   assert.equal(await submit(), true);
   assert.equal(await submit(), true);
-  assert.deepEqual(calls, ["start", "health", "verify", "health", "verify"]);
+  assert.deepEqual(calls, ["start", "health", "verify", "verify"]);
+});
+
+test("a container stopped while its key loads, and not provided again, has its verification replayed", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const key = gate();
+  let provided = true;
+  const { container, submit, warm, calls, instances } = site(async (op) => {
+    if (op === "warm") { await key.wait; provided = container.running = false; throw new Error("Network connection lost."); }
+    return valid();
+  });
+  container.setInactivityTimeout = async () => {
+    if (!provided) { container.running = false; throw new Error("There is no container instance that can be provided to this Durable Object, try again later"); }
+  };
+  const waking = warm();
+  await turn();
+  const result = submit();
+  result.catch(() => {});
+  await turn();
+  const before = instances.length;
+  key.open();
+  await waking;
+  for (let ms = 0; ms < 20_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
+  provided = true;
+  for (let ms = 0; ms < 2_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
+  assert.equal(await result, true);
+  assert.equal(instances.length, before + 1);
+  assert.equal(calls.filter((op) => op === "verify").length, 1);
 });
 
 for (const order of ["stub-port", "port-stub", "port-port", "stub-stub"]) {

@@ -9,6 +9,7 @@
 // level two (the ones that only run checks) the rules do not say what the
 // jobs run: the tests here that run a command of theirs read it from the
 // workflow file (jobsOf, commandOf).
+import { INSTANCES_PER_ISSUER } from "../src/verify.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -3269,8 +3270,8 @@ test("the instances of G2 and G3 and the one of the CRL tree all have room in ea
     assert.equal(containers.length, 1, env);
     const [application] = containers;
     assert.equal(application!.class_name, "ProofContainer", env);
-    // Four for each of the two issuers and one for the tree. A start beyond the limit fails.
-    assert.ok(application!.max_instances! >= 9, env);
+    // Both issuers' and the one for the tree. A start beyond the limit fails.
+    assert.ok(application!.max_instances! >= 2 * INSTANCES_PER_ISSUER + 1, env);
     assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 }, env);
   }
 });
