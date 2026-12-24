@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ConfiguredAppDomain, checkAppDomains, configuredAppDomains } from "../scripts/deploy-build-checks.ts";
 import { STORE_BADGES_FILE, STORE_BADGE_SOURCE_DIR, storeBadgesModule } from "../scripts/store-badges.ts";
+import { WORKER_DIR } from "./build.ts";
 import { block, copyLines, copySection, squash, testProofLogLine, visibleText, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { VISITOR_CSP } from "./pages.ts";
@@ -295,6 +296,17 @@ describe("the production site's app domain", () => {
       });
       assert.equal(await res.text(), readFileSync(join(STORE_BADGE_SOURCE_DIR, path.slice("/store-badges/".length)), "utf8"), path);
     }
+  });
+
+  test("the badges keep both stores' rules of size and clear space (design/store-badges/README.md)", async () => {
+    const page = await (await get(`${PRODUCTION}/`)).text();
+    assert.match(page, /<p class="store-badges"><a [^>]*><img [^>]*><\/a>\s*<a [^>]*><img [^>]*><\/a><\/p>/);
+    const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8");
+    const pixels = (re: RegExp): number => Number(re.exec(css)?.[1]);
+    const height = pixels(/body\.no-app \.store-badges img \{\s*height: (\d+)px;/);
+    const gap = pixels(/body\.no-app \.store-badges \{[^}]*\bgap: (\d+)px;/);
+    assert.ok(height >= 40, `at least 40px high, Apple's least: ${height}`);
+    assert.ok(gap >= height / 4, `a clear space of a quarter of the height: ${gap}`);
   });
 
   test("the production site itself has neither file", async () => {
