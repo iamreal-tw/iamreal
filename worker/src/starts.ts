@@ -1,5 +1,6 @@
 // The object that keeps the site-wide limit of ADR-0026: how many card
-// proofs have started in the current minute, for the whole site
+// proofs have started in the current minute, for the whole site, a few of
+// each network at most
 // (rate-limit.ts, `withinStarts`, asks it). One object for the environment,
 // so the count is one, wherever a request comes in: a Rate Limiting binding
 // keeps a count on each of Cloudflare's machines, and a minute of starts

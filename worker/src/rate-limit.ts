@@ -92,9 +92,9 @@ export async function withinLimit(env: Env, kind: RateClass, request: Request): 
  * (starts.ts). A card proof starts when the cardholder
  * presses the button that begins it, and the client then asks for
  * `GET /api/v1/config?start` (docs/api/card-proof.md); only that request
- * is counted here, so the count is of people starting, not of the other
- * times a client asks for `config`. A request without an address is
- * counted too, each one: there is no network to hold it to.
+ * is counted here, not the other times a client asks for `config`. A
+ * request whose network is not known is counted too, each one; the loopback
+ * addresses a local workerd gives are a network like any other.
  *
  * Not a binding like the limits above: with one key for the whole site, the
  * binding's count on each of Cloudflare's machines let a minute's limit
