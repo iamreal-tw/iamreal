@@ -8,7 +8,9 @@
 
 ## 現在的狀態
 
-**正式網站還沒上線。** 我們先公開程式碼，方便大家檢查和討論。協定規格、紀錄格式和 API 仍可能變動，不保證與舊版相容。
+[正式網站](https://iamreal.tw)已經上線，手機 App 可以從 [App Store](https://apps.apple.com/app/id6837606453) 和 [Google Play](https://play.google.com/store/apps/details?id=tw.iamreal.app) 下載。
+
+要用公開資料寫程式，請先看[給開發者的承諾](docs/developers.md#承諾)。哪些網址和格式有相容承諾、改動時怎麼處理，以那份文件為準；那份文件沒有列出的網址和檔案不在承諾裡。`/api/v1/*` 介面供本網站和手機 App 使用，我們不承諾它與舊版相容。
 
 ## 獨立驗證證明紀錄
 
