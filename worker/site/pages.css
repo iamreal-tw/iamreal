@@ -4250,7 +4250,7 @@ body.proof .tick {
 }
 
 /* The bottom (proof-page.md, section 4, block 2; design/DESIGN.md, 版面): under a line across the page, under both
-   columns, 64 above and below (a phone: 28, as the page's other line has): 完整的檢查方法, the links for the holder in
+   columns, 64 above and below (a phone: 28, as the line above the last card proof has): 完整的檢查方法, the links for the holder in
    small words, the button. And the one line at the bottom of the other three cases (block 3), in its place. */
 body.proof .bottom,
 body.proof .about,
@@ -4284,9 +4284,10 @@ body.proof .bottom .small > span {
   overflow-wrap: anywhere;
 }
 
-/* At least --min-target high (design/DESIGN.md, 無障礙) by the padding, which moves no line. */
+/* At least --min-target high (design/DESIGN.md, 無障礙) by the padding, which moves no line; with room for a typeface whose
+   own height is less. Links under one another overlap in the space between them, never over the words. */
 body.proof .bottom p:not(.mine) a {
-  padding-block: 12px;
+  padding-block: 14px;
   white-space: nowrap;
 }
 

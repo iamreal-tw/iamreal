@@ -1,5 +1,5 @@
 // The bottom of the page of a card (worker/site/pages.css; design/copy/proof-page.md,
-// section 4, block 2), measured in the browser: what a phone's width breaks.
+// section 4, block 2), measured in the browser: its spaces, its lines and its targets.
 import type { Page } from "./e2e/cdp.ts";
 
 /** What is wrong with the bottom of the page of a card that `page` shows, `width` wide; empty when nothing is. */
@@ -12,10 +12,11 @@ export async function proofBottomProblems(page: Page, width: number): Promise<st
     const bottom = document.querySelector(".bottom");
     const style = getComputedStyle(bottom);
     if (document.documentElement.scrollWidth > innerWidth) problems.push("the page is wider than the window");
-    // On a phone the line across has the same space above and below.
+    // On a phone the line across has the space above and below that the line above the last card proof has below it.
     if (innerWidth < 760) {
+      const space = parseFloat(getComputedStyle(document.querySelector(".last")).paddingTop);
       const above = box(bottom).top - box([...document.querySelectorAll(".last")].at(-1).lastElementChild).bottom;
-      if (!near(above, parseFloat(style.paddingTop))) problems.push("above the line " + above + ", below it " + style.paddingTop);
+      if (!near(above, space) || !near(parseFloat(style.paddingTop), space)) problems.push("above the line " + above + ", below it " + style.paddingTop + ", not " + space);
     }
     // The dot is on the line of both its links.
     const [before, after] = bottom.querySelectorAll(".yours a");
