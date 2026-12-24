@@ -37,6 +37,16 @@ export const VISITOR_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Sent with a store's badge on the app domain (app-domain.ts), besides
+ * EVERY_RESPONSE. The stores' SVGs hold their colours in a style element or
+ * in style attributes, which the pages' policy would refuse, and may not be
+ * changed. Nothing else is allowed, and the page's own policy stays as it is.
+ */
+export const STORE_BADGE_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+};
+
+/**
  * VISITOR_HEADERS with scripts of this origin (`script-src 'self'`) and
  * requests to this origin (`connect-src 'self'`): for the pages that load a
  * script of this site, which is every visitor's page the Worker makes but

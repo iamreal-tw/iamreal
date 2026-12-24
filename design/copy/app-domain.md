@@ -28,7 +28,7 @@ app 網域（`GLOSSARY.md`「app 網域」，ADR-0036）上給人看的那一頁
 Apple 和 Apple 標誌是 Apple Inc. 在美國及其他國家註冊的商標，App Store 是 Apple Inc. 的服務標誌。Google Play 和 Google Play 標誌是 Google LLC 的商標。
 ```
 
-- 第一版，標題照 [#135](https://github.com/iamreal-tw/iamreal/issues/135) 的結論；其餘的句子和測試網站的那一頁相同
+- 第一版，標題照 [#135](https://github.com/iamreal-tw/iamreal/issues/135) 的結論；除了最後的商標標示，其餘的句子和測試網站的那一頁相同
 - 第一行是標題，也是分頁的標題（`「島民證明」app｜島民證明`）
 - 兩個商店的連結用 Apple、Google 官方的正體中文下載徽章（[`design/store-badges/`](../store-badges/README.md)），App Store 在前。上面兩行方括號裡的字是徽章的替代文字。連到正式 app（`tw.iamreal.app`）的商店頁，和單張卡面頁的兩個商店連結相同
 - 沒有測試的證明紀錄的標示

@@ -2,7 +2,7 @@
 // hourly CRL mirror (mirror.ts), and the proof log's Durable Object
 // (proof-log.ts), which writes the records and keeps what the mirror tells it,
 // the visitors' pages and the card proof page (visitor.ts), the app
-// domain's two files and page (app-domain.ts), the admin (admin/), the
+// domain's two files, page and store badges (app-domain.ts), the admin (admin/), the
 // object of the list of faces (faces.ts), and the one thing the designers'
 // studio may ask (for-studio.ts), which no domain leads to.
 import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, CRL_TREE_TIMEOUT_MS, ISSUERS, now } from "#target";

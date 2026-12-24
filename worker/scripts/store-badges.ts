@@ -1,8 +1,8 @@
 // Writes src/store-badges.ts again: the two stores' official download badges
 // of design/store-badges/, which the app domain sends (src/app-domain.ts) for
-// its page for a phone without the app. The Worker's code imports nothing
-// outside worker/ and protocol/, so this script writes it a copy, byte for
-// byte: neither store allows its badge to be changed.
+// its page for a phone without the app. Of design/,
+// worker/ may import only design/ui/ and design/face-contract.json (CLAUDE.md),
+// so this script writes it a copy, byte for byte: neither store allows its badge to be changed.
 //
 // Run it by hand after a badge changes; test/app-domain.test.ts checks that
 // the copy is the one those files give:
@@ -14,8 +14,9 @@ import { fileURLToPath } from "node:url";
 
 const WORKER = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** The badges, by the name of their file. */
+/** Where the badges are kept as the stores give them. */
 export const STORE_BADGE_SOURCE_DIR = join(WORKER, "..", "design", "store-badges");
+/** The Worker's copy of them. */
 export const STORE_BADGES_FILE = join(WORKER, "src", "store-badges.ts");
 
 /** The text of src/store-badges.ts. */
