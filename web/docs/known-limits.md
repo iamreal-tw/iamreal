@@ -18,4 +18,4 @@
 - **PIN 在兩次簽章之間留得比較久**：持卡人看現況、選、看後果的這段時間都在記憶體裡，最多 5 分鐘。分頁在背景、計時器被瀏覽器延後時，實際丟掉的時間可能晚一點（沒有量）；這段時間引擎不會再用它（每一步先看時鐘）。不想繼續的人按第 4、5 步的「取消」，PIN 立刻丟掉。
 - **瀏覽器的密碼管理員會不會提議記住 PIN，沒有實測。** 欄位是 `autocomplete="off"`、沒有名稱、不在表單裡，但 Chrome 對密碼欄位不一定照 `autocomplete="off"`。無頭的 Chrome 沒有密碼管理員的提示可看。
 - **元件的錯誤格式是讀程式得知的**（見[元件的橋接信任什麼](component-bridge.md)的表）。PIN 錯、鎖卡、沒有卡片的真實回應沒有實測；不認得的回應一律停下、顯示代碼，不猜、不重送。
-- 用真的元件過卡，走通過 macOS 和 Windows 上的 Chrome。Windows 是 2026-12-17 在測試網站完整過卡兩次，HiCOS 和跨平台網頁元件的版本沒有記到。Edge 沒有測過。Safari、Firefox、手機沒有跑過這裡的測試。`Cross-Origin-Opener-Policy: same-origin-allow-popups` 讓開啟者碰不到元件視窗這件事，只在無頭的 Chrome 和假元件之下檢查過（見[頁面需要的標頭](page-headers.md)）。
+- 用真的元件過卡，在 macOS 和 Windows 的 Chrome 上走通過。Windows 是 2026-12-17 在測試網站完整過卡兩次，HiCOS 和跨平台網頁元件的版本沒有記到。Edge 沒有測過。Safari、Firefox、手機沒有跑過這裡的測試。`Cross-Origin-Opener-Policy: same-origin-allow-popups` 讓開這一頁的別的網站碰不到元件視窗這件事，只在無頭的 Chrome 和假元件之下檢查過（見[頁面需要的標頭](page-headers.md)）。
