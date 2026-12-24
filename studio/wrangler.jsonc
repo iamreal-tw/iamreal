@@ -43,7 +43,7 @@
           "notify_to": "th33ts@gmail.com"
         },
         "CODES_PER_EMAIL_PER_DAY": "5",
-        "CODES_PER_NETWORK_PER_DAY": "20",
+        "CODES_PER_NETWORK_PER_DAY": "5",
         "CODES_PER_DAY": "40",
         "NOTICES_PER_DAY": "25"
       }
@@ -104,7 +104,7 @@
         // Daily limits (Taiwan time). Both studios share the account quota. Designer
         // notices have a separate allowance so they cannot use up the login budget.
         "CODES_PER_EMAIL_PER_DAY": "5",
-        "CODES_PER_NETWORK_PER_DAY": "20",
+        "CODES_PER_NETWORK_PER_DAY": "5",
         "CODES_PER_DAY": "20",
         "NOTICES_PER_DAY": "10"
       }
