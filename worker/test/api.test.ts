@@ -8,7 +8,7 @@ import { createServer, type RequestListener } from "node:http";
 import { join } from "node:path";
 import { after, before, describe, test, type TestContext } from "node:test";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
-import { readMinAppEntry } from "iamreal-protocol/min-app.ts";
+import { minAppVerdict, readMinAppEntry } from "iamreal-protocol/min-app.ts";
 import { WORKER_DIR } from "./build.ts";
 import { type TestWorker, sendTreeRoot, startWorker } from "./harness.ts";
 import { BAD_PROOF, GOOD_PROOF, circuitOf, mustSubmit, publishCrl, publishG3, sub } from "./records.ts";
@@ -40,13 +40,23 @@ describe("GET /api/v1/config", () => {
     assert.equal(res.status, 200);
     assert.equal(
       await res.text(),
-      '{"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"test-example","display_name":"Example (no real service)","username_format":"[a-z0-9-]{1,20}"},{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}],"min_app":{"android":{"build":1,"from":"2026-11-20"},"ios":{"build":1,"from":"2026-11-20"}}}',
+      '{"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"test-example","display_name":"Example (no real service)","username_format":"[a-z0-9-]{1,20}"},{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}],"min_app":{"android":{"build":1000000,"from":"2026-12-24"},"ios":{"build":1000000,"from":"2026-12-24"}}}',
     );
   });
 
   test("min_app is one both apps can read (spec/min-app.md)", async () => {
     const config = await jsonOf(await worker.fetch("/api/v1/config"));
     for (const app of ["android", "ios"] as const) assert.notEqual(readMinAppEntry(config, app), null, app);
+  });
+
+  test("the test site's min_app stops the production app's builds from before launch, not the test app or the development build (ADR-0036)", async () => {
+    const config = await jsonOf(await worker.fetch("/api/v1/config"));
+    const launchDay = Date.parse("2026-12-24T00:00:00+08:00");
+    for (const app of ["android", "ios"] as const) {
+      // The production app's builds are 1 to 999,999, the test app's from 1,000,000, the development build's is 2,000,000.
+      for (const build of [1, 999_999]) assert.equal(minAppVerdict(config, app, build, launchDay)?.kind, "stop", `${app} ${build}`);
+      for (const build of [1_000_000, 2_000_000]) assert.equal(minAppVerdict(config, app, build, launchDay)?.kind, "ok", `${app} ${build}`);
+    }
   });
 
   test("each format string is the one spec/scope.md writes, character for character", async () => {
