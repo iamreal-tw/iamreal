@@ -126,6 +126,6 @@ verifier/spartan-verify/rebuild-keys.sh "$PWD/card-proof-build"
 
 ## 授權
 
-程式碼採用 [Apache License 2.0](LICENSE)。專案的名稱和標誌、字型、商店徽章、部分卡面圖檔和示意圖中的樣卡另有規定，請見[授權與致謝](docs/licensing.md)。
+程式碼採用 [Apache License 2.0](LICENSE)。專案的名稱和標誌、字型、商店徽章、設計師投稿的卡面和示意圖中的樣卡另有規定，請見[授權與致謝](docs/licensing.md)。
 
 特別感謝以太坊基金會的 [zkID 專案](https://github.com/ethereum/zkID)，島民證明採用了它的部分電路元件。

@@ -16,7 +16,7 @@
 
 **網站提供的卡面原圖。** 每張原圖的授權以[公開卡面清單](api/card-proof/public-files.md#reading-the-face-list)中的 `licence` 欄位為準。只有標示為 `repository` 的原圖適用 Apache License 2.0。其他官方卡面和設計師投稿的作品，請見[卡面投稿及授權條款](../design/face-terms.md)。
 
-**README 的示意圖。** 三張圖中的卡面和自然人憑證樣卡各有授權範圍，請見 [`design/readme/`](../design/readme/README.md)。
+**README 的示意圖。** 三張圖適用 Apache License 2.0，圖中的自然人憑證樣卡除外，請見 [`design/readme/`](../design/readme/README.md)。
 
 ## 致謝
 

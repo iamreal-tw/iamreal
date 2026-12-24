@@ -52,4 +52,4 @@ Issues and pull requests are welcome in Chinese or English; see [CONTRIBUTING.md
 
 ## License
 
-The code is under the [Apache License 2.0](LICENSE). The project's name and mark, the fonts, the store badges, some card face images and the specimen card in the picture above have separate terms: see [licensing and acknowledgements](docs/licensing.md) (in Chinese).
+The code is under the [Apache License 2.0](LICENSE). The project's name and mark, the fonts, the store badges, card faces submitted by designers and the specimen card in the picture above have separate terms: see [licensing and acknowledgements](docs/licensing.md) (in Chinese).
