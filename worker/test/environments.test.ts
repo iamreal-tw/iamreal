@@ -79,9 +79,9 @@ for (const [env, expected] of Object.entries(ENVIRONMENTS)) {
   });
 }
 
-test("only the test environment publishes the face map (#1965)", () => {
+test("both environments publish the face map (#1965, #2043)", () => {
   assert.equal(read("test").vars.PUBLISH_FACE_MAP, "test");
-  assert.equal(read("production").vars.PUBLISH_FACE_MAP, undefined);
+  assert.equal(read("production").vars.PUBLISH_FACE_MAP, "production");
 });
 
 test("the environments of wrangler.jsonc are the ones checked here", () => {
