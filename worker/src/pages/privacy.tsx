@@ -38,7 +38,7 @@ import type { Section } from "./privacy/section.ts";
 import { fromReact } from "./react.ts";
 
 /** The day of the last change of any section: the line of design/copy/privacy/README.md, 最後修改. */
-const UPDATED = "最後修改：2026-12-18";
+const UPDATED = "最後修改：2026-12-26";
 
 /** The heading over sections 3 to 16 (design/copy/privacy/README.md, 兩層). */
 const DETAILS = "詳細說明";
