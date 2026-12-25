@@ -2528,7 +2528,7 @@ export class ProofLog extends DurableObject<Env> {
 
   readonly #faceMapRetries = new Retries(this.ctx.storage.sql, "face-map", LONGEST_RETRY_MS);
 
-  // Enable separately for each log only after the release conditions of ADR-0043 are met.
+  // Enabled separately for each log (docs/face-list.md, "公布卡面對照檔").
   // This runs after the summary attempt, independently of its result.
   #dailyFaceMap: TimedWork = {
     due: () => {

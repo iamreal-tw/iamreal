@@ -17,7 +17,7 @@
 
 ### 公布卡面對照檔
 
-正式和測試網站各自核准，公布前要完成的事見 [ADR-0043](../../docs/adr/0043-designer-studio.md#公布對照檔之前要完成)。是否公布由各環境 `wrangler.jsonc` 的 `PUBLISH_FACE_MAP` 決定，值須與該環境的 `PROOF_LOG_KIND` 相同。第一次開啟時，部署後證明紀錄的物件一啟動就會寫第一份，不等到午夜；最晚由每小時的排程啟動它。第一次公布後核對[檔案](../../docs/api/card-proof/public-files.md#face-map)的資料時點、跨來源下載和快取。取消設定只會停止更新，無法收回已公布的檔案。
+兩個網站都公布，由各環境 `wrangler.jsonc` 的 `PUBLISH_FACE_MAP` 決定，值須與該環境的 `PROOF_LOG_KIND` 相同。第一次開啟後不必等到午夜，部署後通常一小時內就會寫好，再核對[檔案](../../docs/api/card-proof/public-files.md#face-map)的資料時點、跨來源下載和快取。取消設定只會停止更新，無法收回已公布的檔案。
 
 ## 設計師與署名
 
