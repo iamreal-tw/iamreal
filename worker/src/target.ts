@@ -35,9 +35,10 @@ export const CRL_TIMEOUT_MS: number = 5 * 60 * 1000;
 
 /**
  * The deadline for one tree, including the second try: 4 minutes, enough to
- * start the Container (67 s seen) and build (36 s) twice. Both issuers' new
- * CRLs, after CRL_TIMEOUT_MS for fetching them, then take 13 of the
- * schedule's 15 minutes at most.
+ * start the Container (67 s seen) and build (36 s) twice. A first try that
+ * uses up its own limits (src/proof-container.ts) leaves no time for a second.
+ * Both issuers' new CRLs, after CRL_TIMEOUT_MS for fetching them, then take 13
+ * of the schedule's 15 minutes at most.
  */
 export const CRL_TREE_TIMEOUT_MS = 240_000;
 
