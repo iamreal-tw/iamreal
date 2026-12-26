@@ -39,13 +39,15 @@ export const SUBMISSION_LIMIT_MS = 25_000;
 /** Longer than an object takes to say it is not ready, or to have a proof verified (proof-container.ts). */
 const ATTEMPT_LIMIT_MS = 20_000;
 const BETWEEN_ROUNDS_MS = 500;
+/** How long a challenge watches a primary start, to see whether it fails. Its background work ends 30s after its answer. */
+const START_WATCH_MS = 20_000;
 /** Two for each instance. An instance that is not ready, or is busy, has not failed. */
 const MAX_FAILURES = 4;
 
 /** No instance was ready in time. Nothing is wrong with the proof, and it can be sent again. */
 export class VerifiersBusy extends Error {}
 
-/** Why an instance gave no verdict, with a 503 if it was not given the proof and a 502 if it was. */
+/** Why an instance gave no verdict, with a 503 if it was not given the proof and a 502 if it was (or has no container at all). */
 export const UNAVAILABLE_HEADER = "X-Iamreal-Verifier-Unavailable";
 
 /** One of a few fixed words: an error's own message never goes to the log. */
@@ -144,7 +146,12 @@ export function containerVerifier(send: (request: Request, instance: string) => 
     async warm() {
       await Promise.all(Object.values(CIRCUITS).map(async ({ issuer, verificationKeySha256 }) => {
         for (const role of INSTANCE_ROLES) {
-          const reason = await wake(instanceOf(issuer, role), verificationKeySha256);
+          const limit = Date.now() + START_WATCH_MS;
+          let reason = await wake(instanceOf(issuer, role), verificationKeySha256);
+          while (reason === "loading" && Date.now() < limit) {
+            await new Promise((resolve) => setTimeout(resolve, BETWEEN_ROUNDS_MS));
+            reason = await wake(instanceOf(issuer, role), verificationKeySha256);
+          }
           if (reason === null || reason === "loading") return;
         }
       }));

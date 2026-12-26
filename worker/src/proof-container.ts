@@ -37,7 +37,7 @@ export class ProofContainer extends DurableObject<Env> {
   private listening = false;
   private warming?: Promise<boolean>;
   private verifying = false;
-  /** Why the instance is not ready, as far as is known. */
+  /** Why the instance is not ready: what last went wrong, until it is ready again. */
   private notReadyReason = "loading";
 
   protected get container(): DurableObjectState["container"] {
@@ -84,7 +84,6 @@ export class ProofContainer extends DurableObject<Env> {
   /** The object may have been out of memory while its container ran on, so this asks the container each time. */
   private readySoon(digest: string, issuer: IssuerName): Promise<boolean> {
     if (!this.warming) {
-      this.notReadyReason = "loading";
       this.warming = this.warm(digest, issuer).finally(() => { this.warming = undefined; });
       // The load must outlive the request that began it.
       this.ctx.waitUntil(this.warming);
@@ -103,9 +102,10 @@ export class ProofContainer extends DurableObject<Env> {
       this.notReadyReason = `http_${response.status}`;
     } catch (error) {
       const reason = reasonOf(error);
-      if (reason !== "timeout") this.notReadyReason = reason;
+      // A timeout says less than what is known already.
+      if (reason !== "timeout" || this.notReadyReason === "loading") this.notReadyReason = reason;
       // Nothing else ends a container that runs and does not answer: being asked keeps it from idling out.
-      else if (this.container?.running) await this.container.destroy().catch(() => {});
+      if (reason === "timeout" && this.container?.running) await this.container.destroy().catch(() => {});
     }
     this.listening = false;
     return false;
@@ -170,7 +170,6 @@ export class ProofContainer extends DurableObject<Env> {
         });
         void health.body?.cancel().catch(() => {});
         if (health.status === 200) {
-          this.notReadyReason = "loading";
           if (started && issuer !== undefined) this.observe(issuer, Date.now(), true);
           return;
         }
