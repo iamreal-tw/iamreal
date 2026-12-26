@@ -144,7 +144,7 @@ Submits one card proof: the card's whole list of accounts.
   | `400` | `daily_limit` | The record rules accept the record, but the server has written `daily_limit` records of the card with the challenge's date (`card-state`). It is the server's rule, not the record rules'. The whole list is refused; the card proof can be made the next day |
   | `503` | `crl_stale` | The newest CRL of the record's issuer key is more than 3 days old, or the server has none; no card proof of that issuer key is accepted |
   | `429` | `rate_limited` | The network sent too many submissions in this minute ("Rules for every endpoint"). The submission was not read and does not count |
-  | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint"). The same submission can be sent again |
+  | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint"), or no proof verifier was ready in time. Nothing was written, and the same submission can be sent again |
 
   A submission that fails leaves the challenge usable, up to the 5
   submissions. The challenge is looked at twice (below), and a submission

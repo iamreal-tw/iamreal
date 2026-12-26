@@ -77,17 +77,18 @@
       "preview_urls": false,
       // Use Live or wrangler tail for diagnostics without storing Workers Logs.
       "observability": { "enabled": false },
-      // Four objects for each issuer (src/verify.ts) and crl-tree each use an instance of this image: nine at most.
+      // Two objects for each issuer (src/verify.ts) and crl-tree each use an instance of this image: five at most.
       // The other three leave room for the ones an earlier deploy left running, which count too.
       "containers": [{
         "class_name": "ProofContainer",
         "image": "./container.Dockerfile",
         "image_build_context": "..",
         "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
-        "max_instances": 12
+        "max_instances": 8,
+        "constraints": { "regions": ["APAC"] }
       }],
-      // The CRL mirror, every hour.
-      "triggers": { "crons": ["0 * * * *"] },
+      // The CRL mirror, every hour. The verifiers kept awake, every minute (src/index.ts, KEEP_AWAKE_CRON).
+      "triggers": { "crons": ["0 * * * *", "* * * * *"] },
       // PROOF_LOG: the proof log's object. COUNTS: the object that takes the counts (ADR-0032), which
       // is another one, so that counts never wait on the proof log or it on them. STARTS: the object that
       // keeps the site-wide limit (ADR-0026; src/starts.ts), another again, so that neither of the others
@@ -191,7 +192,10 @@
         // The site-wide limit (ADR-0026; src/rate-limit.ts, withinStarts): how many card proofs may start in a
         // minute, all networks together, counted on `GET /api/v1/config?start` only, by the object STARTS.
         // Plain digits, 0 to 100000. A starting value for the maintainer to set (README.md, "全站的總量上限").
-        "CARD_PROOF_STARTS_PER_MINUTE": "120",
+        "CARD_PROOF_STARTS_PER_MINUTE": "60",
+        // How many of each issuer's two verifiers are kept running: "0", "1" (the primary) or "2" (the standby too).
+        // What each costs: docs/proof-verification.md, "一直醒著的費用".
+        "VERIFIERS_KEPT_AWAKE": "1",
         // How many feedback the site keeps in a day (UTC) at most, all networks together (ADR-0041; src/feedback.ts):
         // plain digits, 0 to 10000. Over it, `POST /api/v1/feedback` answers 503 full_today. A starting value for the
         // maintainer to set (README.md, "回饋").
@@ -246,16 +250,17 @@
       "preview_urls": false,
       // Use Live or wrangler tail for diagnostics without storing Workers Logs, as the test site.
       "observability": { "enabled": false },
-      // Four objects for each issuer (src/verify.ts) and crl-tree each use an instance of this image: nine at most.
+      // Two objects for each issuer (src/verify.ts) and crl-tree each use an instance of this image: five at most.
       // The other three leave room for the ones an earlier deploy left running, which count too.
       "containers": [{
         "class_name": "ProofContainer",
         "image": "./container.Dockerfile",
         "image_build_context": "..",
         "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
-        "max_instances": 12
+        "max_instances": 8,
+        "constraints": { "regions": ["APAC"] }
       }],
-      "triggers": { "crons": ["0 * * * *"] },
+      "triggers": { "crons": ["0 * * * *", "* * * * *"] },
       "durable_objects": {
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
@@ -295,7 +300,10 @@
         "CARD_PROOFS_PAUSED": "false",
         "REBUILD_PROOF_LOG": "",
         "COUNT_EVENTS_PER_MINUTE": "600",
-        "CARD_PROOF_STARTS_PER_MINUTE": "120",
+        "CARD_PROOF_STARTS_PER_MINUTE": "60",
+        // How many of each issuer's two verifiers are kept running: "0", "1" (the primary) or "2" (the standby too).
+        // What each costs: docs/proof-verification.md, "一直醒著的費用".
+        "VERIFIERS_KEPT_AWAKE": "1",
         "FEEDBACK_PER_DAY": "200",
         "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
         // The production site's app domain (ADR-0036; README.md, "app 網域"), as the test environment's above:

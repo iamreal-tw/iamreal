@@ -37,7 +37,8 @@ import { facesOf, isOfferedFace, isSelectableFace } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
-import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
+import { RETRY_AFTER_SECONDS, type RateClass, withinLimit, withinStarts } from "./rate-limit.ts";
+import { isOverloaded } from "./overloaded.ts";
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, VIEWS_BEHIND, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
@@ -51,7 +52,7 @@ import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submit-timing.ts";
-import type { ContainerVerifier } from "./verify.ts";
+import { VerifiersBusy, type ContainerVerifier } from "./verify.ts";
 import { submitBand } from "./verifier-stats-data.ts";
 import { verifierStatsOf } from "./verifier-stats.ts";
 
@@ -274,8 +275,9 @@ async function warmVerifiers(env: Env, verifier: ContainerVerifier): Promise<voi
  *   4. the object: the challenge again, the back end's rule on `smt_root`
  *      (`crl_stale`, `root`), the record rules; then the record is written.
  *
- * A verifier that could not run gives no verdict: the answer is `500`, and
- * the object is not asked to write anything.
+ * A verifier that could not run gives no verdict: the answer is `500`, or
+ * `503` `busy` if none was ready in time, and the object is not asked to
+ * write anything.
  *
  * From step 2 on, once the object counted the submission, it is one the
  * connection log keeps (`notes.counted`), however it ends: the challenge is
@@ -309,6 +311,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   try {
     verifies = await recordVerifies(fields, ISSUERS, parts.verifier, timing?.verification);
   } catch (e) {
+    if (e instanceof VerifiersBusy) return { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
     throw new Internal("verifier", e);
   }
   if (!verifies) return fail(400, "proof");
@@ -893,7 +896,11 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
     const { day, issuer, verification } = timing;
     const band = submitBand(performance.now() - timing.started);
     const cold = verification.cold === true;
-    later(Promise.resolve().then(() => verifierStatsOf(env).addSubmission(day, issuer, band, cold)).catch(() => {}));
+    later(Promise.resolve().then(() => verifierStatsOf(env).addSubmission(day, issuer, band, cold, verification.attempts ?? [])).catch(() => {}));
+  }
+  // On both sites, in the live log: which instances gave this submission no verdict, and why.
+  if (timing?.verification.attempts?.length) {
+    console.error(JSON.stringify({ event: "verifier_unavailable", id, issuer: timing.issuer, status: reply.status, attempts: timing.verification.attempts }));
   }
   if (timing?.issuer !== undefined && timing.verification.detailed) {
     const verification = timing.verification;
@@ -902,15 +909,9 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       id,
       issuer: timing.issuer,
       before_verify_ms: timing.beforeVerifyMs ?? null,
-      cold_start: verification.coldStart ?? null,
-      ready_ms: verification.readyMs ?? null,
-      verifier_stage: verification.stage ?? null,
-      joined_start: verification.joinedStart ?? null,
-      joined_warm: verification.joinedWarm ?? null,
-      warm_wait_ms: verification.warmWaitMs ?? null,
-      retry_stage: verification.retryStage ?? null,
-      retryable: verification.retryable ?? false,
-      overloaded: verification.overloaded ?? false,
+      cold: verification.cold ?? false,
+      waited_ms: verification.waitedMs ?? null,
+      attempts: verification.attempts ?? [],
       verifier_status: verification.status ?? null,
       key_loaded: verification.keyLoaded ?? null,
       key_load_ms: verification.keyLoadMs ?? null,

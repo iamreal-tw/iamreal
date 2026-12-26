@@ -37,7 +37,7 @@ const COUNTED_STARTS_PER_NETWORK = 3;
 
 export class Starts extends DurableObject<Env> {
   /**
-   * A separate named object admits one pair of verifier starts per UTC minute.
+   * A separate named object lets challenges check on the verifiers once per UTC minute.
    * Keep just the last minute across restarts. A synchronous read and write
    * leave no gap for another challenge to claim the same minute.
    */

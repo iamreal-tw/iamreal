@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { formatDay, startOfTaiwanDay, taiwanDay, type Day } from "iamreal-protocol/date.ts";
 import type { IssuerName } from "./issuers.ts";
+import type { VerifierAttempt } from "./submit-timing.ts";
 import { emptyVerifierDay, MINUTE_MS, verifierMinute, VERIFIER_STATS_PREFIX, type SubmitBand, type VerifierDay } from "./verifier-stats-data.ts";
 
 const COUNTED_THROUGH = "counted-through";
@@ -23,13 +24,18 @@ export async function exportVerifierStats(env: Env, time: Date): Promise<void> {
 export class VerifierStats extends DurableObject<Env> {
   #exporting?: Promise<void>;
 
-  addSubmission(day: Day, issuer: IssuerName, band: SubmitBand, cold: boolean): Promise<void> {
+  addSubmission(day: Day, issuer: IssuerName, band: SubmitBand, cold: boolean, attempts: readonly VerifierAttempt[]): Promise<void> {
     return this.ctx.storage.transaction((txn) => this.#updateDay(txn, day, (row) => {
       row.submissions++;
       if (issuer === "G2") row.submissions_g2++;
       else row.submissions_g3++;
       row[band]++;
       if (cold) row.cold_submissions++;
+      for (const { instance, stage, reason } of attempts) {
+        const counts = row.unavailable ??= {};
+        const key = `${instance} ${stage} ${reason}`;
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
     }));
   }
 

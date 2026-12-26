@@ -377,6 +377,7 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     DISPLAY_STOPS: "Durable Object",
     FACE_CATALOG: "Durable Object",
     CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable",
+    VERIFIERS_KEPT_AWAKE: "Environment Variable",
     FEEDBACK_PER_DAY: "Environment Variable",
     FEEDBACK_MAIL: "Send Email",
     FEEDBACK_NOTICE: "Environment Variable",
