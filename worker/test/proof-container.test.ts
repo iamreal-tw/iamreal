@@ -34,7 +34,7 @@ function gate() {
 const PRIMARY = "proof-g3-primary";
 const STANDBY = "proof-g3-standby";
 const TREE = "crl-tree";
-const CRL_TREE_TIMEOUT_MS = 180_000; // As src/target.ts, which the Node tests do not import.
+const CRL_TREE_TIMEOUT_MS = 240_000; // As src/target.ts, which the Node tests do not import.
 const NO_INSTANCE = "There is no container instance that can be provided to this Durable Object, try again later";
 const valid = () => new Response("valid\n");
 const warmed = (cold = false) => new Response(null, {
@@ -529,6 +529,34 @@ test("a tree is asked for again when its object or its container is lost", async
   await buildTree();
   assert.equal(treeContainer.count(TREE), 3);
   assert.equal(treeContainer.count("health"), probes + 1);
+});
+
+test("a container lost while it builds has time to start and build again", async (t) => {
+  mockTime(t);
+  const { treeContainer, buildTree } = site();
+  const start = async () => {
+    treeContainer.provided = false;
+    await pass(t, 67_000);
+    treeContainer.provided = true;
+    await pass(t, 1_000);
+  };
+  treeContainer.tree = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30_000));
+    treeContainer.stop();
+    treeContainer.provided = false;
+    treeContainer.tree = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 36_000));
+      return new Response(new Uint8Array(32));
+    };
+    throw new Error("Network connection lost.");
+  };
+  const tree = buildTree();
+  await start();
+  await pass(t, 30_000);
+  await start();
+  await pass(t, 37_000);
+  assert.deepEqual(await tree, new Uint8Array(32));
+  assert.equal(treeContainer.count(TREE), 2);
 });
 
 test("a tree that keeps failing is reported after the second try, and in time", async (t) => {
