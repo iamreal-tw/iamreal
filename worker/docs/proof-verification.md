@@ -1,6 +1,6 @@
 ## 驗證證明
 
-驗證有兩條路，由 [`wrangler.jsonc`](../wrangler.jsonc) 的 `PROOF_VERIFIER` 選：`worker` 在 Worker 自己的 Durable Object 裡驗（[`worker-verifier.ts`](../src/worker-verifier.ts)），`container` 交給 Container。測試網站先用 `worker`，正式網站用 `container`。兩條路讀同一份標準答案，結論要相同（[`worker-verifier-real.test.ts`](../test/worker-verifier-real.test.ts)）。清冊樹兩種設定都由 Container 建。
+驗證有兩條路，由 [`wrangler.jsonc`](../wrangler.jsonc) 的 `PROOF_VERIFIER` 選：`worker` 在 Worker 自己的 Durable Object 裡驗（[`worker-verifier.ts`](../src/worker-verifier.ts)），`container` 交給 Container。測試網站先用 `worker`，正式網站用 `container`。兩條路讀同一份標準答案，每一案都要給標準答案的結論（[`worker-verifier-real.test.ts`](../test/worker-verifier-real.test.ts)）。`worker` 不會收下 `container` 拒絕的證明；有兩種不正常的證明，`worker` 會多拒絕或沒有結論（[和 `spartan-verify` 不同的地方](../../verifier/spartan-verify-stream/README.md#和-spartan-verify-不同的地方)）。清冊樹兩種設定都由 Container 建。
 
 ### 在 Worker 裡驗
 

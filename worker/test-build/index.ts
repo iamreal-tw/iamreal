@@ -325,7 +325,9 @@ export class WorkerVerifier extends DeployedWorkerVerifier {
     if (fault === "key_bit" || fault === "key_short") return openVerifier(verifierModules.WASM!, circuit, file);
     // The tests' build of the module opens a key that is not the pinned one, and aborts when it is told to.
     return openVerifier(TEST_WASM!, circuit, file, async (module, name, pieces) => {
-      const { verifier, entries } = await openForTests(module, name, pieces, fault === "key_unreadable" ? "sv_test_key_open_unpinned" : undefined);
+      const { verifier, entries } = fault === "key_unreadable"
+        ? await openForTests(module, name, key, "sv_test_key_open_unpinned")
+        : await openForTests(module, name, pieces);
       if (fault === "trap") (entries["sv_test_trap_on_next_verify"] as () => void)();
       return verifier;
     });

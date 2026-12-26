@@ -14,7 +14,7 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 
 - **寫入**：一份證明紀錄一個 Durable Object，是這份證明紀錄唯一的寫入者。一個交易裡寫入整筆紀錄、給序號、更新這張卡片的狀態和頁面用的衍生表、把題目標成已接受，寫完才回應。
 - **紀錄的正本**：R2 上的紀錄目錄。Durable Object 只留還沒寫滿一檔的紀錄；寫滿 100 筆，把那一檔寫到 R2，讀回來核對後才刪掉自己的那 100 筆。檔名和內容都從紀錄算得出來，重做的結果相同。
-- **驗證證明**：Worker 先請 Durable Object 檢查題目並算一次送出，完成驗證前的檢查、重建公開輸入，再同步呼叫驗證程式。驗證程式拿這份證明、這組公開輸入和指定的驗證金鑰，只回答證明是否成立。驗證程式有兩條路，由一個設定選一條：Worker 自己的 Durable Object 執行 `verifier/spartan-verify-stream` 的 wasm，或經 Durable Object 呼叫 Container 裡的 `spartan-verify`。兩條路讀同一份標準答案，要給相同的結論。驗過後才請寫入紀錄的 Durable Object 檢查清冊樹根和紀錄規則並寫入（`docs/api/card-proof.md`）。
+- **驗證證明**：Worker 先請 Durable Object 檢查題目並算一次送出，完成驗證前的檢查、重建公開輸入，再同步呼叫驗證程式。驗證程式拿這份證明、這組公開輸入和指定的驗證金鑰，只回答證明是否成立。驗證程式有兩條路，由一個設定選一條：Worker 自己的 Durable Object 執行 `verifier/spartan-verify-stream` 的 wasm，或經 Durable Object 呼叫 Container 裡的 `spartan-verify`。兩條路讀同一份標準答案。wasm 不會收下 `spartan-verify` 拒絕的證明；不正常的證明可能多拒絕或沒有結論，已知的情況列在 [`verifier/spartan-verify-stream/`](../../verifier/spartan-verify-stream/README.md#和-spartan-verify-不同的地方)。驗過後才請寫入紀錄的 Durable Object 檢查清冊樹根和紀錄規則並寫入（`docs/api/card-proof.md`）。
 - **訪客的頁面**：衍生表在同一個 Durable Object，和紀錄在同一個交易裡更新。Worker 在照 IP 的頁面限流之後，以 Cache API 快取公開且共用的 HTML，快取各資料中心一份，與瀏覽器共用 60 秒的期限（ADR-0026）。過卡的四個介面（題目、卡片現況、送出、設定）的回應不快取。
 - **清冊鏡像**：Cron Trigger 每小時抓內政部的清冊，原始檔存 R2；檔案和上一次相同就停，不同才由 Worker 驗章，再交給同一個 Container 用 `device-core` 的 Rust 建樹、算樹根。
 - **指紋**：Durable Object 每寫入一筆就更新滾動的雜湊（ADR-0021），每天台灣時間換日時在指紋檔加一行。

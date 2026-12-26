@@ -26,7 +26,7 @@ function reasonOf(error: unknown, otherwise: FaultReason): FaultReason {
   if (error instanceof Fault) return error.reason;
   // A RangeError is a stack overflow inside the module.
   if (error instanceof WebAssembly.RuntimeError || error instanceof RangeError) return "wasm_trap";
-  return error instanceof Error && error.message === "out of memory" ? "out_of_memory" : otherwise;
+  return error instanceof Error && error.message.startsWith("out of memory") ? "out_of_memory" : otherwise;
 }
 
 async function* pieces(file: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
@@ -48,7 +48,8 @@ export async function openVerifier(module: WebAssembly.Module, circuit: string, 
       try {
         verdict = verifier.verify(proof, publicInputs);
       } catch (error) {
-        throw new Fault(reasonOf((error as Error).cause, "key_fault"));
+        // Without a cause the module did not abort: it had no memory for the proof.
+        throw new Fault(reasonOf((error as Error).cause ?? error, "key_fault"));
       }
       if (verdict !== "valid" && verdict !== "invalid") throw new Fault("key_fault");
       return verdict === "valid";

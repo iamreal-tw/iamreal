@@ -13,7 +13,7 @@ import { checkVerifierSettings, configuredVerifiers } from "../scripts/deploy-bu
 import { readCheck } from "../scripts/wait-for-verifier-check.ts";
 import type { VerifierCheck } from "../src/verifier-check-file.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
-import { Fault, type FaultReason, type KeyVerifier } from "../src/verifier-wasm.ts";
+import { Fault, type FaultReason, type KeyVerifier, openVerifier } from "../src/verifier-wasm.ts";
 import { VerifiersBusy, type WarmableVerifier } from "../src/verify.ts";
 
 const vectors = new URL("../../spec/vectors/spartan-verify/", import.meta.url);
@@ -120,6 +120,19 @@ const fakeTime = (t: TestContext) => {
     for (let i = 0; i < 20; i++) await turn();
   };
 };
+
+test("why the package's verifier gave no verdict becomes one fixed word", async () => {
+  const none = (cause?: unknown) => Object.assign(new Error(cause === undefined ? "out of memory for the request" : "the verifier gave no verdict"), cause !== undefined && { cause });
+  for (const [thrown, reason] of [
+    [none(), "out_of_memory"],
+    [none(new WebAssembly.RuntimeError("unreachable")), "wasm_trap"],
+    [none(new RangeError("Maximum call stack size exceeded")), "wasm_trap"],
+    [none(new Error("the key could not be read")), "key_fault"],
+  ] as const) {
+    const verifier = await openVerifier({} as Parameters<typeof openVerifier>[0], "", (async function* () {})(), async () => ({ memoryBytes: 0, verify() { throw thrown; } }));
+    assert.throws(() => verifier.verify(new Uint8Array(1), new Uint8Array(1)), (error: unknown) => error instanceof Fault && error.reason === reason, reason);
+  }
+});
 
 test("the key is loaded once in an isolate, and stays when the object is made anew", async () => {
   const { verifier, objects, opened } = await site([loads(true)]);
