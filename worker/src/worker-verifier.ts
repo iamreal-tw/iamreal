@@ -12,8 +12,9 @@ const FIRST_ATTEMPT_MS = 15_000;
 
 /** The keys this isolate has loaded, by the published key's SHA-256. Not kept by the object: Cloudflare makes
  * an object anew within seconds while its isolate stays, and loading takes seconds. Objects may share an
- * isolate, but only a finished verifier is shared: a load in progress ends with the object that began it. */
-const loaded = new Map<string, KeyVerifier>();
+ * isolate, but only a finished verifier is shared: a load in progress ends with the object that began it.
+ * Exported for the test build, which empties it. */
+export const loaded = new Map<string, KeyVerifier>();
 
 /** `reason`, a fixed word for the log, if there is no verdict. `cold`: the key was loaded for this. */
 export interface WorkerVerdict {

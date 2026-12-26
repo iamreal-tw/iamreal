@@ -13,7 +13,13 @@ export interface ProofVerifier {
   verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[], timing?: VerificationTiming): Promise<boolean>;
 }
 
-export interface ContainerVerifier extends ProofVerifier {
+/** What the API asks (api.ts). Which one it is: proof-verifier.ts. */
+export interface WarmableVerifier extends ProofVerifier {
+  /** Get ready for a proof of either issuer, before it is known which. */
+  warm(): Promise<void>;
+}
+
+export interface ContainerVerifier extends WarmableVerifier {
   /** Start each issuer's primary if need be, and the standby only when the primary cannot start or has a proof in hand. */
   warm(): Promise<void>;
   /** Start the first `perIssuer` of each issuer's instances if they are not running (wrangler.jsonc, `VERIFIERS_KEPT_AWAKE`). */

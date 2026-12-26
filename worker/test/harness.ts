@@ -19,7 +19,8 @@ import type { OfferingChanged } from "../src/studio-listing.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { StudioListing, StudioWork } from "../src/studio-listing.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "../test-build/card-door.ts";
+import type { VerifierAttempt } from "../src/submit-timing.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings, WorkerVerifierFault } from "../test-build/card-door.ts";
 import { TEST_CRL_PATHS } from "../test-build/crl-paths.ts";
 import { WORKER_DIR, buildWorker } from "./build.ts";
 import { testIssuers } from "./crls.ts";
@@ -355,6 +356,14 @@ export interface TestWorker {
    * tests that are about everything but the proof.
    */
   setVerifier(which: "real" | "stand-in"): Promise<void>;
+  /** What goes wrong next with the verifier in the Worker, one after another (test build, `PUT /__test/worker-verifier-fault`). For a Worker with `verifierModules`. */
+  setWorkerVerifierFaults(faults: readonly WorkerVerifierFault[]): Promise<void>;
+  /** Asks the verifier the setting `PROOF_VERIFIER` names for one proof (test build, `POST /__test/verify`). `valid` is what went wrong if there is no verdict. */
+  verifyProof(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): Promise<{ valid: boolean | string; attempts: readonly VerifierAttempt[]; cold: boolean }>;
+  /** Runs the schedule of every minute (test build, `POST /__test/verifier-schedule`). */
+  runVerifierSchedule(): Promise<void>;
+  /** Removes one of the verifier's objects from memory, as Cloudflare does when it is idle. */
+  evictWorkerVerifier(name: string): Promise<void>;
   /**
    * The object of a proof log that was cleared: one the settings named before
    * they were given another name (README.md, "清空測試的證明紀錄"). No request
@@ -1014,6 +1023,23 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     async setVerifier(which) {
       const res = await send("/__test/verifier", { method: "PUT", body: which });
       if (res.status !== 204) throw new Error(`choosing the verifier: HTTP ${res.status}`);
+    },
+    async setWorkerVerifierFaults(faults) {
+      const res = await send("/__test/worker-verifier-fault", { method: "PUT", body: JSON.stringify(faults) });
+      if (res.status !== 204) throw new Error(`setting the verifier's faults: HTTP ${res.status}`);
+    },
+    async verifyProof(circuit, proof, publicInputs) {
+      const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+      const res = await send("/__test/verify", { method: "POST", body: JSON.stringify({ circuit, proof: base64(proof), publicInputs: publicInputs.map(base64) }) });
+      if (res.status !== 200) throw new Error(`verifying a proof: HTTP ${res.status}`);
+      return await res.json() as Awaited<ReturnType<TestWorker["verifyProof"]>>;
+    },
+    async runVerifierSchedule() {
+      const res = await send("/__test/verifier-schedule", { method: "POST" });
+      if (res.status !== 204) throw new Error(`the verifiers' schedule: HTTP ${res.status}`);
+    },
+    async evictWorkerVerifier(name) {
+      await (await viaProxy()).evictDurableObject("WORKER_VERIFIER" as never, { name });
     },
 
     async putFile(key, bytes, cacheControl, contentType, customMetadata) {

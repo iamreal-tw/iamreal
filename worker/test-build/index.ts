@@ -65,9 +65,11 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
 import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
+import { verifierOf } from "../src/proof-verifier.ts";
+import type { VerificationTiming } from "../src/submit-timing.ts";
 import { KEEP_AWAKE_CRON, VerifiersBusy } from "../src/verify.ts";
 import { type KeyVerifier, openVerifier } from "../src/verifier-wasm.ts";
-import { WorkerVerifier as DeployedWorkerVerifier, type WorkerVerdict } from "../src/worker-verifier.ts";
+import { WorkerVerifier as DeployedWorkerVerifier, type WorkerVerdict, loaded as loadedKeys } from "../src/worker-verifier.ts";
 import { verifierMinute } from "../src/verifier-stats-data.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings, WorkerVerifierFault } from "./card-door.ts";
@@ -247,7 +249,6 @@ const testEnv = (env: Env): Env => ({
 const STAND_IN: ApiParts = {
   verifier: {
     async warm() {},
-    async keepAwake() {},
     async verify(_circuit, proof) {
       if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
       if (proof[0] === 4) throw new VerifiersBusy();
@@ -335,6 +336,7 @@ export class WorkerVerifier extends DeployedWorkerVerifier {
   }
 
   override async verify(...proof: Parameters<DeployedWorkerVerifier["verify"]>): Promise<WorkerVerdict> {
+    if (takeFault("drop_keys") !== undefined) loadedKeys.clear();
     if (takeFault("object_reset") !== undefined) this.ctx.abort("Durable Object's isolate exceeded its memory limit and was reset.");
     return super.verify(...proof);
   }
@@ -1292,8 +1294,15 @@ export default {
       verifierFaults.splice(0, Infinity, ...(await request.json<WorkerVerifierFault[]>()));
       return done();
     }
+    if (route === "POST /__test/verify") {
+      const { circuit, proof, publicInputs } = await request.json<{ circuit: string; proof: string; publicInputs: string[] }>();
+      const timing: VerificationTiming = {};
+      const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const valid = await verifierOf(testEnv(deployedEnv)).verify(circuit, bytes(proof), publicInputs.map(bytes), timing).catch((e: unknown) => String(e));
+      return json({ valid, attempts: timing.attempts ?? [], cold: timing.cold ?? false });
+    }
     if (route === "POST /__test/verifier-schedule") {
-      await worker.scheduled({ cron: KEEP_AWAKE_CRON, scheduledTime: Date.now(), noRetry() {} } as ScheduledController, testEnv(deployedEnv), ctx);
+      await worker.scheduled({ cron: KEEP_AWAKE_CRON, scheduledTime: Date.now(), noRetry() {} } as ScheduledController, testEnv(deployedEnv));
       return done();
     }
     if (route === "PUT /__test/verifier") {

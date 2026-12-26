@@ -3,22 +3,12 @@
 // same with one bit changed, the test cards' of spec/vectors/spartan-verify/.
 // It does so on both sites, whichever verifier the site's proofs go to, so
 // that it is known to work before the setting is changed to it. The result is
-// a file of the public data, which a deploy waits for (test/verifier-check.ts).
+// a file of the public data, which a deploy waits for (scripts/wait-for-verifier-check.ts).
 import { VALID_PROOFS } from "#verifier-modules";
 import { now } from "#target";
 import { CIRCUITS, CIRCUIT_NAMES, type CircuitName } from "iamreal-protocol/circuits.ts";
+import { VERIFIER_CHECK_KEY, type VerifierCheck } from "./verifier-check-file.ts";
 import { workerVerifierOf } from "./worker-verifier.ts";
-
-export const VERIFIER_CHECK_KEY = "verifier/check.json";
-
-/** `null`: there was no verdict. */
-export interface VerifierCheck {
-  /** The Worker's version, as Cloudflare names it. */
-  readonly version: string;
-  readonly checked: string;
-  readonly passed: boolean;
-  readonly proofs: readonly { readonly issuer: string; readonly valid: boolean | null; readonly changed: boolean | null }[];
-}
 
 /** Run every minute. Does nothing if this version has passed. */
 export async function checkVerifier(env: Env): Promise<void> {

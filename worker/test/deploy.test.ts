@@ -219,7 +219,7 @@ test("both ways of deploying build and check the card proof page before the Work
   const increasing = (at: readonly number[]): boolean => at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!));
 
   const local = statements("deploy-test.ts");
-  assert.ok(increasing(order(local, ["buildSite();", "buildDeploy(build);", "rebuild-keys.sh", "await packProvingKeys(", "await buildContainerImage(", "deployTokenOf(", "await uploadProvingKeys(", "checkPublicProvingKeys(packed);", '["containers", "push"', "uploadArgs(entry, config)", "if (!draft && status === 0) checkPublicProvingKeys(packed);"])), "deploy-test.ts: build, publish keys, check public downloads, upload Worker, check again");
+  assert.ok(increasing(order(local, ["rebuild-keys.sh", "buildVerifierModules(", "buildSite();", "buildDeploy(build);", "await checkVerifierModules(build);", "await packProvingKeys(", "await buildContainerImage(", "deployTokenOf(", "await uploadProvingKeys(", "checkPublicProvingKeys(packed);", '["containers", "push"', "uploadArgs(entry, config)", "if (!draft && status === 0) checkPublicProvingKeys(packed);"])), "deploy-test.ts: build, publish keys, check public downloads, upload Worker, check again");
   assert.equal(local.split("buildSite();").length, 2, "deploy-test.ts builds the page once");
   // What it built is not left for a later upload to find.
   assert.match(local, /finally \{[\s\S]*?rmSync\(PROOF_DIR, \{ recursive: true, force: true \}\);/);

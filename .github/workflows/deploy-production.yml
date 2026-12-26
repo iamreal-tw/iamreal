@@ -71,6 +71,10 @@ jobs:
       - name: Install pnpm
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - run: pnpm install --frozen-lockfile
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1
+      - name: Rebuild the public keys, and build the verifier in the Worker from them
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"
       - name: Build the card proof page and the Worker, and check both builds
         working-directory: worker
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production
@@ -85,10 +89,8 @@ jobs:
           name: studio-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/studio-build
           if-no-files-found: error
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install 1.99.1 --profile minimal
       - name: Build the proof and CRL tree Container
-        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" "iamreal-proof-verifier:$DEPLOY_SHA" && docker save "iamreal-proof-verifier:$DEPLOY_SHA" -o "$RUNNER_TEMP/proof-container.tar"
+        run: node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" "iamreal-proof-verifier:$DEPLOY_SHA" && docker save "iamreal-proof-verifier:$DEPLOY_SHA" -o "$RUNNER_TEMP/proof-container.tar"
       - name: Pack the rebuilt web proving keys
         run: gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

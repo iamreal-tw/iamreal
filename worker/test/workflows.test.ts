@@ -188,6 +188,7 @@ test("the deploy checks this run's public proving keys without credentials befor
     "Record the test deployment",
     "Keep the test deployment receipt",
     "Require an upload receipt",
+    "Check the verifier of the deployed Worker",
   ]);
   assert.equal(jobsOf(D).deploy!.environment, "test");
   assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
@@ -3241,6 +3242,10 @@ test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", 
       name: "Build the host verifier for the Container tests",
       env: verifierTarget,
       run: "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
+    },
+    {
+      name: "Build the verifier in the Worker, and the one the tests make abort",
+      run: 'node --experimental-strip-types worker/scripts/verifier-modules.ts --test-trap "$RUNNER_TEMP/card-proof/vk"',
     },
     {
       name: "Test the Linux proof Container with one vCPU and 2 GiB",

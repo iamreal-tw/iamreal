@@ -45,8 +45,8 @@ export interface RuleStateAnswer {
   readonly accounts: readonly { readonly platform: string; readonly username: string; readonly account_cards: number }[];
 }
 
-/** What `PUT /__test/worker-verifier-fault` takes: what goes wrong with the next keys the verifier in the Worker loads, or with its next proofs. */
-export type WorkerVerifierFault = "key_bit" | "key_short" | "trap" | "object_reset";
+/** What `PUT /__test/worker-verifier-fault` takes: what goes wrong with the verifier in the Worker, in this order: its isolate loses its keys, the next key it loads is another or its wasm aborts, the object that is given the next proof is stopped. */
+export type WorkerVerifierFault = "drop_keys" | "key_bit" | "key_short" | "trap" | "object_reset";
 
 /** The settings of the environment a test may replace (`PUT /__test/settings`); wrangler.jsonc has the deployed ones. */
 export interface TestSettings {
