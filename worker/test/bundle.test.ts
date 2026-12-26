@@ -118,11 +118,11 @@ test("neither deploy environment can opt into the local iOS proof recorder", () 
   assert.doesNotMatch(readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8"), recorder);
 });
 
-test("the test environment's only settings are the proof log's object, the data bucket, the connection log's bucket, the ten per-IP limits, the counts' object and how many counts a minute holds, the verifier stats' object, the site-wide limit's object and its number, how many verifiers are kept awake, the object of the admin's switch that stops taking card proofs, how many feedback a day holds, the mail of new feedback and its two addresses, the object's name, which proof log it is, the date it was last cleared on, the most records of a card a day, whether card proofs are taken, the live submit timing switch, whether the face map is published, the name of a rebuild asked for, the app domain and the admin's domain", () => {
+test("the test environment's only settings are the proof log's object, the data bucket, the connection log's bucket, the ten per-IP limits, the counts' object and how many counts a minute holds, the verifier stats' object, the site-wide limit's object and its number, how many verifiers are kept awake, which verifier verifies, its objects and how many, the version deployed, the object of the admin's switch that stops taking card proofs, how many feedback a day holds, the mail of new feedback and its two addresses, the object's name, which proof log it is, the date it was last cleared on, the most records of a card a day, whether card proofs are taken, the live submit timing switch, whether the face map is published, the name of a rebuild asked for, the app domain and the admin's domain", () => {
   const bindings = bindingsIn(deploy.output);
   checkBindings(deploy.output, "test", "test");
   // Not the files of Static Assets: with a binding to them the Worker could read and send them itself.
-  assert.deepEqual(Object.keys(bindings).sort(), ["ADMIN", "APP_DOMAIN", "CARD_PROOFS_PAUSED", "CARD_PROOFS_SWITCH", "CARD_PROOF_STARTS_PER_MINUTE", "CONNECTION_LOG", "COUNTS", "COUNT_EVENTS_PER_MINUTE", "DATA", "DISPLAY_STOPS", "FACE_CATALOG", "FEEDBACK_MAIL", "FEEDBACK_NOTICE", "FEEDBACK_PER_DAY", "PROOF_CONTAINER", "PROOF_LOG", "PROOF_LOG_KIND", "PROOF_LOG_OBJECT_NAME", "PUBLISH_FACE_MAP", "RATE_CARD_FACE", "RATE_CARD_PAGES", "RATE_CARD_STATE", "RATE_CHALLENGES", "RATE_COUNTS", "RATE_FACE_PREVIEWS", "RATE_FEEDBACK", "RATE_PAGES", "RATE_PUBLIC_READS", "RATE_RECORDS", "REBUILD_PROOF_LOG", "STARTS", "SUBMIT_TIMING", "TEST_DAILY_LIMIT", "TEST_PROOF_LOG_CLEARED_ON", "VERIFIERS_KEPT_AWAKE", "VERIFIER_STATS"]);
+  assert.deepEqual(Object.keys(bindings).sort(), ["ADMIN", "APP_DOMAIN", "CARD_PROOFS_PAUSED", "CARD_PROOFS_SWITCH", "CARD_PROOF_STARTS_PER_MINUTE", "CF_VERSION_METADATA", "CONNECTION_LOG", "COUNTS", "COUNT_EVENTS_PER_MINUTE", "DATA", "DISPLAY_STOPS", "FACE_CATALOG", "FEEDBACK_MAIL", "FEEDBACK_NOTICE", "FEEDBACK_PER_DAY", "PROOF_CONTAINER", "PROOF_LOG", "PROOF_LOG_KIND", "PROOF_LOG_OBJECT_NAME", "PROOF_VERIFIER", "PUBLISH_FACE_MAP", "RATE_CARD_FACE", "RATE_CARD_PAGES", "RATE_CARD_STATE", "RATE_CHALLENGES", "RATE_COUNTS", "RATE_FACE_PREVIEWS", "RATE_FEEDBACK", "RATE_PAGES", "RATE_PUBLIC_READS", "RATE_RECORDS", "REBUILD_PROOF_LOG", "STARTS", "SUBMIT_TIMING", "TEST_DAILY_LIMIT", "TEST_PROOF_LOG_CLEARED_ON", "VERIFIERS_KEPT_AWAKE", "VERIFIER_STATS", "WORKER_VERIFIER", "WORKER_VERIFIERS_PER_ISSUER"]);
   assert.throws(() => checkBindings(`${deploy.output}\nenv.ASSETS      Assets\n`, "test", "test"));
 });
 
@@ -142,10 +142,10 @@ test("face map approval is optional and specific to the deployed environment", (
   assert.throws(() => checkBindings(off, "test", "test"));
 });
 
-test("the Worker bundles no verifier or tree builder modules", () => {
-  checkBundleModules(deploy);
-  checkBundleModules(testBuild);
-  assert.throws(() => checkBundleModules({ ...deploy, files: { "extra.wasm": "0".repeat(64) } }));
+test("a build made without the verifier's files has no module, and is not one to deploy", () => {
+  checkBundleModules(deploy, false);
+  checkBundleModules(testBuild, false);
+  assert.throws(() => checkBundleModules({ ...deploy, files: { "extra.wasm": "0".repeat(64) } }, false));
 });
 
 test("the test build holds another key, the fake MOICA and the clock's switch: the checks above can fail", () => {
@@ -163,7 +163,7 @@ test("the build for a real card on this computer (local-build/index.ts, `pnpm lo
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const out = mkdtempSync(join(WORKER_DIR, "test-output", "bundle-local-"));
   try {
-    bundleWorker(out, { entry: "local-build/index.ts", extraArgs: [] });
+    bundleWorker(out, { entry: "local-build/index.ts", extraArgs: [] }, "test", false);
     const local = readBuild(out);
     // The local build keeps the deployed issuer keys and adds only the test proving key origin.
     checkKeys(local);
@@ -180,7 +180,7 @@ test("the measurement's build (measure-build/index.ts) is not a deploy build: th
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const out = mkdtempSync(join(WORKER_DIR, "test-output", "bundle-measure-"));
   try {
-    bundleWorker(out, { entry: "measure-build/index.ts", extraArgs: [] });
+    bundleWorker(out, { entry: "measure-build/index.ts", extraArgs: [] }, "test", false);
     const measure = readBuild(out);
     checkKeys(measure);
     assert.ok(measure.code.includes("/__measure/"), "the measurement's build has its doors");
@@ -210,8 +210,8 @@ test("buildDeploy makes a build that passes the checks, and the upload sends tha
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "deploy-"));
   try {
     const out = join(dir, "build");
-    const output = buildDeploy(out);
-    checkDeployBuild(out, output);
+    const output = buildDeploy(out, "test", false);
+    checkDeployBuild(out, output, "test", false);
     // What the upload would send, as a dry run of its own arguments: the same JavaScript and bindings.
     const sent = join(dir, "sent");
     const r = spawnSync(WRANGLER, [...uploadArgs(join(out, "index.js")), "--dry-run", "--containers-rollout=none", "--outdir", sent], { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });

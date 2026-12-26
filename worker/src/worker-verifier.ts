@@ -4,7 +4,7 @@ import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { IssuerName } from "./issuers.ts";
 import type { VerifierAttempt } from "./submit-timing.ts";
 import { SUBMISSION_LIMIT_MS, VerifiersBusy, type WarmableVerifier, beforeDeadline, packProof, reasonOf } from "./verify.ts";
-import { type KeyVerifier, VerifierFault, openVerifier } from "./verifier-wasm.ts";
+import { type KeyVerifier, Fault, openVerifier } from "./verifier-wasm.ts";
 
 /** Longer than the slowest verification seen on Cloudflare, the key's loading included (13 s),
  * and short enough for a second object to verify within the submission's own limit. */
@@ -74,7 +74,7 @@ export class WorkerVerifier extends DurableObject<Env> {
 
   protected open(circuit: string): Promise<KeyVerifier> {
     const key = Object.hasOwn(KEYS, circuit) ? KEYS[circuit] : undefined;
-    if (WASM === null || key === undefined) throw new VerifierFault("key_unknown");
+    if (WASM === null || key === undefined) throw new Fault("key_stream");
     return openVerifier(WASM, circuit, new Response(key).body!.pipeThrough(new DecompressionStream("gzip")));
   }
 
@@ -86,7 +86,7 @@ export class WorkerVerifier extends DurableObject<Env> {
   }
 }
 
-const faultReason = (error: unknown): string => error instanceof VerifierFault ? error.reason : reasonOf(error);
+const faultReason = (error: unknown): string => error instanceof Fault ? error.reason : reasonOf(error);
 
 /** Verifications in progress from this isolate, which are not seen by others. An entry expires,
  * because a request whose client disconnects may be cancelled before it can remove its own. */

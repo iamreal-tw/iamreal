@@ -98,7 +98,7 @@ export const WRANGLER = join(WORKER_DIR, "node_modules", ".bin", "wrangler");
  */
 export function bundleWorker(outDir: string, test?: { entry: string; extraArgs: readonly string[] }, kind: ProofLogKind = "test", verifierModules = true): string {
   const args = buildArgs(outDir, kind);
-  if (!verifierModules) args.push("--alias", "#verifier-modules:./test-build/no-verifier-modules.ts");
+  if (!verifierModules) args.push("--alias", "#verifier-modules:./src/no-verifier-modules.ts");
   if (test) {
     args.splice(1, 0, test.entry);
     args.push(...test.extraArgs);

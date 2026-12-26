@@ -275,7 +275,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
         run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
       - name: Build the verifier in the Worker, and the one the tests make abort
-        run: node --experimental-strip-types worker/scripts/verifier-modules.ts --test-trap "$RUNNER_TEMP/card-proof/vk"
+        run: node --experimental-strip-types worker/scripts/verifier-modules.ts --test-entries "$RUNNER_TEMP/card-proof/vk"
       - name: Test the Linux proof Container with one vCPU and 2 GiB
         run: node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" iamreal-proof-verifier:ci && worker/test/check-container.sh iamreal-proof-verifier:ci "$RUNNER_TEMP/card-proof/4096/empty"
       - name: Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL

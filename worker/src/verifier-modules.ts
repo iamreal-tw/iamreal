@@ -3,7 +3,7 @@
 // which is not in the repository, and the check of a deploy build runs them
 // (scripts/deploy-build-checks.ts, `checkVerifierModules`). The rest of src/
 // imports this as `#verifier-modules` (package.json, "imports"). Most builds
-// of the tests have test-build/no-verifier-modules.ts in its place, because
+// of the tests have no-verifier-modules.ts in its place, because
 // making the files takes the rebuilt verification keys.
 import wasm from "../generated/verifier/spartan_verify_stream.wasm";
 import g2 from "../generated/verifier/0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1.irvk.gz.bin";

@@ -3245,7 +3245,7 @@ test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", 
     },
     {
       name: "Build the verifier in the Worker, and the one the tests make abort",
-      run: 'node --experimental-strip-types worker/scripts/verifier-modules.ts --test-trap "$RUNNER_TEMP/card-proof/vk"',
+      run: 'node --experimental-strip-types worker/scripts/verifier-modules.ts --test-entries "$RUNNER_TEMP/card-proof/vk"',
     },
     {
       name: "Test the Linux proof Container with one vCPU and 2 GiB",

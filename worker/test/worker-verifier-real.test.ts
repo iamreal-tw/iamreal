@@ -2,14 +2,18 @@
 // same answers as the Container's for the proofs of
 // spec/vectors/spartan-verify/, and what a submission gets when a key, the
 // wasm or an object breaks. It takes the files of
-// `scripts/verifier-modules.ts --test-trap`, which need the rebuilt keys, and
+// `scripts/verifier-modules.ts --test-entries`, which need the rebuilt keys, and
 // so runs only where IAMREAL_WORKER_VERIFIER is set; the comparison with the
 // Container also takes IAMREAL_PROOF_CONTAINER_URL (test/check-container.sh).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { VerifierCheck } from "../src/verifier-check-file.ts";
+import { checkVerifierModules, readBuild } from "../scripts/deploy-build-checks.ts";
+import { WORKER_DIR, WRANGLER, buildDeploy, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { type Submission, submit } from "./records.ts";
 
@@ -97,8 +101,8 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
     }
   });
 
-  test("a key with one bit changed, or one byte short, verifies nothing, and the next proof gets the right one", async () => {
-    for (const [fault, reason] of [["key_bit", "key_rejected"], ["key_short", "key_length"]] as const) {
+  test("a key with one bit changed, or one byte short, or that cannot be read, verifies nothing, and the next proof gets the right one", async () => {
+    for (const [fault, reason] of [["key_bit", "key_rejected"], ["key_short", "key_rejected"], ["key_unreadable", "key_fault"]] as const) {
       await worker.setWorkerVerifierFaults(["drop_keys", fault, fault]);
       const answer = await worker.verifyProof(G2, read("valid.proof"), fields("public-inputs.bin"));
       assert.match(String(answer.valid), new RegExp(reason));
@@ -138,13 +142,13 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
     assert.equal(await worker.issueChallenge(random), record.challenge);
     unavailable();
     // Five submissions of a challenge are answered (src/proof-log.ts, `MAX_SUBMISSIONS`): the fifth is the one that verifies.
-    for (const fault of ["trap", "key_bit", "key_short"] as const) {
+    for (const fault of ["trap", "key_bit", "key_unreadable"] as const) {
       await worker.setWorkerVerifierFaults(["drop_keys", fault, fault]);
       const answer = await submit(worker, withProof(read("valid.proof")));
       assert.equal(answer.status, 500);
       assert.doesNotMatch(JSON.stringify(answer.body), /trap|key|wasm|g2-/);
     }
-    assert.deepEqual(unavailable(), ["wasm_trap", "wasm_trap", "key_rejected", "key_rejected", "key_length", "key_length"]);
+    assert.deepEqual(unavailable(), ["wasm_trap", "wasm_trap", "key_rejected", "key_rejected", "key_fault", "key_fault"]);
     assert.deepEqual(await submit(worker, withProof(read("changed-bit.proof"))), { status: 400, body: { error: "proof" } });
     await worker.setWorkerVerifierFaults(["object_reset"]);
     const accepted = await submit(worker, withProof(read("valid.proof")));
@@ -168,4 +172,26 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
     assert.deepEqual(await file(), check);
     assert.equal((await worker.verifyProof(G2, read("valid.proof"), fields("public-inputs.bin"))).attempts.length, 1, "the fault was still to come");
   });
+});
+
+test("the deploy build has the verifier's files, they verify, and the upload sends them", { skip: !process.env.IAMREAL_WORKER_VERIFIER && "requires generated/verifier/ (scripts/verifier-modules.ts)" }, async () => {
+  mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
+  const dir = mkdtempSync(join(WORKER_DIR, "test-output", "deploy-verifier-"));
+  try {
+    const out = join(dir, "build");
+    buildDeploy(out);
+    await checkVerifierModules(out);
+    const sent = join(dir, "sent");
+    const r = spawnSync(WRANGLER, [...uploadArgs(join(out, "index.js")), "--dry-run", "--containers-rollout=none", "--outdir", sent], { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    // How wrangler lists the modules it would upload.
+    for (const name of Object.keys(readBuild(out).files)) assert.match(r.stdout, new RegExp(`-${name.replaceAll(".", "\\.")} .*\\b${name.endsWith(".wasm") ? "compiled-wasm" : "buffer"}\\b`), name);
+    const key = readdirSync(out).find((name) => name.endsWith(".irvk.gz.bin"))!;
+    const bytes = readFileSync(join(out, key));
+    bytes[bytes.length >> 1]! ^= 1;
+    writeFileSync(join(out, key), bytes);
+    await assert.rejects(checkVerifierModules(out), "a key that is not the pinned one is found before the deploy");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

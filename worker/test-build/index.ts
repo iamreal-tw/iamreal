@@ -39,6 +39,7 @@
 //   and make a write or a read of the data bucket go wrong, to see what
 //   becomes of a full log file that could not be moved there.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { openVerifier as openStream } from "../../verifier/spartan-verify-stream/wasm/verifier.mjs";
 import * as verifierModules from "#verifier-modules";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
@@ -308,31 +309,27 @@ export class ProofContainer extends DeployedProofContainer {
 /** What goes wrong next with the verifier in the Worker, one word each time (`PUT /__test/worker-verifier-fault`). */
 const verifierFaults: WorkerVerifierFault[] = [];
 /** Only in a build with the verifier's files (test-build/verifier-modules.ts). */
-const { TRAP_WASM } = { ...verifierModules } as { TRAP_WASM?: WebAssembly.Module };
+const { TEST_WASM } = { ...verifierModules } as { TEST_WASM?: WebAssembly.Module };
 const takeFault = (...which: WorkerVerifierFault[]): WorkerVerifierFault | undefined =>
   verifierFaults[0] !== undefined && which.includes(verifierFaults[0]) ? verifierFaults.shift() : undefined;
 
 export class WorkerVerifier extends DeployedWorkerVerifier {
   protected override async open(circuit: string): Promise<KeyVerifier> {
-    const fault = takeFault("key_bit", "key_short", "trap");
+    const fault = takeFault("key_bit", "key_short", "key_unreadable", "trap");
     if (fault === undefined) return super.open(circuit);
-    if (fault === "trap") {
-      // The tests' build of the module has a function that panics. This instance calls it to verify.
-      const { instantiate } = WebAssembly;
-      const trapping = async (_module: WebAssembly.Module, imports: WebAssembly.Imports) => {
-        const { exports } = await instantiate(TRAP_WASM!, imports);
-        return { exports: { ...exports, sv_verify: exports["sv_test_trap"] } };
-      };
-      Object.assign(WebAssembly, { instantiate: trapping });
-      try {
-        return await super.open(circuit);
-      } finally {
-        Object.assign(WebAssembly, { instantiate });
-      }
-    }
     const key = new Uint8Array(await new Response(new Response(verifierModules.KEYS[circuit]).body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-    key[key.length >> 1]! ^= 1;
-    return openVerifier(verifierModules.WASM!, circuit, new Response(fault === "key_short" ? key.subarray(0, -1) : key).body!);
+    if (fault === "key_bit") key[key.length >> 1]! ^= 1;
+    // The last number of the key has no end now.
+    if (fault === "key_unreadable") key[key.length - 1]! |= 0x80;
+    const file = new Response(fault === "key_short" ? key.subarray(0, -1) : key).body!;
+    if (fault === "key_bit" || fault === "key_short") return openVerifier(verifierModules.WASM!, circuit, file);
+    // The tests' build of the module opens a key that is not the pinned one, and aborts when it is told to.
+    return openVerifier(TEST_WASM!, circuit, file, async (module, name, pieces) => {
+      if (fault === "key_unreadable") return openStream(module, name, pieces, "sv_test_key_open_unpinned");
+      const verifier = await openStream(module, name, pieces);
+      (verifier.exports["sv_test_trap_on_next_verify"] as () => void)();
+      return verifier;
+    });
   }
 
   override async verify(...proof: Parameters<DeployedWorkerVerifier["verify"]>): Promise<WorkerVerdict> {

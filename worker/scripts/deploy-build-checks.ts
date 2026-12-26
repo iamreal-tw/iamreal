@@ -435,7 +435,7 @@ export async function checkVerifierModules(dir: string): Promise<void> {
     return new Uint8Array(readFileSync(found[0]!));
   };
   const module = new WebAssembly.Module(read(VERIFIER_WASM));
-  assert.ok(!WebAssembly.Module.exports(module).some(({ name }) => name === "sv_test_trap"), "the verifier's wasm is not the tests' one");
+  assert.ok(!WebAssembly.Module.exports(module).some(({ name }) => name.startsWith("sv_test_")), "the verifier's wasm is not the tests' one");
   for (const { issuer, verificationKeySha256 } of Object.values(CIRCUITS)) {
     const key = new Blob([read(compactKeyName(verificationKeySha256))]).stream().pipeThrough(new DecompressionStream("gzip"));
     const verifier = await openVerifier(module, verificationKeySha256, key);

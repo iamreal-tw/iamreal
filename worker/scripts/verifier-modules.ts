@@ -11,10 +11,9 @@ import { gzipSync } from "node:zlib";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { deployEnvironment } from "./deploy-environment.ts";
 
-const REPO = fileURLToPath(new URL("../../", import.meta.url));
-const PACKAGE = join(REPO, "verifier", "spartan-verify-stream");
-const VECTORS = join(REPO, "spec", "vectors", "spartan-verify");
-const GENERATED = join(REPO, "worker", "generated");
+const PACKAGE = fileURLToPath(new URL("../../verifier/spartan-verify-stream", import.meta.url));
+const VECTORS = fileURLToPath(new URL("../../spec/vectors/spartan-verify", import.meta.url));
+const GENERATED = fileURLToPath(new URL("../generated", import.meta.url));
 
 export const VERIFIER_WASM = "spartan_verify_stream.wasm";
 export const compactKeyName = (circuit: string): string => `${circuit}.irvk.gz.bin`;
@@ -27,18 +26,18 @@ export const VERIFIER_VECTORS = {
 } as const;
 
 function run(command: string, ...args: string[]): void {
-  const result = spawnSync(join(PACKAGE, command), args, { cwd: REPO, stdio: "inherit", env: deployEnvironment() });
+  const result = spawnSync(join(PACKAGE, command), args, { stdio: "inherit", env: deployEnvironment() });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} failed`);
 }
 
-/** `testTrap` adds the module that can be made to abort, for the tests. */
-export function buildVerifierModules(keys: string, testTrap = false): void {
+/** `testEntries` adds the module with the entries for tests. */
+export function buildVerifierModules(keys: string, testEntries = false): void {
   mkdirSync(GENERATED, { recursive: true });
   const out = mkdtempSync(join(GENERATED, "verifier-"));
   try {
     run("build-wasm.sh", out);
-    if (testTrap) run("build-wasm.sh", "--test-trap", out);
+    if (testEntries) run("build-wasm.sh", "--test-entries", out);
     const compact = join(out, "keys");
     run("build-keys.sh", resolve(keys), compact);
     for (const { verificationKeySha256 } of Object.values(CIRCUITS)) {
@@ -55,8 +54,8 @@ export function buildVerifierModules(keys: string, testTrap = false): void {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const testTrap = args[0] === "--test-trap";
-  const [keys, ...extra] = testTrap ? args.slice(1) : args;
-  if (!keys || extra.length > 0) throw new Error("usage: verifier-modules.ts [--test-trap] REBUILT_VK_DIRECTORY");
-  buildVerifierModules(keys, testTrap);
+  const testEntries = args[0] === "--test-entries";
+  const [keys, ...extra] = testEntries ? args.slice(1) : args;
+  if (!keys || extra.length > 0) throw new Error("usage: verifier-modules.ts [--test-entries] REBUILT_VK_DIRECTORY");
+  buildVerifierModules(keys, testEntries);
 }

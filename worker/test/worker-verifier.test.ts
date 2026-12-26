@@ -10,12 +10,12 @@ import { type TestContext, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
-import { VerifierFault, type FaultReason, type KeyVerifier } from "../src/verifier-wasm.ts";
+import { Fault, type FaultReason, type KeyVerifier } from "../src/verifier-wasm.ts";
 import { VerifiersBusy, type WarmableVerifier } from "../src/verify.ts";
 
 registerHooks({
   resolve(name, context, next) {
-    if (name === "#verifier-modules") return next(new URL("../test-build/no-verifier-modules.ts", import.meta.url).href, context);
+    if (name === "#verifier-modules") return next(new URL("../src/no-verifier-modules.ts", import.meta.url).href, context);
     if (name !== "cloudflare:workers") return next(name, context);
     const base = "export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }";
     return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(base) };
@@ -51,7 +51,7 @@ type Load = FaultReason | (() => Promise<KeyVerifier>);
 const answers = (verdict: boolean | FaultReason): KeyVerifier => ({
   verify() {
     if (typeof verdict === "boolean") return verdict;
-    throw new VerifierFault(verdict);
+    throw new Fault(verdict);
   },
 });
 const loads = (verdict: boolean | FaultReason) => async () => answers(verdict);
@@ -63,7 +63,7 @@ async function site(plan: Load[], perIssuer = "4") {
     async open(circuit: string): Promise<KeyVerifier> {
       opened.push(circuit);
       const next = plan.length > 1 ? plan.shift()! : plan[0]!;
-      if (typeof next === "string") throw new VerifierFault(next);
+      if (typeof next === "string") throw new Fault(next);
       return next();
     }
   }
