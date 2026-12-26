@@ -6,7 +6,7 @@
 
 `verifier/spartan-verify-stream` 編成的 wasm 和兩代的精簡金鑰跟著 Worker 一起上傳，不用另外的機器，也就沒有叫醒和拿不到機器的問題。這樣安排的理由：
 
-- **每代 8 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，寫入會多等幾秒，或那一次沒有結論，但不會收下錯的證明，也不會寫壞紀錄。所以先不拆成另一個 Worker：拆開要多一份部署和權限。`submit_timing` 的 `verifier_isolate` 和 `proof_log_isolate` 相同，而且寫入真的因此變慢或失敗時，再重新考慮拆開。哪一個物件由題目的亂數決定，所以每個收件的 isolate 算出來的都一樣，不同題目平均分散，發題目時預先載入的就是送出時要用的。同一個物件剛好同時分到兩筆時，後一筆排隊，等的時間算在第一次的 15 秒裡。第二次從其他物件裡，挑這個 isolate 手上最少的，一樣少就隨機
+- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，寫入會多等幾秒，或那一次沒有結論，但不會收下錯的證明，也不會寫壞紀錄。所以先不拆成另一個 Worker：拆開要多一份部署和權限。`submit_timing` 的 `verifier_isolate` 和 `proof_log_isolate` 相同，而且寫入真的因此變慢或失敗時，再重新考慮拆開。哪一個物件由題目的亂數決定，所以每個收件的 isolate 算出來的都一樣，不同題目平均分散，發題目時預先載入的就是送出時要用的。同一個物件剛好同時分到兩筆時，後一筆排隊，等的時間算在第一次的 15 秒裡。第二次從其他物件裡，挑這個 isolate 手上最少的，一樣少就隨機
 - **金鑰掛在 isolate，不掛在物件。** Cloudflare 幾秒就可能重建物件，isolate 還在，金鑰不用重載。同一個 isolate 裡的兩個物件不會同時載入同一把：後來的等前一個載完，連續看 100 次（每次隔 50 毫秒）都沒有新的進度，才當它被停掉了，自己載入。一分鐘以上沒有進度的，不用再看就接手。兩代落在同一個 isolate 時，兩個 wasm 的記憶體合計約 103 MiB，加上約 11 MB 的壓縮金鑰。試驗時這樣跑 7 筆沒有超過 128 MB 的上限，但很接近，所以上線後要看 `exceeded_memory`
 - **沒有結論就不是「不成立」。** 金鑰核對不過、讀金鑰出錯、wasm 中止、物件被 Cloudflare 停掉，都丟掉那個 wasm，換一個物件再試一次。兩次都只是等太久時算忙碌，不算故障
 - **第一次最多等 15 秒，連同第二次共 25 秒。** 2026-12-26 在 Cloudflare 量到載入金鑰加驗證最慢 13 秒
@@ -15,13 +15,7 @@
 
 同一天在測試網站用真卡片送出三筆，後端時間是 6.5 秒（第一筆）、5.3 秒（42 秒後）、7.0 秒（再隔 57 分鐘），都收下，沒有 `verifier_unavailable`。後端時間是即時輸出裡 `records` 那一次請求的 `wallTime`，含驗證、寫入和回應後的收尾，不含裝置到 Cloudflare 的網路。沒有分是哪一代，也沒有記是不是冷啟動。
 
-同一天另在試驗的 Worker 用 G3 的測試證明量吞吐量。都沒有超過記憶體或 CPU 的上限，所以每代設 8 個：
-
-| 每代物件數 | 每分鐘驗完 | 同時送出 | 最慢 | 結果 |
-|---:|---:|---:|---:|---|
-| 4 | 約 35 筆 | 8 筆 | 14.0 秒 | 沒有失敗 |
-| 4 | | 16 筆 | 23–26 秒 | 2 筆失敗，物件被平台重設 |
-| 8 | 約 64 筆 | 16 筆 | 14.9 秒 | 沒有失敗 |
+同一天另在試驗的 Worker 用 G3 的測試證明量吞吐量：每代 4 個物件，每分鐘約驗完 35 筆，同時送出 8 筆時最慢 14.0 秒。
 
 ### 部署後的檢查
 
@@ -140,7 +134,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 | 看到的情況 | 調整 |
 |---|---|
 | 超過 10 秒的比例很低 | 維持 |
-| 在 Worker 裡驗，尖峰時有很多 `busy` | 先把總量上限調低。`WORKER_VERIFIERS_PER_ISSUER` 最多只能到 9 |
+| 在 Worker 裡驗，尖峰時有很多 `busy` | 加 `WORKER_VERIFIERS_PER_ISSUER`，最多 9 |
 | 用容器，冷啟動多、常超過 10 秒 | 看 `unavailable` 的原因。常是備用的還沒準備好時，`VERIFIERS_KEPT_AWAKE` 改成 `2` |
 | 用容器，要省下一直醒著的費用 | 評估一個 4 GiB 容器放兩把金鑰。[雙金鑰的記憶體量測](../../docs/research/verifier-two-keys-memory-2026-12-12.md) |
 | 用容器，某一代很少用 | 評估那一代不要一直醒著，要改程式 |

@@ -48,21 +48,23 @@ export interface WorkerVerdict {
  */
 export class WorkerVerifier extends DurableObject<Env> {
   #last: Promise<unknown> = Promise.resolve();
+  #warming: Promise<string | null> | undefined;
 
   /** Loads the key if this isolate does not have it. Null, or why it could not. */
   async warm(circuit: string): Promise<string | null> {
     if (loaded.has(circuit)) return null;
-    const loading = this.#inTurn(async () => {
+    // Every challenge asks: one load at a time for all of them, or loads that fail would queue up before a proof.
+    this.#warming ??= this.#inTurn(async () => {
       try {
         await this.#key(circuit);
         return null;
       } catch (error) {
         return faultReason(error);
       }
-    });
+    }).finally(() => { this.#warming = undefined; });
     // The load is worth finishing even if the request that asked for it is gone.
-    this.ctx.waitUntil(loading);
-    return loading;
+    this.ctx.waitUntil(this.#warming);
+    return this.#warming;
   }
 
   /** For the timing log of the test site (isolate.ts). */

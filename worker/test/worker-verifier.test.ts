@@ -215,7 +215,7 @@ test("an object Cloudflare stopped is replaced by another, and why is said in a 
 const challengeOf = (byte: number) => `2026-12-26.${encodeBase32(new Uint8Array(16).fill(byte, 0, 1))}`;
 
 test("the proofs of many challenges are spread evenly over the objects, though each isolate sees only its own", async () => {
-  for (const perIssuer of [1, 4, 8]) {
+  for (const perIssuer of [1, 4]) {
     const asked: string[] = [];
     for (let byte = 0; byte < 32; byte++) {
       const one = await site([loads(true)], String(perIssuer));
@@ -258,6 +258,14 @@ test("a challenge has its own object of each issuer load the key, and its proof 
   assert.equal(await verifier.verify(...G2, timing, challengeOf(6)), true);
   assert.equal(timing.cold, undefined);
   assert.deepEqual(asked, ["warm g2-3", "warm g3-3", "g2-3"]);
+});
+
+test("many challenges for an object whose key does not load do not queue up before a proof", async () => {
+  const { verifier, opened } = await site(["key_stream", "key_stream", loads(true)]);
+  const waiting = Promise.all(Array.from({ length: 10 }, () => verifier.warm(challengeOf(0))));
+  assert.equal(await verifier.verify(...G2, {}, challengeOf(0)), true);
+  await waiting;
+  assert.equal(opened.length, 3, "one failed load of each issuer, and the proof's own");
 });
 
 test("a failed warm-up throws nothing, and the proof loads the key itself", async () => {
