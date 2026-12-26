@@ -92,8 +92,10 @@ the public values returned by Spartan2 with the expected inputs, element for ele
 order, including their count. Only a successful verification and an exact
 match yield acceptance. The backend can also verify inside the Worker with
 [`spartan-verify-stream`](../verifier/spartan-verify-stream), which reads the
-same key in a compact form, pinned by its own SHA-256, and must reach the
-same verdict. A malformed input, mismatch, error, crash or
+same key in a compact form and must reach the same verdict. Written back,
+the compact key is byte for byte the uncompressed key, so its SHA-256 is
+`circuit`; and the key digest in the transcript is the SHA3-256 of the
+uncompressed key, as Spartan2 computes it. A malformed input, mismatch, error, crash or
 timeout cannot count as success. The backend appends a record only after
 verification succeeds and the record rules pass.
 

@@ -197,6 +197,17 @@ test("an object verifies one proof at a time, and loads the key once for all tha
   assert.equal(opened.length, 2, "one for each issuer");
 });
 
+test("two objects of an isolate that need the key at once load it once, and one that failed does not keep the other waiting", async () => {
+  const { verifier, opened, asked } = await site([async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return answers(true); }]);
+  assert.deepEqual(await Promise.all([verifier.verify(...G2), verifier.verify(...G2)]), [true, true]);
+  assert.deepEqual(asked, ["g2-1", "g2-2"]);
+  assert.equal(opened.length, 1);
+
+  const other = await site(["key_rejected", loads(true)]);
+  assert.deepEqual(await Promise.all([other.verifier.verify(...G2), other.verifier.verify(...G2)]), [true, true]);
+  assert.equal(other.opened.length, 2);
+});
+
 test("a challenge has the first object of each issuer load its key, and the next proof goes there", async () => {
   const { verifier, asked } = await site([loads(true)]);
   await verifier.warm();

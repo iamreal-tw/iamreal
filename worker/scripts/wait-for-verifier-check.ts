@@ -10,8 +10,8 @@ const DATA = { test: "https://test-data.iamreal.tw", production: "https://data.i
 const LIMIT_MS = 6 * 60_000;
 const BETWEEN_MS = 10_000;
 
-/** What the file says about `version`: it passed, or what to tell the maintainer. */
-export function readCheck(file: unknown, version: string): "passed" | string {
+/** What the file says about `version`: "passed", or what to tell the maintainer. */
+export function readCheck(file: unknown, version: string): string {
   const check = file as Partial<VerifierCheck> | null;
   if (typeof check !== "object" || check === null || typeof check.version !== "string") return "there is no check";
   if (check.version !== version) return `the last check is another version's, ${check.version}`;

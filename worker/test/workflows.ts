@@ -587,7 +587,6 @@ const VERIFIER_CHECK: YamlMap = {
   run: 'node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts test "$VERSION"',
 };
 
-/** The deploy workflow's jobs, exactly. */
 /** The build job's steps before the Worker build, the same for both deploys: the keys, and the verifier that is uploaded with the Worker. */
 const VERIFIER_STEPS: YamlMap[] = [
   { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1" },
@@ -604,6 +603,7 @@ const CONTAINER_AND_ARTIFACT_STEPS: YamlMap[] = [
   { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
 ];
 
+/** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",

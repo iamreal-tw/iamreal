@@ -7,6 +7,7 @@
 import { VALID_PROOFS } from "#verifier-modules";
 import { now } from "#target";
 import { CIRCUITS, CIRCUIT_NAMES, type CircuitName } from "iamreal-protocol/circuits.ts";
+import type { VerificationTiming, VerifierAttempt } from "./submit-timing.ts";
 import { VERIFIER_CHECK_KEY, type VerifierCheck } from "./verifier-check-file.ts";
 import { workerVerifierOf } from "./worker-verifier.ts";
 
@@ -18,9 +19,18 @@ export async function checkVerifier(env: Env): Promise<void> {
   if (before?.version === version && before.passed === true) return;
 
   const verifier = workerVerifierOf(env);
+  // Why there was no verdict, or not at once: for the log, not for the file.
+  const attempts: VerifierAttempt[] = [];
   const verdict = async (circuit: CircuitName, proof: Uint8Array, publicInputs: Uint8Array): Promise<boolean | null> => {
     const inputs = Array.from({ length: publicInputs.length / 32 }, (_, i) => publicInputs.subarray(32 * i, 32 * i + 32));
-    return await verifier.verify(circuit, proof, inputs).catch(() => null);
+    const timing: VerificationTiming = {};
+    try {
+      return await verifier.verify(circuit, proof, inputs, timing);
+    } catch {
+      return null;
+    } finally {
+      attempts.push(...timing.attempts ?? []);
+    }
   };
   const proofs = await Promise.all(CIRCUIT_NAMES.map(async (circuit) => {
     const vector = VALID_PROOFS[circuit];
@@ -34,6 +44,6 @@ export async function checkVerifier(env: Env): Promise<void> {
   }));
   const passed = proofs.every(({ valid, changed }) => valid === true && changed === false);
   const check: VerifierCheck = { version, checked: now().toISOString(), passed, proofs };
-  if (!passed) console.error(JSON.stringify({ event: "verifier_check_failed", ...check }));
+  if (!passed) console.error(JSON.stringify({ event: "verifier_check_failed", ...check, attempts }));
   await env.DATA.put(VERIFIER_CHECK_KEY, `${JSON.stringify(check)}\n`, { httpMetadata: { cacheControl: "no-cache", contentType: "application/json" } });
 }

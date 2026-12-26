@@ -91,6 +91,8 @@
       }],
       // The CRL mirror, every hour. The verifiers, every minute (src/index.ts, KEEP_AWAKE_CRON).
       "triggers": { "crons": ["0 * * * *", "* * * * *"] },
+      // The id of the deployed version, which the file of the verifier's check names (src/verifier-check.ts).
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       // PROOF_LOG: the proof log's object. COUNTS: the object that takes the counts (ADR-0032), which
       // is another one, so that counts never wait on the proof log or it on them. STARTS: the object that
       // keeps the site-wide limit (ADR-0026; src/starts.ts), another again, so that neither of the others
@@ -98,8 +100,8 @@
       // the admin's switch that stops taking card proofs (ADR-0041; src/card-proofs-switch.ts), which a deploy
       // does not change, as it does CARD_PROOFS_PAUSED below. FACE_CATALOG: the object that keeps the list of faces
       // (#687; src/faces.ts), which neither a rebuild from the proof log nor clearing the test log changes.
-      // The id of the deployed version, which the file of the verifier's check names (src/verifier-check.ts).
-      "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      // WORKER_VERIFIER: the objects that verify proofs in the Worker (src/worker-verifier.ts), others again, because
+      // a verification takes their isolate for seconds.
       "durable_objects": {
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },

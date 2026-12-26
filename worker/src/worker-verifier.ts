@@ -16,6 +16,12 @@ const FIRST_ATTEMPT_MS = 15_000;
  * Exported for the test build, which empties it. */
 export const loaded = new Map<string, KeyVerifier>();
 
+/** Until when a load in progress keeps this isolate's other objects from loading the same key: two instances of
+ * it may be more memory than an isolate has. They look again every `LOOK_AGAIN_MS`, because an object cannot
+ * wait for another's promise; and not for ever, because the object that loads may be stopped. */
+const loading = new Map<string, number>();
+const LOOK_AGAIN_MS = 50;
+
 /** `reason`, a fixed word for the log, if there is no verdict. `cold`: the key was loaded for this. */
 export interface WorkerVerdict {
   readonly verdict: "valid" | "invalid" | null;
@@ -65,11 +71,18 @@ export class WorkerVerifier extends DurableObject<Env> {
   }
 
   async #key(circuit: string): Promise<KeyVerifier> {
+    while (!loaded.has(circuit) && (loading.get(circuit) ?? 0) > Date.now()) await scheduler.wait(LOOK_AGAIN_MS);
     const ready = loaded.get(circuit);
     if (ready !== undefined) return ready;
-    const verifier = await this.open(circuit);
-    loaded.set(circuit, verifier);
-    return verifier;
+    const until = Date.now() + FIRST_ATTEMPT_MS;
+    loading.set(circuit, until);
+    try {
+      const verifier = await this.open(circuit);
+      loaded.set(circuit, verifier);
+      return verifier;
+    } finally {
+      if (loading.get(circuit) === until) loading.delete(circuit);
+    }
   }
 
   protected open(circuit: string): Promise<KeyVerifier> {
@@ -117,7 +130,11 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
   return {
     async warm() {
       const perIssuer = count();
-      await Promise.allSettled(Object.values(CIRCUITS).map((row) => objectOf(pickObject(row.issuer, perIssuer)).warm(row.verificationKeySha256)));
+      await Promise.allSettled(Object.values(CIRCUITS).map(async (row) => {
+        const instance = pickObject(row.issuer, perIssuer);
+        const reason = await objectOf(instance).warm(row.verificationKeySha256).catch(reasonOf);
+        if (reason !== null) console.error(JSON.stringify({ event: "verifier_not_warm", instance, reason }));
+      }));
     },
     async verify(circuit, proof, publicInputs, timing = {}) {
       const packed = packProof(circuit, proof, publicInputs);

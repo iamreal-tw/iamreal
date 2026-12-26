@@ -28,7 +28,7 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 - **`spartan-verify` 的原生量測峰值約 1.35 GiB，Worker 的記憶體上限是 128 MB。** 所以 Worker 裡的那條路用邊讀邊算的驗證程式和精簡格式的金鑰，一代的 wasm 記憶體約 47 到 56 MiB。測試網站的 Container 設為 1 vCPU、3 GiB，符合目前部署方式的 Cloudflare 最低規格。Linux CI 以 2 GiB 上限測兩代向量。 [驗證量測](../../worker/docs/proof-verification.md) · [Cloudflare 自訂 Container 規格](https://developers.cloudflare.com/changelog/post/2026-09-29-remove-disk-to-memory-ratio/)
 - **Durable Object 和 R2 之間沒有共同的交易，設計成不需要。** 紀錄先完整落在 Durable Object，才算接受；搬到 R2 是之後的事，失敗就重做。
 - **資料庫的大小跟卡片數走，不跟紀錄數走。** 一個 Durable Object 的 SQLite 上限 10 GB（[limits](https://developers.cloudflare.com/durable-objects/platform/limits/)），一筆紀錄光是 base64 的證明就約 15 萬個字元，帶證明的紀錄不能長期留在裡面。
-- **留著 Go 的獨立驗證工具，是要有兩份獨立的實作。** Go 可核對後端的紀錄格式、公開輸入、清冊的樹和紀錄規則。若共用的 `spartan-verify` 誤收證明，兩邊會一起誤收（ADR-0030）。這幾個目錄照的是協定規格，上線後很少改。重寫後端時，Go 版也是逐案比對的對照。
+- **留著 Go 的獨立驗證工具，是要有兩份獨立的實作。** Go 可核對後端的紀錄格式、公開輸入、清冊的樹和紀錄規則。證明的密碼學驗證不獨立，共用的部分誤收證明，兩邊會一起誤收（ADR-0030）。這幾個目錄照的是協定規格，上線後很少改。重寫後端時，Go 版也是逐案比對的對照。
 
 ## Considered Options
 
@@ -36,7 +36,7 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 - **代管的容器平台加代管的資料庫**：零件數和全部放 Cloudflare 差不多，還要維護容器映像檔，資料庫要改寫。
 - **在 Cloudflare Containers 跑現有的 Go 執行檔**：磁碟不保留、隨時可能被停掉，SQLite 檔不能放在上面（[Containers FAQ](https://developers.cloudflare.com/containers/faq/)）。
 - **獨立驗證工具也改成 TypeScript，程式庫只剩一種語言**：後端和獨立驗證工具會是同一份程式，錯會錯在一起。
-- **證明在 Durable Object 裡驗**：少一次呼叫，但驗證的運算會佔住唯一的寫入者。
+- **證明在寫入紀錄的 Durable Object 裡驗**：少一次呼叫，但驗證的運算會佔住唯一的寫入者。Worker 裡的那條路用的是另外的物件，每一代有自己的幾個，不儲存任何東西。
 - **衍生表一開始就另外放一份到 D1，頁面只讀 D1**：頁面被大量請求打垮時不影響寫入。沒有先做，因為題目、卡片現況、送出本來就直接打到寫入者，限流無論如何要做；多一個儲存和一段同步，換到的保護有限。
 
 ## Consequences
