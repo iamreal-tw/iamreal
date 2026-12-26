@@ -65,14 +65,7 @@ jobs:
     steps:
       # The runner context does not exist where a job's env is set.
       - name: Name the directories the steps share
-        run: |
-          {
-            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/stream-target"
-            echo "IAMREAL_SPARTAN_KEY_DIR=$RUNNER_TEMP/card-proof/vk"
-            echo "IAMREAL_SPARTAN_COMPACT_DIR=$RUNNER_TEMP/compact"
-            echo "SPARTAN_VERIFY_STREAM=$RUNNER_TEMP/stream-target/release/spartan-verify-stream"
-            echo "SPARTAN_VERIFY_STREAM_WASM=$RUNNER_TEMP/wasm"
-          } >> "$GITHUB_ENV"
+        run: printf '%s\n' "CARGO_TARGET_DIR=$RUNNER_TEMP/stream-target" "IAMREAL_SPARTAN_KEY_DIR=$RUNNER_TEMP/card-proof/vk" "IAMREAL_SPARTAN_COMPACT_DIR=$RUNNER_TEMP/compact" "SPARTAN_VERIFY_STREAM=$RUNNER_TEMP/stream-target/release/spartan-verify-stream" "SPARTAN_VERIFY_STREAM_WASM=$RUNNER_TEMP/wasm" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
