@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -48,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -192,12 +195,20 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             }
             // Chosen by sliding the faces, it may be out of sight.
             LaunchedEffect(pages.currentPage) { tabs.animateScrollToItem(pages.currentPage) }
-            LazyRow(Modifier.fillMaxWidth(), tabs, contentPadding = PaddingValues(horizontal = Type.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(
+                Modifier.fillMaxWidth().drawBehind {
+                    val line = 1.dp.toPx()
+                    drawRect(Colours.line, Offset(0f, size.height - line), Size(size.width, line))
+                },
+                tabs,
+                // The names, not the room beside them, start at the gutter.
+                contentPadding = PaddingValues(horizontal = Type.gutter - TAB_SIDE),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
                 itemsIndexed(categories, key = { _, c -> c.code }) { i, c ->
                     val chosen = i == pages.currentPage
-                    // As tall to press as any button, drawn lower: the line takes less of the page.
                     Box(
-                        Modifier.heightIn(min = Type.minTarget).clickable(interactionSource = null, indication = null, role = Role.Tab) {
+                        Modifier.heightIn(min = Type.minTarget).widthIn(min = Type.minTarget).clickable(interactionSource = null, indication = null, role = Role.Tab) {
                                 browsed = true
                                 across.launch { pages.animateScrollToPage(i) }
                             }.clearAndSetSemantics {
@@ -205,15 +216,13 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                             role = Role.Tab
                             selected = chosen
                             testTag = "faces-category-${c.code}"
-                        },
+                        }.drawBehind {
+                            val line = 3.dp.toPx()
+                            if (chosen) drawRect(Colours.you, Offset(0f, size.height - line), Size(size.width, line))
+                        }.padding(horizontal = TAB_SIDE, vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            Modifier.heightIn(min = 34.dp).background(if (chosen) Colours.ink else Colours.bg, CircleShape).border(1.dp, Colours.ink, CircleShape).padding(horizontal = 14.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BasicText(c.name, style = TextStyle(color = if (chosen) Colours.bg else Colours.ink, fontSize = Type.sizeSmall, fontWeight = if (chosen) Type.weightHeading else Type.weightBody))
-                        }
+                        BasicText(c.name, style = TextStyle(color = if (chosen) Colours.you else Colours.ink, fontSize = Type.sizeBody, fontWeight = if (chosen) Type.weightHeading else Type.weightBody))
                     }
                 }
             }
@@ -230,9 +239,10 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                     GridCells.Fixed(2),
                     Modifier.fillMaxSize(),
                     state = grid,
-                    contentPadding = PaddingValues(start = Type.gutter, end = Type.gutter, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    // The pictures, not the room for the frame around them, stand at the gutter and 10 dp apart.
+                    contentPadding = PaddingValues(start = Type.gutter - FRAME_ROOM, end = Type.gutter - FRAME_ROOM, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp - FRAME_ROOM * 2),
+                    verticalArrangement = Arrangement.spacedBy(10.dp - FRAME_ROOM),
                 ) {
                     items(categories[page].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked, v.inUseLabel.takeIf { f.code == v.inUse }, v.badges[f.code]) }
                 }
@@ -263,10 +273,17 @@ private val PAGE_CARD = 300.dp
 /** The name under a face, as high as its line. */
 private val NAME = 18.sp
 
+/** The room on each side of a category's name, which its underline takes too. */
+private val TAB_SIDE = 6.dp
+
+/** The frame of the face shown on the card, and the white between it and the picture. */
+private val FRAME = 2.dp
+private val FRAME_ROOM = FRAME * 2
+
 /** The least height of the list on a page [width] wide: a line of faces and half of the next. */
 internal fun listHeight(width: Dp, name: Dp): Dp {
     val tile = (width - Type.gutter * 2 - 10.dp) / 2 * 227f / 360f
-    return tile + 6.dp + name + 10.dp + tile / 2
+    return FRAME_ROOM + tile + 6.dp + name + 10.dp + tile / 2
 }
 
 /**
@@ -293,7 +310,7 @@ private fun Credit(text: String?, linked: String?, url: String?, open: (String) 
 
 /**
  * A face of the row or of the grid: its thumbnail, with a small [label] on it (使用中, on the page of faces), and its
- * name under it; the one shown on the card is framed. Pressed: Model.pickFace.
+ * name under it; the one shown on the card is framed, in room every face has, so that nothing moves. Pressed: Model.pickFace.
  */
 @Composable
 private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, badge: String? = null, modifier: Modifier = Modifier) {
@@ -307,25 +324,26 @@ private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, badg
             selected = marked
             testTag = "face-${f.code}"
         },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val shape = RoundedCornerShape(8.dp)
-        val frame = if (marked) 3.dp else 1.dp
         Box(
-            Modifier.fillMaxWidth().aspectRatio(360f / 227).background(Colours.soft, shape)
-                .border(frame, if (marked) Colours.ink else Colours.line, shape).padding(frame),
+            Modifier.fillMaxWidth()
+                .then(if (marked) Modifier.border(FRAME, Colours.you, RoundedCornerShape(8.dp + FRAME_ROOM)) else Modifier)
+                .padding(FRAME_ROOM).aspectRatio(360f / 227).background(Colours.soft, shape).border(1.dp, Colours.line, shape).padding(1.dp),
         ) {
-            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp - frame)), contentScale = ContentScale.Crop)
+            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop)
             label?.let {
                 BasicText(
                     it,
-                    Modifier.padding(6.dp).background(Colours.ink, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = TextStyle(color = Colours.bg, fontSize = Type.sizeSmall),
+                    Modifier.padding(6.dp).background(Colours.bg, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = TextStyle(color = Colours.ink, fontSize = Type.sizeSmall),
                 )
             }
         }
-        BasicText(f.name, style = TextStyle(color = Colours.text, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        // A limited face: up to which ordinal (#1918).
-        badge?.let { Small(it) }
+        Column(Modifier.padding(start = FRAME_ROOM, top = 6.dp - FRAME_ROOM, end = FRAME_ROOM), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            BasicText(f.name, style = TextStyle(color = Colours.text, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A limited face: up to which ordinal (#1918).
+            badge?.let { Small(it) }
+        }
     }
 }
