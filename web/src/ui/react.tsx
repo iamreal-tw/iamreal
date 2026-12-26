@@ -120,9 +120,8 @@ function fitGap(strip: HTMLElement): void {
   strip.style.columnGap = "";
 }
 
-/** Scrolls the category shown into view with a part of its neighbours, so that pressing the last in view always leads on. */
-function reveal(strip: HTMLElement): void {
-  const tab = strip.querySelector<HTMLElement>('[aria-pressed="true"]');
+/** Scrolls a category, the one shown if none is given, into view with a part of its neighbours, so that pressing the one at the edge always leads on. */
+function reveal(strip: HTMLElement, tab = strip.querySelector<HTMLElement>('[aria-pressed="true"]')): void {
   if (tab === null) return;
   const beside = parseFloat(getComputedStyle(strip).columnGap) + 2 * CUT_PX;
   const [left, right] = [tab.offsetLeft - beside, tab.offsetLeft + tab.offsetWidth + beside];
@@ -151,7 +150,18 @@ export function FaceTabs({ categories, shown, onPick }: { categories: readonly {
   return (
     <div ref={ref} className="face-tabs" data-face-tabs="">
       {categories.map((c, i) => (
-        <button key={c.code} type="button" className="face-tab" data-category={c.code} aria-pressed={c.code === shown} onClick={() => onPick(i)}>
+        <button
+          key={c.code}
+          type="button"
+          className="face-tab"
+          data-category={c.code}
+          aria-pressed={c.code === shown}
+          onClick={() => onPick(i)}
+          // The browser leaves one partly in view where it is. Not on a press: it would move from under the pointer.
+          onFocus={(e) => {
+            if (e.currentTarget.matches(":focus-visible")) reveal(ref.current!, e.currentTarget);
+          }}
+        >
           {c.name}
         </button>
       ))}

@@ -296,10 +296,10 @@ export async function chooseFaces(): Promise<void> {
 
 /**
  * Too narrow for every category (#2046): they stay on one line with no scroll bar, one cut off at the right edge; by the
- * mouse alone, pressing the last one in view again and again leads to the last of all; the keyboard's focus is in view.
+ * mouse alone, pressing what is seen of the one at the right edge again and again leads to the last of all; the keyboard's focus is in view.
  */
 async function categoriesOnOneLine(label: string): Promise<void> {
-  const seen = () => page.eval<{ bar: number; line: boolean; high: boolean; cut: boolean; shown: string; shownIn: boolean; focusIn: boolean; next: string; last: string }>(`(() => {
+  const seen = () => page.eval<{ bar: number; line: boolean; high: boolean; cut: boolean; shown: string; shownIn: boolean; focusIn: boolean; edge: [number, number]; last: string }>(`(() => {
     const strip = document.querySelector("[data-face-tabs]");
     const box = strip.getBoundingClientRect();
     const tabs = [...strip.children].map((b) => ({ b, r: b.getBoundingClientRect() }));
@@ -314,7 +314,7 @@ async function categoriesOnOneLine(label: string): Promise<void> {
       shown: shown.b.dataset.category,
       shownIn: inView(shown),
       focusIn: focused !== undefined && inView(focused),
-      next: tabs.filter(inView).at(-1).b.dataset.category,
+      edge: tabs.filter(({ r }) => r.left < box.right - 10).slice(-1).map(({ r }) => [(r.left + Math.min(r.right, box.right)) / 2, (r.top + r.bottom) / 2])[0],
       last: tabs.at(-1).b.dataset.category,
     };
   })()`);
@@ -325,7 +325,8 @@ async function categoriesOnOneLine(label: string): Promise<void> {
     check(first.bar === 0 && first.line && first.high && first.cut && first.shownIn, `${label}, narrow: the categories on one line, no scroll bar, one cut off at the edge ${JSON.stringify(first)}`);
     let now = first;
     for (let i = 0; i < 10 && now.shown !== now.last; i++) {
-      await page.click(`button[data-category="${now.next}"]`);
+      const [x, y] = now.edge;
+      for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
       await sleep(50);
       now = await seen();
     }
