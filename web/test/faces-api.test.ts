@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces, requestLimitedFaces } from "../src/api.ts";
 import { COPY } from "../src/ui/copy.ts";
-import { allFaces, limitedBadge, loadFaceChoices } from "../src/ui/face-choosing.ts";
+import { allFacesLabel, limitedBadge, loadFaceChoices } from "../src/ui/face-choosing.ts";
 
 const SHORT = "7K2Q9FM4XD";
 
@@ -39,7 +39,7 @@ describe("limited faces in the chooser", () => {
       assert.deepEqual(choices.faces.map((f) => f.code), codes);
       assert.deepEqual(choices.row, codes);
       // The button says how many this card can choose (#2046).
-      assert.equal(allFaces(choices), `看全部 ${codes.length} 張卡面`);
+      assert.equal(allFacesLabel(choices), `看全部 ${codes.length} 張卡面`);
       assert.deepEqual(choices.categories, ordinal === 1_000
         ? [...regular.categories, { code: "local:limited", name: COPY.faces.limited, faces: ["thousand-island"] }]
         : regular.categories);
@@ -73,7 +73,7 @@ describe("limited faces in the chooser", () => {
       assert.deepEqual(choices.faces.map((f) => f.code), ["bear"]);
       assert.deepEqual(choices.row, regular.row);
       assert.deepEqual(choices.categories, regular.categories);
-      assert.equal(allFaces(choices), all);
+      assert.equal(allFacesLabel(choices), all);
     }
   });
 });

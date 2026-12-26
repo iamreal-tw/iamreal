@@ -61,7 +61,7 @@ export function limitedBadge(face: FaceItem | undefined): string | null {
 }
 
 /** The button to the page of faces, with how many this card can choose; without the number when the limited list could not be read. */
-export function allFaces(list: FaceChoices): string {
+export function allFacesLabel(list: FaceChoices): string {
   return list.offeredLimited === null ? COPY.faces.all_uncounted : fill(COPY.faces.all, { count: thousands(list.faces.length) });
 }
 

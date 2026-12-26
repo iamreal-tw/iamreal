@@ -60,7 +60,7 @@ import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
-import { allFaces, categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, limitedBadge, loadFaceChoices } from "./face-choosing.ts";
+import { allFacesLabel, categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, limitedBadge, loadFaceChoices } from "./face-choosing.ts";
 import { FaceTabs, OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { Logo } from "./logo.tsx";
@@ -2106,7 +2106,7 @@ export function startApp(o: AppOptions): void {
               }),
             )}
           </div>
-          <Secondary onClick={() => facesPage(st)} data-faces-all="">{allFaces(all)}</Secondary>
+          <Secondary onClick={() => facesPage(st)} data-faces-all="">{allFacesLabel(all)}</Secondary>
         </>
       );
     };

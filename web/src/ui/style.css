@@ -1268,6 +1268,11 @@ time {
   overflow-x: auto;
 }
 
+/* The list of faces could not be had: no line on its own. */
+.face-tabs:empty {
+  display: none;
+}
+
 .face-tab {
   flex: 0 0 auto;
   min-width: var(--min-target);
