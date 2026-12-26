@@ -5,10 +5,11 @@ one. Then gives the two builds keys that are not the pinned ones, which
 they must refuse.
 
 usage: compare.py [--vectors-only] [--flips N] [--seed N]
-                  SPARTAN_VERIFY STREAM WASM KEY_DIR COMPACT_DIR OUT_DIR
+                  SPARTAN_VERIFY STREAM HELPER WASM KEY_DIR COMPACT_DIR OUT_DIR
 
-SPARTAN_VERIFY and STREAM are the two binaries, WASM is the module
-build-wasm.sh wrote, KEY_DIR holds <sha256>.vk for both circuits and
+SPARTAN_VERIFY and STREAM are the two binaries, HELPER is
+spartan-verify-stream-compare (built with --features test-entries), WASM
+is the module build-wasm.sh wrote, KEY_DIR holds <sha256>.vk for both circuits and
 COMPACT_DIR the <sha256>.irvk that build-keys.sh made from them. OUT_DIR
 receives cases.tsv, each server's stderr and temporary keys. `node` is
 taken from PATH.
@@ -175,7 +176,7 @@ def main():
         proof = base64.b64decode(case["body"]["proof"])
         proof_path, values_path = os.path.join(ARGS.out, f"card-{i}.proof"), os.path.join(ARGS.out, f"card-{i}.inputs")
         Path(proof_path).write_bytes(proof)
-        subprocess.run([ARGS.stream, "public-values", published(CIRCUITS[issuer][0]), proof_path, values_path], check=True)
+        subprocess.run([ARGS.helper, "public-values", published(CIRCUITS[issuer][0]), proof_path, values_path], check=True)
         proofs[issuer].append((f"card-proof-{i}", proof, Path(values_path).read_bytes()))
 
     totals = {VALID: 0, INVALID: 0}
@@ -202,12 +203,22 @@ def main():
         count(issuer, servers(issuer, sha256, proof_len, inputs_count), cases)
 
     # The other circuit's key: each proof under the key of the other
-    # generation, with the frame sizes of the proof's own circuit.
+    # generation. The unmodified verifier and the native build are told the
+    # frame sizes of the proof's own circuit, so that the bytes reach
+    # Spartan2; the wasm build knows the lengths of its key's circuit.
     for issuer, other in (("G2", "G3"), ("G3", "G2")):
         _, proof_len, inputs_count = CIRCUITS[issuer]
+        other_sha, other_proof_len, other_count = CIRCUITS[other]
         tag = f"{issuer}-proofs-under-{other}-key"
+        lengths = [str(proof_len), str(inputs_count)]
+        group = [
+            Server(f"{tag}-oracle", [ARGS.spartan_verify, published(other_sha), other_sha] + lengths),
+            Server(f"{tag}-native", [ARGS.helper, "serve-unpinned", compact(other_sha)] + lengths),
+            Server(f"{tag}-wasm", ["node", str(HERE / "wasm/serve-node.mjs"), ARGS.wasm, compact(other_sha),
+                                   other_sha, str(other_proof_len), str(other_count)]),
+        ]
         cases = [(name, proof, inputs, INVALID) for name, proof, inputs in proofs[issuer][:4]]
-        count(tag, servers(tag, CIRCUITS[other][0], proof_len, inputs_count), cases)
+        count(tag, group, cases)
 
     # Keys that are not the pinned one.
     sha256, proof_len, inputs_count = CIRCUITS["G2"]
@@ -251,7 +262,7 @@ def main():
             ["node", str(HERE / "wasm/serve-node.mjs"), ARGS.wasm, other_compact] + tail)
     group = [
         Server("changed-key-oracle", [ARGS.spartan_verify, other_key, other_sha] + tail[1:]),
-        Server("changed-key-native", [ARGS.stream, "serve-unpinned", other_compact] + tail[1:]),
+        Server("changed-key-native", [ARGS.helper, "serve-unpinned", other_compact] + tail[1:]),
     ]
     count("G2-proofs-under-changed-key", group,
           [(name, proof, inputs, INVALID) for name, proof, inputs in proofs["G2"][:4]])
@@ -267,7 +278,7 @@ if __name__ == "__main__":
     parser.add_argument("--vectors-only", action="store_true")
     parser.add_argument("--flips", type=int, default=200, help="random bit flips per base proof")
     parser.add_argument("--seed", type=int, default=20261226)
-    for name in ("spartan_verify", "stream", "wasm", "keys", "compact", "out"):
+    for name in ("spartan_verify", "stream", "helper", "wasm", "keys", "compact", "out"):
         parser.add_argument(name)
     ARGS = parser.parse_args()
     os.makedirs(ARGS.out, exist_ok=True)

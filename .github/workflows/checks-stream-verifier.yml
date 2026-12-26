@@ -87,10 +87,13 @@ jobs:
         run: cargo +1.99.1 fmt --check
       - name: cargo clippy
         working-directory: verifier/spartan-verify-stream
-        run: cargo +1.99.1 clippy --locked --release --all-targets -- -D warnings
+        run: cargo +1.99.1 clippy --locked --release --all-targets --features test-entries -- -D warnings
       - name: Test the package with both rebuilt keys
         working-directory: verifier/spartan-verify-stream
-        run: cargo +1.99.1 test --locked --release
+        run: cargo +1.99.1 test --locked --release --features test-entries
+      - name: Build the command without the entries for tests
+        working-directory: verifier/spartan-verify-stream
+        run: cargo +1.99.1 build --locked --release
       - name: Build the compact keys and check the pinned values
         run: verifier/spartan-verify-stream/build-keys.sh "$IAMREAL_SPARTAN_KEY_DIR" "$IAMREAL_SPARTAN_COMPACT_DIR"
       - name: Build the wasm module twice and compare the bytes
@@ -100,4 +103,4 @@ jobs:
       - name: Test the wasm build
         run: node --test verifier/spartan-verify-stream/wasm/test.mjs
       - name: Compare the verdicts of spartan-verify, the native build and the wasm build
-        run: python3 verifier/spartan-verify-stream/compare.py "$RUNNER_TEMP/spartan-verify/release/spartan-verify" "$SPARTAN_VERIFY_STREAM" "$SPARTAN_VERIFY_STREAM_WASM/spartan_verify_stream.wasm" "$IAMREAL_SPARTAN_KEY_DIR" "$IAMREAL_SPARTAN_COMPACT_DIR" "$RUNNER_TEMP/compare"
+        run: python3 verifier/spartan-verify-stream/compare.py "$RUNNER_TEMP/spartan-verify/release/spartan-verify" "$SPARTAN_VERIFY_STREAM" "$RUNNER_TEMP/stream-target/release/spartan-verify-stream-compare" "$SPARTAN_VERIFY_STREAM_WASM/spartan_verify_stream.wasm" "$IAMREAL_SPARTAN_KEY_DIR" "$IAMREAL_SPARTAN_COMPACT_DIR" "$RUNNER_TEMP/compare"

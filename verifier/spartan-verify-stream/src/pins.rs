@@ -39,6 +39,25 @@ pub const PINS: [Pin; 2] = [
     },
 ];
 
+#[cfg(feature = "test-entries")]
+impl Pin {
+    /// For tests and the comparison only: a pin that takes `blob` at its
+    /// word (its own length and SHA-256, the digests its header states),
+    /// for a compact key that is not a card circuit's.
+    pub fn stated_by(blob: &[u8], proof_len: usize, input_count: usize) -> crate::Result<Pin> {
+        use sha2::{Digest, Sha256};
+        let key = crate::compact::parse(blob)?;
+        Ok(Pin {
+            published_sha256: key.sha256,
+            transcript_digest: key.transcript_digest,
+            compact_sha256: Sha256::digest(blob).into(),
+            compact_len: blob.len(),
+            proof_len,
+            input_count,
+        })
+    }
+}
+
 pub fn for_circuit(published_sha256: &[u8; 32]) -> Option<&'static Pin> {
     PINS.iter()
         .find(|pin| &pin.published_sha256 == published_sha256)

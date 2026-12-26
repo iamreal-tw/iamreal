@@ -42,11 +42,23 @@ const FIELD_BYTES = 32;
  * @param {string} circuit the published key's SHA-256, lowercase hexadecimal
  * @param {Uint8Array | Iterable<Uint8Array> | AsyncIterable<Uint8Array>} key
  *   the compact key's bytes, whole or in pieces
- * @param {string} [entry] for tests with a test build
  * @returns {Promise<Verifier>} rejects unless the bytes are the pinned
  *   compact key of that circuit; there is no verifier then
  */
-export async function openVerifier(module, circuit, key, entry = "sv_key_open") {
+export async function openVerifier(module, circuit, key) {
+  return (await open(module, circuit, key, "sv_key_open")).verifier;
+}
+
+/**
+ * For this package's tests, with the module built with --test-entries:
+ * opens through another entry and also returns the instance's exports.
+ * The module to ship has no such entry.
+ */
+export async function openForTests(module, circuit, key, entry = "sv_key_open") {
+  return open(module, circuit, key, entry);
+}
+
+async function open(module, circuit, key, entry) {
   if (!/^[0-9a-f]{64}$/.test(circuit)) throw new Error("expected a lowercase SHA-256 digest");
   let instance;
   const imports = { wasi_snapshot_preview1: wasi(() => instance.exports.memory) };
@@ -54,15 +66,15 @@ export async function openVerifier(module, circuit, key, entry = "sv_key_open") 
     if (!(name in (imports[from] ?? {}))) throw new Error(`unexpected import ${from}.${name}`);
   }
   instance = await WebAssembly.instantiate(module, imports);
-  const x = instance.exports;
-  const bytes = (ptr, len) => new Uint8Array(x.memory.buffer, ptr, len);
+  const entries = instance.exports;
+  const bytes = (ptr, len) => new Uint8Array(entries.memory.buffer, ptr, len);
 
-  const circuitAt = x.sv_alloc(FIELD_BYTES);
+  const circuitAt = entries.sv_alloc(FIELD_BYTES);
   if (circuitAt === 0) throw new Error("out of memory");
   bytes(circuitAt, FIELD_BYTES).set(circuit.match(/../g).map((pair) => parseInt(pair, 16)));
-  const length = x.sv_key_len(circuitAt);
+  const length = entries.sv_key_len(circuitAt);
   if (length === 0) throw new Error("no pinned key for this circuit");
-  const keyAt = x.sv_alloc(length);
+  const keyAt = entries.sv_alloc(length);
   if (keyAt === 0) throw new Error("out of memory");
   let written = 0;
   for await (const chunk of key instanceof Uint8Array ? [key] : key) {
@@ -73,20 +85,25 @@ export async function openVerifier(module, circuit, key, entry = "sv_key_open") 
   if (written !== length) throw new Error("compact key is shorter than pinned");
   // The module hashes what is now in its memory and compares it with its
   // own constants. It takes the bytes whatever the outcome.
-  const handle = x[entry](circuitAt, keyAt, length);
-  x.sv_free(circuitAt, FIELD_BYTES);
+  const handle = entries[entry](circuitAt, keyAt, length);
+  entries.sv_free(circuitAt, FIELD_BYTES);
   if (handle === 0) throw new Error("compact key is not the pinned one");
-  return new Verifier(x, handle);
+  return { verifier: new Verifier(entries, handle), entries };
 }
 
 class Verifier {
+  #entries;
   #handle;
   #fault;
 
-  constructor(exports, handle) {
-    /** The instance's exports, for reporting `memory.buffer.byteLength`. */
-    this.exports = exports;
+  constructor(entries, handle) {
+    this.#entries = entries;
     this.#handle = handle;
+  }
+
+  /** The size of the instance's memory, which only grows. */
+  get memoryBytes() {
+    return this.#entries.memory.buffer.byteLength;
   }
 
   /**
@@ -99,15 +116,15 @@ class Verifier {
   verify(proof, inputs) {
     if (this.#fault) throw new VerifierFault("the verifier was discarded", { cause: this.#fault });
     try {
-      const x = this.exports;
+      const entries = this.#entries;
       const size = proof.length + inputs.length;
-      const at = x.sv_alloc(size);
+      const at = entries.sv_alloc(size);
       if (at === 0) throw new Error("out of memory");
-      new Uint8Array(x.memory.buffer, at, size).set(proof);
-      new Uint8Array(x.memory.buffer, at + proof.length, inputs.length).set(inputs);
-      const verdict = x.sv_verify(this.#handle, at, proof.length, at + proof.length, inputs.length);
+      new Uint8Array(entries.memory.buffer, at, size).set(proof);
+      new Uint8Array(entries.memory.buffer, at + proof.length, inputs.length).set(inputs);
+      const verdict = entries.sv_verify(this.#handle, at, proof.length, at + proof.length, inputs.length);
       if (verdict !== 0 && verdict !== 1) throw new Error("the key could not be read");
-      x.sv_free(at, size);
+      entries.sv_free(at, size);
       return verdict === 1 ? "valid" : "invalid";
     } catch (error) {
       // A trap leaves the instance's memory in an unknown state.
