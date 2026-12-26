@@ -139,7 +139,8 @@ class Verifier:
 
 KEY_BYTES = 20
 MAX_TREE_BYTES = 32 * 1024 * 1024
-TREE_TIMEOUT_SECONDS = 40
+# G2's tree took up to 36 s on one vCPU.
+TREE_TIMEOUT_SECONDS = 100
 
 
 class ProofServer(HTTPServer):

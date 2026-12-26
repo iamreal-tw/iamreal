@@ -531,6 +531,19 @@ test("a tree is asked for again when its object or its container is lost", async
   assert.equal(treeContainer.count("health"), probes + 1);
 });
 
+test("a tree that takes 100s to build is waited for", async (t) => {
+  mockTime(t);
+  const { treeContainer, buildTree } = site();
+  treeContainer.tree = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100_000));
+    return new Response(new Uint8Array(32));
+  };
+  const tree = buildTree();
+  await pass(t, 101_000);
+  assert.deepEqual(await tree, new Uint8Array(32));
+  assert.equal(treeContainer.count(TREE), 1);
+});
+
 test("a container lost while it builds has time to start and build again", async (t) => {
   mockTime(t);
   const { treeContainer, buildTree } = site();

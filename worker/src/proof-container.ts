@@ -23,7 +23,8 @@ const VERIFY_TIMEOUT_MS = 12_000;
 // request at a time, so giving up first would leave health probes waiting on the load.
 // It is also how long the start may take: a container that is silent for longer is stuck.
 const WARM_TIMEOUT_MS = 125_000;
-const TREE_PORT_TIMEOUT_MS = 45_000;
+// Longer than TREE_TIMEOUT_SECONDS in container-verify.py.
+const TREE_PORT_TIMEOUT_MS = 105_000;
 const ISSUER_BY_DIGEST = new Map<string, IssuerName>(
   Object.values(CIRCUITS).map((circuit) => [circuit.verificationKeySha256, circuit.issuer]),
 );
