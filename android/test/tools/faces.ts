@@ -93,7 +93,7 @@ export async function firstFace(o: { name: string; pick?: typeof FACES.dark; lin
   {
     const s = textsOf(await visible());
     await shows(s, "選一張卡面", [step(5), say("app_sign.face_title"), say("app_sign.face_use")]);
-    await check(![say("common.back"), say("faces.title"), say("faces.all"), say("faces.use"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "選一張卡面: no 上一步, and nothing of step 6 yet");
+    await check(![say("common.back"), say("faces.title"), say("faces.all").split("{")[0]!, say("faces.use"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "選一張卡面: no 上一步, and nothing of step 6 yet");
     await check((await useButton()).enabled, "選一張卡面: the card's own face can be gone on with");
   }
   if (o.pick !== undefined) {
