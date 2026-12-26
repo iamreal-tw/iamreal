@@ -530,7 +530,7 @@ final class FacesTests: XCTestCase {
             }
             let room = CGSize(width: 170, height: 1000)
             XCTAssertEqual(UIHostingController(rootView: tile(true)).sizeThatFits(in: room), UIHostingController(rootView: tile(false)).sizeThatFits(in: room), what)
-            let drawn = await ScreensTests.draw(tile(true).padding(10), width: 190, height: 200, settle: 300_000_000)
+            let drawn = await ScreensTests.draw(tile(true).padding(10), width: 190, height: nil, settle: 300_000_000)
             let picture = try XCTUnwrap(drawn)
             // Across the left edge, below the badge, where the picture starts at 10: the frame, white, the picture.
             let edge = try Self.pixels(picture, y: 80)
