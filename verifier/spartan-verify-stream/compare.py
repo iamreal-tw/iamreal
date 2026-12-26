@@ -246,6 +246,7 @@ def refuses(label, argv):
 
 def main():
     rng = random.Random(ARGS.seed)
+    print(f"seed {ARGS.seed}", flush=True)
     read = lambda name: (VECTORS / name).read_bytes()
     proofs = {
         "G2": [("spec-valid", read("valid.proof"), read("public-inputs.bin")),
@@ -335,7 +336,10 @@ def main():
     # Named as the pinned one, every verifier refuses it. Under its own
     # hashes it is a well-formed key, and the unmodified verifier, the
     # native build and the wasm build (the last two told to take the key at
-    # its word) must all reject the valid proofs with it.
+    # its word) must all reject the valid proofs with it. Its transcript
+    # digest differs too, so the proofs are rejected in the outer
+    # sum-check, before the matrices are read. The same digest with other
+    # matrices is in tests/keys.rs and wasm/test.mjs, not here.
     other = bytearray(Path(published(sha256)).read_bytes())
     other[33954 + 8 + 32 * 1000] ^= 2
     other_key = os.path.join(ARGS.out, "changed.vk")
