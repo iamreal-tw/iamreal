@@ -15,8 +15,8 @@ export function verifierPathOf(env: Env): VerifierPath {
 export function verifierOf(env: Env): WarmableVerifier {
   const chosen = (): WarmableVerifier => verifierPathOf(env) === "worker" ? workerVerifierOf(env) : proofVerifierOf(env);
   return {
-    async warm() {
-      await chosen().warm();
+    async warm(challenge) {
+      await chosen().warm(challenge);
     },
     async verify(...proof) {
       return await chosen().verify(...proof);

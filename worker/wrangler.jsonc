@@ -208,7 +208,7 @@
         // VERIFIERS_KEPT_AWAKE counts only with "container". Going back: docs/proof-verification.md, "退回容器".
         "PROOF_VERIFIER": "worker",
         // How many objects of WORKER_VERIFIER each issuer has, "1" to "9". Each verifies one proof at a time.
-        "WORKER_VERIFIERS_PER_ISSUER": "4",
+        "WORKER_VERIFIERS_PER_ISSUER": "8",
         // How many feedback the site keeps in a day (UTC) at most, all networks together (ADR-0041; src/feedback.ts):
         // plain digits, 0 to 10000. Over it, `POST /api/v1/feedback` answers 503 full_today. A starting value for the
         // maintainer to set (README.md, "回饋").
@@ -322,7 +322,7 @@
         "VERIFIERS_KEPT_AWAKE": "1",
         // As the test environment's above.
         "PROOF_VERIFIER": "worker",
-        "WORKER_VERIFIERS_PER_ISSUER": "4",
+        "WORKER_VERIFIERS_PER_ISSUER": "8",
         "FEEDBACK_PER_DAY": "200",
         "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
         // The production site's app domain (ADR-0036; README.md, "app 網域"), as the test environment's above:

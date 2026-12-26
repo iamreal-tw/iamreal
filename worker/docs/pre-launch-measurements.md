@@ -130,7 +130,7 @@ G3 的預熱在 20 秒的上限被中止，送出時從頭再載入一次（[#20
 **建議**：
 
 - `CARD_PROOF_STARTS_PER_MINUTE` 設 60。2026-12-26 改成每個發證者一個主要、一個備用實例（[#2048](https://github.com/iamreal-tw/iamreal/issues/2048)）。上面一個實例、全部是 G3、每分鐘 60 筆時零錯誤。碰到慢的機器，推算一個實例每分鐘只剩 21 到 38 筆，兩個都醒著才勉強夠，全部是同一個發證者就會排隊
-- 上線後看到排隊，先把總量上限調低，或加 `WORKER_VERIFIERS_PER_ISSUER`。退回容器時，是把 `VERIFIERS_KEPT_AWAKE` 改成 `2`（[費用](proof-verification.md#一直醒著的費用)），再考慮加實例。加實例要一起改 `INSTANCE_ROLES`（`src/verify.ts`）和 `max_instances`
+- 上線後看到排隊，先把總量上限調低。退回容器時，是把 `VERIFIERS_KEPT_AWAKE` 改成 `2`（[費用](proof-verification.md#一直醒著的費用)），再考慮加實例。加實例要一起改 `INSTANCE_ROLES`（`src/verify.ts`）和 `max_instances`
 - 人多的時候不要部署：換版會關掉正在跑的實例，部署完成後約 95 到 100 秒開始變慢，持續 10 到 25 秒，見下一節
 
 還沒量的：從台灣附近的機房送的延遲、寫入那一側一秒能寫幾筆、收使用統計的物件、重建十萬筆，和十萬張卡片的換日公布。

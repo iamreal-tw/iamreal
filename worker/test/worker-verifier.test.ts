@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { type TestContext, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
+import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { checkVerifierSettings, configuredVerifiers } from "../scripts/deploy-build-checks.ts";
 import { readCheck } from "../scripts/wait-for-verifier-check.ts";
@@ -68,7 +69,7 @@ const answers = (verdict: boolean | FaultReason): KeyVerifier => ({
 });
 const loads = (verdict: boolean | FaultReason) => async () => answers(verdict);
 
-/** The second object is any idle one: the first of them here, unless a test says otherwise. */
+/** The second object is any other one: the first of them here, unless a test says otherwise. */
 let random = 0;
 Math.random = () => random;
 
@@ -196,6 +197,7 @@ test("an object Cloudflare stopped is replaced by another, and why is said in a 
   for (const [message, reason] of [
     ["Durable Object's isolate exceeded its memory limit and was reset.", "exceeded_memory"],
     ["Durable Object exceeded its CPU time limit and was reset.", "exceeded_cpu"],
+    ["Durable Object reset because its code was updated.", "unknown"],
     ["@alice", "unknown"],
   ] as const) {
     const { verifier, asked, stubErrors } = await site([loads(true)]);
@@ -209,19 +211,28 @@ test("an object Cloudflare stopped is replaced by another, and why is said in a 
   }
 });
 
-test("proofs sent at once go to different objects, each issuer's to its own", async () => {
-  const { verifier, asked } = await site([loads(true)]);
-  await Promise.all([verifier.verify(...G2), verifier.verify(...G2), verifier.verify(...G3), verifier.verify(...G2), verifier.verify(...G2), verifier.verify(...G2)]);
-  assert.deepEqual(asked, ["g2-1", "g2-2", "g3-1", "g2-3", "g2-4", "g2-1"]);
-  assert.equal(await verifier.verify(...G2), true);
-  assert.equal(asked.at(-1), "g2-1");
+/** A challenge with this first random byte (spec/challenge.md). */
+const challengeOf = (byte: number) => `2026-12-26.${encodeBase32(new Uint8Array(16).fill(byte, 0, 1))}`;
+
+test("the proofs of many challenges are spread evenly over the objects, though each isolate sees only its own", async () => {
+  for (const perIssuer of [1, 4, 8]) {
+    const asked: string[] = [];
+    for (let byte = 0; byte < 32; byte++) {
+      const one = await site([loads(true)], String(perIssuer));
+      for (const [circuit, proof, inputs] of [G2, G3]) assert.equal(await one.verifier.verify(circuit, proof, inputs, {}, challengeOf(byte)), true);
+      asked.push(...one.asked);
+    }
+    for (const issuer of ["g2", "g3"]) {
+      for (let n = 1; n <= perIssuer; n++) assert.equal(asked.filter((name) => name === `${issuer}-${n}`).length, 32 / perIssuer);
+    }
+  }
 });
 
 test("an object verifies one proof at a time, and loads the key once for all that wait", async () => {
   let open!: () => void;
   const gate = new Promise<void>((resolve) => { open = resolve; });
   const { verifier, opened } = await site([async () => { await gate; return answers(true); }], "1");
-  const waiting = Promise.all([verifier.warm(), verifier.verify(...G2), verifier.verify(...G2)]);
+  const waiting = Promise.all([verifier.warm(challengeOf(0)), verifier.verify(...G2), verifier.verify(...G2)]);
   for (let i = 0; i < 20; i++) await turn();
   assert.equal(opened.filter((circuit) => circuit === CIRCUITS.card_proof_rs2048.verificationKeySha256).length, 1);
   open();
@@ -231,27 +242,27 @@ test("an object verifies one proof at a time, and loads the key once for all tha
 
 test("two objects of an isolate that need the key at once load it once, and one that failed does not keep the other waiting", async () => {
   const { verifier, opened, asked } = await site([async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return answers(true); }]);
-  assert.deepEqual(await Promise.all([verifier.verify(...G2), verifier.verify(...G2)]), [true, true]);
+  assert.deepEqual(await Promise.all([0, 1].map((byte) => verifier.verify(...G2, {}, challengeOf(byte)))), [true, true]);
   assert.deepEqual(asked, ["g2-1", "g2-2"]);
   assert.equal(opened.length, 1);
 
   const other = await site(["key_rejected", loads(true)]);
-  assert.deepEqual(await Promise.all([other.verifier.verify(...G2), other.verifier.verify(...G2)]), [true, true]);
+  assert.deepEqual(await Promise.all([0, 1].map((byte) => other.verifier.verify(...G2, {}, challengeOf(byte)))), [true, true]);
   assert.equal(other.opened.length, 2);
 });
 
-test("a challenge has the first object of each issuer load its key, and the next proof goes there", async () => {
+test("a challenge has its own object of each issuer load the key, and its proof goes there", async () => {
   const { verifier, asked } = await site([loads(true)]);
-  await verifier.warm();
+  await verifier.warm(challengeOf(6));
   const timing: VerificationTiming = {};
-  assert.equal(await verifier.verify(...G2, timing), true);
+  assert.equal(await verifier.verify(...G2, timing, challengeOf(6)), true);
   assert.equal(timing.cold, undefined);
-  assert.deepEqual(asked, ["warm g2-1", "warm g3-1", "g2-1"]);
+  assert.deepEqual(asked, ["warm g2-3", "warm g3-3", "g2-3"]);
 });
 
 test("a failed warm-up throws nothing, and the proof loads the key itself", async () => {
   const { verifier } = await site(["key_stream", "key_stream", loads(true)]);
-  await verifier.warm();
+  await verifier.warm(challengeOf(0));
   assert.equal(await verifier.verify(...G2), true);
 });
 
@@ -270,20 +281,14 @@ test("an object that takes too long is given up in time for another, and both to
   assert.deepEqual(timing.attempts, ["g2-1", "g2-2"].map((instance) => ({ instance, stage: "verify", reason: "timeout" })));
 });
 
-test("the next proof does not go to the object that took too long, and the second object is any idle one", async (t) => {
-  const pass = fakeTime(t);
-  const { verifier, asked } = await site([() => new Promise<never>(() => {}), () => new Promise<never>(() => {}), loads(true)]);
-  random = 0.99;
+test("the second object is any other one", async (t) => {
   t.after(() => { random = 0; });
-  const slow = assert.rejects(verifier.verify(...G2), VerifiersBusy);
-  await pass(15_000);
-  assert.deepEqual(asked, ["g2-1", "g2-4"]);
-  const next = verifier.verify(...G2).catch(() => {});
-  await pass(1);
-  assert.equal(asked[2], "g2-2");
-  await pass(25_000);
-  await slow;
-  await next;
+  for (const [value, second] of [[0, "g2-1"], [0.5, "g2-3"], [0.99, "g2-4"]] as const) {
+    random = value;
+    const { verifier, asked } = await site(["wasm_trap", loads(true)]);
+    assert.equal(await verifier.verify(...G2, {}, challengeOf(1)), true);
+    assert.deepEqual(asked, ["g2-2", second]);
+  }
 });
 
 test("overloaded objects are busy, not a failure", async () => {
@@ -413,7 +418,7 @@ test("a setting that is not one of its values verifies nothing", async () => {
   assert.equal(await verifierOf(env).verify(...G2), true);
   for (const wrong of [{ PROOF_VERIFIER: "" }, { PROOF_VERIFIER: undefined }, { WORKER_VERIFIERS_PER_ISSUER: "0" }, { WORKER_VERIFIERS_PER_ISSUER: "10" }]) {
     await assert.rejects(verifierOf({ ...env, ...wrong }).verify(...G2), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
-    await assert.rejects(verifierOf({ ...env, ...wrong }).warm(), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
+    await assert.rejects(verifierOf({ ...env, ...wrong }).warm(challengeOf(0)), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
   }
 });
 

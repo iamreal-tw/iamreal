@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { KEYS, WASM } from "#verifier-modules";
+import { decodeBase32Strict } from "iamreal-protocol/base32.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { isolateName } from "./isolate.ts";
 import type { IssuerName } from "./issuers.ts";
@@ -131,27 +132,23 @@ async function* counted(file: AsyncIterable<Uint8Array>, onPiece: () => void): A
 
 const faultReason = (error: unknown): string => error instanceof Fault ? error.reason : reasonOf(error);
 
-/** Verifications in progress from this isolate, which are not seen by others. An entry expires,
- * because a request whose client disconnects may be cancelled before it can remove its own. */
-const inFlight = new Set<{ readonly name: string; until: number }>();
-
 /**
- * The object with the fewest verifications from this isolate. If several have, the first, which `warm` made
- * ready; but any of them in place of `except`, so that the proofs of isolates that do not see one another and
- * gave up on the same object do not all go to the same next one.
+ * The object for a challenge's proof, the same in every isolate, so that `warm` makes ready the one `verify`
+ * asks. What follows the date in a challenge is 16 random bytes (spec/challenge.md), so the proofs are spread
+ * evenly. The first object if there is no challenge (verifier-check.ts).
  */
-function pickObject(issuer: IssuerName, count: number, except?: string): string {
-  const names = Array.from({ length: count }, (_, i) => `${issuer.toLowerCase()}-${i + 1}`);
-  const load = new Map(names.filter((name) => name !== except || count === 1).map((name) => [name, 0]));
-  const now = Date.now();
-  for (const entry of inFlight) {
-    if (entry.until <= now) inFlight.delete(entry);
-    else if (load.has(entry.name)) load.set(entry.name, load.get(entry.name)! + 1);
-  }
-  const least = Math.min(...load.values());
-  const idle = [...load.keys()].filter((name) => load.get(name) === least);
-  return idle[except === undefined ? 0 : Math.floor(Math.random() * idle.length)]!;
+function objectFor(issuer: IssuerName, count: number, challenge = ""): string {
+  const random = decodeBase32Strict(challenge.slice(11), 16);
+  return nameOf(issuer, random === null ? 0 : random[0]! % count);
 }
+
+/** Any other than `failed`, if there is another, so that the proofs that gave up on the same object do not all go to the same next one. */
+function anotherObject(issuer: IssuerName, count: number, failed: string): string {
+  const others = Array.from({ length: count }, (_, i) => nameOf(issuer, i)).filter((name) => name !== failed);
+  return others[Math.floor(Math.random() * others.length)] ?? failed;
+}
+
+const nameOf = (issuer: IssuerName, index: number): string => `${issuer.toLowerCase()}-${index + 1}`;
 
 /** The verifiers that are Durable Objects of this Worker (wrangler.jsonc, `WORKER_VERIFIERS_PER_ISSUER`). */
 export function workerVerifierOf(env: Env): WarmableVerifier {
@@ -163,15 +160,15 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
   // An object stays where it is first made.
   const objectOf = (name: string) => env.WORKER_VERIFIER.getByName(name, { locationHint: "apac" });
   return {
-    async warm() {
+    async warm(challenge) {
       const perIssuer = count();
       await Promise.allSettled(Object.values(CIRCUITS).map(async (row) => {
-        const instance = pickObject(row.issuer, perIssuer);
+        const instance = objectFor(row.issuer, perIssuer, challenge);
         const reason = await objectOf(instance).warm(row.verificationKeySha256).catch(reasonOf);
         if (reason !== null) console.error(JSON.stringify({ event: "verifier_not_warm", instance, reason }));
       }));
     },
-    async verify(circuit, proof, publicInputs, timing = {}) {
+    async verify(circuit, proof, publicInputs, timing = {}, challenge) {
       const packed = packProof(circuit, proof, publicInputs);
       if (packed === null) return false;
       const { row, body } = packed;
@@ -182,9 +179,7 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
       let failure: Error | undefined;
       let name: string | undefined;
       for (const deadline of [Math.min(limit, Date.now() + FIRST_ATTEMPT_MS), limit]) {
-        name = pickObject(row.issuer, perIssuer, name);
-        const entry = { name, until: deadline };
-        inFlight.add(entry);
+        name = name === undefined ? objectFor(row.issuer, perIssuer, challenge) : anotherObject(row.issuer, perIssuer, name);
         const asked = performance.now();
         const object = objectOf(name);
         // Asked before the proof is given: an object that is stopped, or takes too long, does not say it afterwards.
@@ -204,12 +199,9 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
         } catch (error) {
           reason = reasonOf(error);
         } finally {
-          inFlight.delete(entry);
           timing.waitedMs = Math.round(asked - started);
           timing.roundTripMs = elapsedMs(asked);
         }
-        // The object is still at work on this proof, or on those before it.
-        if (reason === "timeout") inFlight.add({ name, until: Date.now() + FIRST_ATTEMPT_MS });
         attempts.push({ instance: name, stage: "verify", reason, ...(timing.detailed && isolate !== undefined && { isolate }) });
         // Too many proofs at once is not a failure of the verifier.
         if (reason !== "timeout" && reason !== "overloaded") failure ??= new Error(`Proof verification unavailable: ${reason}`);

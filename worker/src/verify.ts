@@ -9,14 +9,15 @@ export interface ProofVerifier {
   /** Check the proof against the expected 32-byte big-endian public inputs.
    * A verifier outage rejects the promise so the API can distinguish it from
    * a rejected proof. Both outcomes prevent the record from being written.
+   * `challenge`: the record's, which `warm` was given.
    */
-  verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[], timing?: VerificationTiming): Promise<boolean>;
+  verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[], timing?: VerificationTiming, challenge?: string): Promise<boolean>;
 }
 
 /** What the API asks (api.ts). Which one it is: proof-verifier.ts. */
 export interface WarmableVerifier extends ProofVerifier {
-  /** Get ready for a proof of either issuer, before it is known which. */
-  warm(): Promise<void>;
+  /** Get ready for the proof of this challenge, of either issuer, before it is known which. */
+  warm(challenge: string): Promise<void>;
 }
 
 export interface ContainerVerifier extends WarmableVerifier {

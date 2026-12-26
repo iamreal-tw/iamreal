@@ -30,7 +30,7 @@ ADR-0026 的「全站的總量上限」：整個網站一個數字，數的是**
 
 - **同一個網路每分鐘最多 3 次計入全站**（IPv4 照位址、IPv6 照 /64，`networkOf`）：不分來源的話，少數來源送得多時，其他人會先看到「現在人太多」。第 4 次起不佔全站的名額，照常回答：全站沒滿就放行，滿了和其他人一樣回 `busy`。所以共用 IP 的地方不會因為人多就開始不了；代價是全站實際開始的次數可能比上限多，多出來的只受照 IP 的各類上限和 WAF 的規則限制（各自擋得住什麼，見上面和[維護者的說明](#維護者的說明)）。3 寫在 `src/starts.ts`，和計數一起只放在物件的記憶體裡，不存檔
 - **為什麼不用綁定**：原本用的是 Rate Limiting binding，整個網站一個鍵（綁定 `RATE_STARTS`）。綁定的計數器在每台機器各一份，實際的上限是 60 乘上收到請求的機器數：測試網站上 2 秒內 80 次 `config?start` 全部回 `200`（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。
-- **為什麼是 60**：先撐不住的是驗證。上限在 2026-12-24 隨每一代 4 個驗證實例調到 120（[#2034](https://github.com/iamreal-tw/iamreal/issues/2034)）。2026-12-26 改成每一代一個主要、一個備用（[#2048](https://github.com/iamreal-tw/iamreal/issues/2048)），調回 60：一個實例、全部是 G3、每分鐘 60 筆時量到零錯誤，p95 是 2.7 秒（[驗證器的吞吐量](pre-launch-measurements.md)）。這是在容器裡、證明在同一個實例排隊的舊做法量的。現在在 Worker 裡驗，還沒有量過吞吐量：照金鑰已載入時 G3 一筆約 4.8 秒推算，4 個物件每分鐘最多約 50 筆，全部是 G3 的尖峰可能有人收到 `503 busy`。再調高之前要先加物件或實例，見[重新評估驗證用量](proof-verification.md#重新評估驗證用量)
+- **為什麼是 60**：先撐不住的是驗證。上限在 2026-12-24 隨每一代 4 個驗證實例調到 120（[#2034](https://github.com/iamreal-tw/iamreal/issues/2034)）。2026-12-26 改成每一代一個主要、一個備用（[#2048](https://github.com/iamreal-tw/iamreal/issues/2048)），調回 60：一個實例、全部是 G3、每分鐘 60 筆時量到零錯誤，p95 是 2.7 秒（[驗證器的吞吐量](pre-launch-measurements.md)）。這是在容器裡、證明在同一個實例排隊的舊做法量的。現在在 Worker 裡驗，每代 8 個物件，2026-12-26 在試驗的 Worker 用 G3 的測試證明量到每分鐘約 64 筆（[吞吐量](proof-verification.md#在-worker-裡驗)），只比上限多一點。再調高之前要先加物件或實例，見[重新評估驗證用量](proof-verification.md#重新評估驗證用量)
 - **改上限**：改 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。
 
 ### Durable Object 撐不住時
