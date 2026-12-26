@@ -300,7 +300,6 @@ struct FacePicker: Equatable {
     var tiles: [FaceTile]
     /// The faces of every category, in the order of the tabs: the pages slid between.
     var pages: [[FaceTile]] = []
-    var recommendations: [FaceTile] = []
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
     /// `above` says why it goes no further (drawn on --stop), not what pressing the button takes.
@@ -309,9 +308,8 @@ struct FacePicker: Equatable {
     /// (faces.expired), or the code of any other reason, and the request's ID under it.
     var failed: [String] = []
     var texts: [String] {
-        let visibleTiles = recommendations + tiles
         return [title] + [caption, designerNotice, unavailable, currentStopped].compactMap { $0 } + categories.map(\.label)
-            + visibleTiles.flatMap { [$0.name] + [$0.badge, $0.limit].compactMap { $0 } } + (above.map { [$0] } ?? [])
+            + tiles.flatMap { [$0.name] + [$0.badge, $0.limit].compactMap { $0 } } + (above.map { [$0] } ?? [])
             + failed
     }
 }

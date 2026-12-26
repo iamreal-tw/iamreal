@@ -283,13 +283,8 @@ struct ScreenView: View {
                     .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
                 VStack(alignment: .leading, spacing: 0) {
                     FacesView.Caption(faces: faces)
-                    if !faces.recommendations.isEmpty {
-                        FacesView.Recommendations(tiles: faces.recommendations, perform: perform)
-                            .padding(.top, 6)
-                    }
-                    FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
+                    FacesView.Tabs(faces: faces, width: size.width, perform: perform).padding(.top, 6)
                 }
-                .padding(.bottom, 4)
                 .fixedSize(horizontal: false, vertical: keepPreviewLegible)
                 .background(faceControlsSpace(keepPreviewLegible))
             }

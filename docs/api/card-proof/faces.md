@@ -75,9 +75,11 @@ through [`limited-faces`](limited-faces.md).
 - Errors: `429` `rate_limited`, counted with the public reads; `503` `busy`
   ("Rules for every endpoint").
 
-What the device does with it: shows the row and the categories as they are
-given, in that order, with the thumbnails; a code in `categories` or `row`
-that is not in `faces` is left out. The server decides which face a card is
+What the device does with it: shows the categories in the order they are
+given, with the thumbnails. The web also shows the row. Android shows its
+faces in a category of its own, only when the card can choose a limited
+face. iOS does not use `row` (#2045). A code in `categories` or `row` that
+is not in `faces` is left out. The server decides which face a card is
 drawn with.
 
 - **A field it does not know**, in the response or in a face or a category:

@@ -101,6 +101,74 @@ export function OneLine({ className, children, ...attrs }: { className: string; 
   return <p ref={ref} className={className} {...attrs}>{children}</p>;
 }
 
+/** How much of a category at the edge must be seen, and how much not, to read as cut off. */
+const CUT_PX = 12;
+/** How much wider than style.css's the gap between the categories may be. */
+const WIDER_PX = 16;
+
+/** The gap of style.css, or the first a little wider that leaves a category cut off at the right edge, so that it shows there are more. */
+function fitGap(strip: HTMLElement): void {
+  const width = strip.clientWidth;
+  strip.style.columnGap = "";
+  if (strip.scrollWidth <= width) return;
+  const tabs = [...strip.children] as HTMLElement[];
+  const gap = parseFloat(getComputedStyle(strip).columnGap);
+  for (let px = gap; px <= gap + WIDER_PX; px++) {
+    strip.style.columnGap = `${px}px`;
+    if (tabs.some((t) => t.offsetLeft + CUT_PX <= width && t.offsetLeft + t.offsetWidth - CUT_PX >= width)) return;
+  }
+  strip.style.columnGap = "";
+}
+
+/** Scrolls a category, the one shown if none is given, into view with a part of its neighbours, so that pressing the one at the edge always leads on. */
+function reveal(strip: HTMLElement, tab = strip.querySelector<HTMLElement>('[aria-pressed="true"]')): void {
+  if (tab === null) return;
+  const beside = parseFloat(getComputedStyle(strip).columnGap) + 2 * CUT_PX;
+  const [left, right] = [tab.offsetLeft - beside, tab.offsetLeft + tab.offsetWidth + beside];
+  if (left < strip.scrollLeft) strip.scrollLeft = left;
+  else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth;
+}
+
+/** The categories of the page of faces, on one line that scrolls sideways with no scroll bar (design/DESIGN.md, choosing a face). */
+export function FaceTabs({ categories, shown, onPick }: { categories: readonly { code: string; name: string }[]; shown: string | undefined; onPick: (index: number) => void }): ReactNode {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = ref.current!;
+    let width = -1;
+    const fit = (): void => {
+      if (strip.clientWidth === width) return;
+      width = strip.clientWidth;
+      fitGap(strip);
+      reveal(strip);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => reveal(ref.current!), [shown]);
+  return (
+    <div ref={ref} className="face-tabs" data-face-tabs="">
+      {categories.map((c, i) => (
+        <button
+          key={c.code}
+          type="button"
+          className="face-tab"
+          data-category={c.code}
+          aria-pressed={c.code === shown}
+          onClick={() => onPick(i)}
+          // The browser leaves one partly in view where it is. Not on a press: it would move from under the pointer.
+          onFocus={(e) => {
+            if (e.currentTarget.matches(":focus-visible")) reveal(ref.current!, e.currentTarget);
+          }}
+        >
+          {c.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * `text` as a QR code (qr.ts), drawn as an SVG; made on this device, nothing is sent. The sentences beside it say what to
  * do with it: the code itself is not read out.
