@@ -45,7 +45,7 @@ class ConfirmSubmissionTest : VectorCardProofFixture() {
                 checks++
             }
         }
-        val flow = flow(server, card, proofRequest = { "{}".toByteArray() })
+        val flow = flow(server, card, proofRequest = { """{"proof":"none"}""".toByteArray() })
 
         init {
             flow.connected()
