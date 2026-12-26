@@ -28,11 +28,11 @@ test("the shipped module has only the entries and imports the README lists", () 
 });
 
 const EXPECTED_IMPORTS = [
+  "wasi_snapshot_preview1.clock_time_get",
   "wasi_snapshot_preview1.environ_get",
   "wasi_snapshot_preview1.environ_sizes_get",
   "wasi_snapshot_preview1.fd_write",
   "wasi_snapshot_preview1.proc_exit",
-  "wasi_snapshot_preview1.random_get",
   "wasi_snapshot_preview1.sched_yield",
 ];
 
