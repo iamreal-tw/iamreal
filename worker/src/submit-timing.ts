@@ -19,6 +19,8 @@ export interface VerifierAttempt {
 }
 
 export interface VerificationTiming {
+  /** The version of the Worker whose object gave the verdict (worker-verifier.ts). */
+  version?: string;
   attempts?: VerifierAttempt[];
   status?: number;
   /** From the first instance asked to the last. */

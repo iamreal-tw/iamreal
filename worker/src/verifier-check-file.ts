@@ -6,6 +6,8 @@ export interface VerifierCheck {
   readonly version: string;
   readonly checked: string;
   readonly passed: boolean;
+  /** How many times this version was checked. */
+  readonly tries: number;
   /** The verdicts on a valid proof and on the same with one bit changed. `null`: there was none. */
   readonly proofs: readonly { readonly issuer: string; readonly valid: boolean | null; readonly changed: boolean | null }[];
 }

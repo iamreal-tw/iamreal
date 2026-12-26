@@ -6,8 +6,8 @@
 
 `verifier/spartan-verify-stream` 編成的 wasm 和兩代的精簡金鑰跟著 Worker 一起上傳，不用另外的機器，也就沒有叫醒和拿不到機器的問題。這樣安排的理由：
 
-- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。一樣閒時挑 1 號，因為發題目時預先載入的是它。每個收件的 isolate 只看得到自己交出去的，所以不同地方同時來的兩筆可能都排在 1 號，等的時間算在第一次的 15 秒裡
-- **金鑰掛在 isolate，不掛在物件。** Cloudflare 幾秒就可能重建物件，isolate 還在，金鑰不用重載。同一個 isolate 裡的兩個物件不會同時載入同一把。兩代落在同一個 isolate 時，兩個 wasm 的記憶體合計約 103 MiB，離 128 MB 的上限不遠，所以上線後要看 `exceeded_memory`
+- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，驗證的那幾秒寫入要等，所以部署後要量。一樣閒時挑 1 號，因為發題目時預先載入的是它。每個收件的 isolate 只看得到自己交出去的，所以不同地方同時來的兩筆可能都排在 1 號，等的時間算在第一次的 15 秒裡。第二次隨機挑
+- **金鑰掛在 isolate，不掛在物件。** Cloudflare 幾秒就可能重建物件，isolate 還在，金鑰不用重載。同一個 isolate 裡的兩個物件不會同時載入同一把。兩代落在同一個 isolate 時，兩個 wasm 的記憶體合計約 103 MiB，加上約 11 MB 的壓縮金鑰。試驗時這樣跑 7 筆沒有超過 128 MB 的上限，但很接近，所以上線後要看 `exceeded_memory`
 - **沒有結論就不是「不成立」。** 金鑰核對不過、讀金鑰出錯、wasm 中止、物件被 Cloudflare 停掉，都丟掉那個 wasm，換一個物件再試一次。兩次都只是等太久時算忙碌，不算故障
 - **第一次最多等 15 秒，連同第二次共 25 秒。** 2026-12-26 在 Cloudflare 量到載入金鑰加驗證最慢 13 秒
 
@@ -15,7 +15,7 @@
 
 ### 部署後的檢查
 
-每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗兩代各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗。兩個網站都做，不管 `PROOF_VERIFIER` 是什麼，所以正式網站切換之前就看得到它在正式環境能不能用。部署測試網站的工作流程會等這個檔，6 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，把正式網站切到 `worker` 之前和之後，維護者各跑一次：
+每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗兩代各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗，連續 10 次沒過也停下。只算這個版本的程式驗出來的：部署後，還在忙的物件最多會繼續跑 5 分鐘的舊程式（[程式更新](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)）。兩個網站都做，不管 `PROOF_VERIFIER` 是什麼，所以正式網站切換之前就看得到它在正式環境能不能用。部署測試網站的工作流程會等這個檔，8 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，把正式網站切到 `worker` 之前和之後，維護者各跑一次：
 
 ```sh
 node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts production <部署的版本>

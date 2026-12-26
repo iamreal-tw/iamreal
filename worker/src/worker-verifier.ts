@@ -18,8 +18,9 @@ export const loaded = new Map<string, KeyVerifier>();
 
 /** Until when a load in progress keeps this isolate's other objects from loading the same key: two instances of
  * it may be more memory than an isolate has. They look again every `LOOK_AGAIN_MS`, because an object cannot
- * wait for another's promise; and not for ever, because the object that loads may be stopped. */
+ * wait for another's promise; and not for long, because the object that loads may have been stopped. */
 const loading = new Map<string, number>();
+const LOAD_LEASE_MS = 5_000;
 const LOOK_AGAIN_MS = 50;
 
 /** `reason`, a fixed word for the log, if there is no verdict. `cold`: the key was loaded for this. */
@@ -27,6 +28,8 @@ export interface WorkerVerdict {
   readonly verdict: "valid" | "invalid" | null;
   readonly reason?: string;
   readonly cold: boolean;
+  /** The version of the Worker whose code verified: after a deploy an object may run the one before for minutes. */
+  readonly version: string;
 }
 
 /**
@@ -55,17 +58,18 @@ export class WorkerVerifier extends DurableObject<Env> {
 
   /** `deadline`: when the caller stops waiting. A proof whose turn comes later is not verified. */
   async verify(circuit: string, proof: Uint8Array, publicInputs: Uint8Array, deadline: number): Promise<WorkerVerdict> {
+    const version = this.env.CF_VERSION_METADATA.id;
     return this.#inTurn(async () => {
       const cold = !loaded.has(circuit);
       let verifier: KeyVerifier | undefined;
       try {
         if (Date.now() < deadline) verifier = await this.#key(circuit);
-        if (verifier === undefined || Date.now() >= deadline) return { verdict: null, reason: "timeout", cold };
-        return { verdict: verifier.verify(proof, publicInputs) ? "valid" : "invalid", cold };
+        if (verifier === undefined || Date.now() >= deadline) return { verdict: null, reason: "timeout", cold, version };
+        return { verdict: verifier.verify(proof, publicInputs) ? "valid" : "invalid", cold, version };
       } catch (error) {
         // The next proof gets a new instance. Another object of this isolate may have replaced it already.
         if (loaded.get(circuit) === verifier) loaded.delete(circuit);
-        return { verdict: null, reason: faultReason(error), cold };
+        return { verdict: null, reason: faultReason(error), cold, version };
       }
     });
   }
@@ -74,7 +78,7 @@ export class WorkerVerifier extends DurableObject<Env> {
     while (!loaded.has(circuit) && (loading.get(circuit) ?? 0) > Date.now()) await scheduler.wait(LOOK_AGAIN_MS);
     const ready = loaded.get(circuit);
     if (ready !== undefined) return ready;
-    const until = Date.now() + FIRST_ATTEMPT_MS;
+    const until = Date.now() + LOAD_LEASE_MS;
     loading.set(circuit, until);
     try {
       const verifier = await this.open(circuit);
@@ -103,9 +107,13 @@ const faultReason = (error: unknown): string => error instanceof Fault ? error.r
 
 /** Verifications in progress from this isolate, which are not seen by others. An entry expires,
  * because a request whose client disconnects may be cancelled before it can remove its own. */
-const inFlight = new Set<{ readonly name: string; readonly until: number }>();
+const inFlight = new Set<{ readonly name: string; until: number }>();
 
-/** The object with the fewest verifications from this isolate, the first if several have: it is the one `warm` made ready. */
+/**
+ * The object with the fewest verifications from this isolate. If several have, the first, which `warm` made
+ * ready; but any of them in place of `except`, so that the proofs of isolates that do not see one another and
+ * gave up on the same object do not all go to the same next one.
+ */
 function pickObject(issuer: IssuerName, count: number, except?: string): string {
   const names = Array.from({ length: count }, (_, i) => `${issuer.toLowerCase()}-${i + 1}`);
   const load = new Map(names.filter((name) => name !== except || count === 1).map((name) => [name, 0]));
@@ -115,7 +123,8 @@ function pickObject(issuer: IssuerName, count: number, except?: string): string 
     else if (load.has(entry.name)) load.set(entry.name, load.get(entry.name)! + 1);
   }
   const least = Math.min(...load.values());
-  return [...load.keys()].find((name) => load.get(name) === least)!;
+  const idle = [...load.keys()].filter((name) => load.get(name) === least);
+  return idle[except === undefined ? 0 : Math.floor(Math.random() * idle.length)]!;
 }
 
 /** The verifiers that are Durable Objects of this Worker (wrangler.jsonc, `WORKER_VERIFIERS_PER_ISSUER`). */
@@ -153,6 +162,7 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
         try {
           const answer = await beforeDeadline(deadline, objectOf(name).verify(row.verificationKeySha256, body.subarray(0, proof.length), body.subarray(proof.length), deadline));
           if (answer.cold) timing.cold = true;
+          timing.version = answer.version;
           if (answer.verdict === "valid") return true;
           if (answer.verdict === "invalid") return false;
           reason = answer.reason ?? "unknown";
@@ -161,9 +171,11 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
         } finally {
           inFlight.delete(entry);
         }
+        // The object is still at work on this proof, or on those before it.
+        if (reason === "timeout") inFlight.add({ name, until: Date.now() + FIRST_ATTEMPT_MS });
         attempts.push({ instance: name, stage: "verify", reason });
-        // Waiting too long for a turn is not a failure of the verifier.
-        if (reason !== "timeout") failure ??= new Error(`Proof verification unavailable: ${reason}`);
+        // Too many proofs at once is not a failure of the verifier.
+        if (reason !== "timeout" && reason !== "overloaded") failure ??= new Error(`Proof verification unavailable: ${reason}`);
       }
       throw failure ?? new VerifiersBusy();
     },

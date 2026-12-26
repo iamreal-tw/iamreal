@@ -6,8 +6,8 @@ import { pathToFileURL } from "node:url";
 import { VERIFIER_CHECK_KEY, type VerifierCheck } from "../src/verifier-check-file.ts";
 
 const DATA = { test: "https://test-data.iamreal.tw", production: "https://data.iamreal.tw" } as const;
-/** The schedule runs every minute, and a check that did not pass runs again in the next one. */
-const LIMIT_MS = 6 * 60_000;
+/** The schedule runs every minute, a check that did not pass runs again in the next one, and an object may run the version before for five minutes. */
+const LIMIT_MS = 8 * 60_000;
 const BETWEEN_MS = 10_000;
 
 /** What the file says about `version`: "passed", or what to tell the maintainer. */
