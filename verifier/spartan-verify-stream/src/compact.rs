@@ -187,8 +187,8 @@ impl Key<'_> {
     /// well-formed compact key.
     pub fn evaluate(&self, r_x: &[Scalar], r_y: &[Scalar]) -> Result<[Scalar; 3]> {
         let mut evaluator = Evaluator::new(r_x, r_y)?;
-        for bytes in self.values.chunks_exact(FIELD_BYTES) {
-            evaluator.define(scalar_from_bytes(bytes.try_into().unwrap())?);
+        for bytes in self.values.as_chunks::<FIELD_BYTES>().0 {
+            evaluator.define(scalar_from_bytes(bytes)?);
         }
         let values = self.value_count();
         for matrix in &self.matrices {
@@ -361,8 +361,14 @@ mod tests {
         };
         // (values, columns, row boundaries, cols). The second has an empty
         // first row and columns that go down inside a row.
-        let matrices: [(&[u8], &[u64], &[u64], u64); 3] = [
-            (&[1, 2, 1, 3, 1], &[0, 5, 2, 300, 301], &[0, 2, 3, 3, 5], 400),
+        type Matrix<'a> = (&'a [u8], &'a [u64], &'a [u64], u64);
+        let matrices: [Matrix; 3] = [
+            (
+                &[1, 2, 1, 3, 1],
+                &[0, 5, 2, 300, 301],
+                &[0, 2, 3, 3, 5],
+                400,
+            ),
             (&[9, 1, 1], &[70_000, 3, 2], &[0, 0, 2, 3, 3], 70_001),
             (&[], &[], &[0, 0, 0, 0, 0], 1),
         ];
@@ -450,7 +456,16 @@ mod tests {
             let mut cursor = Cursor(bytes);
             cursor.varint().ok().filter(|_| cursor.0.is_empty())
         };
-        for value in [0, 1, 127, 128, 16_383, 16_384, u64::from(u32::MAX), u64::MAX] {
+        for value in [
+            0,
+            1,
+            127,
+            128,
+            16_383,
+            16_384,
+            u64::from(u32::MAX),
+            u64::MAX,
+        ] {
             let mut bytes = Vec::new();
             put_varint(&mut bytes, value);
             assert_eq!(read(&bytes), Some(value));
@@ -461,7 +476,10 @@ mod tests {
             assert_eq!(read(&bytes), None);
         }
         // Ten bytes that would overflow 64 bits.
-        assert_eq!(read(&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 2]), None);
+        assert_eq!(
+            read(&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 2]),
+            None
+        );
         assert_eq!(read(&[0x80]), None);
         for delta in [0, 1, -1, 70_000, -70_000, i64::MAX, i64::MIN] {
             assert_eq!(unzigzag(zigzag(delta)), delta);

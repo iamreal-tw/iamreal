@@ -1918,11 +1918,24 @@ export const CHECKS_WORKFLOW = "checks.yml";
  */
 export const OLD_APPS_WORKFLOW = "checks-old-apps.yml";
 export const OLD_APPS_PATHS: readonly string[] = [".github/old-apps/**", `.github/workflows/${OLD_APPS_WORKFLOW}`];
-export const LEVEL_TWO: readonly string[] = [VERIFIED_MAIN, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, OLD_APPS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
+/**
+ * The verifier that reads the key's matrices once against the unmodified
+ * spartan-verify (#2056, verifier/spartan-verify-stream/README.md): on a
+ * pull request, by these paths only (the package, what it is compared
+ * with, and what the keys are rebuilt from); every night and by hand,
+ * whatever changed.
+ */
+export const STREAM_VERIFIER_WORKFLOW = "checks-stream-verifier.yml";
+export const STREAM_VERIFIER_PATHS: readonly string[] = [
+  "verifier/spartan-verify-stream/**", "verifier/spartan-verify/**", "spec/vectors/spartan-verify/**", "spec/proof-verification.md",
+  "cmd/iamreal-verify/testdata/card-proofs/**", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh",
+  "device-core/rust-toolchain.toml", `.github/workflows/${STREAM_VERIFIER_WORKFLOW}`,
+];
+export const LEVEL_TWO: readonly string[] = [VERIFIED_MAIN, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, OLD_APPS_WORKFLOW, STREAM_VERIFIER_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
-const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS, [OLD_APPS_WORKFLOW]: OLD_APPS_PATHS };
+const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS, [OLD_APPS_WORKFLOW]: OLD_APPS_PATHS, [STREAM_VERIFIER_WORKFLOW]: STREAM_VERIFIER_PATHS };
 
 /** The lists a workflow's changes job hands to changed-paths.sh, other than checks.yml's (CHECK_PATHS), by file. */
 const CHANGES_LISTS: Readonly<Record<string, CheckLists>> = { "checks-ios.yml": { [IOS_REVERSE_TESTS]: IOS_REVERSE_TESTS_PATHS } };
