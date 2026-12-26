@@ -1,0 +1,112 @@
+# The verifier that reads the verification key's matrices once
+# (verifier/spartan-verify-stream/, #2056) against the unmodified
+# spartan-verify: it accepts nothing that spartan-verify rejects. The
+# native build gives the same verdict on every proof; the wasm build
+# differs only where the package's README says, and compare.py states
+# what each of the three says to those proofs.
+#
+# The job rebuilds both card verification keys from the pinned sources,
+# writes Spartan2 at the pinned commit with the package's one patch, and
+# then checks, in the order of the steps: the package's tests (the matrix
+# evaluations at random points against Spartan2's own, the bit order, the
+# rules of the README); the compact keys and the values pinned for them;
+# that two builds of the wasm module are the same bytes; the wasm build's
+# tests, the trapped instance among them; and compare.py, which sends every
+# vector, every card proof of the back end's test and their mutations to
+# the three verifiers.
+#
+# On a pull request that changes the package, what it is compared with or
+# what the keys are built from; every night; and by hand. Not a check main
+# requires. The same rules as checks.yml: no pull_request_target, a token
+# that can only read, no secret; no cache. worker/test/workflows.test.ts
+# checks this file against the rules of worker/test/workflows.ts for a
+# workflow of level two.
+name: checks-stream-verifier
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+    paths:
+      - verifier/spartan-verify-stream/**
+      - verifier/spartan-verify/**
+      - spec/vectors/spartan-verify/**
+      - spec/proof-verification.md
+      - cmd/iamreal-verify/testdata/card-proofs/**
+      - circuits/card-proof/**
+      - circuits/sha256.sh
+      - circuits/download.sh
+      - device-core/rust-toolchain.toml
+      - .github/workflows/checks-stream-verifier.yml
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+concurrency:
+  # One run per pull request, the newest; elsewhere one per commit.
+  group: checks-stream-verifier-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stream-verifier:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    # The comparison sends about two thousand proofs to three verifiers.
+    timeout-minutes: 240
+    steps:
+      # The runner context does not exist where a job's env is set. No
+      # CARGO_TARGET_DIR here: the key rebuild builds circom where its
+      # scripts look for it.
+      - name: Name the directories the steps share
+        run: printf '%s\n' "IAMREAL_SPARTAN_KEY_DIR=$RUNNER_TEMP/card-proof/vk" "IAMREAL_SPARTAN_COMPACT_DIR=$RUNNER_TEMP/compact" "SPARTAN_VERIFY_STREAM=$GITHUB_WORKSPACE/verifier/spartan-verify-stream/target/release/spartan-verify-stream" "SPARTAN_VERIFY_STREAM_WASM=$RUNNER_TEMP/wasm" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Install the pinned Rust toolchain and its wasm target
+        run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy && rustup target add --toolchain 1.99.1 wasm32-wasip1
+      - name: Build the unmodified spartan-verify
+        run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"
+      - name: Rebuild the verification keys
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"
+      - name: Write Spartan2 at the pinned commit with the one patch
+        run: verifier/spartan-verify-stream/patched-spartan2.sh && verifier/spartan-verify-stream/patched-spartan2.sh --check
+      - name: cargo fmt --check
+        working-directory: verifier/spartan-verify-stream
+        run: cargo +1.99.1 fmt --check
+      - name: cargo clippy
+        working-directory: verifier/spartan-verify-stream
+        run: cargo +1.99.1 clippy --locked --release --all-targets --features test-entries -- -D warnings
+      - name: Test the package with both rebuilt keys
+        working-directory: verifier/spartan-verify-stream
+        run: cargo +1.99.1 test --locked --release --features test-entries
+      - name: Build the command without the entries for tests
+        working-directory: verifier/spartan-verify-stream
+        run: cargo +1.99.1 build --locked --release
+      - name: Build the compact keys and check the pinned values
+        run: verifier/spartan-verify-stream/build-keys.sh "$IAMREAL_SPARTAN_KEY_DIR" "$IAMREAL_SPARTAN_COMPACT_DIR"
+      - name: Build the wasm module twice and compare the bytes
+        run: verifier/spartan-verify-stream/build-wasm.sh "$SPARTAN_VERIFY_STREAM_WASM" && CARGO_TARGET_DIR="$RUNNER_TEMP/stream-target-again" verifier/spartan-verify-stream/build-wasm.sh "$RUNNER_TEMP/wasm-again" && cmp "$SPARTAN_VERIFY_STREAM_WASM/spartan_verify_stream.wasm" "$RUNNER_TEMP/wasm-again/spartan_verify_stream.wasm" && sha256sum "$SPARTAN_VERIFY_STREAM_WASM/spartan_verify_stream.wasm"
+      - name: Build the wasm module with the entries for tests
+        run: verifier/spartan-verify-stream/build-wasm.sh --test-entries "$SPARTAN_VERIFY_STREAM_WASM"
+      - name: Test the wasm build
+        run: node --test verifier/spartan-verify-stream/wasm/test.mjs
+      # The nightly run changes other bits than the last one; a pull
+      # request's run always changes the same ones. compare.py prints the
+      # seed, to run a failure again.
+      - name: Compare the verdicts of spartan-verify, the native build and the wasm build
+        env:
+          COMPARE_SEED: ${{ github.event_name == 'schedule' && github.run_id || '20261226' }}
+        run: python3 verifier/spartan-verify-stream/compare.py --seed "$COMPARE_SEED" "$RUNNER_TEMP/spartan-verify/release/spartan-verify" "$SPARTAN_VERIFY_STREAM" "$SPARTAN_VERIFY_STREAM-compare" "$SPARTAN_VERIFY_STREAM_WASM/spartan_verify_stream.wasm" "$IAMREAL_SPARTAN_KEY_DIR" "$IAMREAL_SPARTAN_COMPACT_DIR" "$RUNNER_TEMP/compare"

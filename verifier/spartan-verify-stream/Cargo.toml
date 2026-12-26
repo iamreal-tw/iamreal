@@ -1,0 +1,34 @@
+[package]
+name = "spartan-verify-stream"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "spartan-verify-stream"
+path = "src/main.rs"
+
+# What compare.py needs besides the command above. Not for a deployment.
+[[bin]]
+name = "spartan-verify-stream-compare"
+path = "src/bin/compare.rs"
+required-features = ["test-entries"]
+
+[features]
+# For tests and the comparison: opening a key under a pin that is not one
+# of src/pins.rs, and in the wasm build an entry for that and one that
+# panics. Never in what the backend ships.
+test-entries = []
+
+[dependencies]
+bincode = "=1.3.3"
+ff = "=0.13.1"
+sha2 = "=0.10.9"
+sha3 = "=0.10.9"
+# Created by patched-spartan2.sh: the commit verifier/spartan-verify pins,
+# with spartan2-verify-with-matrix-evals.patch applied.
+spartan2 = { path = "spartan2-patched", default-features = false }

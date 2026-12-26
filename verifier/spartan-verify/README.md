@@ -2,6 +2,8 @@
 
 用同一把驗證金鑰驗證多份證明，可核對兩個呼叫端對證明與公開輸入的判定。建置時使用鎖檔中的 Spartan2 提交和 bincode 版本。
 
+這支指令用未修改的 Spartan2 和完整的金鑰。Go 的獨立驗證只呼叫它；[邊讀邊算的套件](../spartan-verify-stream/README.md)拿它當對照組逐筆比對。因此它的原始碼不跟著那個套件改，獨立驗證也不改用那個套件。
+
 ```sh
 cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
 ```
