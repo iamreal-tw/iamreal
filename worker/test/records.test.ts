@@ -326,6 +326,17 @@ describe("the proof", () => {
     await wantError(worker, other, 400, "challenge_attempts");
     assert.equal((await checkProofLog(worker)).length, 1);
   });
+
+  test("when no verifier is ready in time: 503 busy with Retry-After, nothing written, and the same submission can be sent again", async () => {
+    await fresh();
+    const s = await sub(worker, newCard(), await publishG3(worker), "threads:alice");
+    const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify({ ...s, proof: proofText(4) }) });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get("Retry-After"), "60");
+    assert.deepEqual(JSON.parse(await res.text()), { error: "busy" });
+    assert.equal(await count(), 0);
+    await mustSubmit(worker, s, "threads first");
+  });
 });
 
 describe("the CRLs", () => {

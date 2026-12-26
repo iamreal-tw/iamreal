@@ -25,6 +25,7 @@ import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
 import { crlTreeBuilderOf, proofVerifierOf } from "./proof-container.ts";
+import { KEEP_AWAKE_CRON } from "./verify.ts";
 import { exportVerifierStats } from "./verifier-stats.ts";
 import { type VisitorParts, visitor } from "./visitor.ts";
 
@@ -58,6 +59,8 @@ export default {
   },
 
   /**
+   * Every minute (KEEP_AWAKE_CRON), nothing but the verifiers that are kept awake.
+   *
    * The hourly schedule (wrangler.jsonc, "triggers"): the date of the
    * connection log's oldest entry is published (connection-log.ts), the
    * date of the oldest file of counts (counts.ts), that of the earliest
@@ -67,7 +70,13 @@ export default {
    * (feedback-notice.ts), by itself; then one
    * round of the CRL mirror, and then the counts' totals.
    */
-  async scheduled(_controller, env): Promise<void> {
+  async scheduled(controller, env): Promise<void> {
+    if (controller.cron === KEEP_AWAKE_CRON) {
+      const perIssuer: string = env.VERIFIERS_KEPT_AWAKE;
+      if (!/^[012]$/.test(perIssuer)) throw new Error("VERIFIERS_KEPT_AWAKE is not 0, 1 or 2");
+      await proofVerifierOf(env).keepAwake(Number(perIssuer));
+      return;
+    }
     // First, and by itself: the mirror's trouble is not this file's, nor the other way round. If the bucket
     // cannot be listed or the file cannot be written, the file keeps its earlier time, which is what a check
     // from outside sees; here it is one line in the live log.

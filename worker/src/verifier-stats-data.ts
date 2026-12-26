@@ -20,7 +20,10 @@ export function emptyVerifierDay() {
 export const MINUTE_MS = 60_000;
 export const verifierMinute = (ms: number): number => Math.floor(ms / MINUTE_MS);
 
-export type VerifierDay = ReturnType<typeof emptyVerifierDay>;
+export type VerifierDay = ReturnType<typeof emptyVerifierDay> & {
+  /** How often an instance gave a submission no verdict, by "instance stage reason" (submit-timing.ts, `VerifierAttempt`). Absent if it never did. */
+  unavailable?: Record<string, number>;
+};
 export type SubmitBand = "submit_at_most_5s" | "submit_over_5s_at_most_10s" | "submit_over_10s";
 
 export function submitBand(ms: number): SubmitBand {

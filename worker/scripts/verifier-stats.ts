@@ -4,7 +4,7 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { emptyVerifierDay, VERIFIER_STATS_PREFIX, type VerifierDay } from "../src/verifier-stats-data.ts";
 import { keysIn, r2Store, type Store } from "./connection-log.ts";
 
-const COLUMNS = Object.keys(emptyVerifierDay()) as (keyof VerifierDay)[];
+const COLUMNS = Object.keys(emptyVerifierDay()) as (keyof ReturnType<typeof emptyVerifierDay>)[];
 
 export async function verifierCsv(store: Store, from: string, to: string): Promise<string> {
   if (parseDay(from) === null || parseDay(to) === null || from > to) {

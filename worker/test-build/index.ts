@@ -64,6 +64,7 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
 import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
+import { VerifiersBusy } from "../src/verify.ts";
 import { verifierMinute } from "../src/verifier-stats-data.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "./card-door.ts";
@@ -161,7 +162,7 @@ const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
         const tree = path === "/crl-tree";
         const row = Object.values(CIRCUITS).find((c) => path === `/verify/${c.verificationKeySha256}` || path === `/warm/${c.verificationKeySha256}`);
         const expected = tree ? "crl-tree" : row && `proof-${row.issuer.toLowerCase()}`;
-        const issuerInstance = tree ? name : name.replace(/-[1-4]$/, "");
+        const issuerInstance = tree ? name : name.replace(/-(primary|standby)$/, "");
         if (issuerInstance !== expected) throw new Error(`Unexpected Container ${name} for ${path}`);
         const local = __IAMREAL_TEST_PROOF_CONTAINER__;
         // A single local process can hold only one key. Warming both would evict it.
@@ -237,13 +238,15 @@ const testEnv = (env: Env): Env => ({
  * is accepted, 1 is rejected, and on 2 it cannot run, as the Worker's
  * verifier when its Container does not start. 3 is accepted
  * after the test clock is moved one millisecond on: a verification that
- * took time, for the challenge that expires during it.
+ * took time, for the challenge that expires during it. On 4 none is ready in time.
  */
 const STAND_IN: ApiParts = {
   verifier: {
     async warm() {},
+    async keepAwake() {},
     async verify(_circuit, proof) {
       if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
+      if (proof[0] === 4) throw new VerifiersBusy();
       if (proof[0] === 3) setTestClock(now().getTime() + 1);
       return proof[0] !== 1;
     },
@@ -1232,7 +1235,7 @@ export default {
     const containerDoor = "/__test/proof-container";
     if (request.method === "POST" && pathname.startsWith(`${containerDoor}/`)) {
       const forwarded = new Request(`http://container${pathname.slice(containerDoor.length)}`, request);
-      return deployedEnv.PROOF_CONTAINER.getByName("proof-g3-1").fetch(forwarded);
+      return deployedEnv.PROOF_CONTAINER.getByName("proof-g3-primary").fetch(forwarded);
     }
     if (route === "POST /__test/verifier-stats" || route === "PUT /__test/verifier-stats") {
       const stats = deployedEnv.VERIFIER_STATS.getByName("verifier-stats") as unknown as DurableObjectStub<VerifierStats>;

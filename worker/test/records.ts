@@ -79,9 +79,9 @@ export const circuitOf = (issuer: IssuerName): string => (issuer === "G2" ? CIRC
  * (test-build/index.ts): it accepts a proof whose first byte is 0, rejects
  * one whose first byte is 1, cannot run on one whose first byte is 2, and
  * accepts one whose first byte is 3 with the Worker's clock a millisecond
- * later than it was.
+ * later than it was. No verifier is ready for one whose first byte is 4.
  */
-export function proofText(first: 0 | 1 | 2 | 3, second = 0, issuer: IssuerName = "G3"): string {
+export function proofText(first: 0 | 1 | 2 | 3 | 4, second = 0, issuer: IssuerName = "G3"): string {
   const bytes = Buffer.alloc(issuer === "G2" ? CIRCUITS.card_proof_rs2048.proofLength : CIRCUITS.card_proof_rs4096.proofLength);
   bytes[0] = first;
   bytes[1] = second;
