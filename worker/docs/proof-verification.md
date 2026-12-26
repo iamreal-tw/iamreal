@@ -4,23 +4,39 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 
 ### 分代驗證與提早載入金鑰
 
-每個網站各有一個私有 Container application、一份映像和 `ProofContainer` 類別。每一代發證者有 4 個驗證實例（`proof-g2-1` 到 `proof-g2-4`、`proof-g3-1` 到 `proof-g3-4`），只載入自己那一代的驗證金鑰。`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。同時最多用到 9 個，記憶體合計 27 GiB。`max_instances` 是 12，多的 3 個留給換版時還沒停掉的舊實例，沒用到就不計費。
+每個網站各有一個私有 Container application、一份映像和 `ProofContainer` 類別。每一代發證者有一個主要實例和一個備用實例（`proof-g2-primary`、`proof-g2-standby`、`proof-g3-primary`、`proof-g3-standby`），只載入自己那一代的驗證金鑰。`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。同時最多用到 5 個。`max_instances` 是 8，多的 3 個留給換版時還沒停掉的舊實例，沒用到就不計費。 [設定](../wrangler.jsonc)
 
-一個實例一次驗一筆。送出時，Worker 挑同代裡手上最少的實例，一樣少就隨機挑一個。每個 Worker 的執行個體只知道自己送出的，所以流量低時接近隨機分配，偶爾會有兩筆排在同一個實例。沒有用一個集中的物件來分配：那會讓每筆驗證多一個轉送點，它一停，全部的驗證跟著停。重送會換一個實例，仍只算一次題目的送出次數。 [實例路由](https://developers.cloudflare.com/containers/configuration/scaling-and-routing/) · [測試環境設定](../wrangler.jsonc)
+**哪幾台一直醒著**由 `VERIFIERS_KEPT_AWAKE` 決定，是每一代的台數：`0` 都閒置就休眠，`1` 主要的醒著，`2` 備用的也醒著。兩個網站都是 `1`。每分鐘的排程向這幾台各送一次叫醒。已經醒著、也載入金鑰的馬上回答。被 Cloudflare 停掉的重新啟動、載入金鑰。拿不到機器時在即時輸出寫一行 `verifier_not_ready`，下一分鐘再試。一直醒著是因為從頭叫醒太慢：2026-12-26 在測試網站同時叫醒 8 個休眠的實例，3 個拿不到機器，1 個等了約 40 秒，4 個約 67 秒，而 iOS 和 Android 送出 30 秒就放棄。同樣的理由，休眠中的備用實例多半來不及接住第一筆，尖峰要靠它時設 `2`。
 
-成功[發題目](../../docs/api/card-proof/challenges.md)後，Worker 用 `waitUntil` 在背景並行叫醒兩代的全部 8 個實例。每個實例載入金鑰的快慢差很多，全部叫醒，送出時分到哪一個都不必從頭載入。題目請求沒有世代。內部各送一個空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。Python 等 `spartan-verify` 回覆 `ready`，後續驗證重用該行程。若送出時還在載入，分到同一個實例的驗證會先等叫醒完成，避免在單執行緒的服務忙著載入時再開一條連線。叫醒失敗、持卡人停留到實例休眠或子行程退出，驗證仍可按需載入。 [背景工作的時限](https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil)
+**送出只交給準備好的實例。** Worker 先問主要的，再問備用的。物件每次都實際問容器：在跑、金鑰載入了，才把證明轉過去。還沒準備好或手上已有一筆時，最多 1.5 秒就回 `503` 並附上原因，實例繼續自己啟動。兩個都不能收時，隔半秒再輪流問，誰先準備好就由誰驗。收下證明後回錯誤、斷線或 12 秒沒有結果的，算失敗一次，換另一個。兩個都失敗時重新探測，各再試一次，總共 4 次。整筆最多等 55 秒，比網頁送出的 65 秒逾時短。題目的送出次數與寫入流程各只執行一次。
 
-Durable Object 等叫醒的期限（`proof-container.ts` 的 `WARM_TIMEOUT_MS`）要比 Python 載入金鑰的上限（`container-verify.py` 的 `KEY_LOAD_TIMEOUT_SECONDS`）長。Python 一次只處理一個請求，物件若先放棄，接下來的就緒探測會卡在還沒載完的金鑰後面。Worker 的 `waitUntil` 在回應後最多再跑 30 秒，所以載入由 Durable Object 自己的 `waitUntil` 留住，Worker 那一端斷線後仍會做完。 [物件的背景工作](https://developers.cloudflare.com/durable-objects/api/state/#waituntil)
+**發題目時**，Worker 用 `waitUntil` 在背景確認兩代主要的實例，沒準備好或手上有一筆在驗，才叫醒備用的。題目請求沒有世代。內部送的是空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。題目沿用每來源限流。全站另用 `Starts` 的 `verifier-warmup` 物件，每個 UTC 分鐘最多確認一次，覆寫保存最後放行的分鐘，沒有請求或持卡人的欄位。這不占用 `config?start` 的額度。限流服務失敗就略過，發題目不等限流或容器回應。
 
-Cloudflare 有時一時給不出實例，回「There is no container instance that can be provided to this Durable Object, try again later」。這時 `start()` 照樣正常返回，之後 `running` 變回 `false`，接著的呼叫都失敗。所以在啟動期限內要自己重新啟動。同一個實例也可能連續 18 秒以上拿不到，換版部署會關掉正在跑的容器，所以期限到了就換一個實例，不在原本的實例上一直等。 [容器的啟動和 `running`](https://developers.cloudflare.com/durable-objects/api/container/)
+Durable Object 等叫醒的期限（`proof-container.ts` 的 `WARM_TIMEOUT_MS`）要比 Python 載入金鑰的上限（`container-verify.py` 的 `KEY_LOAD_TIMEOUT_SECONDS`，120 秒）長。Python 一次只處理一個請求，物件若先放棄，接下來的就緒探測會卡在還沒載完的金鑰後面。載入由 Durable Object 自己的 `waitUntil` 留住，Worker 那一端斷線後仍會做完。 [物件的背景工作](https://developers.cloudflare.com/durable-objects/api/state/#waituntil)
 
-HTTP 就緒只表示可以接請求。啟動與探測共用一個期限：叫醒和重送是 20 秒，送驗證的第一次是 10 秒。正常最久量到 3 秒就緒，而 iOS 和 Android 30 秒就放棄，第一次等得短，才留得下時間換一個實例驗。之後等金鑰、讀取請求、驗證及必要的重新探測共用 35 秒。這 35 秒比 Python 載入金鑰的上限短。驗證先逾時的時候，Python 仍會把金鑰載完，之後的送出可以直接用。連線暫時中斷且還沒收到驗證回應，或實例在期限內起不來時，Worker 最多重送一次同一份驗證，送到同代的另一個實例。題目的送出次數與寫入流程各只執行一次。若連 Durable Object 的回應都沒收到，無法得知啟動耗時，重送的 35 秒從第一次呼叫物件起算。裝置可能先逾時，仍需實測從裝置送出到收到回應的耗時。
+Cloudflare 有時一時給不出實例，回「There is no container instance that can be provided to this Durable Object, try again later」。這時 `start()` 照樣正常返回，之後 `running` 變回 `false`，接著的呼叫都失敗。所以在啟動期限（20 秒）內每秒重新啟動一次。 [容器的啟動和 `running`](https://developers.cloudflare.com/durable-objects/api/container/)
 
-題目沿用每來源限流。全站另用 `Starts` 的 `verifier-warmup` 物件，每個 UTC 分鐘最多放行一組，覆寫保存最後放行的分鐘，沒有請求或持卡人的欄位。這不占用 `config?start` 的額度。限流服務失敗就略過叫醒，發題目不等限流或容器回應。叫醒不寫連線紀錄。
+**位置。** `constraints.regions` 是 `APAC`，容器只開在亞太區。物件第一次建立時帶 `locationHint: "apac"`，因為物件建立後不會搬，而排程可能從任何地方執行。這個提示 Cloudflare 只盡力照做。Cloudflare 的文件沒有寫亞太區沒有機器時是等待還是報錯，部署到測試網站後要實測。 [容器的位置](https://developers.cloudflare.com/containers/concepts/placement/) · [物件的位置](https://developers.cloudflare.com/durable-objects/reference/data-location/)
 
-**費用差異。** 休眠的實例不計費，所以費用照醒著的實例數和時間算。發題目會一次叫醒 8 個實例，原本是 2 個。每叫醒一輪，閒置 5 分鐘的部分用掉 7,200 GiB 秒記憶體、9,600 GB 秒磁碟，是原本的 4 倍（原本 1,800 和 2,400）。整天都有人拿題目時，8 個實例一直醒著，一天是 576 GiB 小時記憶體、768 GB 小時磁碟，原本是 144 和 192。vCPU 只計實際用量：每個實例多載入一次金鑰，驗證本身的用量不變。以上未扣內含額度，也不含載入期間、Worker 和 Durable Object 的用量，照[計費表](https://developers.cloudflare.com/containers/platform/pricing/)分項計算。只拿題目沒送出也會叫醒全部，持續拿題目能讓它們一直運轉。
+**換版部署之後多久會好。** 部署指令成功只表示換版開始，容器之後才逐台換掉。 [容器的換版](https://developers.cloudflare.com/containers/configuration/rollouts/) 2026-12-24 量到的是指令完成後約 95 到 100 秒。被換掉的主要實例最晚一分鐘後由排程叫醒，再加上啟動和載入金鑰，照上面量到的約 40 到 67 秒。所以部署後約 4 分鐘內過卡可能要等，這是推算，沒有實測。拿不到機器時會更久。看好了沒有：即時輸出不再有 `verifier_not_ready`，儀表板上兩個 `primary` 是 Running。人多的時候不要部署。
 
-iOS 的完整過卡測試在同一台 runner 跑模擬器和原生 HTTP 驗證服務。測試先送一份無效的 G3 封包載入金鑰，再啟動 App 的過卡測試。本機驗證程式用四條 Rayon 執行緒，判定期限為 20 秒。在 macOS arm64 以一份有效 G3 假卡證明量三次，載入金鑰後，一條執行緒花 0.76–0.80 秒，四條花 0.25–0.27 秒。Linux 映像容量測試使用一條執行緒、映像的 10 秒驗證時限與 Worker 的 35 秒請求期限。
+### 一直醒著的費用
+
+照 [Cloudflare 的容器定價](https://developers.cloudflare.com/containers/platform/pricing/)（2026-12-26 讀的）：記憶體每 GiB 秒 0.0000025 美元，磁碟每 GB 秒 0.00000007 美元，醒著就照配置的大小算。一台是 3 GiB 和 4 GB：
+
+| 一直醒著的 | 每週（7 天） | 每月（30 天） |
+|---|---:|---:|
+| 一台 | 4.71 美元 | 20.17 美元 |
+| 一個網站，`VERIFIERS_KEPT_AWAKE` 是 `1`（2 台） | 9.41 美元 | 40.33 美元 |
+| 一個網站，`VERIFIERS_KEPT_AWAKE` 是 `2`（4 台） | 18.82 美元 | 80.66 美元 |
+
+測試網站和正式網站各算一份，兩站都是 `1` 時每月 80.66 美元。以上沒有扣掉整個帳號每月內含的 25 GiB 小時記憶體和 200 GB 小時磁碟，也不含這三項：
+
+- vCPU 只計實際用量，每 vCPU 秒 0.00002 美元。醒著但沒有證明要驗時用得很少，實際數字看帳單
+- 物件留在記憶體裡的時間，[每百萬 GB 秒 12.50 美元](https://developers.cloudflare.com/durable-objects/platform/pricing/)，內含 40 萬。一個物件整個月都留著是 331,776 GB 秒，最多約 4.15 美元。每分鐘才叫醒一次，中間能不能休眠沒有量過
+- 休眠的備用實例被叫醒的時間，和 `crl-tree`
+
+iOS 的完整過卡測試在同一台 runner 跑模擬器和原生 HTTP 驗證服務。測試先送一份無效的 G3 封包載入金鑰，再啟動 App 的過卡測試。本機驗證程式用四條 Rayon 執行緒，判定期限為 20 秒。在 macOS arm64 以一份有效 G3 假卡證明量三次，載入金鑰後，一條執行緒花 0.76–0.80 秒，四條花 0.25–0.27 秒。Linux 映像容量測試使用一條執行緒、映像的 10 秒驗證時限與 35 秒的請求期限。
 
 ### 測試網站的送出耗時量測
 
@@ -37,44 +53,49 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 驗收時，維護者先讓全部驗證實例閒置超過 5 分鐘，期間不取題目。照正常流程過卡，先 G2 再 G3，另一輪閒置後反過來。每筆取新題目，也用 iPhone 不停在確認畫面的更新流程量一輪。從裝置送出 `records` 到讀完回應，逐筆核對是否在 10 秒內。另記發題目到送出的間隔，區分剛部署和閒置後的第一筆。
 
-`cold_start` 和 `key_loaded` 只描述送出這筆請求時的工作。兩者都是 false 也可能還在等先前叫醒的金鑰載入，對照 `joined_warm` 和 `warm_wait_ms`。若 `verifier_rtt_ms` 明顯高於驗證時間，需考慮這段排隊、轉送和同一個實例併發的影響。
+金鑰在轉送證明之前就載入，所以 `key_loaded` 平常是 false，等候的時間看 `waited_ms`。若 `verifier_rtt_ms` 明顯高於驗證時間，需考慮就緒探測和轉送的影響。
 
 一筆已計入題目送出次數的請求，若 Worker 準備好回應，會輸出一行 JSON。用 `id` 對應回應的 `X-Request-Id`，`issuer` 是 G2 或 G3。各耗時都是毫秒：
 
 | 欄位 | 起訖 |
 |---|---|
 | `before_verify_ms` | API 進入至呼叫驗證流程，含收件、限流和首次題目檢查 |
-| `ready_ms` | 這筆在 Durable Object 等 HTTP 就緒的總時間，含重新探測 |
-| `joined_start`、`joined_warm` | 曾遇到同一個實例啟動中、叫醒中，兩者可同時成立 |
-| `warm_wait_ms` | HTTP 就緒後等先前叫醒完成的總時間 |
-| `verifier_stage` | 最後一次呼叫停在哪一步。`stub` 表示沒有拿到物件回應，`start` 為啟動或探測，`warm` 為等叫醒，`body` 為讀請求，`port` 為轉送，`reply` 為已取得內部回應 |
-| `verifier_status` | 最後一次物件回應的 HTTP 狀態，物件內部轉送失敗可為 502。對外狀態另看 `records` |
-| `retry_stage` | 觸發重送的 `stub`、`start` 或 `port`，沒有觸發為 `null` |
-| `retryable`、`overloaded` | 是否曾遇到可重試的連線錯誤、最後一次是否過載 |
+| `cold` | 是否遇到還沒準備好的實例，或驗證時才載入金鑰。只是忙碌的不算 |
+| `waited_ms` | 從問第一個實例，到開始問最後一個實例 |
+| `attempts` | 沒有給出判定的實例，見[送出失敗的原因](#送出失敗的原因) |
+| `verifier_status` | 最後一次轉送證明後物件回應的 HTTP 狀態，物件內部轉送失敗為 502。對外狀態另看 `records` |
 | `key_load_ms` | Python 啟動驗證子行程至金鑰就緒，重用為 0 |
 | `verify_ms` | Python 從開始寫入驗證封包到收到判定 |
-| `verifier_rtt_ms` | Worker 送出私有請求至讀完判定，含轉送和排隊 |
+| `verifier_rtt_ms` | 最後一次問實例至讀完判定，含就緒探測和轉送 |
 | `accept_ms` | Worker 等證明紀錄的 `accept` RPC，含紀錄規則與寫入 |
 | `total_ms` | API 進入到回應準備好，未含裝置往返或後續連線紀錄寫入 |
 
 未執行或拿不到的段落為 `null`。若金鑰已就緒，驗證服務隨後以 HTTP 回報失敗或逾時，事件仍會記下 `key_loaded` 和 `key_load_ms`。雲端 Worker 及 Durable Object 的時鐘只在 I/O 後前進，純 CPU 工作可能反映在下一段或未計入。Python 的金鑰與驗證時間另以單調時鐘計。 [Cloudflare 計時](https://developers.cloudflare.com/workers/runtime-apis/performance/)
 
+### 送出失敗的原因
+
+兩個網站都記，不用打開 `SUBMIT_TIMING`。有實例沒有給出判定時，即時輸出寫一行 `verifier_unavailable`，有請求編號、世代、回應的狀態碼和 `attempts`。每一項是實例的名稱、停在哪一段和原因。同一個實例連續因為同樣的理由沒收，只記一次。換了實例之後成功的也會寫，這時 `status` 是 201。
+
+- `stage`：`ready` 還沒把證明交給它，`verify` 交給它之後失敗，`stub` 沒有拿到物件的回應
+- `reason`：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
+
+即時輸出不保存，所以同樣的原因也累加在[驗證容器的每日加總](count-totals.md#驗證容器的每日加總)的 `unavailable`，隔天查得到是哪個實例、哪一段、幾次。
+
 ### 重新評估驗證用量
 
 正式上線後第 2–4 週看第一次，之後每季看一次。從[維護者的本機指令](count-totals.md#驗證容器的每日加總)取正式網站的每日數字，選同一段完整的台灣日期，換算時區後對照 Cloudflare 帳單和容器用量。容器費用依帳單的記憶體、磁碟和 vCPU 用量分項看。測試網站的數字另查。 [Cloudflare 容器計費](https://developers.cloudflare.com/containers/platform/pricing/)
 
-- 已計入題目送出次數的請求按 Worker 收件日加總，含成功和失敗。將超過 10 秒與冷啟動的筆數各除以送出總筆數，並一起看 G2、G3 各自的送出量。耗時到 Worker 準備好回應為止。要評估持卡人的等待，再看既有客戶端用時區間或在測試網站重測裝置端。冷啟動數包含本筆驗證啟動金鑰載入，以及等候期間觀察到先前的叫醒或驗證載入金鑰。重試沿用已觀察到的冷啟動狀態。沒有取得金鑰載入狀態的送出只計入送出與用時。
-- 叫醒次數是驗證實例從休眠啟動到可以接請求的次數，啟動失敗的不算，每個實例各算一次，兩代都冷時發一次題目通常是 8 次。一代有任何一個實例醒著，那一分鐘就算那一代醒著，不分幾個，所以用量最多是這個數字的 4 倍。後端在原有的叫醒和驗證請求中觀察容器，依五分鐘閒置期限更新各代的到期分鐘。在兩次更新之間逐分鐘估算哪一代醒著，兩代同一分鐘醒著就另算一分鐘重疊。用重疊分鐘除以至少一代醒著的分鐘（G2 加 G3，再減重疊），看兩代一起占用資源的程度。建樹容器不在這些數字裡。容器提前退出、Cloudflare 延後休眠或統計寫入失敗時，估計會偏離實際用量。用帳單和 Cloudflare 的容器用量交叉核對。 [Cloudflare 的閒置期限](https://developers.cloudflare.com/containers/api/durable-object-container/#setinactivitytimeout)
+- 已計入題目送出次數的請求按 Worker 收件日加總，含成功和失敗。將超過 10 秒與冷啟動的筆數各除以送出總筆數，並一起看 G2、G3 各自的送出量。耗時到 Worker 準備好回應為止。要評估持卡人的等待，再看既有客戶端用時區間或在測試網站重測裝置端。冷啟動數是遇到還沒準備好的實例的筆數，換另一個實例很快驗完的也算。
+- 叫醒次數是驗證實例從休眠啟動到可以接請求的次數，啟動失敗的不算，每個實例各算一次。一代有任何一個實例醒著，那一分鐘就算那一代醒著，不分幾個，所以用量最多是這個數字的 2 倍。一直醒著的那一代整天都算醒著。後端在原有的叫醒和驗證請求中觀察容器，依五分鐘閒置期限更新各代的到期分鐘。在兩次更新之間逐分鐘估算哪一代醒著，兩代同一分鐘醒著就另算一分鐘重疊。用重疊分鐘除以至少一代醒著的分鐘（G2 加 G3，再減重疊），看兩代一起占用資源的程度。建樹容器不在這些數字裡。容器提前退出、Cloudflare 延後休眠或統計寫入失敗時，估計會偏離實際用量。用帳單和 Cloudflare 的容器用量交叉核對。 [Cloudflare 的閒置期限](https://developers.cloudflare.com/containers/api/durable-object-container/#setinactivitytimeout)
 - 每日加總看不出哪一個尖峰曾經排隊。要確認排隊，可比對容器用量是否到達實例上限，並在測試網站重現，核對轉送時間、載入時間和判定時間。
 
 | 看到的情況 | 調整 |
 |---|---|
 | 超過 10 秒的比例很低 | 維持 |
-| 冷啟動多、常超過 10 秒 | 拉長閒置休眠時間，或改成常熱 |
+| 冷啟動多、常超過 10 秒 | 看 `unavailable` 的原因。常是備用的還沒準備好時，`VERIFIERS_KEPT_AWAKE` 改成 `2` |
 | 兩代幾乎一直同時醒著 | 評估一個 4 GiB 容器放兩把金鑰。[雙金鑰的記憶體量測](../../docs/research/verifier-two-keys-memory-2026-12-12.md) |
-| 某一代很少用 | 那一代不預先叫醒 |
-| 尖峰時確認有排隊 | 一起提高 `INSTANCES_PER_ISSUER`（`src/verify.ts`）和 `max_instances`，只調後者沒有用 |
-| 流量低，但 8 個實例常常醒著 | 減少 `INSTANCES_PER_ISSUER`，總量上限跟著調低 |
+| 某一代很少用 | 評估那一代不要一直醒著，要改程式 |
+| 尖峰時確認有排隊（`unavailable` 有很多 `busy`） | `VERIFIERS_KEPT_AWAKE` 改成 `2`。還不夠時加實例：一起改 `INSTANCE_ROLES`（`src/verify.ts`）和 `max_instances` |
 
 ### 載入金鑰與驗一份證明
 
@@ -92,7 +113,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 | G2 | 9 | 4.9、5.0、7.6、7.7、10.0、14.7、14.9、16.2、17.5 秒 |
 | G3 | 8 | 6.5、7.1、7.3、8.9、10.0、11.3、17.3、18.5 秒 |
 
-同一映像另讓 4 個全新的實例同時啟動，G3 載入 7.7、9.8、20.6、24.5 秒，都成功，從送出到回應最久 29.7 秒。另有幾次剛啟動 1–2 秒內就回 502，和載入上限無關，是平台一時給不出實例（見[上面](#分代驗證與提早載入金鑰)）。同一天在上限 20 秒的映像上，G3 閒置後 4 次都超過 20 秒被切斷，不經叫醒直接送驗的 4 次都回 500，總共 24.1–24.4 秒。量到的最長載入是 24.5 秒，被切斷的那幾次實際要多久不知道。載入上限因此從 20 秒放寬到 60 秒。直接送驗的 35 秒扣掉驗證，容得下約 30 秒的載入，維持不變。載入更久時，直接送驗仍會逾時。放寬它幫不到 app，iOS 和 Android 的請求逾時是 30 秒，網頁送出是 65 秒。
+同一映像另讓 4 個全新的實例同時啟動，G3 載入 7.7、9.8、20.6、24.5 秒，都成功，從送出到回應最久 29.7 秒。另有幾次剛啟動 1–2 秒內就回 502，和載入上限無關，是平台一時給不出實例（見[上面](#分代驗證與提早載入金鑰)）。同一天在上限 20 秒的映像上，G3 閒置後 4 次都超過 20 秒被切斷，不經叫醒直接送驗的 4 次都回 500，總共 24.1–24.4 秒。量到的最長載入是 24.5 秒，被切斷的那幾次實際要多久不知道。載入上限因此從 20 秒放寬到 60 秒。2026-12-26 在測試網站量到從叫醒到結束約 67 秒，離 60 秒的載入上限太近，再放寬到 120 秒。
 
 載入金鑰占了第一筆的大半時間，所以同一個實例的後續請求共用已載入的金鑰。以下交錯測試量的是分代前共用一個實例的情況，換代時先釋放舊金鑰再載入另一把。
 

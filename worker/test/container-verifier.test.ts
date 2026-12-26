@@ -26,61 +26,6 @@ test("the verifier sends the circuit digest, proof and big-endian public inputs 
   assert.equal(await verifier.verify(circuit, proof("valid.proof"), inputs("public-inputs.bin")), true);
 });
 
-const g3 = CIRCUITS.card_proof_rs4096;
-const g3Fields = Array.from({ length: g3.publicInputCount }, () => new Uint8Array(32));
-const g3Proof = new Uint8Array(g3.proofLength);
-const instancesOf = (issuer: string) => [1, 2, 3, 4].map((n) => `proof-${issuer}-${n}`);
-
-test("a warm wakes all four instances of each issuer, even if some fail", async () => {
-  const calls: string[] = [];
-  const verifier = containerVerifier(async (request, name) => {
-    calls.push(`${name} ${request.method} ${new URL(request.url).pathname}`);
-    if (name.startsWith("proof-g2")) throw new Error("G2 unavailable");
-    return new Response(null, { status: 204 });
-  });
-  await verifier.warm();
-  assert.deepEqual([...calls].sort(), [
-    ...instancesOf("g2").map((name) => `${name} POST /warm/${record.circuit}`),
-    ...instancesOf("g3").map((name) => `${name} POST /warm/${g3.verificationKeySha256}`),
-  ]);
-});
-
-test("simultaneous verifications spread over the instances of their issuer, and the next goes to the one that is free", async () => {
-  const held: { name: string; answer: () => void }[] = [];
-  const send = (_request: Request, name: string) => new Promise<Response>((resolve) => {
-    held.push({ name, answer: () => resolve(new Response("valid\n")) });
-  });
-  // Each request of the Worker makes its own verifier.
-  const submit = () => containerVerifier(send).verify("card_proof_rs4096", g3Proof, g3Fields);
-  const first = Array.from({ length: 4 }, submit);
-  const other = containerVerifier(send).verify(circuit, proof("valid.proof"), inputs("public-inputs.bin"));
-  assert.deepEqual(held.slice(0, 4).map(({ name }) => name).sort(), instancesOf("g3"));
-  assert.ok(instancesOf("g2").includes(held[4]!.name));
-  held[2]!.answer();
-  assert.equal(await first[2], true);
-  const next = submit();
-  assert.equal(held[5]!.name, held[2]!.name);
-  for (const { answer } of held) answer();
-  assert.deepEqual(await Promise.all([...first, other, next]), Array(6).fill(true));
-});
-
-test("a verification that fails frees its instance", async () => {
-  const names: string[] = [];
-  const verifier = containerVerifier(async (_request, name) => {
-    names.push(name);
-    throw new Error("unavailable");
-  });
-  for (let i = 0; i < 4; i++) await assert.rejects(verifier.verify("card_proof_rs4096", g3Proof, g3Fields));
-  const held: string[] = [];
-  let release!: () => void;
-  const open = new Promise<void>((resolve) => { release = resolve; });
-  const holding = containerVerifier(async (_request, name) => { held.push(name); await open; return new Response("valid\n"); });
-  const all = Array.from({ length: 4 }, () => holding.verify("card_proof_rs4096", g3Proof, g3Fields));
-  assert.deepEqual([...held].sort(), instancesOf("g3"));
-  release();
-  await Promise.all(all);
-});
-
 test("malformed proofs and noncanonical Tom-256 inputs never reach the Container", async () => {
   const verifier = containerVerifier(async () => assert.fail("the Container was called"));
   const valid = proof("valid.proof");
@@ -152,18 +97,18 @@ test("missing and malformed private timings cannot decide a verdict", async () =
   const fields = inputs("public-inputs.bin");
   for (const headers of [
     {},
-    { "X-Iamreal-Container-Timing": "1,1234567", "X-Iamreal-Verifier-Timing": "1,alice,3" },
-    { "X-Iamreal-Container-Timing": "0,-1", "X-Iamreal-Verifier-Timing": "0,1,3" },
+    { "X-Iamreal-Verifier-Timing": "1,alice,3" },
+    { "X-Iamreal-Verifier-Timing": "0,1,3" },
   ] as HeadersInit[]) {
     for (const [body, expected] of [["valid\n", true], ["invalid\n", false]] as const) {
       const verifier = containerVerifier(async () => new Response(body, { headers }));
       const timing: VerificationTiming = {};
       assert.equal(await verifier.verify(circuit, valid, fields, timing), expected);
-      assert.deepEqual(Object.keys(timing), ["roundTripMs"]);
+      assert.deepEqual(timing, { attempts: [], status: 200 });
     }
   }
   const verifier = containerVerifier(async () => new Response("valid\nextra", {
-    headers: { "X-Iamreal-Container-Timing": "0,0", "X-Iamreal-Verifier-Timing": "0,0,3" },
+    headers: { "X-Iamreal-Verifier-Timing": "0,0,3" },
   }));
   await assert.rejects(verifier.verify(circuit, valid, fields, {}), /Oversized/);
 });
@@ -286,7 +231,7 @@ test("the HTTP verifier agrees with the shared Spartan2 vectors", { skip: !origi
   const valid = proof("valid.proof");
   const fields = inputs("public-inputs.bin");
   async function checkTimed(circuitName: string, bytes: Uint8Array, publicInputs: readonly Uint8Array[], accepted: boolean, loaded: boolean): Promise<void> {
-    const timing: VerificationTiming = {};
+    const timing: VerificationTiming = { detailed: true };
     assert.equal(await verifier.verify(circuitName, bytes, publicInputs, timing), accepted);
     assert.equal(timing.keyLoaded, loaded);
     if (loaded) assert.ok(timing.keyLoadMs! > 0);

@@ -21,9 +21,9 @@ CIRCUITS = {
 }
 
 
-# After an idle stop, loading the G3 key can take over 20 seconds.
+# After an idle stop, loading a key can take about a minute.
 # WARM_TIMEOUT_MS in worker/src/proof-container.ts must stay above this.
-KEY_LOAD_TIMEOUT_SECONDS = 60
+KEY_LOAD_TIMEOUT_SECONDS = 120
 
 
 class Verifier:

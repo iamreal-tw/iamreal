@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { setImmediate as turn } from "node:timers/promises";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { ContainerVerifier } from "../src/verify.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
 
-// Exercise the actual DO and the Worker's stub adapter. Only the runtime
-// base class and the two ends of the transport are simulated.
+// Exercise the actual DO and the Worker's choice of instance. Only the runtime
+// base class and the containers are simulated.
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (name !== "cloudflare:workers") return next(name, context);
@@ -29,58 +29,78 @@ function gate() {
   return { open, wait };
 }
 
-type Port = (op: string, init: RequestInit) => Promise<Response>;
+const PRIMARY = "proof-g3-primary";
+const STANDBY = "proof-g3-standby";
+const NO_INSTANCE = "There is no container instance that can be provided to this Durable Object, try again later";
 const valid = () => new Response("valid\n");
 const warmed = (cold = false) => new Response(null, {
   status: 204, headers: cold ? { "X-Iamreal-Verifier-Cold": "1" } : {},
 });
 
-function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
-  let stubs = 0;
-  const calls: string[] = [];
-  const instances: string[] = [];
+/** What one instance's container does, which a test replaces. */
+class FakeContainer {
+  running = false;
+  provided = true;
+  keyLoaded = false;
+  readonly calls: string[] = [];
+  load: () => Promise<void> = async () => {};
+  verify: (init: RequestInit) => Promise<Response> = async () => valid();
+  start() { this.calls.push("start"); this.running = true; }
+  async setInactivityTimeout() {
+    if (this.provided) return;
+    this.running = false;
+    throw new Error(NO_INSTANCE);
+  }
+  getTcpPort() {
+    return { fetch: async (url: string, init: RequestInit) => {
+      const op = new URL(url).pathname.split("/")[1]!;
+      this.calls.push(op);
+      if (!this.running) throw new Error("The container is not running, consider calling start()");
+      if (op === "health") return new Response();
+      if (op === "verify") return this.verify(init);
+      const cold = !this.keyLoaded;
+      if (cold) await this.load();
+      this.keyLoaded = true;
+      return warmed(cold);
+    } };
+  }
+  /** Cloudflare stopped it, for maintenance or a deploy. */
+  stop() { this.running = this.keyLoaded = false; }
+  count(op: string) { return this.calls.filter((call) => call === op).length; }
+}
+
+function site() {
+  const containers = new Map<string, FakeContainer>();
+  const objects = new Map<string, { fetch(request: Request): Promise<Response> }>();
   const observations: { issuer: string; through: number; wakeDay?: number }[] = [];
-  const container = {
-    running: false,
-    start() { calls.push("start"); this.running = true; },
-    async setInactivityTimeout() {},
-    getTcpPort() {
-      return { fetch(url: string, init: RequestInit) {
-        const op = new URL(url).pathname.split("/")[1]!;
-        calls.push(op);
-        return port(op, init);
-      } };
-    },
-  };
+  const background: Promise<unknown>[] = [];
+  const stub: { error?: (name: string) => Error | undefined } = {};
   const env = {
     PROOF_LOG_KIND: "test", SUBMIT_TIMING: "1",
     VERIFIER_STATS: {
-      getByName() {
-        return { observe(issuer: string, through: number, wakeDay?: number) { observations.push({ issuer, through, wakeDay }); } };
-      },
+      getByName: () => ({ observe(issuer: string, through: number, wakeDay?: number) { observations.push({ issuer, through, wakeDay }); } }),
     },
     PROOF_CONTAINER: {
-      getByName(name: string) {
-        // One object stands for all of an issuer's instances: these tests are about what one does.
-        if (/^proof-g3-[1-4]$/.test(name)) {
-          const error = stubError?.(++stubs);
-          instances.push(name);
-          return { fetch: async (request: Request) => {
-            if (error) throw error;
-            return g3.fetch(request);
-          } };
-        }
-        assert.match(name, /^proof-g2-[1-4]$/);
-        return { fetch: (request: Request) => g2.fetch(request) };
+      getByName(name: string, options: unknown) {
+        assert.deepEqual(options, { locationHint: "apac" });
+        const object = objects.get(name);
+        assert.ok(object, name);
+        return { fetch: async (request: Request) => {
+          const error = stub.error?.(name);
+          if (error) throw error;
+          return object.fetch(request);
+        } };
       },
     },
   };
-  const background: Promise<unknown>[] = [];
-  const waitUntil = (work: Promise<unknown>) => { background.push(work); };
-  const g3 = new ProofContainer({ container, waitUntil }, env);
-  const g2 = new ProofContainer({ waitUntil, container: { ...container, running: true, getTcpPort: () => ({
-    fetch: async (url: string) => url.includes("/warm/") ? warmed() : valid(),
-  }) } }, env);
+  /** A new object for the instance, as when Cloudflare took the old one out of memory. */
+  const place = (name: string) => objects.set(name, new ProofContainer({
+    container: containers.get(name), waitUntil: (work: Promise<unknown>) => { background.push(work); },
+  }, env));
+  for (const name of [PRIMARY, STANDBY, "proof-g2-primary", "proof-g2-standby"]) {
+    containers.set(name, new FakeContainer());
+    place(name);
+  }
   const verifier = proofVerifierOf(env);
   function submit(timing?: VerificationTiming, circuit: keyof typeof CIRCUITS = "card_proof_rs4096") {
     const row = CIRCUITS[circuit];
@@ -91,53 +111,294 @@ function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
     });
     return verifier.verify(circuit, new Uint8Array(row.proofLength).fill(42), inputs, timing);
   }
-  return { calls, instances, observations, background, submit, warm: verifier.warm, container };
+  return {
+    primary: containers.get(PRIMARY)!, standby: containers.get(STANDBY)!, containers, observations, background, stub, place,
+    submit, warm: verifier.warm, keepAwake: (perIssuer = 1) => verifier.keepAwake(perIssuer),
+  };
 }
 
-test("the first submission waits for both HTTP and the key, independently per issuer", async () => {
-  const health = gate(), key = gate();
-  const { calls, warm, submit } = site(async (op) => {
-    if (op === "health") await health.wait;
-    if (op === "warm") { await key.wait; return warmed(true); }
-    return valid();
-  });
-  const waking = warm();
-  const firstMetrics: VerificationTiming = { detailed: false };
-  const first = submit(firstMetrics);
+/** Lets simulated time pass, in steps short enough for each timer that a step starts. */
+async function pass(t: TestContext, ms: number) {
+  for (let passed = 0; passed < ms; passed += 100) { await turn(); t.mock.timers.tick(100); }
   await turn();
-  assert.deepEqual(calls, ["start", "health"]);
-  health.open();
-  await turn();
-  const secondMetrics: VerificationTiming = { detailed: false };
-  const second = submit(secondMetrics);
-  const duplicate = warm();
-  assert.equal(await submit(undefined, "card_proof_rs2048"), true);
-  await turn();
-  assert.deepEqual(calls, ["start", "health", "warm"]);
-  key.open();
-  await Promise.all([waking, duplicate]);
-  assert.deepEqual(await Promise.all([first, second]), [true, true]);
-  assert.deepEqual(calls, ["start", "health", "warm", "verify", "verify"]);
-  assert.deepEqual(firstMetrics, { detailed: false, cold: true });
-  assert.deepEqual(secondMetrics, firstMetrics);
-  const warmMetrics: VerificationTiming = { detailed: false };
-  assert.equal(await submit(warmMetrics), true);
-  assert.deepEqual(warmMetrics, { detailed: false });
+}
+/** AbortSignal.timeout is not mocked, and does not fire in these tests. */
+const mockTime = (t: TestContext) => t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+const quiet = (t: TestContext) => t.mock.method(console, "error", () => {});
+
+test("an awake primary verifies the proof itself, and the standby is not started", async () => {
+  const { primary, standby, keepAwake, warm, submit } = site();
+  await keepAwake();
+  await warm();
+  const timing: VerificationTiming = { detailed: false };
+  assert.equal(await submit(timing), true);
+  assert.equal(primary.count("start"), 1);
+  assert.equal(primary.count("verify"), 1);
+  assert.deepEqual(standby.calls, []);
+  assert.deepEqual(timing, { detailed: false, attempts: [], status: 200 });
 });
 
-test("a shared warm counts one wake and extends the awake estimate on crossing a minute", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-13T15:59:58Z") });
-  const hold = gate();
-  const { warm, observations } = site(async (op) => {
-    if (op === "warm") { await hold.wait; return warmed(true); }
-    return valid();
-  });
-  const first = warm();
+test("a primary that runs on after its object left memory is still ready", async () => {
+  const { primary, standby, keepAwake, submit, place } = site();
+  await keepAwake();
+  place(PRIMARY);
+  assert.equal(await submit(), true);
+  assert.equal(primary.count("start"), 1);
+  assert.deepEqual(standby.calls, []);
+});
+
+test("the schedule starts a primary that was stopped, and only the primaries", async () => {
+  const { primary, containers, keepAwake } = site();
+  await keepAwake();
+  primary.stop();
+  await keepAwake();
+  assert.equal(primary.running && primary.keyLoaded, true);
+  assert.equal(primary.count("start"), 2);
+  assert.equal(containers.get("proof-g2-primary")!.count("start"), 1);
+  for (const name of [STANDBY, "proof-g2-standby"]) assert.deepEqual(containers.get(name)!.calls, []);
+});
+
+test("the setting keeps both of each issuer's instances awake, or none", async () => {
+  const { containers, keepAwake } = site();
+  await keepAwake(0);
+  for (const container of containers.values()) assert.deepEqual(container.calls, []);
+  await keepAwake(2);
+  for (const [name, container] of containers) assert.equal(container.keyLoaded, true, name);
+});
+
+test("the schedule says in the live log which primary has no instance, and tries again the next time", async (t) => {
+  mockTime(t);
+  const log = quiet(t);
+  const { primary, keepAwake } = site();
+  primary.provided = false;
+  const round = keepAwake();
+  await pass(t, 2_000);
+  await round;
+  assert.deepEqual(log.mock.calls.map(({ arguments: [line] }) => JSON.parse(String(line))), [
+    { event: "verifier_not_ready", instance: PRIMARY, reason: "no_instance" },
+  ]);
+  await pass(t, 20_000);
+  primary.provided = true;
+  const next = keepAwake();
+  await pass(t, 2_000);
+  await next;
+  assert.equal(primary.keyLoaded, true);
+  assert.equal(log.mock.callCount(), 1);
+});
+
+test("a challenge starts the standby only when the primary is not ready or has a proof in hand", async (t) => {
+  mockTime(t);
+  const { primary, standby, warm, submit, containers } = site();
+  const key = gate();
+  primary.load = () => key.wait;
+  const asleep = warm();
+  await pass(t, 2_000);
+  await asleep;
+  assert.equal(standby.keyLoaded, true);
+  assert.deepEqual(containers.get("proof-g2-standby")!.calls, []);
+  key.open();
+  await pass(t, 100);
+
+  standby.stop();
+  await warm();
+  assert.equal(standby.running, false);
+  const verdict = gate();
+  primary.verify = async () => { await verdict.wait; return valid(); };
+  const verification = submit();
   await turn();
-  const joined = warm();
+  await warm();
+  assert.equal(standby.keyLoaded, true);
+  verdict.open();
+  assert.equal(await verification, true);
+});
+
+for (const [trouble, prepare, reason] of [
+  ["gets no instance", (c: FakeContainer) => { c.provided = false; }, "no_instance"],
+  ["is loading its key", (c: FakeContainer) => { c.load = () => new Promise(() => {}); }, "loading"],
+] as const) {
+  test(`a primary that ${trouble} is not given the proof, and the standby verifies it`, async (t) => {
+    mockTime(t);
+    const { primary, standby, submit } = site();
+    prepare(primary);
+    const timing: VerificationTiming = { detailed: false };
+    const result = submit(timing);
+    await pass(t, 2_000);
+    assert.equal(await result, true);
+    assert.equal(primary.count("verify"), 0);
+    assert.equal(standby.count("verify"), 1);
+    assert.deepEqual(timing.attempts, [{ instance: PRIMARY, stage: "ready", reason }]);
+    assert.equal(timing.cold, true);
+  });
+}
+
+for (const [answer, verify, reason] of [
+  ["502", async () => new Response(null, { status: 502 }), "http_502"],
+  ["503", async () => new Response(null, { status: 503 }), "http_503"],
+  ["a lost connection", async () => { throw new Error("Network connection lost."); }, "disconnected"],
+  ["an unknown error", async () => { throw new Error("private details"); }, "unknown"],
+] as const) {
+  test(`a primary that answers a proof with ${answer} has it verified by the standby, byte for byte`, async () => {
+    const { primary, standby, submit } = site();
+    const bodies: Buffer[] = [];
+    primary.verify = async (init) => { bodies.push(Buffer.from(init.body as ArrayBuffer)); return verify(); };
+    standby.verify = async (init) => { bodies.push(Buffer.from(init.body as ArrayBuffer)); return valid(); };
+    const timing: VerificationTiming = { detailed: false };
+    assert.equal(await submit(timing), true);
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[0]!.length, 114283);
+    assert.equal(bodies[0]![0], 42);
+    assert.equal(bodies[0]!.at(-1), 39);
+    assert.deepEqual(bodies[0], bodies[1]);
+    assert.deepEqual(timing.attempts, [{ instance: PRIMARY, stage: "verify", reason }]);
+  });
+}
+
+test("a verification that hangs is given up in time for the standby", async (t) => {
+  mockTime(t);
+  const { primary, submit } = site();
+  primary.verify = () => new Promise(() => {});
+  const timing: VerificationTiming = {};
+  let verdict: boolean | undefined;
+  void submit(timing).then((answer) => { verdict = answer; });
+  await pass(t, 12_100);
+  assert.equal(verdict, true);
+  assert.deepEqual(timing.attempts, [{ instance: PRIMARY, stage: "verify", reason: "timeout" }]);
+});
+
+test("an object that does not answer is passed over", async () => {
+  const { submit, stub } = site();
+  stub.error = (name) => name === PRIMARY ? Object.assign(new Error("Durable Object is overloaded."), { overloaded: true }) : undefined;
+  const timing: VerificationTiming = {};
+  assert.equal(await submit(timing), true);
+  assert.deepEqual(timing.attempts, [{ instance: PRIMARY, stage: "stub", reason: "overloaded" }]);
+});
+
+test("when both fail at once each is probed again and gets the proof a second time, and no more", async (t) => {
+  mockTime(t);
+  const { primary, standby, submit } = site();
+  let failing = 2;
+  const flaky = async () => { if (failing-- > 0) throw new Error("Network connection lost."); return valid(); };
+  primary.verify = standby.verify = flaky;
+  const recovered = submit();
+  await pass(t, 1_000);
+  assert.equal(await recovered, true);
+  // The connection was lost, so the second time starts with a health probe.
+  assert.deepEqual(primary.calls, ["start", "health", "warm", "verify", "health", "warm", "verify"]);
+
+  failing = Infinity;
+  const lost = assert.rejects(submit());
+  await pass(t, 1_000);
+  await lost;
+  assert.equal(primary.count("verify"), 4);
+  assert.equal(standby.count("verify"), 3);
+});
+
+test("two proofs at once take one instance each, and a third waits for the one that is free first", async (t) => {
+  mockTime(t);
+  const { primary, standby, submit } = site();
+  const first = gate(), second = gate();
+  primary.verify = async () => { await first.wait; return valid(); };
+  standby.verify = async () => { await second.wait; return valid(); };
+  const results = [submit(), submit()];
+  await pass(t, 100);
+  const timing: VerificationTiming = { detailed: false };
+  const third = submit(timing);
+  await pass(t, 3_000);
+  assert.deepEqual([primary.count("verify"), standby.count("verify")], [1, 1]);
+  assert.deepEqual(timing.attempts, [
+    { instance: PRIMARY, stage: "ready", reason: "busy" }, { instance: STANDBY, stage: "ready", reason: "busy" },
+  ]);
+  assert.equal(timing.cold, undefined);
+  second.open();
+  await pass(t, 600);
+  assert.equal(await third, true);
+  assert.deepEqual([primary.count("verify"), standby.count("verify")], [1, 2]);
+  first.open();
+  assert.deepEqual(await Promise.all(results), [true, true]);
+});
+
+test("with neither ready the proof goes to whichever is ready first", async (t) => {
+  mockTime(t);
+  const { primary, standby, submit } = site();
+  const key = gate();
+  primary.load = () => new Promise(() => {});
+  standby.load = () => key.wait;
+  const timing: VerificationTiming = {};
+  const result = submit(timing);
+  await pass(t, 15_000);
+  key.open();
+  await pass(t, 2_100);
+  assert.equal(await result, true);
+  assert.equal(primary.count("verify"), 0);
+  assert.equal(standby.count("verify"), 1);
+  assert.deepEqual(timing.attempts, [
+    { instance: PRIMARY, stage: "ready", reason: "loading" }, { instance: STANDBY, stage: "ready", reason: "loading" },
+  ]);
+});
+
+test("a submission that finds no instance ends within 55s, before the web page gives up", async (t) => {
+  mockTime(t);
+  const { primary, standby, submit } = site();
+  primary.provided = standby.provided = false;
+  let ended = false;
+  const result = assert.rejects(submit()).then(() => { ended = true; });
+  await pass(t, 50_000);
+  assert.equal(ended, false);
+  await pass(t, 5_600);
+  assert.equal(ended, true);
+  await result;
+  // A second between starts, not one for every probe.
+  assert.ok(primary.count("start") <= 56);
+  assert.equal(primary.count("verify"), 0);
+});
+
+test("a container the platform could not provide yet is started again, and counts one wake", async (t) => {
+  mockTime(t);
+  const { primary, keepAwake, observations } = site();
+  quiet(t);
+  primary.provided = false;
+  const round = keepAwake();
+  await pass(t, 5_000);
+  primary.provided = true;
+  await pass(t, 2_000);
+  await round;
+  assert.equal(primary.keyLoaded, true);
+  assert.equal(observations.filter(({ issuer, wakeDay }) => issuer === "G3" && wakeDay !== undefined).length, 1);
+});
+
+test("a load outlasts the request that began it, up to the verifier's 120s", async (t) => {
+  mockTime(t);
+  const { primary, keepAwake, background, submit, standby } = site();
+  quiet(t);
+  const key = gate();
+  primary.load = () => key.wait;
+  const round = keepAwake();
+  await pass(t, 2_000);
+  await round;
+  let released = false;
+  void Promise.all(background).then(() => { released = true; });
+  await pass(t, 117_000);
+  assert.equal(released, false);
+  // Later requests join the load instead of beginning another.
+  assert.equal(primary.count("warm"), 1);
+  key.open();
+  await pass(t, 100);
+  assert.equal(released, true);
+  assert.equal(await submit(), true);
+  assert.equal(primary.count("verify"), 1);
+  assert.deepEqual(standby.calls, []);
+});
+
+test("a load that crosses a minute extends the awake estimate", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-13T15:59:58Z") });
+  const { primary, keepAwake, observations } = site();
+  const key = gate();
+  primary.load = () => key.wait;
+  const round = keepAwake();
+  await turn();
   t.mock.timers.tick(3_000);
-  hold.open();
-  await Promise.all([first, joined]);
+  key.open();
+  await round;
   await turn();
   assert.deepEqual(observations.filter(({ issuer }) => issuer === "G3"), [
     { issuer: "G3", through: Date.parse("2026-12-13T16:04:00Z") / 60_000, wakeDay: Date.UTC(2026, 11, 13) / 86_400_000 },
@@ -145,452 +406,23 @@ test("a shared warm counts one wake and extends the awake estimate on crossing a
   ]);
 });
 
-test("verification arriving first loads on demand and suppresses a later warm", async () => {
-  const hold = gate();
-  const { calls, warm, submit } = site(async (op) => {
-    if (op === "verify") await hold.wait;
-    return valid();
-  });
-  const first = submit();
-  await turn();
-  await warm();
-  assert.deepEqual(calls, ["start", "health", "verify"]);
-  hold.open();
-  assert.equal(await first, true);
+test("a verdict is final, and each issuer has its own instances", async () => {
+  const { primary, standby, containers, submit } = site();
+  primary.verify = async () => new Response("invalid\n");
+  assert.equal(await submit(), false);
+  assert.equal(primary.count("verify"), 1);
+  assert.deepEqual(standby.calls, []);
+  assert.equal(await submit(undefined, "card_proof_rs2048"), true);
+  assert.equal(containers.get("proof-g2-primary")!.count("verify"), 1);
+  assert.equal(primary.count("verify"), 1);
 });
 
-for (const failure of ["503", "disconnect", "setup"]) {
-  test(`a failed warm (${failure}) leaves on-demand verification available`, async () => {
-    const { calls, warm, submit, container } = site(async (op) => {
-      if (op === "warm") {
-        if (failure === "disconnect") throw new Error("Network connection lost.");
-        return new Response(null, { status: 503 });
-      }
-      return valid();
-    });
-    if (failure === "setup") container.setInactivityTimeout = async () => {
-      container.setInactivityTimeout = async () => {};
-      throw new Error("failed to set idle timeout");
-    };
-    const waking = warm();
-    assert.equal(await submit(), true);
-    await waking;
-    assert.deepEqual(calls, ["start", "health", "warm", "health", "verify"]);
-  });
-}
-
-// What Cloudflare answers when it has no instance to give yet: the start itself
-// returns, then `running` turns false and the calls after it reject.
-for (const noticed of ["setup", "health"]) {
-  test(`a container the platform could not provide yet (${noticed}) is started again within the startup budget`, async (t) => {
-    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-    const { container, submit, calls, observations } = site(async (op) => {
-      if (op === "health" && !container.running) throw new Error("The container is not running, consider calling start()");
-      return valid();
-    });
-    let starts = 0;
-    let timeouts = 0;
-    const start = container.start;
-    container.start = function () { starts++; start.call(this); };
-    container.setInactivityTimeout = async () => {
-      if (starts < 3) {
-        container.running = false;
-        if (noticed === "setup") throw new Error("There is no container instance that can be provided to this Durable Object, try again later");
-      }
-      timeouts = starts;
-    };
-    const result = submit();
-    result.catch(() => {});
-    // On past the end of the budget, so that a startup that gives up is seen to.
-    for (let ms = 0; ms <= 20_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
-    assert.equal(await result, true);
-    assert.equal(calls.filter((op) => op === "verify").length, 1);
-    // The container that runs has its idle timeout, and only it counts as a wake.
-    assert.equal(timeouts, 3);
-    await turn();
-    assert.equal(observations.filter(({ wakeDay }) => wakeDay !== undefined).length, 1);
-  });
-}
-
-test("a container the platform never provides fails after one replay, without a start for every probe", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  const { container, submit, calls, instances } = site(async () => valid());
-  container.setInactivityTimeout = async () => {
-    container.running = false;
-    throw new Error("There is no container instance that can be provided to this Durable Object, try again later");
-  };
-  let ended = false;
-  const result = assert.rejects(submit()).then(() => { ended = true; });
-  for (let ms = 0; ms < 29_900; ms += 100) { await turn(); t.mock.timers.tick(100); }
-  await turn();
-  assert.equal(ended, false);
-  t.mock.timers.tick(100);
-  await result;
-  // Ten seconds for the first attempt and twenty for the replay, a second between starts.
-  assert.equal(instances.length, 2);
-  assert.equal(calls.length, 30);
-  assert.ok(calls.every((op) => op === "start"));
-});
-
-test("a startup that hangs in setup has an absolute 10s, and 20s on the replay", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  const { container, submit, calls, instances } = site(async () => valid());
-  container.setInactivityTimeout = () => new Promise(() => {});
-  const result = assert.rejects(submit());
-  await turn();
-  t.mock.timers.tick(9_999);
-  await turn();
-  assert.equal(instances.length, 1);
-  t.mock.timers.tick(1);
-  await turn();
-  assert.equal(instances.length, 2);
-  t.mock.timers.tick(20_000);
-  await result;
-  assert.deepEqual(calls, ["start"]);
-});
-
-test("35s includes the remaining key wait even when the port ignores cancellation", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  const hold = gate();
-  const { submit, warm, calls } = site(async (op) => {
-    if (op === "warm") { await hold.wait; return warmed(); }
-    return valid();
-  });
-  const waking = warm();
-  await turn();
-  const result = assert.rejects(submit());
-  await turn();
-  t.mock.timers.tick(35_000);
-  hold.open();
-  await result;
-  await waking;
-  assert.deepEqual(calls, ["start", "health", "warm"]);
-});
-
-test("a warm outlasts the verifier's 60s key load, so later submissions still find the key", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  const key = gate();
-  const { submit, warm, calls, background } = site(async (op) => {
-    if (op === "warm") { await key.wait; return warmed(true); }
-    return valid();
-  });
-  const waking = warm();
-  await turn();
-  // The object keeps the load alive itself, even if the Worker disconnects.
-  let released = false;
-  void Promise.all(background).then(() => { released = true; });
-  t.mock.timers.tick(60_000);
-  await turn();
-  assert.equal(released, false);
-  const timing: VerificationTiming = { detailed: false };
-  const verification = submit(timing);
-  await turn();
-  key.open();
-  await waking;
-  assert.equal(await verification, true);
-  assert.deepEqual(calls, ["start", "health", "warm", "verify"]);
-  assert.deepEqual(timing, { detailed: false, cold: true });
-});
-
-const transient = () => Object.assign(new Error("disconnected"), { retryable: true });
-
-test("a replay preserves the cold flag from its first attempt with detailed timings disabled", async () => {
-  const hold = gate();
-  let tries = 0;
-  const { submit, warm, calls } = site(async (op, init) => {
-    if (op === "warm") { await hold.wait; return warmed(true); }
-    if (op === "verify") {
-      assert.equal(new Headers(init.headers).has("X-Iamreal-Submit-Timing"), false);
-      if (++tries === 1) throw transient();
-    }
-    return valid();
-  });
-  const timing: VerificationTiming = { detailed: false };
-  const waking = warm();
-  const verification = submit(timing);
-  await turn();
-  hold.open();
-  await waking;
-  assert.equal(await verification, true);
-  assert.deepEqual(calls, ["start", "health", "warm", "verify", "health", "verify"]);
-  assert.deepEqual(timing, { detailed: false, cold: true });
-});
-test("a stale port is probed again and only the exact verification bytes are replayed", async () => {
-  const bodies: Buffer[] = [];
-  const { submit, calls } = site(async (op, init) => {
-    if (op === "verify") {
-      assert.equal(new Headers(init.headers).has("X-Iamreal-Retry-By"), false);
-      bodies.push(Buffer.from(init.body as ArrayBuffer));
-      if (bodies.length === 1) throw new Error("Network connection lost.");
-    }
-    return valid();
-  });
-  assert.equal(await submit(), true);
-  assert.deepEqual(calls, ["start", "health", "verify", "health", "verify"]);
-  assert.equal(bodies[0]!.length, 114283);
-  assert.equal(bodies[0]![0], 42);
-  assert.equal(bodies[0]!.at(-1), 39);
-  assert.deepEqual(bodies[0], bodies[1]);
-});
-
-test("a replay to an instance that is loading its key waits for the warm instead of probing it", async () => {
-  const key = gate();
-  let loading = false;
-  let replays = 0;
-  const { submit, warm, calls } = site(async (op) => {
-    // Python answers one request at a time.
-    if (op === "health" && loading) throw new Error("no answer while the key loads");
-    if (op === "warm") { loading = true; await key.wait; loading = false; return warmed(true); }
-    return valid();
-  }, () => replays++ === 1 ? transient() : undefined);
-  const waking = warm();
-  await turn();
-  const result = submit();
-  await turn();
-  key.open();
-  await waking;
-  assert.equal(await result, true);
-  assert.deepEqual(calls, ["start", "health", "warm", "verify"]);
-});
-
-for (const message of [
-  "Container is taking too long to accept the connection; the application could be overwhelmed with load",
-  "The container is not listening in the TCP address 10.0.0.1:8080",
-  "The container is not running, consider calling start()",
-]) {
-  test(`a proof the container never accepted is replayed (${message.slice(0, 40)})`, async () => {
-    let tries = 0;
-    const { submit, instances } = site(async (op) => {
-      if (op === "verify" && ++tries === 1) throw new Error(message);
-      return valid();
-    });
-    assert.equal(await submit(), true);
-    assert.equal(tries, 2);
-    assert.notEqual(instances[0], instances[1]);
-  });
-}
-
-test("a replay goes to another instance of the issuer", async () => {
-  let tries = 0;
-  const { submit, instances } = site(async (op) => {
-    if (op === "verify" && ++tries % 2 === 1) throw transient();
-    return valid();
-  });
-  for (let i = 0; i < 20; i++) assert.equal(await submit(), true);
-  assert.equal(instances.length, 40);
-  for (let i = 0; i < 40; i += 2) assert.notEqual(instances[i], instances[i + 1]);
-});
-
-test("a verification whose container never starts is replayed once, on another instance", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  const { container, submit, calls, instances } = site(async () => valid());
-  const start = Date.now();
-  container.setInactivityTimeout = async () => {
-    if (Date.now() - start < 10_000) {
-      container.running = false;
-      throw new Error("There is no container instance that can be provided to this Durable Object, try again later");
-    }
-  };
-  const timing: VerificationTiming = {};
-  const result = submit(timing);
-  for (let ms = 0; ms < 11_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
-  assert.equal(await result, true);
-  assert.equal(calls.filter((op) => op === "verify").length, 1);
-  assert.equal(instances.length, 2);
-  assert.notEqual(instances[0], instances[1]);
-  assert.equal(timing.retryStage, "start");
-});
-
-test("a retryable stub failure is replayed on a fresh stub", async () => {
-  const { submit, calls } = site(async () => valid(), (n) => n === 2 ? transient() : undefined);
-  assert.equal(await submit(), true);
-  assert.equal(await submit(), true);
-  assert.deepEqual(calls, ["start", "health", "verify", "verify"]);
-});
-
-test("a container stopped while its key loads, and not provided again, has its verification replayed", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  const key = gate();
-  let provided = true;
-  const { container, submit, warm, calls, instances } = site(async (op) => {
-    if (op === "warm") { await key.wait; provided = container.running = false; throw new Error("Network connection lost."); }
-    return valid();
-  });
-  container.setInactivityTimeout = async () => {
-    if (!provided) { container.running = false; throw new Error("There is no container instance that can be provided to this Durable Object, try again later"); }
-  };
-  const waking = warm();
-  await turn();
-  const result = submit();
-  result.catch(() => {});
-  await turn();
-  const before = instances.length;
-  key.open();
-  await waking;
-  for (let ms = 0; ms < 20_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
-  provided = true;
-  for (let ms = 0; ms < 2_000; ms += 100) { await turn(); t.mock.timers.tick(100); }
-  assert.equal(await result, true);
-  assert.equal(instances.length, before + 1);
-  assert.equal(calls.filter((op) => op === "verify").length, 1);
-});
-
-for (const order of ["stub-port", "port-stub", "port-port", "stub-stub"]) {
-  test(`one retry shared by both transports (${order})`, async () => {
-    let stubs = 0;
-    const { submit, calls } = site(async (op) => {
-      if (op === "verify") throw transient();
-      return valid();
-    }, (n) => {
-      stubs = n;
-      return order.split("-")[n - 1] === "stub" ? transient() : undefined;
-    });
-    await assert.rejects(submit());
-    assert.equal(stubs, 2);
-    assert.equal(calls.filter((op) => op === "verify").length, order.split("-").filter((op) => op === "port").length);
-  });
-}
-
-test("overload, abort, unknown errors, HTTP failures and verdicts are never retried", async () => {
-  for (const outcome of [
-    Object.assign(transient(), { overloaded: true }), new DOMException("aborted", "AbortError"),
-    new Error("bad input"), new Response(null, { status: 503 }), new Response("wrong"), new Response("invalid\n"),
-  ]) {
-    const { submit, calls } = site(async (op) => {
-      if (op !== "verify") return valid();
-      if (outcome instanceof Error) throw outcome;
-      return outcome;
-    });
-    assert.equal(await submit().catch(() => false), false);
-    assert.deepEqual(calls, ["start", "health", "verify"]);
+test("the object answers nothing but its two operations", async () => {
+  const { containers, place } = site();
+  place(PRIMARY);
+  const object = new ProofContainer({ container: containers.get(PRIMARY), waitUntil() {} }, {});
+  for (const [method, path] of [["GET", `/verify/${CIRCUITS.card_proof_rs4096.verificationKeySha256}`], ["POST", "/health"], ["POST", `/verify/${"0".repeat(64)}`]] as const) {
+    assert.equal((await object.fetch(new Request(`http://container${path}`, { method }))).status, 404);
   }
-  let stubs = 0;
-  const { submit } = site(async () => valid(), (n) => {
-    stubs = n;
-    return Object.assign(transient(), { cause: { overloaded: true } });
-  });
-  await assert.rejects(submit());
-  assert.equal(stubs, 1);
-});
-
-test("a re-probe uses only what remains of the original 35s", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  const { submit, calls } = site(async (op) => {
-    if (op === "verify") {
-      t.mock.timers.tick(34_900);
-      throw transient();
-    }
-    if (calls.length > 3) t.mock.timers.tick(101);
-    return valid();
-  });
-  await assert.rejects(submit());
-  assert.deepEqual(calls, ["start", "health", "verify", "health"]);
-});
-
-test("timings separate startup from the remaining warm wait, including a successful retry", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
-  const key = gate();
-  let tries = 0;
-  const { warm, submit } = site(async (op) => {
-    if (op === "health") t.mock.timers.tick(25);
-    if (op === "warm") { await key.wait; return warmed(); }
-    if (op === "verify" && ++tries === 1) throw transient();
-    return valid();
-  });
-  const timing: VerificationTiming = {};
-  const waking = warm();
-  const first = submit(timing);
-  await turn();
-  t.mock.timers.tick(1350);
-  key.open();
-  await waking;
-  assert.equal(await first, true);
-  assert.deepEqual({ ...timing, roundTripMs: 0 }, {
-    coldStart: true, readyMs: 50, joinedStart: true, joinedWarm: true, warmWaitMs: 1350,
-    stage: "reply", retryStage: "port", retryable: true, overloaded: false, status: 200, roundTripMs: 0,
-  });
-});
-
-test("failed port and stub calls report only fixed stages and flags", async () => {
-  for (const stage of ["port", "stub"]) {
-    const timing: VerificationTiming = {};
-    const { submit } = site(async (op) => {
-      if (op === "verify") throw new Error("private details");
-      return valid();
-    }, () => stage === "stub" ? Object.assign(transient(), { overloaded: true }) : undefined);
-    await assert.rejects(submit(timing));
-    assert.equal(timing.stage, stage);
-    assert.equal(timing.overloaded, stage === "stub");
-    assert.doesNotMatch(JSON.stringify(timing), /private details|disconnected/);
-  }
-});
-
-test("a running container still waits for its port and may start again after idle", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  let probes = 0;
-  const { container, submit, calls } = site(async (op) => {
-    if (op === "health" && ++probes === 1) throw new Error("connection refused");
-    return valid();
-  });
-  container.running = true;
-  const first = submit();
-  await turn();
-  assert.deepEqual(calls, ["health"]);
-  t.mock.timers.tick(100);
-  assert.equal(await first, true);
-  container.running = false;
-  assert.equal(await submit(), true);
-  assert.deepEqual(calls, ["health", "health", "verify", "start", "health", "verify"]);
-});
-
-test("a failed stub cannot start a second budget or retry an abort", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
-  for (const failure of ["deadline", "AbortError", "TimeoutError"]) {
-    let stubs = 0;
-    const { submit } = site(async () => valid(), (n) => {
-      stubs = n;
-      if (failure === "deadline") t.mock.timers.tick(35_000);
-      return Object.assign(transient(), { name: failure });
-    });
-    await assert.rejects(submit());
-    assert.equal(stubs, 1);
-  }
-});
-
-test("a warm failure clears the shared wait and a subsequent warm can succeed", async () => {
-  let loads = 0;
-  const { warm, submit, calls } = site(async (op, init) => {
-    assert.equal(new Headers(init.headers).has("X-Iamreal-Retry-By"), false);
-    if (op !== "warm") return valid();
-    assert.equal((init.body as ArrayBuffer).byteLength, 0);
-    if (++loads === 1) throw new DOMException("cancelled", "AbortError");
-    return warmed();
-  });
-  await warm();
-  await warm();
-  assert.equal(await submit(), true);
-  assert.deepEqual(calls, ["start", "health", "warm", "health", "warm", "verify"]);
-});
-
-test("a 200 is not a verdict until EOF within the same 35s, even after retry", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
-  let cancelled = false;
-  let tries = 0;
-  const { submit, calls } = site(async (op) => {
-    if (op !== "verify") return valid();
-    if (++tries === 1) {
-      t.mock.timers.tick(34_900);
-      throw transient();
-    }
-    return new Response(new ReadableStream({
-      start(controller) { controller.enqueue(new TextEncoder().encode("valid\n")); },
-      cancel() { cancelled = true; },
-    }));
-  });
-  const result = assert.rejects(submit());
-  await turn();
-  t.mock.timers.tick(100);
-  await result;
-  assert.equal(cancelled, true);
-  assert.deepEqual(calls, ["start", "health", "verify", "health", "verify"]);
+  assert.deepEqual(containers.get(PRIMARY)!.calls, []);
 });
