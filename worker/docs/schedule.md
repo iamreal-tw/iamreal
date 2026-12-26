@@ -1,6 +1,6 @@
 ## 排程做什麼
 
-每分鐘一次的排程只叫醒[一直醒著的驗證實例](proof-verification.md#分代驗證與提早載入金鑰)。其餘每小時一次，現在做的事在 [`src/index.ts`](../src/index.ts) 的 `scheduled` 和 [`src/mirror.ts`](../src/mirror.ts)（照 [`spec/revocation-tree.md`](../../spec/revocation-tree.md)），測試在 [`test/mirror.test.ts`](../test/mirror.test.ts)。清冊鏡像排在使用統計的加總之前，是因為鏡像的一輪從自己開始時算時間（`src/round-budget.ts`）。
+每分鐘一次的排程只管驗證：[部署後的檢查](proof-verification.md#部署後的檢查)，用容器驗時另外叫醒[一直醒著的驗證實例](proof-verification.md#分代驗證與提早載入金鑰)。其餘每小時一次，現在做的事在 [`src/index.ts`](../src/index.ts) 的 `scheduled` 和 [`src/mirror.ts`](../src/mirror.ts)（照 [`spec/revocation-tree.md`](../../spec/revocation-tree.md)），測試在 [`test/mirror.test.ts`](../test/mirror.test.ts)。清冊鏡像排在使用統計的加總之前，是因為鏡像的一輪從自己開始時算時間（`src/round-budget.ts`）。
 
 - **抓清冊，每一份從送出請求到收完最多等 5 分鐘**：G2 的清冊約 17 MB，每秒 0.5 Mbit 也收得完；排程一次的牆上時間最多 15 分鐘（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)「Wall time limits by invocation type」），等回應的時間不算 CPU 時間（同一頁「CPU time」）。
 - **請求帶條件**（[#266](https://github.com/iamreal-tw/iamreal/issues/266)）。內政部一天簽 4 份清冊，鏡像一天問 24 次，大約 20 次是同一份。現在兩個網址都給 `ETag`。

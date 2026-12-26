@@ -196,6 +196,22 @@ test("successful challenges check on the verifiers at most once per UTC minute, 
   assert.deepEqual(await worker.connectionLog(), []);
 });
 
+test("in the Worker every challenge has its own object made ready, and its proof goes to that one first", async (t) => {
+  // Without the verifier's files (test/build.ts) each object says that it is not warm, and gives no verdict.
+  const worker = await startWorker({ settings: { PROOF_VERIFIER: "worker" } });
+  t.after(() => worker.close());
+  await worker.setClock(NOON);
+  const root = await publishG3(worker);
+  const events = (name: string) => worker.logLines().filter((line) => line.includes(`"event":"${name}"`)).map((line) => JSON.parse(line));
+  // Both in the same minute.
+  await worker.issueChallenge("00".repeat(16));
+  const challenge = await worker.issueChallenge("01".repeat(16));
+  await t.waitFor(() => assert.deepEqual(events("verifier_not_warm").map(({ instance }) => instance).sort(), ["g2-1", "g2-2", "g3-1", "g3-2"]), { timeout: 5000 });
+  const submission = { ...await sub(worker, CARD, root, "threads:alice"), challenge };
+  assert.equal((await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(submission) })).status, 500);
+  assert.equal(events("verifier_unavailable")[0].attempts[0].instance, "g3-2");
+});
+
 test("a proof passed on to the other instance counts once per submission and is accepted only once", async (t) => {
   let calls = 0;
   const origin = await listenContainer(t, (request, response) => {

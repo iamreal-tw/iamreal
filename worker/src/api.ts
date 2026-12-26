@@ -249,13 +249,14 @@ async function postChallenge(_request: Request, env: Env, parts: ApiParts, notes
   if (reason !== null) return refusePaused(reason);
   const issued = await askProofLog(() => proofLogOf(env).issueChallenge());
   if (issued.challenge === null) return refuse("paused");
-  notes.later(warmVerifiers(env, parts.verifier));
+  notes.later(warmVerifiers(env, parts.verifier, issued.challenge));
   return ok({ challenge: issued.challenge });
 }
 
-async function warmVerifiers(env: Env, verifier: WarmableVerifier): Promise<void> {
+async function warmVerifiers(env: Env, verifier: WarmableVerifier, challenge: string): Promise<void> {
   try {
-    if (await env.STARTS.getByName("verifier-warmup").takeWarmup()) await verifier.warm();
+    // In the Worker each challenge has an object of its own to make ready. The containers are the same for all: once a minute is enough.
+    if (env.PROOF_VERIFIER === "worker" || await env.STARTS.getByName("verifier-warmup").takeWarmup()) await verifier.warm(challenge);
   } catch {
     // If the limit is unavailable, skip warming. Verification can always start on demand.
   }

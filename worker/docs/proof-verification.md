@@ -1,21 +1,25 @@
 ## 驗證證明
 
-驗證有兩條路，由 [`wrangler.jsonc`](../wrangler.jsonc) 的 `PROOF_VERIFIER` 選：`worker` 在 Worker 自己的 Durable Object 裡驗（[`worker-verifier.ts`](../src/worker-verifier.ts)），`container` 交給 Container。測試網站先用 `worker`，正式網站用 `container`。兩條路讀同一份標準答案，每一案都要給標準答案的結論（[`worker-verifier-real.test.ts`](../test/worker-verifier-real.test.ts)）。`worker` 不會收下 `container` 拒絕的證明；有兩種不正常的證明，`worker` 會多拒絕或沒有結論（[和 `spartan-verify` 不同的地方](../../verifier/spartan-verify-stream/README.md#和-spartan-verify-不同的地方)）。清冊樹兩種設定都由 Container 建。
+驗證有兩條路，由 [`wrangler.jsonc`](../wrangler.jsonc) 的 `PROOF_VERIFIER` 選：`worker` 在 Worker 自己的 Durable Object 裡驗（[`worker-verifier.ts`](../src/worker-verifier.ts)），`container` 交給 Container。兩個網站都用 `worker`，`container` 是退路。兩條路讀同一份標準答案，每一案都要給標準答案的結論（[`worker-verifier-real.test.ts`](../test/worker-verifier-real.test.ts)）。`worker` 不會收下 `container` 拒絕的證明；有兩種不正常的證明，`worker` 會多拒絕或沒有結論（[和 `spartan-verify` 不同的地方](../../verifier/spartan-verify-stream/README.md#和-spartan-verify-不同的地方)）。清冊樹兩種設定都由 Container 建。
 
 ### 在 Worker 裡驗
 
 `verifier/spartan-verify-stream` 編成的 wasm 和兩代的精簡金鑰跟著 Worker 一起上傳，不用另外的機器，也就沒有叫醒和拿不到機器的問題。這樣安排的理由：
 
-- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，寫入會多等幾秒，或那一次沒有結論，但不會收下錯的證明，也不會寫壞紀錄。所以先不拆成另一個 Worker：拆開要多一份部署和權限。`submit_timing` 的 `verifier_isolate` 和 `proof_log_isolate` 相同，而且寫入真的因此變慢或失敗時，再重新考慮拆開。一樣閒時挑 1 號，因為發題目時預先載入的是它。每個收件的 isolate 只看得到自己交出去的，所以不同地方同時來的兩筆可能都排在 1 號，等的時間算在第一次的 15 秒裡。第二次隨機挑
+- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，寫入會多等幾秒，或那一次沒有結論，但不會收下錯的證明，也不會寫壞紀錄。所以先不拆成另一個 Worker：拆開要多一份部署和權限。`submit_timing` 的 `verifier_isolate` 和 `proof_log_isolate` 相同，而且寫入真的因此變慢或失敗時，再重新考慮拆開。哪一個物件由題目的亂數決定，所以每個收件的 isolate 算出來的都一樣，不同題目平均分散，發題目時預先載入的就是送出時要用的。同一個物件剛好同時分到兩筆時，後一筆排隊，等的時間算在第一次的 15 秒裡。第二次從其他物件裡，挑這個 isolate 手上最少的，一樣少就隨機
 - **金鑰掛在 isolate，不掛在物件。** Cloudflare 幾秒就可能重建物件，isolate 還在，金鑰不用重載。同一個 isolate 裡的兩個物件不會同時載入同一把：後來的等前一個載完，連續看 100 次（每次隔 50 毫秒）都沒有新的進度，才當它被停掉了，自己載入。一分鐘以上沒有進度的，不用再看就接手。兩代落在同一個 isolate 時，兩個 wasm 的記憶體合計約 103 MiB，加上約 11 MB 的壓縮金鑰。試驗時這樣跑 7 筆沒有超過 128 MB 的上限，但很接近，所以上線後要看 `exceeded_memory`
 - **沒有結論就不是「不成立」。** 金鑰核對不過、讀金鑰出錯、wasm 中止、物件被 Cloudflare 停掉，都丟掉那個 wasm，換一個物件再試一次。兩次都只是等太久時算忙碌，不算故障
 - **第一次最多等 15 秒，連同第二次共 25 秒。** 2026-12-26 在 Cloudflare 量到載入金鑰加驗證最慢 13 秒
 
 2026-12-26 用試驗的 Worker 在 Cloudflare 上量到，金鑰已載入時 G2 約 3.1 秒、G3 約 4.8 秒，連同載入約 5.5 秒和 6.5 秒，wasm 的記憶體 47 MiB 和 56 MiB。那時還沒有在 wasm 裡核對金鑰的 SHA-256，正式版的載入會再久一點。
 
+同一天在測試網站用真卡片送出三筆，後端時間是 6.5 秒（第一筆）、5.3 秒（42 秒後）、7.0 秒（再隔 57 分鐘），都收下，沒有 `verifier_unavailable`。後端時間是即時輸出裡 `records` 那一次請求的 `wallTime`，含驗證、寫入和回應後的收尾，不含裝置到 Cloudflare 的網路。沒有分是哪一代，也沒有記是不是冷啟動。
+
+同一天另在試驗的 Worker 用 G3 的測試證明量吞吐量：每代 4 個物件，每分鐘約驗完 35 筆，同時送出 8 筆時最慢 14.0 秒。
+
 ### 部署後的檢查
 
-每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗兩代各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗，連續 10 次沒過也停下。只算這個版本的程式驗出來的：部署後，還在忙的物件最多會繼續跑 5 分鐘的舊程式（[程式更新](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)）。兩個網站都做，不管 `PROOF_VERIFIER` 是什麼，所以正式網站切換之前就看得到它在正式環境能不能用。部署測試網站的工作流程會等這個檔，8 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，把正式網站切到 `worker` 之前和之後，維護者各跑一次：
+每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗兩代各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗，連續 10 次沒過也停下。只算這個版本的程式驗出來的：部署後，還在忙的物件最多會繼續跑 5 分鐘的舊程式（[程式更新](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)）。兩個網站都做，不管 `PROOF_VERIFIER` 是什麼，所以退回容器的時候也看得到它在那個環境能不能用。部署測試網站的工作流程會等這個檔，8 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，所以每次部署正式網站之後，維護者跑一次。版本是部署紀錄裡 wrangler 印的 `Current Version ID`：
 
 ```sh
 node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts production <部署的版本>
@@ -23,7 +27,7 @@ node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts produc
 
 ### 退回容器
 
-1. 把那個網站的 `PROOF_VERIFIER` 改成 `container`。測試網站要接住真卡片時，`VERIFIERS_KEPT_AWAKE` 同時改成 `1`，理由在下一節
+1. 把那個網站的 `PROOF_VERIFIER` 改成 `container`。正式網站只改這一個。測試網站要接住真卡片時，`VERIFIERS_KEPT_AWAKE` 同時改成 `1`，理由在下一節
 2. 照平常的方式部署。只改設定，不用動程式和資料，物件裡沒有存東西
 3. 送一筆。即時輸出的 `verifier_unavailable` 沒有 `g2-1` 這種名稱（那是 Worker 裡的物件），Cloudflare 儀表板上兩個 `primary` 是 Running
 
@@ -37,7 +41,7 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 
 每個網站各有一個私有 Container application、一份映像和 `ProofContainer` 類別。每一代發證者有一個主要實例和一個備用實例（`proof-g2-primary`、`proof-g2-standby`、`proof-g3-primary`、`proof-g3-standby`），只載入自己那一代的驗證金鑰。`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。同時最多用到 5 個。`max_instances` 是 8，多的 3 個留給換版時還沒停掉的舊實例，沒用到就不計費。 [設定](../wrangler.jsonc)
 
-**哪幾台一直醒著**由 `VERIFIERS_KEPT_AWAKE` 決定，是每一代的台數：`0` 都閒置就休眠，`1` 主要的醒著，`2` 備用的也醒著。正式網站是 `1`。測試網站平常是 `0`，省下費用，要用真卡片驗的時候才改成 `1`。是 `0` 時由發題目叫醒主要的，第一筆可能要等或回 `busy`。每分鐘的排程向這幾台各送一次叫醒。已經醒著、也載入金鑰的馬上回答。被 Cloudflare 停掉的重新啟動、載入金鑰。拿不到機器時在即時輸出寫一行 `verifier_not_ready`，下一分鐘再試。一直醒著是因為從頭叫醒太慢：2026-12-26 在測試網站同時叫醒 8 個休眠的實例，3 個拿不到機器，1 個等了約 40 秒，4 個約 67 秒，而網頁和兩個 app 送出最多等 65 秒，#2049 之前的 app 是 30 秒。同樣的理由，休眠中的備用實例多半來不及接住第一筆，尖峰要靠它時設 `2`。
+**哪幾台一直醒著**由 `VERIFIERS_KEPT_AWAKE` 決定，只在 `PROOF_VERIFIER` 是 `container` 時有用。是 `worker` 時沒有東西會叫醒驗證的實例，還醒著的閒置 5 分鐘後休眠。它是每一代的台數：`0` 都閒置就休眠，`1` 主要的醒著，`2` 備用的也醒著。正式網站是 `1`。測試網站平常是 `0`，省下費用，要用真卡片驗的時候才改成 `1`。是 `0` 時由發題目叫醒主要的，第一筆可能要等或回 `busy`。每分鐘的排程向這幾台各送一次叫醒。已經醒著、也載入金鑰的馬上回答。被 Cloudflare 停掉的重新啟動、載入金鑰。拿不到機器時在即時輸出寫一行 `verifier_not_ready`，下一分鐘再試。一直醒著是因為從頭叫醒太慢：2026-12-26 在測試網站同時叫醒 8 個休眠的實例，3 個拿不到機器，1 個等了約 40 秒，4 個約 67 秒，而網頁和兩個 app 送出最多等 65 秒，#2049 之前的 app 是 30 秒。同樣的理由，休眠中的備用實例多半來不及接住第一筆，尖峰要靠它時設 `2`。
 
 **送出只交給準備好的實例**，先問主要的，再問備用的（[`verify.ts`](../src/verify.ts)、[`proof-container.ts`](../src/proof-container.ts)，測試在 [`proof-container.test.ts`](../test/proof-container.test.ts)）。這樣做的理由：
 
@@ -65,7 +69,7 @@ Cloudflare 有時一時給不出實例，回「There is no container instance th
 | 一個網站，`VERIFIERS_KEPT_AWAKE` 是 `1`（2 台） | 9.41 美元 | 40.33 美元 |
 | 一個網站，`VERIFIERS_KEPT_AWAKE` 是 `2`（4 台） | 18.82 美元 | 80.66 美元 |
 
-所以平常只有正式網站的 2 台，每月 40.33 美元。測試網站改成 `1` 的那幾天另計，每天 1.34 美元。以上沒有扣掉整個帳號每月內含的 25 GiB 小時記憶體和 200 GB 小時磁碟，也不含這三項：
+兩個網站都在 Worker 裡驗，所以平常沒有一台一直醒著。退回容器時，正式網站的 2 台每月 40.33 美元，測試網站改成 `1` 的那幾天每天 1.34 美元。以上沒有扣掉整個帳號每月內含的 25 GiB 小時記憶體和 200 GB 小時磁碟，也不含這三項：
 
 - vCPU 只計實際用量，每 vCPU 秒 0.00002 美元。醒著但沒有證明要驗時用得很少，實際數字看帳單
 - 物件留在記憶體裡的時間，[每百萬 GB 秒 12.50 美元](https://developers.cloudflare.com/durable-objects/platform/pricing/)，內含 40 萬。一個物件整個月都留著是 331,776 GB 秒，最多約 4.15 美元。每分鐘才叫醒一次，中間能不能休眠沒有量過
@@ -124,16 +128,17 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 正式上線後第 2–4 週看第一次，之後每季看一次。從[維護者的本機指令](count-totals.md#驗證容器的每日加總)取正式網站的每日數字，選同一段完整的台灣日期，換算時區後對照 Cloudflare 帳單和容器用量。容器費用依帳單的記憶體、磁碟和 vCPU 用量分項看。測試網站的數字另查。 [Cloudflare 容器計費](https://developers.cloudflare.com/containers/platform/pricing/)
 
 - 已計入題目送出次數的請求按 Worker 收件日加總，含成功和失敗。將超過 10 秒與冷啟動的筆數各除以送出總筆數，並一起看 G2、G3 各自的送出量。耗時到 Worker 準備好回應為止。要評估持卡人的等待，再看既有客戶端用時區間或在測試網站重測裝置端。冷啟動數是遇到還沒準備好的實例的筆數，換另一個實例很快驗完的也算。
-- 叫醒次數是驗證實例從休眠啟動到可以接請求的次數，啟動失敗的不算，每個實例各算一次。一代有任何一個實例醒著，那一分鐘就算那一代醒著，不分幾個，所以用量最多是這個數字的 2 倍。一直醒著的那一代整天都算醒著。後端在原有的叫醒和驗證請求中觀察容器，依五分鐘閒置期限更新各代的到期分鐘。在兩次更新之間逐分鐘估算哪一代醒著，兩代同一分鐘醒著就另算一分鐘重疊。用重疊分鐘除以至少一代醒著的分鐘（G2 加 G3，再減重疊），看兩代一起占用資源的程度。建樹容器不在這些數字裡。容器提前退出、Cloudflare 延後休眠或統計寫入失敗時，估計會偏離實際用量。用帳單和 Cloudflare 的容器用量交叉核對。 [Cloudflare 的閒置期限](https://developers.cloudflare.com/containers/api/durable-object-container/#setinactivitytimeout)
+- 叫醒次數和醒著的分鐘只算容器，在 Worker 裡驗時是 0。叫醒次數是驗證實例從休眠啟動到可以接請求的次數，啟動失敗的不算，每個實例各算一次。一代有任何一個實例醒著，那一分鐘就算那一代醒著，不分幾個，所以用量最多是這個數字的 2 倍。一直醒著的那一代整天都算醒著。後端在原有的叫醒和驗證請求中觀察容器，依五分鐘閒置期限更新各代的到期分鐘。在兩次更新之間逐分鐘估算哪一代醒著，兩代同一分鐘醒著就另算一分鐘重疊。用重疊分鐘除以至少一代醒著的分鐘（G2 加 G3，再減重疊），看兩代一起占用資源的程度。建樹容器不在這些數字裡。容器提前退出、Cloudflare 延後休眠或統計寫入失敗時，估計會偏離實際用量。用帳單和 Cloudflare 的容器用量交叉核對。 [Cloudflare 的閒置期限](https://developers.cloudflare.com/containers/api/durable-object-container/#setinactivitytimeout)
 - 每日加總看不出哪一個尖峰曾經排隊。要確認排隊，可比對容器用量是否到達實例上限，並在測試網站重現，核對轉送時間、載入時間和判定時間。
 
 | 看到的情況 | 調整 |
 |---|---|
 | 超過 10 秒的比例很低 | 維持 |
-| 冷啟動多、常超過 10 秒 | 看 `unavailable` 的原因。常是備用的還沒準備好時，`VERIFIERS_KEPT_AWAKE` 改成 `2` |
-| 要省下一直醒著的費用 | 評估一個 4 GiB 容器放兩把金鑰。[雙金鑰的記憶體量測](../../docs/research/verifier-two-keys-memory-2026-12-12.md) |
-| 某一代很少用 | 評估那一代不要一直醒著，要改程式 |
-| 尖峰時確認有排隊（`unavailable` 有很多 `busy`） | `VERIFIERS_KEPT_AWAKE` 改成 `2`。還不夠時加實例：一起改 `INSTANCE_ROLES`（`src/verify.ts`）和 `max_instances` |
+| 在 Worker 裡驗，尖峰時有很多 `busy` | 加 `WORKER_VERIFIERS_PER_ISSUER`，最多 9 |
+| 用容器，冷啟動多、常超過 10 秒 | 看 `unavailable` 的原因。常是備用的還沒準備好時，`VERIFIERS_KEPT_AWAKE` 改成 `2` |
+| 用容器，要省下一直醒著的費用 | 評估一個 4 GiB 容器放兩把金鑰。[雙金鑰的記憶體量測](../../docs/research/verifier-two-keys-memory-2026-12-12.md) |
+| 用容器，某一代很少用 | 評估那一代不要一直醒著，要改程式 |
+| 用容器，尖峰時確認有排隊（`unavailable` 有很多 `busy`） | `VERIFIERS_KEPT_AWAKE` 改成 `2`。還不夠時加實例：一起改 `INSTANCE_ROLES`（`src/verify.ts`）和 `max_instances` |
 
 ### 載入金鑰與驗一份證明
 

@@ -36,5 +36,5 @@ export async function recordVerifies(fields: RecordFields, issuers: readonly Iss
     pack31(code),
   ];
   if (inputs.length !== row.publicInputCount) return false;
-  return verifier.verify(circuit, proof, inputs.map(fieldBytes), timing);
+  return verifier.verify(circuit, proof, inputs.map(fieldBytes), timing, fields.challenge);
 }

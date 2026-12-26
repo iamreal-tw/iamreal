@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { KEYS, WASM } from "#verifier-modules";
+import { decodeBase32Strict } from "iamreal-protocol/base32.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { isolateName } from "./isolate.ts";
 import type { IssuerName } from "./issuers.ts";
@@ -47,21 +48,23 @@ export interface WorkerVerdict {
  */
 export class WorkerVerifier extends DurableObject<Env> {
   #last: Promise<unknown> = Promise.resolve();
+  #warming: Promise<string | null> | undefined;
 
   /** Loads the key if this isolate does not have it. Null, or why it could not. */
   async warm(circuit: string): Promise<string | null> {
     if (loaded.has(circuit)) return null;
-    const loading = this.#inTurn(async () => {
+    // Every challenge asks: one load at a time for all of them, or loads that fail would queue up before a proof.
+    this.#warming ??= this.#inTurn(async () => {
       try {
         await this.#key(circuit);
         return null;
       } catch (error) {
         return faultReason(error);
       }
-    });
+    }).finally(() => { this.#warming = undefined; });
     // The load is worth finishing even if the request that asked for it is gone.
-    this.ctx.waitUntil(loading);
-    return loading;
+    this.ctx.waitUntil(this.#warming);
+    return this.#warming;
   }
 
   /** For the timing log of the test site (isolate.ts). */
@@ -131,18 +134,28 @@ async function* counted(file: AsyncIterable<Uint8Array>, onPiece: () => void): A
 
 const faultReason = (error: unknown): string => error instanceof Fault ? error.reason : reasonOf(error);
 
+/**
+ * The object for a challenge's proof, the same in every isolate, so that `warm` makes ready the one `verify`
+ * asks. What follows the date in a challenge is 16 random bytes (spec/challenge.md), so the proofs are spread
+ * evenly. The first object if there is no challenge (verifier-check.ts).
+ */
+function objectFor(issuer: IssuerName, count: number, challenge = ""): string {
+  const random = decodeBase32Strict(challenge.slice(11), 16);
+  return nameOf(issuer, random === null ? 0 : random[0]! % count);
+}
+
 /** Verifications in progress from this isolate, which are not seen by others. An entry expires,
  * because a request whose client disconnects may be cancelled before it can remove its own. */
 const inFlight = new Set<{ readonly name: string; until: number }>();
 
 /**
- * The object with the fewest verifications from this isolate. If several have, the first, which `warm` made
- * ready; but any of them in place of `except`, so that the proofs of isolates that do not see one another and
- * gave up on the same object do not all go to the same next one.
+ * Another object than `failed`, if there is one: any of those with the fewest verifications from this isolate,
+ * so that the proofs of isolates that do not see one another and gave up on the same object do not all go to
+ * the same next one.
  */
-function pickObject(issuer: IssuerName, count: number, except?: string): string {
-  const names = Array.from({ length: count }, (_, i) => `${issuer.toLowerCase()}-${i + 1}`);
-  const load = new Map(names.filter((name) => name !== except || count === 1).map((name) => [name, 0]));
+function anotherObject(issuer: IssuerName, count: number, failed: string): string {
+  const names = Array.from({ length: count }, (_, i) => nameOf(issuer, i));
+  const load = new Map(names.filter((name) => name !== failed || count === 1).map((name) => [name, 0]));
   const now = Date.now();
   for (const entry of inFlight) {
     if (entry.until <= now) inFlight.delete(entry);
@@ -150,8 +163,10 @@ function pickObject(issuer: IssuerName, count: number, except?: string): string 
   }
   const least = Math.min(...load.values());
   const idle = [...load.keys()].filter((name) => load.get(name) === least);
-  return idle[except === undefined ? 0 : Math.floor(Math.random() * idle.length)]!;
+  return idle[Math.floor(Math.random() * idle.length)]!;
 }
+
+const nameOf = (issuer: IssuerName, index: number): string => `${issuer.toLowerCase()}-${index + 1}`;
 
 /** The verifiers that are Durable Objects of this Worker (wrangler.jsonc, `WORKER_VERIFIERS_PER_ISSUER`). */
 export function workerVerifierOf(env: Env): WarmableVerifier {
@@ -163,15 +178,15 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
   // An object stays where it is first made.
   const objectOf = (name: string) => env.WORKER_VERIFIER.getByName(name, { locationHint: "apac" });
   return {
-    async warm() {
+    async warm(challenge) {
       const perIssuer = count();
       await Promise.allSettled(Object.values(CIRCUITS).map(async (row) => {
-        const instance = pickObject(row.issuer, perIssuer);
+        const instance = objectFor(row.issuer, perIssuer, challenge);
         const reason = await objectOf(instance).warm(row.verificationKeySha256).catch(reasonOf);
         if (reason !== null) console.error(JSON.stringify({ event: "verifier_not_warm", instance, reason }));
       }));
     },
-    async verify(circuit, proof, publicInputs, timing = {}) {
+    async verify(circuit, proof, publicInputs, timing = {}, challenge) {
       const packed = packProof(circuit, proof, publicInputs);
       if (packed === null) return false;
       const { row, body } = packed;
@@ -182,7 +197,7 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
       let failure: Error | undefined;
       let name: string | undefined;
       for (const deadline of [Math.min(limit, Date.now() + FIRST_ATTEMPT_MS), limit]) {
-        name = pickObject(row.issuer, perIssuer, name);
+        name = name === undefined ? objectFor(row.issuer, perIssuer, challenge) : anotherObject(row.issuer, perIssuer, name);
         const entry = { name, until: deadline };
         inFlight.add(entry);
         const asked = performance.now();
