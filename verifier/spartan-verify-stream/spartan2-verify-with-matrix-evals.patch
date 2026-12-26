@@ -1,0 +1,124 @@
+--- a/src/zk_spartan.rs
++++ b/src/zk_spartan.rs
+@@ -252,6 +252,74 @@
+ 
+   /// verifies a proof of satisfiability of a `RelaxedR1CS` instance
+   fn verify(&self, vk: &Self::VerifierKey) -> Result<Vec<E::Scalar>, SpartanError> {
++    self.verify_with_matrix_evals(vk, |r_x, r_y| Ok(Self::matrix_evals(vk, r_x, r_y)))
++  }
++}
++
++// iamreal (verifier/spartan-verify-stream): `verify` above is the upstream
++// body moved into `verify_with_matrix_evals`, with the one use of the R1CS
++// matrices (their evaluations at (r_x, r_y)) taken from the caller.
++// `matrix_evals` is the upstream closure, unchanged.
++impl<E: Engine<PCS = HyraxPCS<E>>> R1CSSNARK<E>
++where
++  E::GE: DlogGroupExt,
++  E::GE: PrimeCurve<Affine = <E::GE as DlogGroup>::AffineGroupElement, Scalar = E::Scalar>,
++  <E::GE as PrimeCurve>::Affine: Send + Sync + PrimeCurveAffine<Scalar = E::Scalar, Curve = E::GE>,
++{
++  /// The evaluations of A, B and C at (r_x, r_y), as upstream computes them.
++  pub fn matrix_evals(
++    vk: &SpartanVerifierKey<E>,
++    r_x: &[E::Scalar],
++    r_y: &[E::Scalar],
++  ) -> [E::Scalar; 3] {
++    let multi_evaluate = |M_vec: &[&SparseMatrix<E::Scalar>],
++                          r_x: &[E::Scalar],
++                          r_y: &[E::Scalar]|
++     -> Vec<E::Scalar> {
++      let evaluate_with_table =
++        |M: &SparseMatrix<E::Scalar>, T_x: &[E::Scalar], T_y: &[E::Scalar]| -> E::Scalar {
++          M.indptr
++            .par_windows(2)
++            .enumerate()
++            .map(|(row_idx, ptrs)| {
++              M.get_row_unchecked(ptrs.try_into().unwrap())
++                .map(|(val, col_idx)| {
++                  let prod = T_x[row_idx] * T_y[*col_idx];
++                  if *val == E::Scalar::ONE {
++                    prod
++                  } else if *val == -E::Scalar::ONE {
++                    -prod
++                  } else {
++                    prod * val
++                  }
++                })
++                .sum::<E::Scalar>()
++            })
++            .sum()
++        };
++
++      let (T_x, T_y) = rayon::join(
++        || EqPolynomial::evals_from_points(r_x),
++        || EqPolynomial::evals_from_points(r_y),
++      );
++
++      (0..M_vec.len())
++        .into_par_iter()
++        .map(|i| evaluate_with_table(M_vec[i], &T_x, &T_y))
++        .collect()
++    };
++
++    let evals = multi_evaluate(&[&vk.S.A, &vk.S.B, &vk.S.C], r_x, r_y);
++    [evals[0], evals[1], evals[2]]
++  }
++
++  /// `verify`, with the evaluations of A, B and C at (r_x, r_y) supplied by
++  /// the caller. Nothing else in verification reads the matrices.
++  pub fn verify_with_matrix_evals(
++    &self,
++    vk: &SpartanVerifierKey<E>,
++    matrix_evals: impl FnOnce(&[E::Scalar], &[E::Scalar]) -> Result<[E::Scalar; 3], SpartanError>,
++  ) -> Result<Vec<E::Scalar>, SpartanError> {
+     let (_verify_span, verify_t) = start_span!("r1cs_snark_verify");
+     let mut transcript = E::TE::new(b"R1CSSNARK");
+ 
+@@ -370,45 +438,8 @@
+ 
+     // compute evaluations of R1CS matrices
+     let (_matrix_eval_span, matrix_eval_t) = start_span!("matrix_evaluations");
+-    let multi_evaluate = |M_vec: &[&SparseMatrix<E::Scalar>],
+-                          r_x: &[E::Scalar],
+-                          r_y: &[E::Scalar]|
+-     -> Vec<E::Scalar> {
+-      let evaluate_with_table =
+-        |M: &SparseMatrix<E::Scalar>, T_x: &[E::Scalar], T_y: &[E::Scalar]| -> E::Scalar {
+-          M.indptr
+-            .par_windows(2)
+-            .enumerate()
+-            .map(|(row_idx, ptrs)| {
+-              M.get_row_unchecked(ptrs.try_into().unwrap())
+-                .map(|(val, col_idx)| {
+-                  let prod = T_x[row_idx] * T_y[*col_idx];
+-                  if *val == E::Scalar::ONE {
+-                    prod
+-                  } else if *val == -E::Scalar::ONE {
+-                    -prod
+-                  } else {
+-                    prod * val
+-                  }
+-                })
+-                .sum::<E::Scalar>()
+-            })
+-            .sum()
+-        };
+-
+-      let (T_x, T_y) = rayon::join(
+-        || EqPolynomial::evals_from_points(r_x),
+-        || EqPolynomial::evals_from_points(r_y),
+-      );
+-
+-      (0..M_vec.len())
+-        .into_par_iter()
+-        .map(|i| evaluate_with_table(M_vec[i], &T_x, &T_y))
+-        .collect()
+-    };
++    let evals = matrix_evals(&r_x, &r_y)?;
+ 
+-    let evals = multi_evaluate(&[&vk.S.A, &vk.S.B, &vk.S.C], &r_x, &r_y);
+-
+     let claim_inner_final_expected = (evals[0] + r * evals[1] + r * r * evals[2]) * eval_Z;
+     if claim_inner_final - self.ipa_instance_inner.c() != claim_inner_final_expected {
+       return Err(SpartanError::InvalidSumcheckProof);
