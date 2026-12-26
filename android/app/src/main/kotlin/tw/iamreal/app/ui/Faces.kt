@@ -196,10 +196,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             // Chosen by sliding the faces, it may be out of sight.
             LaunchedEffect(pages.currentPage) { tabs.animateScrollToItem(pages.currentPage) }
             LazyRow(
-                Modifier.fillMaxWidth().drawBehind {
-                    val line = 1.dp.toPx()
-                    drawRect(Colours.line, Offset(0f, size.height - line), Size(size.width, line))
-                },
+                Modifier.fillMaxWidth().bottomLine(Colours.line, 1.dp),
                 tabs,
                 // The names, not the room beside them, start at the gutter.
                 contentPadding = PaddingValues(horizontal = Type.gutter - TAB_SIDE),
@@ -216,10 +213,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                             role = Role.Tab
                             selected = chosen
                             testTag = "faces-category-${c.code}"
-                        }.drawBehind {
-                            val line = 3.dp.toPx()
-                            if (chosen) drawRect(Colours.you, Offset(0f, size.height - line), Size(size.width, line))
-                        }.padding(horizontal = TAB_SIDE, vertical = 6.dp),
+                        }.then(if (chosen) Modifier.bottomLine(Colours.you, 3.dp) else Modifier).padding(horizontal = TAB_SIDE, vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         BasicText(c.name, style = TextStyle(color = if (chosen) Colours.you else Colours.ink, fontSize = Type.sizeBody, fontWeight = if (chosen) Type.weightHeading else Type.weightBody))
@@ -272,6 +266,11 @@ private val PAGE_CARD = 300.dp
 
 /** The name under a face, as high as its line. */
 private val NAME = 18.sp
+
+/** A line drawn along the bottom, which takes no room of its own. */
+private fun Modifier.bottomLine(colour: Color, height: Dp) = drawBehind {
+    drawRect(colour, Offset(0f, size.height - height.toPx()), Size(size.width, height.toPx()))
+}
 
 /** The room on each side of a category's name, which its underline takes too. */
 private val TAB_SIDE = 6.dp
@@ -331,7 +330,7 @@ private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, badg
                 .then(if (marked) Modifier.border(FRAME, Colours.you, RoundedCornerShape(8.dp + FRAME_ROOM)) else Modifier)
                 .padding(FRAME_ROOM).aspectRatio(360f / 227).background(Colours.soft, shape).border(1.dp, Colours.line, shape).padding(1.dp),
         ) {
-            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop)
+            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp - 1.dp)), contentScale = ContentScale.Crop)
             label?.let {
                 BasicText(
                     it,

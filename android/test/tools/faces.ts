@@ -110,10 +110,8 @@ export async function firstFace(o: { name: string; pick?: typeof FACES.dark; lin
     await waitUntil(async () => !(await visible()).some((n) => n.id === `face-${FACES.light.code}`));
     await emulator.tap(await waitNode((n) => n.id === `face-${f.code}` && n.left >= 0 && n.right <= width, `the face ${f.code}, slid to`));
     await waitText(faceLine(f.name), "the line of the face previewed", 20_000);
-    {
-      const selected = (await visible()).filter((n) => n.selected).map((n) => n.id).sort();
-      await check(JSON.stringify(selected) === JSON.stringify([`face-${f.code}`, `faces-category-${f.category}`]), `選一張卡面: the face previewed and its category, and no other, are read as selected (${JSON.stringify(selected)})`);
-    }
+    const selected = (await visible()).filter((n) => n.selected).map((n) => n.id).sort();
+    await check(JSON.stringify(selected) === JSON.stringify([`face-${f.code}`, `faces-category-${f.category}`]), `選一張卡面: the face previewed and its category, and no other, are read as selected (${JSON.stringify(selected)})`);
     await waitText(say("faces.designer_notice"), "the notice before the designer face is chosen");
     await shot("first-face-designer-notice");
     await sleep(5_000);
