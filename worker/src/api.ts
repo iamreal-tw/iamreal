@@ -307,6 +307,10 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   if (timing !== undefined && (issuer === "G2" || issuer === "G3")) {
     timing.issuer = issuer;
     if (timing.verification.detailed) timing.beforeVerifyMs = elapsedMs(timing.started);
+    // Asked now, and not waited for: if the verifier or the write fails, the object may be in a new isolate afterwards.
+    if (timing.verification.detailed && env.PROOF_VERIFIER === "worker") {
+      void proofLog.isolate().then((name) => { timing.proofLogIsolate = name; }, () => {});
+    }
   }
   let verifies: boolean;
   try {
@@ -323,10 +327,6 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
     answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
   } finally {
     if (timing?.verification.detailed) timing.acceptMs = elapsedMs(acceptStarted);
-  }
-  if (timing?.verification.detailed && timing.verification.isolate !== undefined) {
-    // The record may be written already: its answer does not depend on this.
-    timing.proofLogIsolate = await proofLog.isolate().catch(() => undefined);
   }
   if (answer.outcome === "refused") return refuse(answer.code);
   const { seq, recordHash, ordinal, kinds, page, facePermit, facePermitExpires } = answer.record;

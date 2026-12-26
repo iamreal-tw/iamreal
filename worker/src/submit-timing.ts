@@ -16,6 +16,8 @@ export interface VerifierAttempt {
   /** `ready`: it was not given the proof. `verify`: it was. `stub`: its object did not answer. */
   readonly stage: "ready" | "verify" | "stub";
   readonly reason: string;
+  /** The isolate of its object (isolate.ts), if the detailed timing asked and it answered. */
+  readonly isolate?: string;
 }
 
 export interface VerificationTiming {

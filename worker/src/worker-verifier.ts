@@ -17,12 +17,14 @@ const FIRST_ATTEMPT_MS = 15_000;
  * Exported for the test build, which empties it. */
 export const loaded = new Map<string, KeyVerifier>();
 
-/** Until when a load in progress keeps this isolate's other objects from loading the same key: two instances of
- * it may be more memory than an isolate has. They look again every `LOOK_AGAIN_MS`, because an object cannot
- * wait for another's promise; and not for long, because the object that loads may have been stopped. */
-const loading = new Map<string, number>();
-const LOAD_LEASE_MS = 5_000;
+/** A load in progress, with how many pieces of the key it has read. It keeps this isolate's other objects from
+ * loading the same key: two instances of it may be more memory than an isolate has. They look again every
+ * `LOOK_AGAIN_MS`, because an object cannot wait for another's promise. The object that loads may have been
+ * stopped, so one that saw no new piece in `LOOKS` looks takes over. Looks and not a time: nobody looks, and
+ * nothing is read, while a proof is verified in this isolate. */
+const loading = new Map<string, { pieces: number }>();
 const LOOK_AGAIN_MS = 50;
+const LOOKS = 100;
 
 /** `reason`, a fixed word for the log, if there is no verdict. `cold`: the key was loaded for this. */
 export interface WorkerVerdict {
@@ -59,6 +61,11 @@ export class WorkerVerifier extends DurableObject<Env> {
     return loading;
   }
 
+  /** For the timing log of the test site (isolate.ts). */
+  isolate(): string {
+    return isolateName();
+  }
+
   /** `deadline`: when the caller stops waiting. A proof whose turn comes later is not verified. */
   async verify(circuit: string, proof: Uint8Array, publicInputs: Uint8Array, deadline: number): Promise<WorkerVerdict> {
     const by = { version: this.env.CF_VERSION_METADATA.id, isolate: isolateName() };
@@ -78,24 +85,30 @@ export class WorkerVerifier extends DurableObject<Env> {
   }
 
   async #key(circuit: string): Promise<KeyVerifier> {
-    while (!loaded.has(circuit) && (loading.get(circuit) ?? 0) > Date.now()) await scheduler.wait(LOOK_AGAIN_MS);
+    let other: { pieces: number } | undefined;
+    for (let looks = 0; !loaded.has(circuit) && (other = loading.get(circuit)) !== undefined && looks < LOOKS; looks++) {
+      const pieces = other.pieces;
+      await scheduler.wait(LOOK_AGAIN_MS);
+      if (loading.get(circuit) !== other || other.pieces !== pieces) looks = -1;
+    }
     const ready = loaded.get(circuit);
     if (ready !== undefined) return ready;
-    const until = Date.now() + LOAD_LEASE_MS;
-    loading.set(circuit, until);
+    const load = { pieces: 0 };
+    loading.set(circuit, load);
     try {
-      const verifier = await this.open(circuit);
+      const verifier = await this.open(circuit, () => { load.pieces++; });
       loaded.set(circuit, verifier);
       return verifier;
     } finally {
-      if (loading.get(circuit) === until) loading.delete(circuit);
+      if (loading.get(circuit) === load) loading.delete(circuit);
     }
   }
 
-  protected open(circuit: string): Promise<KeyVerifier> {
+  /** `onPiece` is called for each piece of the key read. */
+  protected open(circuit: string, onPiece: () => void): Promise<KeyVerifier> {
     const key = Object.hasOwn(KEYS, circuit) ? KEYS[circuit] : undefined;
     if (WASM === null || key === undefined) throw new Fault("key_stream");
-    return openVerifier(WASM, circuit, new Response(key).body!.pipeThrough(new DecompressionStream("gzip")));
+    return openVerifier(WASM, circuit, counted(new Response(key).body!.pipeThrough(new DecompressionStream("gzip")), onPiece));
   }
 
   #inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -103,6 +116,13 @@ export class WorkerVerifier extends DurableObject<Env> {
     const turn = this.#last.then(() => scheduler.wait(0)).then(work);
     this.#last = turn.catch(() => {});
     return turn;
+  }
+}
+
+async function* counted(file: AsyncIterable<Uint8Array>, onPiece: () => void): AsyncGenerator<Uint8Array> {
+  for await (const piece of file) {
+    onPiece();
+    yield piece;
   }
 }
 
@@ -163,14 +183,20 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
         const entry = { name, until: deadline };
         inFlight.add(entry);
         const asked = performance.now();
+        const object = objectOf(name);
+        // Asked before the proof is given: an object that is stopped, or takes too long, does not say it afterwards.
+        let isolate: string | undefined;
+        if (timing.detailed) void object.isolate().then((name) => { isolate = name; }, () => {});
         let reason: string;
         try {
-          const answer = await beforeDeadline(deadline, objectOf(name).verify(row.verificationKeySha256, body.subarray(0, proof.length), body.subarray(proof.length), deadline));
+          const answer = await beforeDeadline(deadline, object.verify(row.verificationKeySha256, body.subarray(0, proof.length), body.subarray(proof.length), deadline));
           if (answer.cold) timing.cold = true;
-          timing.version = answer.version;
-          timing.isolate = answer.isolate;
-          if (answer.verdict === "valid") return true;
-          if (answer.verdict === "invalid") return false;
+          isolate = answer.isolate;
+          if (answer.verdict !== null) {
+            timing.version = answer.version;
+            timing.isolate = answer.isolate;
+            return answer.verdict === "valid";
+          }
           reason = answer.reason ?? "unknown";
         } catch (error) {
           reason = reasonOf(error);
@@ -181,7 +207,7 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
         }
         // The object is still at work on this proof, or on those before it.
         if (reason === "timeout") inFlight.add({ name, until: Date.now() + FIRST_ATTEMPT_MS });
-        attempts.push({ instance: name, stage: "verify", reason });
+        attempts.push({ instance: name, stage: "verify", reason, ...(timing.detailed && isolate !== undefined && { isolate }) });
         // Too many proofs at once is not a failure of the verifier.
         if (reason !== "timeout" && reason !== "overloaded") failure ??= new Error(`Proof verification unavailable: ${reason}`);
       }

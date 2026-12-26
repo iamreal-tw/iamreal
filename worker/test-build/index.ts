@@ -314,9 +314,9 @@ const takeFault = (...which: WorkerVerifierFault[]): WorkerVerifierFault | undef
   verifierFaults[0] !== undefined && which.includes(verifierFaults[0]) ? verifierFaults.shift() : undefined;
 
 export class WorkerVerifier extends DeployedWorkerVerifier {
-  protected override async open(circuit: string): Promise<KeyVerifier> {
+  protected override async open(circuit: string, onPiece: () => void): Promise<KeyVerifier> {
     const fault = takeFault("key_bit", "key_short", "key_unreadable", "trap");
-    if (fault === undefined) return super.open(circuit);
+    if (fault === undefined) return super.open(circuit, onPiece);
     const key = new Uint8Array(await new Response(new Response(verifierModules.KEYS[circuit]).body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
     if (fault === "key_bit") key[key.length >> 1]! ^= 1;
     // The last number of the key has no end now.

@@ -141,6 +141,7 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
   test("a submission without a verdict is a 500 that says nothing, counts once however many objects were asked, and writes no record", async () => {
     assert.equal(await worker.issueChallenge(random), record.challenge);
     unavailable();
+    await worker.setSettings({ PROOF_VERIFIER: "worker", SUBMIT_TIMING: "1" });
     // Five submissions of a challenge are answered (src/proof-log.ts, `MAX_SUBMISSIONS`): the fifth is the one that verifies.
     for (const fault of ["trap", "key_bit", "key_unreadable"] as const) {
       await worker.setWorkerVerifierFaults(["drop_keys", fault, fault]);
@@ -150,15 +151,20 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
     }
     assert.deepEqual(unavailable(), ["wasm_trap", "wasm_trap", "key_rejected", "key_rejected", "key_fault", "key_fault"]);
     assert.deepEqual(await submit(worker, withProof(read("changed-bit.proof"))), { status: 400, body: { error: "proof" } });
-    await worker.setSettings({ PROOF_VERIFIER: "worker", SUBMIT_TIMING: "1" });
     await worker.setWorkerVerifierFaults(["object_reset"]);
     const accepted = await submit(worker, withProof(read("valid.proof")));
     assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
     assert.equal(accepted.body.seq, 1);
     assert.deepEqual(unavailable(), ["exceeded_memory"]);
-    const timed = JSON.parse(worker.logLines().find((line) => line.includes('"event":"submit_timing"'))!) as Record<string, unknown>;
-    for (const isolate of ["verifier_isolate", "proof_log_isolate"]) assert.match(String(timed[isolate]), /^[0-9a-f]{8}$/, isolate);
-    assert.ok(Number(timed["verifier_rtt_ms"]) > 0);
+    const timed = worker.logLines().filter((line) => line.includes('"event":"submit_timing"')).map((line) => JSON.parse(line) as Record<string, unknown> & { attempts: { isolate?: string }[] });
+    assert.equal(timed.length, 5);
+    const name = /^[0-9a-f]{8}$/;
+    for (const line of timed) {
+      assert.match(String(line["proof_log_isolate"]), name);
+      for (const attempt of line.attempts) assert.match(String(attempt.isolate), name);
+      assert.ok(Number(line["verifier_rtt_ms"]) > 0);
+    }
+    assert.deepEqual(timed.map((line) => name.test(String(line["verifier_isolate"]))), [false, false, false, true, true]);
   });
 
   test("a deployed version checks itself once, and the result is a public file", async () => {

@@ -4,7 +4,7 @@
 // compact form of verifier/spartan-verify-stream, whose build-keys.sh checks
 // that each gives back the published key.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -26,13 +26,27 @@ export const VERIFIER_VECTORS = {
 } as const;
 
 function run(command: string, ...args: string[]): void {
-  const result = spawnSync(join(PACKAGE, command), args, { stdio: "inherit", env: deployEnvironment() });
+  runIn(PACKAGE, command, ...args);
+}
+
+function runIn(directory: string, command: string, ...args: string[]): void {
+  const result = spawnSync(join(directory, command), args, { stdio: "inherit", env: deployEnvironment() });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} failed`);
 }
 
+/**
+ * Spartan2 as the package's build uses it, made if it is not there. Every time compared with a fresh copy of the
+ * pinned commit and the patch: a directory left from before is built as it is, whatever is in it. Throws if they differ.
+ */
+export function checkedSpartan2(directory = PACKAGE): void {
+  if (!existsSync(join(directory, "spartan2-patched"))) runIn(directory, "patched-spartan2.sh");
+  runIn(directory, "patched-spartan2.sh", "--check");
+}
+
 /** `testEntries` adds the module with the entries for tests. */
 export function buildVerifierModules(keys: string, testEntries = false): void {
+  checkedSpartan2();
   mkdirSync(GENERATED, { recursive: true });
   const out = mkdtempSync(join(GENERATED, "verifier-"));
   try {

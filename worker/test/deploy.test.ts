@@ -9,6 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { join } from "node:path";
 import { test } from "node:test";
 import { REMOTE_DIFF_ENDS, REMOTE_DIFF_STARTS, WORKER_DIR, buildArgs, deployTokenOf, pushedContainerReference, hidingRemoteValues, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
+import { checkedSpartan2 } from "../scripts/verifier-modules.ts";
 import { STUDIO_NOT_DEPLOYED, STUDIO_UPLOAD, UPLOAD } from "./workflows.ts";
 
 const TOKEN = "made-up-token_0123456789";
@@ -24,6 +25,29 @@ test("Studio without a token still succeeds but reports no upload to the receipt
   assert.equal(run.status, 0);
   assert.equal(run.stdout.trim(), STUDIO_NOT_DEPLOYED);
   assert.equal(readFileSync(out, "utf8"), "not_configured=true\n");
+});
+
+test("the verifier in the Worker is built only from the pinned Spartan2 with the patch, also when its directory was left from before", (t) => {
+  mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
+  const dir = mkdtempSync(join(WORKER_DIR, "test-output", "spartan2-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // As verifier/spartan-verify-stream/patched-spartan2.sh does, without the download.
+  writeFileSync(join(dir, "patched-spartan2.sh"), `#!/bin/sh
+cd "$(dirname "$0")"
+echo "\${1-make}" >> calls
+if [ "\${1-}" = --check ]; then test "$(cat spartan2-patched/lib.rs)" = pinned; else mkdir spartan2-patched && echo pinned > spartan2-patched/lib.rs; fi
+`, { mode: 0o755 });
+  const calls = () => readFileSync(join(dir, "calls"), "utf8").split("\n").filter(Boolean);
+  checkedSpartan2(dir);
+  assert.deepEqual(calls(), ["make", "--check"]);
+  checkedSpartan2(dir);
+  assert.deepEqual(calls(), ["make", "--check", "--check"]);
+  writeFileSync(join(dir, "spartan2-patched", "lib.rs"), "changed\n");
+  assert.throws(() => checkedSpartan2(dir), /patched-spartan2\.sh failed/);
+  assert.equal(readFileSync(join(dir, "spartan2-patched", "lib.rs"), "utf8"), "changed\n", "it is not replaced: whoever changed it is told");
+  // It is the first thing the build does.
+  const source = readFileSync(join(WORKER_DIR, "scripts", "verifier-modules.ts"), "utf8");
+  assert.match(source, /export function buildVerifierModules\([^)]*\): void \{\n  checkedSpartan2\(\);\n/);
 });
 
 test("selects a single manifest digest for the repository that received the push", () => {
