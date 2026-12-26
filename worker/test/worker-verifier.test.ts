@@ -69,7 +69,7 @@ const answers = (verdict: boolean | FaultReason): KeyVerifier => ({
 });
 const loads = (verdict: boolean | FaultReason) => async () => answers(verdict);
 
-/** The second object is any other one: the first of them here, unless a test says otherwise. */
+/** The second object is any idle one: the first of them here, unless a test says otherwise. */
 let random = 0;
 Math.random = () => random;
 
@@ -281,7 +281,23 @@ test("an object that takes too long is given up in time for another, and both to
   assert.deepEqual(timing.attempts, ["g2-1", "g2-2"].map((instance) => ({ instance, stage: "verify", reason: "timeout" })));
 });
 
-test("the second object is any other one", async (t) => {
+test("the second object is not one that has a proof of this isolate, or took too long", async (t) => {
+  const pass = fakeTime(t);
+  const never = () => new Promise<never>(() => {});
+  const { verifier, asked, stubErrors } = await site([never, never, loads(true)]);
+  const slow = assert.rejects(verifier.verify(...G2, {}, challengeOf(0)), VerifiersBusy);
+  await pass(15_000);
+  assert.deepEqual(asked, ["g2-1", "g2-2"]);
+  stubErrors.push(new Error("Durable Object reset because its code was updated."));
+  const next = verifier.verify(...G2, {}, challengeOf(3)).catch(() => {});
+  await pass(1);
+  assert.deepEqual(asked.slice(2), ["g2-4", "g2-3"]);
+  await pass(25_000);
+  await slow;
+  await next;
+});
+
+test("the second object is any idle one", async (t) => {
   t.after(() => { random = 0; });
   for (const [value, second] of [[0, "g2-1"], [0.5, "g2-3"], [0.99, "g2-4"]] as const) {
     random = value;

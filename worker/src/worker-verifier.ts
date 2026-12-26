@@ -142,10 +142,26 @@ function objectFor(issuer: IssuerName, count: number, challenge = ""): string {
   return nameOf(issuer, random === null ? 0 : random[0]! % count);
 }
 
-/** Any other than `failed`, if there is another, so that the proofs that gave up on the same object do not all go to the same next one. */
+/** Verifications in progress from this isolate, which are not seen by others. An entry expires,
+ * because a request whose client disconnects may be cancelled before it can remove its own. */
+const inFlight = new Set<{ readonly name: string; until: number }>();
+
+/**
+ * Another object than `failed`, if there is one: any of those with the fewest verifications from this isolate,
+ * so that the proofs of isolates that do not see one another and gave up on the same object do not all go to
+ * the same next one.
+ */
 function anotherObject(issuer: IssuerName, count: number, failed: string): string {
-  const others = Array.from({ length: count }, (_, i) => nameOf(issuer, i)).filter((name) => name !== failed);
-  return others[Math.floor(Math.random() * others.length)] ?? failed;
+  const names = Array.from({ length: count }, (_, i) => nameOf(issuer, i));
+  const load = new Map(names.filter((name) => name !== failed || count === 1).map((name) => [name, 0]));
+  const now = Date.now();
+  for (const entry of inFlight) {
+    if (entry.until <= now) inFlight.delete(entry);
+    else if (load.has(entry.name)) load.set(entry.name, load.get(entry.name)! + 1);
+  }
+  const least = Math.min(...load.values());
+  const idle = [...load.keys()].filter((name) => load.get(name) === least);
+  return idle[Math.floor(Math.random() * idle.length)]!;
 }
 
 const nameOf = (issuer: IssuerName, index: number): string => `${issuer.toLowerCase()}-${index + 1}`;
@@ -180,6 +196,8 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
       let name: string | undefined;
       for (const deadline of [Math.min(limit, Date.now() + FIRST_ATTEMPT_MS), limit]) {
         name = name === undefined ? objectFor(row.issuer, perIssuer, challenge) : anotherObject(row.issuer, perIssuer, name);
+        const entry = { name, until: deadline };
+        inFlight.add(entry);
         const asked = performance.now();
         const object = objectOf(name);
         // Asked before the proof is given: an object that is stopped, or takes too long, does not say it afterwards.
@@ -199,9 +217,12 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
         } catch (error) {
           reason = reasonOf(error);
         } finally {
+          inFlight.delete(entry);
           timing.waitedMs = Math.round(asked - started);
           timing.roundTripMs = elapsedMs(asked);
         }
+        // The object is still at work on this proof, or on those before it.
+        if (reason === "timeout") inFlight.add({ name, until: Date.now() + FIRST_ATTEMPT_MS });
         attempts.push({ instance: name, stage: "verify", reason, ...(timing.detailed && isolate !== undefined && { isolate }) });
         // Too many proofs at once is not a failure of the verifier.
         if (reason !== "timeout" && reason !== "overloaded") failure ??= new Error(`Proof verification unavailable: ${reason}`);
