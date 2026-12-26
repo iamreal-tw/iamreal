@@ -33,6 +33,19 @@ pub unsafe extern "C" fn sv_key_len(circuit_sha256: *const u8) -> usize {
     circuit(circuit_sha256).map_or(0, |pin| pin.compact_len)
 }
 
+/// The length of a proof of that circuit, or 0 for an unknown one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sv_proof_len(circuit_sha256: *const u8) -> usize {
+    circuit(circuit_sha256).map_or(0, |pin| pin.proof_len)
+}
+
+/// The length of the public inputs of that circuit, 32 bytes each, or 0
+/// for an unknown one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sv_inputs_len(circuit_sha256: *const u8) -> usize {
+    circuit(circuit_sha256).map_or(0, |pin| pin.input_count * crate::FIELD_BYTES)
+}
+
 /// Takes the compact key at `key` (from `sv_alloc(len)`, fully written)
 /// and keeps or frees it. Returns a verifier only when the bytes are the
 /// pinned compact key of that circuit, otherwise null.

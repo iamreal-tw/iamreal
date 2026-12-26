@@ -72,8 +72,10 @@ async function open(module, circuit, key, entry) {
   const circuitAt = entries.sv_alloc(FIELD_BYTES);
   if (circuitAt === 0) throw new Error("out of memory");
   bytes(circuitAt, FIELD_BYTES).set(circuit.match(/../g).map((pair) => parseInt(pair, 16)));
-  const length = entries.sv_key_len(circuitAt);
-  if (length === 0) throw new Error("no pinned key for this circuit");
+  // An entry for tests takes a key that is not the pinned one, whole.
+  const length = entry === "sv_key_open" ? entries.sv_key_len(circuitAt) : key.length;
+  if (!length) throw new Error("no pinned key for this circuit");
+  const lengths = { proof: entries.sv_proof_len(circuitAt), inputs: entries.sv_inputs_len(circuitAt) };
   const keyAt = entries.sv_alloc(length);
   if (keyAt === 0) throw new Error("out of memory");
   let written = 0;
@@ -88,17 +90,19 @@ async function open(module, circuit, key, entry) {
   const handle = entries[entry](circuitAt, keyAt, length);
   entries.sv_free(circuitAt, FIELD_BYTES);
   if (handle === 0) throw new Error("compact key is not the pinned one");
-  return { verifier: new Verifier(entries, handle), entries };
+  return { verifier: new Verifier(entries, handle, lengths), entries };
 }
 
 class Verifier {
   #entries;
   #handle;
+  #lengths;
   #fault;
 
-  constructor(entries, handle) {
+  constructor(entries, handle, lengths) {
     this.#entries = entries;
     this.#handle = handle;
+    this.#lengths = lengths;
   }
 
   /** The size of the instance's memory, which only grows. */
@@ -109,17 +113,32 @@ class Verifier {
   /**
    * @param {Uint8Array} proof
    * @param {Uint8Array} inputs the public inputs, 32 bytes each
-   * @returns {"valid" | "invalid"}
+   * @returns {"valid" | "invalid"} "invalid" without entering the module
+   *   when either length is not the circuit's
+   * @throws {TypeError} when an argument is not a Uint8Array
    * @throws {VerifierFault} when the module trapped or could not read its
    *   key, now or in an earlier call. That is not a verdict on the proof.
    */
   verify(proof, inputs) {
+    if (!(proof instanceof Uint8Array) || !(inputs instanceof Uint8Array)) {
+      throw new TypeError("proof and inputs must be Uint8Array");
+    }
     if (this.#fault) throw new VerifierFault("the verifier was discarded", { cause: this.#fault });
+    // Nothing of another length is copied into the module, whose memory
+    // never shrinks.
+    if (proof.length !== this.#lengths.proof || inputs.length !== this.#lengths.inputs) return "invalid";
+    const entries = this.#entries;
+    const size = proof.length + inputs.length;
+    let at = 0;
     try {
-      const entries = this.#entries;
-      const size = proof.length + inputs.length;
-      const at = entries.sv_alloc(size);
-      if (at === 0) throw new Error("out of memory");
+      at = entries.sv_alloc(size);
+    } catch (error) {
+      this.#fault = error;
+      throw new VerifierFault("the verifier gave no verdict", { cause: error });
+    }
+    // No verdict, but nothing trapped: the verifier can be asked again.
+    if (at === 0) throw new VerifierFault("out of memory for the request");
+    try {
       new Uint8Array(entries.memory.buffer, at, size).set(proof);
       new Uint8Array(entries.memory.buffer, at + proof.length, inputs.length).set(inputs);
       const verdict = entries.sv_verify(this.#handle, at, proof.length, at + proof.length, inputs.length);

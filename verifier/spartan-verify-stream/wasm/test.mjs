@@ -22,7 +22,7 @@ const vector = (name) => readFileSync(new URL(`../../../spec/vectors/spartan-ver
 
 test("the shipped module has only the entries and imports the README lists", () => {
   const entries = WebAssembly.Module.exports(shipped).filter((e) => e.kind === "function").map((e) => e.name);
-  assert.deepEqual(entries.sort(), ["sv_alloc", "sv_free", "sv_key_len", "sv_key_open", "sv_verify"]);
+  assert.deepEqual(entries.sort(), ["sv_alloc", "sv_free", "sv_inputs_len", "sv_key_len", "sv_key_open", "sv_proof_len", "sv_verify"]);
   const imports = WebAssembly.Module.imports(shipped).map((i) => `${i.module}.${i.name}`);
   assert.deepEqual(imports.sort(), EXPECTED_IMPORTS);
 });
@@ -127,4 +127,17 @@ test("a well-formed key with one coefficient changed rejects the valid proof", a
   other[8 + 64 + 4 + 33954 + 4 + 2 * 32] ^= 2;
   const { verifier } = await openForTests(testBuild, G2, other, "sv_test_key_open_unpinned");
   assert.equal(verifier.verify(vector("valid.proof"), vector("public-inputs.bin")), "invalid");
+});
+
+test("a request of another size or type never enters the module", async () => {
+  const verifier = await openVerifier(shipped, G2, keys[G2]);
+  const [proof, inputs] = [vector("valid.proof"), vector("public-inputs.bin")];
+  const before = verifier.memoryBytes;
+  assert.equal(verifier.verify(new Uint8Array(64 << 20), inputs), "invalid");
+  assert.equal(verifier.verify(proof.subarray(1), inputs), "invalid");
+  assert.equal(verifier.verify(proof, inputs.subarray(32)), "invalid");
+  assert.throws(() => verifier.verify(proof.buffer, inputs), TypeError);
+  assert.throws(() => verifier.verify(proof, new DataView(inputs.buffer)), TypeError);
+  assert.equal(verifier.memoryBytes, before);
+  assert.equal(verifier.verify(proof, inputs), "valid");
 });

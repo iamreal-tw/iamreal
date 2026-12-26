@@ -6,13 +6,13 @@
 
 ## 讓人檢查什麼
 
-**接受範圍和 `spartan-verify` 相同**：同一筆證明、同一組公開輸入，兩邊的結論一樣。
+**`spartan-verify` 拒絕的，這裡不會收下。** 同一筆證明、同一組公開輸入，原生版的結論和 `spartan-verify` 一樣；wasm 版只在下面「和 `spartan-verify` 不同的地方」列的兩種情況不同，兩種都不會多收。
 
 - 和上游 Spartan2 只差一處。`spartan2-verify-with-matrix-evals.patch` 是對釘住的提交（和 `verifier/spartan-verify/Cargo.toml` 同一個）唯一的改動，只動 `src/zk_spartan.rs`：`verify` 的本體原樣搬進 `verify_with_matrix_evals`，A、B、C 三個矩陣在 (r_x, r_y) 的值改由呼叫端提供；原本算這三個值的程式原樣留在 `matrix_evals`，`verify` 改成呼叫這兩個。sum-check、內積證明、Hyrax、transcript 都沒有動。`patched-spartan2.sh` 從釘住的提交加這個 patch 產生建置用的 `spartan2-patched/`（不進版本庫），`--check` 重做一次並比對。兩支建置腳本只在這個目錄不存在時才產生它，所以改了 patch 之後要自己重跑；工作流程每次從頭產生
 - `src/eval.rs` 用拆開的 eq 表算那三個值（下面「為什麼是同一個值」）
 - `src/compact.rs` 是同一把金鑰的精簡寫法。`regenerate` 把它逐位元組寫回公布的金鑰檔，所以任何人都能雜湊後和[電路表](../../spec/proof-verification.md#circuits-and-proving-system)的 `circuit` 比對
 - `src/pins.rs` 是每個電路釘住的值；`src/verify.rs` 只在金鑰和釘住的值相符時才給出驗證器
-- `compare.py` 把同一批證明送給 `spartan-verify`、原生版、wasm 版，三個回覆要逐筆相同
+- `compare.py` 把同一批證明送給 `spartan-verify`、原生版、wasm 版，三個回覆要逐筆相同；已知不同的那一種，三邊各自預期的回覆逐筆寫明
 
 ## 怎麼跑
 
@@ -66,7 +66,14 @@ spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 6. **兩筆證明之間不共用會變的狀態。** 金鑰唯讀，表和累加器每筆重建。（標準答案的順序裡，不成立的後面接成立的）
 7. **wasm 中止之後，那個 instance 不再使用。** wasm 以 `panic=abort` 編譯，Spartan2 的 panic 和要不到記憶體都是 trap，之後記憶體的狀態不可信。`wasm/verifier.mjs` 在 trap 或錯誤之後不再進 wasm，每次呼叫都丟 `VerifierFault`。呼叫端要把它當成「沒有回答」（後端回 500），丟掉這個物件，下一筆重新載入。（`wasm/test.mjs`「after a trap…」）
 
-和 `spartan-verify` 不同的只有這一種情況：Spartan2 遇到形狀不對的證明而 panic。原生的兩支指令都接住 panic、回答不成立；wasm 版會 trap，呼叫端得到的是「沒有回答」而不是「不成立」。兩種回法都不會把假的證明當成成立。大量比對裡 wasm 版回 `fault` 會算成不一致，目前沒有出現過。
+### 和 `spartan-verify` 不同的地方
+
+原生版沒有。wasm 版有兩種，都不會把 `spartan-verify` 拒絕的證明當成成立：
+
+- **Spartan2 遇到形狀不對的證明而 panic。** 原生的兩支指令都接住 panic、回答不成立；wasm 版會 trap，呼叫端得到的是「沒有回答」而不是「不成立」。大量比對裡 wasm 版回 `fault` 會算成不一致，目前沒有出現過。
+- **證明裡三個沒有人讀的大小欄位寫成 2^32 以上。** 證明帶著自己的 instance，裡面的 `num_shared`、`num_precommitted`、`num_rest`（各 8 個位元組）Spartan2 驗證時不讀，用的是金鑰的大小；所以這 24 個位元組改了，`spartan-verify` 和原生版仍然回成立。wasm32 的 `usize` 是 32 位元，值在 2^32 以上時解不開，wasm 版回不成立。正常的證明程式寫的是電路的大小，不會產生這種證明。`compare.py` 的每一筆這種案例都寫明三邊各自預期的回覆。
+
+第二種也表示：同一筆成立的證明，位元組不是唯一的。這是 Spartan2 本來的性質，`spartan-verify` 也一樣。
 
 ## 為什麼是同一個值
 
@@ -93,7 +100,9 @@ spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 - transcript 摘要是公布檔的 SHA3-256，也就是未修改的 Spartan2 對整把金鑰算出的 `digest()`。`check` 和 `spartan2_with_the_whole_key_agrees` 都核對這一點
 - **建置時**（`build-keys.sh`，也就是 `check`）：公布的金鑰再產生一次，位元組要和手上的精簡金鑰相同；精簡金鑰寫回去的 SHA-256 和 SHA3-256 要等於公布檔的；未修改的 Spartan2 載入整把金鑰算出的摘要要等於釘住的；精簡金鑰的 SHA-256 和長度要等於釘住的
 - **執行時**：只核對精簡金鑰的長度、SHA-256 和檔頭的兩個雜湊。「這個 SHA-256 對應到電路表那一把金鑰」由建置時的核對建立，任何人拿公布的金鑰都能重做
-- 檔頭記的兩個雜湊不參與寫回公布檔，所以單看格式，改了它們寫回的結果不變；執行時拿它們和常數比對，放進 transcript 的是常數。檔頭以外的任何一個位元組改了，寫回的就不是同一份公布檔（`src/compact.rs` 的 `a_changed_or_cut_compact_key_never_writes_the_same_published_bytes`）
+- 檔頭記的兩個雜湊不參與寫回公布檔，所以單看格式，改了它們寫回的結果不變；執行時拿它們和常數比對，放進 transcript 的是常數。一份精簡金鑰只寫回一份公布檔。反過來不是一對一：例如在係數表尾端多放一個沒被用到的係數，寫回的還是同一份公布檔。同一份公布檔的標準寫法只有一份，由 `check` 的逐位元組比對和釘住的 SHA-256 保證，所以不是標準寫法的那些都開不起來。測試裡改一個位元或截短的那些，寫回的都不是同一份公布檔（`src/compact.rs` 的 `a_changed_or_cut_compact_key_never_writes_the_same_published_bytes`）
+
+換更大的電路時重看 `src/eval.rs`：列和欄的挑戰各到 32 個以上時，桶數在 wasm32 上會超過 `usize`。現在兩把金鑰是 21 和 22 個，桶數 2^16。
 
 電路換了金鑰時：重建金鑰，`compact` 印出新的四個值，改 `src/pins.rs`，`build-keys.sh` 要通過。`compare.py` 和 `wasm/test.mjs` 另外各寫了一次兩個電路的 `circuit`、證明長度和公開輸入個數，一起改。
 
@@ -107,6 +116,8 @@ spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 sv_alloc(len) -> ptr                           要不到記憶體回 0
 sv_free(ptr, len)
 sv_key_len(circuit) -> len                     circuit：公布檔 SHA-256 的 32 個位元組；回精簡金鑰釘住的長度，不認得回 0
+sv_proof_len(circuit) -> len                   這個電路的證明長度，不認得回 0
+sv_inputs_len(circuit) -> len                  這個電路的公開輸入長度（每個 32 位元組），不認得回 0
 sv_key_open(circuit, key, len) -> verifier     key 來自 sv_alloc(len)、已寫滿；不論成敗都收走這塊記憶體。不是釘住的那一把回 0
 sv_verify(verifier, proof, proof_len, inputs, inputs_len) -> 1 成立｜0 不成立｜2 錯誤
 ```
@@ -116,7 +127,7 @@ sv_verify(verifier, proof, proof_len, inputs, inputs_len) -> 1 成立｜0 不成
 ```js
 import { openVerifier, VerifierFault } from "./wasm/verifier.mjs";
 const verifier = await openVerifier(module, circuit, key); // key：Uint8Array，或一塊一塊給的 (async) iterable
-verifier.verify(proof, inputs);                            // "valid" 或 "invalid"；沒有回答時丟 VerifierFault
+verifier.verify(proof, inputs);                            // 兩個都是 Uint8Array。"valid" 或 "invalid"；長度不是這個電路的直接回 "invalid"，不進 wasm；沒有回答時丟 VerifierFault
 verifier.memoryBytes;                                      // 這個 instance 的 wasm 記憶體大小
 ```
 

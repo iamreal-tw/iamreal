@@ -18,7 +18,9 @@ if [ -z "$bin" ]; then
     cargo "+$rust" build --locked --release --manifest-path "$here/Cargo.toml"
     bin=${CARGO_TARGET_DIR:-"$here/target"}/release/spartan-verify-stream
 fi
-for circuit in $("$bin" circuits); do
+circuits=$("$bin" circuits)
+[ -n "$circuits" ] || { echo "build-keys.sh: $bin lists no circuit" >&2; exit 1; }
+for circuit in $circuits; do
     "$bin" compact "$keys/$circuit.vk" "$out/$circuit.irvk"
     "$bin" check "$keys/$circuit.vk" "$out/$circuit.irvk"
 done
