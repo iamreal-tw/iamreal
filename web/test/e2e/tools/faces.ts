@@ -10,7 +10,7 @@ import { waitStep, stepLine, messageText } from "./screen.ts";
 import { screenshot } from "./screenshots.ts";
 import { intercept } from "./intercept.ts";
 import { tooMany } from "./turned-away.ts";
-import { cardFaceNow, chooseRequests, yourCardNow } from "./done.ts";
+import { allFacesButton, cardFaceNow, chooseRequests, yourCardNow } from "./done.ts";
 
 const designerNotice = () => page.eval<string>(`document.querySelector('[data-face-designer-notice]:not([hidden])')?.innerText ?? ""`);
 const faceShown = () => page.eval<{ face: string; credit: string; creditLink: string; pressed: string[] }>(`({
@@ -153,7 +153,7 @@ async function faceAtOnce(code: string, others: string[], label: string): Promis
  * The first card proof's island proof: a face of the row pressed is chosen,
  * sent on its own; several pressed in a row, the last one only; 分享到 Threads
  * right after a press, twice, with another link each time; a face that was
- * not chosen. 看全部 opens the page of faces (the card at the top, the
+ * not chosen. 看全部 N 張卡面 opens the page of faces (the card at the top, the
  * categories in the server's order; a face of the row not sent yet is sent
  * first). A face there is only previewed: 上一步 goes back without it,
  * 換成這一張 with it (#1001).
@@ -206,7 +206,7 @@ export async function chooseFaces(): Promise<void> {
   check(first !== "" && second !== "" && first !== second, `${label}: the second link is another (${first}, ${second})`);
   await faceNotChosen(sid, "glass-white", label);
   const openPage = async (what: string): Promise<void> => {
-    await page.clickButton(C.faces.all);
+    await page.clickButton(await allFacesButton());
     await waitStep("faces", `${label}: ${what}`);
     await facesLoaded(page, `${label}: ${what}`);
   };
@@ -215,11 +215,11 @@ export async function chooseFaces(): Promise<void> {
     await waitStep("your-card", `${label}: ${button}`);
     await facesLoaded(page, `${label}: your island proof again`);
   };
-  // A face of the row right before 看全部: sent first, and the page has it as the card's.
+  // A face of the row right before 看全部 N 張卡面: sent first, and the page has it as the card's.
   await pressFace("black-bear");
   await openPage("the page of faces, right after a press");
   await page.waitFor(`document.querySelector('[data-face="black-bear"] [data-face-tag]')?.innerText || null`, `${label}: the face of the row is the card's`, 10_000);
-  check((await cardFaceNow(sid)).face === "black-bear" && (await inUse()).join() === "black-bear", `${label}: a face of the row pressed before ${C.faces.all}: the server has it, and it is the one ${C.faces.in_use}`);
+  check((await cardFaceNow(sid)).face === "black-bear" && (await inUse()).join() === "black-bear", `${label}: a face of the row pressed before the button to all the faces: the server has it, and it is the one ${C.faces.in_use}`);
   await leavePage(C.common.back);
   await pickFace("glass-white", `${label}, the row again`);
   await chosenOnServer(sid, "glass-white", `${label}, the row again`);
@@ -256,6 +256,7 @@ export async function chooseFaces(): Promise<void> {
   // Back to the first category.
   await page.click(`button[data-category="${listed.categories[0]!.code}"]`);
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(listed.categories[0]!.faces.join())} || null`, `${label}: the first category again`, 5_000);
+  await categoriesOnOneLine(label);
   await faceAtOnce("glass-night", ["black-bear", "glass-white"], `${label}, the page of faces`);
   const sent = await chooseRequests();
   // Three previewed, then longer than the row waits for another press (QUIET_MS), the page hidden too: nothing is sent.
@@ -291,6 +292,56 @@ export async function chooseFaces(): Promise<void> {
   await chosenOnServer(sid, "glass-night", `${label}: ${C.faces.use}`);
   check(await designerNotice() === C.faces.designer_notice, `${label}: your island proof shows the notice for the chosen designer face`);
   check((await chooseRequests()) === tried + 1, `${label}: it was sent once (${(await chooseRequests()) - tried})`);
+}
+
+/**
+ * Too narrow for every category (#2046): they stay on one line with no scroll bar, one cut off at the right edge; by the
+ * mouse alone, pressing what is seen of the one at the right edge again and again leads to the last of all; the keyboard's focus is in view.
+ */
+async function categoriesOnOneLine(label: string): Promise<void> {
+  const seen = () => page.eval<{ bar: number; line: boolean; high: boolean; cut: boolean; shown: string; shownIn: boolean; focusIn: boolean; edge: [number, number]; last: string }>(`(() => {
+    const strip = document.querySelector("[data-face-tabs]");
+    const box = strip.getBoundingClientRect();
+    const tabs = [...strip.children].map((b) => ({ b, r: b.getBoundingClientRect() }));
+    const inView = ({ r }) => r.left >= box.left - 1 && r.right <= box.right + 1;
+    const shown = tabs.find(({ b }) => b.getAttribute("aria-pressed") === "true");
+    const focused = tabs.find(({ b }) => b === document.activeElement);
+    return {
+      bar: strip.offsetHeight - strip.clientHeight - parseFloat(getComputedStyle(strip).borderBottomWidth),
+      line: new Set(tabs.map(({ r }) => r.top)).size === 1,
+      high: tabs.every(({ r }) => r.height >= 44 && r.width >= 44),
+      cut: tabs.some(({ r }) => r.left < box.right - 10 && r.right > box.right + 10),
+      shown: shown.b.dataset.category,
+      shownIn: inView(shown),
+      focusIn: focused !== undefined && inView(focused),
+      edge: tabs.filter(({ r }) => r.left < box.right - 10).slice(-1).map(({ r }) => [(r.left + Math.min(r.right, box.right)) / 2, (r.top + r.bottom) / 2])[0],
+      last: tabs.at(-1).b.dataset.category,
+    };
+  })()`);
+  await page.withViewportOverrides(async (resize) => {
+    await resize(230, 844);
+    await sleep(300);
+    const first = await seen();
+    check(first.bar === 0 && first.line && first.high && first.cut && first.shownIn, `${label}, narrow: the categories on one line, no scroll bar, one cut off at the edge ${JSON.stringify(first)}`);
+    let now = first;
+    for (let i = 0; i < 10 && now.shown !== now.last; i++) {
+      const [x, y] = now.edge;
+      for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      await sleep(50);
+      now = await seen();
+    }
+    check(now.shown === now.last && now.shownIn, `${label}, narrow: the mouse alone gets to the last category, in view ${JSON.stringify(now)}`);
+    // Back by the keyboard: Shift+Tab from the last to the first, then Space.
+    await page.eval(`document.querySelector("[data-face-tabs]").lastElementChild.focus()`);
+    for (let i = 1; i < (await page.eval<number>(`document.querySelector("[data-face-tabs]").children.length`)); i++) {
+      for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
+      const at = await seen();
+      check(at.focusIn, `${label}, narrow: the category the keyboard is on is in view ${JSON.stringify(at)}`);
+    }
+    await page.eval(`document.activeElement.click()`);
+    const back = await seen();
+    check(back.shown === first.shown && back.shownIn, `${label}, narrow: the first category again ${JSON.stringify(back)}`);
+  });
 }
 
 /** The faces of the page of faces with the tag 使用中. */

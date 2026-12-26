@@ -82,7 +82,6 @@ extension Screens {
     func firstFace(_ state: FaceState) -> Screen {
         var picker = facePage(state)
         picker.title = copy("app_sign.face_title")
-        picker.recommendations = self.picker(state, codes: state.list?.limitedRecommendations ?? []).tiles
         if state.expired { picker.failed = [copy("faces.expired")] }
         if state.failure != nil { picker.failed.insert(copy("app_faces.not_changed"), at: 0) }
         let use = Button(label: copy(state.goingOn ? "common.working" : "app_sign.face_use"), action: .useFirstFace, enabled: !state.goingOn)

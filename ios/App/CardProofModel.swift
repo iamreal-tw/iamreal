@@ -1989,8 +1989,7 @@ final class CardProofModel: ObservableObject {
         let at = list.categories.firstIndex { $0.code == faceCategory } ?? 0
         // Those beside it after it: they come into sight as the list is slid.
         let nearby = [at, at + 1, at - 1].filter(list.categories.indices.contains).flatMap { list.categories[$0].faces }
-        let row = finished != nil && after == .yours ? list.limitedRecommendations : []
-        pictures.show(row + nearby.filter { !row.contains($0) })
+        pictures.show(nearby)
     }
 
     private func loadPickerLists() {

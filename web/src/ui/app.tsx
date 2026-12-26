@@ -60,8 +60,8 @@ import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
-import { categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, limitedBadge, loadFaceChoices } from "./face-choosing.ts";
-import { OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
+import { allFacesLabel, categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, limitedBadge, loadFaceChoices } from "./face-choosing.ts";
+import { FaceTabs, OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { Logo } from "./logo.tsx";
 import { proofProgressClock } from "./proof-progress.ts";
@@ -2097,10 +2097,7 @@ export function startApp(o: AppOptions): void {
       const all = list;
       return (
         <>
-          <div className="face-head">
-            <h2>{f.pick}</h2>
-            <TextButton onClick={() => facesPage(st)}>{f.all}</TextButton>
-          </div>
+          <h2>{f.pick}</h2>
           <div className="face-row" data-face-row="">
             {all.row.map((code) => all.faces.find((x) => x.code === code)!).map((x) =>
               thumb(st, x, (code) => {
@@ -2109,6 +2106,7 @@ export function startApp(o: AppOptions): void {
               }),
             )}
           </div>
+          <Secondary onClick={() => facesPage(st)} data-faces-all="">{allFacesLabel(all)}</Secondary>
         </>
       );
     };
@@ -2212,23 +2210,14 @@ export function startApp(o: AppOptions): void {
           <h1>{f.page_title}</h1>
           <div className="face-top">{card.view()}</div>
           {st.list === "unavailable" ? <p className="small" data-faces-unavailable="">{f.unavailable}</p> : faceOfferingNote(st)}
-          <div className="face-tabs" data-face-tabs="">
-            {list.categories.map((c, i) => (
-              <button
-                key={c.code}
-                type="button"
-                className="face-tab"
-                data-category={c.code}
-                aria-pressed={c === shown}
-                onClick={() => {
-                  category = i;
-                  draw();
-                }}
-              >
-                {c.name}
-              </button>
-            ))}
-          </div>
+          <FaceTabs
+            categories={list.categories}
+            shown={shown?.code}
+            onPick={(i) => {
+              category = i;
+              draw();
+            }}
+          />
           <div className="face-grid" data-face-grid="">
             {(shown?.faces ?? []).map((code) => thumb(st, list.faces.find((x) => x.code === code)!, pick, code === st.choosing.current?.code))}
           </div>

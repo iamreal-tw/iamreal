@@ -4,7 +4,7 @@ import XCTest
 
 // The first declaration, shared by the first-record and full-flow tests.
 extension CardProofTests {
-    func testTheFirstPickerRecommendsLimitedFacesUsingTheSubmittedOrdinal() async throws {
+    func testTheFirstPickerOffersLimitedFacesInTheirCategoryUsingTheSubmittedOrdinal() async throws {
         let faceBackend = FacesTests.Faces()
         faceBackend.limitedList = FacesTests.limitedListBody
         faceBackend.thumbnailImage = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 227)).pngData { context in
@@ -19,24 +19,22 @@ extension CardProofTests {
         model.perform(publish.action)
         while let work = model.work { await work.value }
         XCTAssertEqual(model.screen.step, .yours)
-        try await until("the recommended faces and their thumbnails") {
-            model.screen.faces?.recommendations.count == 3
-                && model.screen.faces?.recommendations.allSatisfy { $0.thumbnail != nil } == true
+        try await until("the limited category and its thumbnails") {
+            model.screen.faces?.categories.count == 3
+                && model.screen.faces?.tiles.allSatisfy { $0.thumbnail != nil } == true
         }
         let picker = try XCTUnwrap(model.screen.faces)
-        XCTAssertEqual(picker.recommendations.map(\.code), ["chishima", "glass-night", "black-bear"])
+        // Only the faces of the category chosen are shown: no other line of faces above the categories (#2045).
+        XCTAssertEqual(picker.tiles.map(\.code), ["chishima"])
+        XCTAssertFalse(picker.texts.contains("海棠花玻璃・夜晚"))
         // 限定 before the designers' categories (#1918).
         XCTAssertEqual(picker.pages.map { $0.map(\.code) }.prefix(2), [["chishima"], ["glass-white", "glass-night", "black-bear"]])
         let takesScreenshots = ProcessInfo.processInfo.environment["IAMREAL_LIMITED_FACE_SCREENSHOTS"] == "1"
-        if takesScreenshots { await Snapshot.save(model, as: "limited-faces-first-picker") }
-        let limited = try XCTUnwrap(picker.categories.first)
-        XCTAssertEqual(limited.label, Copy.bundled()("faces.limited"))
-        model.perform(limited.action)
-        XCTAssertEqual(model.screen.faces?.tiles.map(\.code), ["chishima"])
         if takesScreenshots {
-            await Snapshot.save(model, as: "limited-faces-category")
+            await Snapshot.save(model, as: "limited-faces-first-picker")
             Snapshot.clear()
         }
+        XCTAssertEqual(picker.categories.first?.label, Copy.bundled()("faces.limited"))
     }
 
     func testSubmissionDetailFollowsAnAttemptAndItsRetry() async throws {
