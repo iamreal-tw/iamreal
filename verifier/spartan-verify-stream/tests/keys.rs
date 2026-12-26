@@ -76,7 +76,13 @@ fn own_pin(generation: usize, blob: &[u8]) -> Pin {
 fn offsets(blob: &[u8]) -> (usize, usize, usize, usize, usize) {
     let at = |part: &[u8]| part.as_ptr() as usize - blob.as_ptr() as usize;
     let key = compact::parse(blob).unwrap();
-    (8, 40, at(key.head), at(key.values), at(key.matrices[0].body))
+    (
+        8,
+        40,
+        at(key.head),
+        at(key.values),
+        at(key.matrices[0].body),
+    )
 }
 
 fn scalars(seed: u64, len: usize) -> Vec<Scalar> {
@@ -128,15 +134,27 @@ fn the_shared_vectors_have_their_verdicts() {
         ("valid.proof", "public-inputs.bin", Verdict::Valid),
         ("independent.proof", "public-inputs.bin", Verdict::Valid),
     ] {
-        assert_eq!(g2.verify(&vector(proof), &vector(inputs)), expected, "{proof} {inputs}");
+        assert_eq!(
+            g2.verify(&vector(proof), &vector(inputs)),
+            expected,
+            "{proof} {inputs}"
+        );
     }
     let g3 = Verifier::open(&PINS[G3], keys[G3].clone()).unwrap();
     for (proof, inputs, expected) in [
         ("g3-valid.proof", "g3-public-inputs.bin", Verdict::Valid),
         ("valid.proof", "public-inputs.bin", Verdict::Invalid),
-        ("g3-independent.proof", "g3-public-inputs.bin", Verdict::Valid),
+        (
+            "g3-independent.proof",
+            "g3-public-inputs.bin",
+            Verdict::Valid,
+        ),
     ] {
-        assert_eq!(g3.verify(&vector(proof), &vector(inputs)), expected, "{proof} {inputs}");
+        assert_eq!(
+            g3.verify(&vector(proof), &vector(inputs)),
+            expected,
+            "{proof} {inputs}"
+        );
     }
 }
 
@@ -186,10 +204,22 @@ fn only_the_pinned_bytes_open() {
     refused("the other circuit's key", keys[G3].clone());
     // The pin of one circuit with the other's lengths or hashes swapped in.
     for swapped in [
-        Pin { compact_len: PINS[G3].compact_len, ..*pin },
-        Pin { compact_sha256: PINS[G3].compact_sha256, ..*pin },
-        Pin { published_sha256: PINS[G3].published_sha256, ..*pin },
-        Pin { transcript_digest: PINS[G3].transcript_digest, ..*pin },
+        Pin {
+            compact_len: PINS[G3].compact_len,
+            ..*pin
+        },
+        Pin {
+            compact_sha256: PINS[G3].compact_sha256,
+            ..*pin
+        },
+        Pin {
+            published_sha256: PINS[G3].published_sha256,
+            ..*pin
+        },
+        Pin {
+            transcript_digest: PINS[G3].transcript_digest,
+            ..*pin
+        },
     ] {
         assert!(Verifier::open(&swapped, blob.clone()).is_err());
     }

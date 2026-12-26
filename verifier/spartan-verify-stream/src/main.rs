@@ -3,14 +3,14 @@
 use bincode::Options;
 use ff::PrimeField;
 use sha2::{Digest, Sha256};
-use spartan2::{
-    traits::snark::{DigestHelperTrait, R1CSSNARKTrait},
-    zk_spartan::{R1CSSNARK, SpartanVerifierKey},
-};
 use spartan_verify_stream::{
     E, FIELD_BYTES, Result, Verdict, Verifier, compact,
     pins::{self, Pin},
     published,
+};
+use spartan2::{
+    traits::snark::{DigestHelperTrait, R1CSSNARKTrait},
+    zk_spartan::{R1CSSNARK, SpartanVerifierKey},
 };
 use std::{
     env, fs,

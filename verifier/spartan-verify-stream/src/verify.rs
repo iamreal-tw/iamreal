@@ -74,7 +74,7 @@ fn values_match(values: &[Scalar], expected: &[u8]) -> bool {
     values.len() * FIELD_BYTES == expected.len()
         && values
             .iter()
-            .zip(expected.chunks_exact(FIELD_BYTES))
+            .zip(expected.as_chunks::<FIELD_BYTES>().0)
             .all(|(value, bytes)| value.to_repr().as_ref().iter().rev().eq(bytes))
 }
 

@@ -4,7 +4,7 @@
 use crate::{Verdict, Verifier, pins};
 
 fn circuit(ptr: *const u8) -> Option<&'static pins::Pin> {
-    let sha256: &[u8; 32] = unsafe { &*ptr.cast() };
+    let sha256: &[u8; 32] = unsafe { ptr.cast::<[u8; 32]>().as_ref() }?;
     pins::for_circuit(sha256)
 }
 
@@ -42,6 +42,9 @@ pub unsafe extern "C" fn sv_key_open(
     key: *mut u8,
     len: usize,
 ) -> *mut Verifier {
+    if key.is_null() {
+        return std::ptr::null_mut();
+    }
     let blob = unsafe { Vec::from_raw_parts(key, len, len) };
     let Some(pin) = circuit(circuit_sha256) else {
         return std::ptr::null_mut();
