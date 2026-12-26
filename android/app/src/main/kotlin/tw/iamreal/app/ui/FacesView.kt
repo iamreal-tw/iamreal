@@ -145,11 +145,7 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
     val listed = shown?.let { s.list?.face(it) }
     val credit = creditLine(s, listed)
     val categories = s.list?.categories.orEmpty().map { category ->
-        when (category.code) {
-            FaceList.RECOMMENDED -> category.copy(name = c.say("faces.title"))
-            FaceList.LIMITED -> category.copy(name = c.say("faces.limited"))
-            else -> category
-        }
+        if (category.code == FaceList.LIMITED) category.copy(name = c.say("faces.limited")) else category
     }
     return FacesPageView(
         title = title,

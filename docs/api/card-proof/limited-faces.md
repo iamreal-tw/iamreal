@@ -19,7 +19,7 @@ The response is the same for every device on the site.
 The device uses the card's ordinal from the same site, already received with
 the result of a card proof. It shows faces whose limit equals or exceeds
 that ordinal, in the "限定" category. The web also puts them at the front of
-the row under "你的島民證明", and Android at the front of a category of that
-name; iOS shows them in "限定" only (#2045). If the ordinal is unknown or no face qualifies,
+the row under "你的島民證明"; the apps show them in "限定" only (#2045,
+#2046). If the ordinal is unknown or no face qualifies,
 it shows neither the limited faces nor that category. Apps that only fetch
 `faces` continue to see only the ordinary list.

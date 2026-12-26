@@ -76,11 +76,9 @@ through [`limited-faces`](limited-faces.md).
   ("Rules for every endpoint").
 
 What the device does with it: shows the categories in the order they are
-given, with the thumbnails. The web also shows the row. Android shows its
-faces in a category of its own, only when the card can choose a limited
-face. iOS does not use `row` (#2045). A code in `categories` or `row` that
-is not in `faces` is left out. The server decides which face a card is
-drawn with.
+given, with the thumbnails. The web also shows the row; the apps do not use
+`row` (#2045, #2046). A code in `categories` or `row` that is not in `faces`
+is left out. The server decides which face a card is drawn with.
 
 - **A field it does not know**, in the response or in a face or a category:
   the device ignores it.
