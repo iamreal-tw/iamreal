@@ -18,7 +18,7 @@ export interface Node {
   enabled: boolean;
   /** Whether it has the input focus. */
   focused: boolean;
-  /** Whether a screen reader says it is selected. */
+  /** Whether a screen reader says it is selected: Compose tells it as `selected` of a tab, and as `checked` of anything else. */
   selected: boolean;
   /** The middle of the node on the screen, in pixels. */
   x: number;
@@ -204,7 +204,7 @@ export class Emulator {
       const id = attr("resource-id");
       const description = attr("content-desc");
       if (text === "" && id === "" && description === "") continue;
-      nodes.push({ text, id, description, clickable: attr("clickable") === "true", enabled: attr("enabled") === "true", focused: attr("focused") === "true", selected: attr("selected") === "true", x: (left + right) >> 1, y: (top + bottom) >> 1, top, bottom, left, right });
+      nodes.push({ text, id, description, clickable: attr("clickable") === "true", enabled: attr("enabled") === "true", focused: attr("focused") === "true", selected: attr("selected") === "true" || attr("checked") === "true", x: (left + right) >> 1, y: (top + bottom) >> 1, top, bottom, left, right });
     }
     return nodes;
   }

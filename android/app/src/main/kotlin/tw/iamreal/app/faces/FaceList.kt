@@ -26,30 +26,23 @@ internal data class LimitedFace(val face: Face, val maxOrdinal: Long) {
     fun appliesTo(ordinal: Long?): Boolean = ordinal != null && ordinal in 1..maxOrdinal
 }
 
-/** The faces, categories and recommendations in the server's order. */
-class FaceList(val faces: List<Face>, val categories: List<Category>, val row: List<Face> = emptyList()) {
+/** The faces and categories in the server's order. */
+class FaceList(val faces: List<Face>, val categories: List<Category>) {
     fun face(code: String): Face? = faces.firstOrNull { it.code == code }
 
     /**
-     * The recommendation page and the limited category are local to the picker: the limited one after 熱門 and 新上架, before the
-     * others (#1918).
+     * With the limited category, which is local to the picker: after 熱門 and 新上架, before the others (#1918). The limited
+     * faces are in no other (#2046).
      */
     internal fun withLimited(eligible: List<LimitedFace>): FaceList {
         if (eligible.isEmpty()) return this
         val limited = eligible.map { it.face.copy(limit = it.maxOrdinal) }
-        val recommended = limited + row
         val (leading, rest) = categories.partition { it.code in LEADING }
-        return FaceList(
-            faces + limited,
-            listOf(Category(RECOMMENDED, "", recommended)) + leading +
-                Category(LIMITED, "", limited) + rest,
-            recommended,
-        )
+        return FaceList(faces + limited, leading + Category(LIMITED, "", limited) + rest)
     }
 
     companion object {
-        // The leading colon keeps the local keys distinct from server category codes.
-        internal const val RECOMMENDED = ":recommended"
+        // The leading colon keeps the local key distinct from server category codes.
         internal const val LIMITED = ":limited"
 
         /** The server's 熱門 and 新上架 (design/copy/faces.md), which come before the limited category. */
@@ -73,7 +66,7 @@ class FaceList(val faces: List<Face>, val categories: List<Category>, val row: L
             val categories = (0 until groups.length()).map { groups.getJSONObject(it) }
                 .map { Category(it.getString("code"), it.getString("name"), codes(it.getJSONArray("faces"))) }
                 .filter { it.faces.isNotEmpty() }
-            FaceList(faces, categories, answer.optJSONArray("row")?.let(codes).orEmpty())
+            FaceList(faces, categories)
         } catch (e: JSONException) {
             null
         }
