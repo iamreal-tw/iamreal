@@ -1,6 +1,6 @@
 # worker/：後端
 
-**這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，Container 使用 `verifier/spartan-verify` 驗證、`device-core/checks` 建樹。
+**這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，證明由 Worker 裡的 `verifier/spartan-verify-stream` 或 Container 裡的 `verifier/spartan-verify` 驗證，Container 用 `device-core/checks` 建樹。
 
 這份說明只保留總覽、單獨執行的方式和索引；其餘各節的內容在 [`docs/`](docs) 底下，每一節各有一份檔案，只寫程式裡讀不出來的事：維護者照著做的步驟、量到的數字、為什麼這樣做。後端現在做了什麼，看 `src/` 各檔開頭的說明和 `test/`；介面在 [`docs/api/`](../docs/api)。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡附上連到那份檔案的連結；`test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 

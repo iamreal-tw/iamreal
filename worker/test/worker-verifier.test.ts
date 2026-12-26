@@ -9,6 +9,8 @@ import { registerHooks } from "node:module";
 import { type TestContext, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { checkVerifierSettings, configuredVerifiers } from "../scripts/deploy-build-checks.ts";
+import { readCheck } from "../scripts/wait-for-verifier-check.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
 import { Fault, type FaultReason, type KeyVerifier } from "../src/verifier-wasm.ts";
 import { VerifiersBusy, type WarmableVerifier } from "../src/verify.ts";
@@ -256,5 +258,19 @@ test("a setting that is not one of its values verifies nothing", async () => {
   for (const wrong of [{ PROOF_VERIFIER: "" }, { PROOF_VERIFIER: undefined }, { WORKER_VERIFIERS_PER_ISSUER: "0" }, { WORKER_VERIFIERS_PER_ISSUER: "10" }]) {
     await assert.rejects(verifierOf({ ...env, ...wrong }).verify(...G2), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
     await assert.rejects(verifierOf({ ...env, ...wrong }).warm(), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
+  }
+});
+
+test("a deploy waits for its own version's check, and only a passed one ends the wait", () => {
+  const proofs = [{ issuer: "G2", valid: true, changed: false }];
+  const file = { version: "a", checked: "2026-12-26T00:00:00.000Z", passed: true, proofs };
+  assert.equal(readCheck(file, "a"), "passed");
+  for (const other of [{ ...file, version: "b" }, { ...file, passed: false }, { ...file, passed: "true" }, {}, null, []]) assert.notEqual(readCheck(other, "a"), "passed");
+});
+
+test("the settings the deploy checks are the ones the Worker takes", () => {
+  checkVerifierSettings(configuredVerifiers());
+  for (const wrong of [{ path: "Worker", perIssuer: "4" }, { path: undefined, perIssuer: "4" }, { path: "worker", perIssuer: "0" }, { path: "worker", perIssuer: 4 }]) {
+    assert.throws(() => checkVerifierSettings({ test: wrong }));
   }
 });

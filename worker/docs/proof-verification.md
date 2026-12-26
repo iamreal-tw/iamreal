@@ -1,5 +1,36 @@
 ## 驗證證明
 
+驗證有兩條路，由 [`wrangler.jsonc`](../wrangler.jsonc) 的 `PROOF_VERIFIER` 選：`worker` 在 Worker 自己的 Durable Object 裡驗（[`worker-verifier.ts`](../src/worker-verifier.ts)），`container` 交給 Container。測試網站先用 `worker`，正式網站用 `container`。兩條路讀同一份標準答案，結論要相同（[`worker-verifier-real.test.ts`](../test/worker-verifier-real.test.ts)）。清冊樹兩種設定都由 Container 建。
+
+### 在 Worker 裡驗
+
+`verifier/spartan-verify-stream` 編成的 wasm 和兩代的精簡金鑰跟著 Worker 一起上傳，不用另外的機器，也就沒有叫醒和拿不到機器的問題。這樣安排的理由：
+
+- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。挑手上最少的，一樣少就挑編號小的，因為發題目時預先載入的是 1 號
+- **金鑰掛在 isolate，不掛在物件。** Cloudflare 幾秒就可能重建物件，isolate 還在，金鑰不用重載。兩代落在同一個 isolate 時，兩個 wasm 的記憶體合計約 103 MiB，離 128 MB 的上限不遠，所以上線後要看 `exceeded_memory`
+- **沒有結論就不是「不成立」。** 金鑰核對不過、讀金鑰出錯、wasm 中止、物件被 Cloudflare 停掉，都丟掉那個 wasm，換一個物件再試一次。還是不行就回 500。兩次都只是等太久才回 `503 busy`。同一次送出只算一次題目的送出次數
+- **第一次最多等 15 秒，連同第二次共 25 秒。** 2026-12-26 在 Cloudflare 量到載入金鑰加驗證最慢 13 秒
+
+2026-12-26 用試驗的 Worker 在 Cloudflare 上量到，金鑰已載入時 G2 約 3.1 秒、G3 約 4.8 秒，連同載入約 5.5 秒和 6.5 秒，wasm 的記憶體 47 MiB 和 56 MiB。那時還沒有在 wasm 裡核對金鑰的 SHA-256，正式版的載入會再久一點。
+
+### 部署後的檢查
+
+每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗兩代各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗。兩個網站都做，不管 `PROOF_VERIFIER` 是什麼，所以正式網站切換之前就看得到它在正式環境能不能用。部署測試網站的工作流程會等這個檔，6 分鐘內沒有通過就失敗。手動查：
+
+```sh
+node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts test <部署的版本>
+```
+
+### 退回容器
+
+1. 把那個網站的 `PROOF_VERIFIER` 改成 `container`。測試網站要接住真卡片時，`VERIFIERS_KEPT_AWAKE` 同時改成 `1`，理由在下一節
+2. 照平常的方式部署。只改設定，不用動程式和資料，物件裡沒有存東西
+3. 送一筆。即時輸出的 `verifier_unavailable` 沒有 `g2-1` 這種名稱（那是 Worker 裡的物件），Cloudflare 儀表板上兩個 `primary` 是 Running
+
+來不及等部署時，在儀表板的 Worker 設定改同一個變數，立刻生效，下一次部署會改回 `wrangler.jsonc` 的值。設成別的值時，送出一律回 500。測試在 `worker-verifier-real.test.ts`：同一個 Worker 只改設定，就由容器驗。
+
+### 用容器驗
+
 Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公開輸入交給 Container。Container 執行獨立驗證也使用的 `spartan-verify`。Worker 讀到回應結尾後，逐位元組比對 `valid\n` 或 `invalid\n`，只保留最多 8 個位元組。驗證成立才進入紀錄寫入流程。證明驗不過回 `400 proof`，逾時、斷線及格式錯誤等驗證服務問題會阻止寫入。 [證明驗證規格](../../spec/proof-verification.md)
 
 ### 分代驗證與提早載入金鑰
@@ -82,7 +113,8 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 - `status` 是 `503`：沒有等到準備好的實例
 - `stage`：`ready` 還沒把證明交給它，`verify` 交給它之後失敗（`no_binding` 例外，還沒交出去），`stub` 沒有拿到物件的回應
-- `reason`：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`no_binding` 設定裡沒有容器、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
+- `reason`，Worker 裡的：`key_stream` 讀不到金鑰檔、`key_rejected` 不是釘住的金鑰、`key_fault` 驗證途中讀金鑰出錯、`wasm_trap` wasm 中止、`out_of_memory` wasm 要不到記憶體、`exceeded_memory` 和 `exceeded_cpu` 物件超過平台上限、`timeout`。前四個不該出現，看到就先[退回容器](#退回容器)再查
+- `reason`，容器的：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`no_binding` 設定裡沒有容器、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
 
 即時輸出不保存，所以同樣的原因也累加在[驗證容器的每日加總](count-totals.md#驗證容器的每日加總)的 `unavailable`，隔天查得到是哪個實例、哪一段、幾次。
 

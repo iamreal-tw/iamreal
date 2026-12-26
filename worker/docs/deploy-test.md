@@ -18,14 +18,14 @@ pnpm run deploy:test
 
 本機用 [`scripts/deploy-test.ts`](../scripts/deploy-test.ts)。建置頁面與 Worker 後，指令在新的暫存目錄從原始碼重建證明與驗證金鑰、封裝兩把證明金鑰、建好 Container 映像。接著讀程式庫根目錄的 `.env.local`，先用 R2 憑證上傳金鑰，無憑證驗過公開下載才用 `CLOUDFLARE_API_TOKEN_TEST` 部署 Worker，成功後再驗一次。操作的兩組憑證和安裝步驟見[維護者的設定](#證明金鑰的儲存桶憑證)。
 
-本機建置與 `.env.local` 使用同一個作業系統使用者。建置程序和檢查程序的子程序環境會過濾 shell 原有的 `CLOUDFLARE_*`、`CF_*`、`WRANGLER_*`、`R2_PROVING_KEYS_*`。部署腳本等建置好才讀 `.env.local`，但同一使用者的程式可自行讀取該檔。建置憑證隔離只在 GitHub Actions 的 `build` 工作成立。上傳腳本會讀 Wrangler 設定，核對金鑰桶與 `DATA` 分開。`--dry-run` 建置頁面，打包並檢查 Worker，在本機驗證上傳指令。這個模式不用憑證、也不用建 Container 或封裝證明金鑰。
+本機建置與 `.env.local` 使用同一個作業系統使用者。建置程序和檢查程序的子程序環境會過濾 shell 原有的 `CLOUDFLARE_*`、`CF_*`、`WRANGLER_*`、`R2_PROVING_KEYS_*`。部署腳本等建置好才讀 `.env.local`，但同一使用者的程式可自行讀取該檔。建置憑證隔離只在 GitHub Actions 的 `build` 工作成立。上傳腳本會讀 Wrangler 設定，核對金鑰桶與 `DATA` 分開。`--dry-run` 建置頁面，打包並檢查 Worker，在本機驗證上傳指令。這個模式不用憑證、也不用建 Container 或封裝證明金鑰，但會重建驗證金鑰，因為 Worker 裡的驗證程式要用。
 
 ### 從 GitHub Actions 部署
 
 [兩站配對入口](#兩站的部署紀錄)只將已驗提交交給 [`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 的兩個工作。
 
-1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：核對見證計算器的 SHA-256，建置並檢查過卡的頁面、打包並檢查 Worker，另外從原始碼重建兩組金鑰和 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
-2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，最後再檢查兩把金鑰。
+1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：從原始碼重建兩組金鑰，用它們建 Worker 裡的驗證程式，核對見證計算器的 SHA-256，建置並檢查過卡的頁面，打包 Worker 並用包好的那一份驗兩代的標準答案，再建 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
+2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，再檢查兩把金鑰，最後等部署的版本自己驗過標準答案（[部署後的檢查](proof-verification.md#部署後的檢查)）。
 
 Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和共用的 `CLOUDFLARE_ACCOUNT_ID`，交給 Wrangler 時的名稱是 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。只限測試金鑰桶的 R2 憑證來自 `test` environment，只交給發布證明金鑰的步驟。部署後的檢查只讀公開網址。
 

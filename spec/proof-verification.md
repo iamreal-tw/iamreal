@@ -71,7 +71,7 @@ The G3 input file is 40 × 32 = 1,280 bytes.
 
 ## Checks before and around `spartan-verify`
 
-The Worker performs the following checks before calling the Container.
+The Worker performs the following checks before calling its verifier.
 The independent Go verifier performs the same checks before calling
 `spartan-verify` directly.
 
@@ -90,7 +90,10 @@ key. `spartan-verify` checks the key bytes against that digest before
 deserializing those same bytes. It verifies the decoded proof and compares
 the public values returned by Spartan2 with the expected inputs, element for element in
 order, including their count. Only a successful verification and an exact
-match yield acceptance. A malformed input, mismatch, error, crash or
+match yield acceptance. The backend can also verify inside the Worker with
+[`spartan-verify-stream`](../verifier/spartan-verify-stream), which reads the
+same key in a compact form, pinned by its own SHA-256, and must reach the
+same verdict. A malformed input, mismatch, error, crash or
 timeout cannot count as success. The backend appends a record only after
 verification succeeds and the record rules pass.
 
