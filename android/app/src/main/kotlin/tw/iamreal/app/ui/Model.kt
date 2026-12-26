@@ -66,7 +66,7 @@ internal enum class ItemState { NONE, NOW, DONE, HALT }
  * What a submission in progress says, by its sentence in the copy: the server verifies the proof; it takes longer than usual;
  * no answer came, and the card's state is asked whether the record got through.
  */
-internal enum class Submission(val key: String) {
+internal enum class SubmissionNote(val key: String) {
     VERIFYING("progress.submit_detail"),
     LONGER("app_progress.longer"),
     CHECKING("app_progress.checking"),
@@ -75,8 +75,8 @@ internal enum class Submission(val key: String) {
 /** How long a submission waits for its answer before the screen says that it takes longer. */
 private const val SUBMISSION_LONGER_MS = 30_000L
 
-/** One announcement for what a submission attempt says ([submission]), even if its view is recreated. */
-internal class SubmissionAnnouncement(val submission: Submission = Submission.VERIFYING) {
+/** One announcement for what a submission attempt says ([note]), even if its view is recreated. */
+internal class SubmissionAnnouncement(val note: SubmissionNote = SubmissionNote.VERIFYING) {
     private var pending = true
 
     fun take(): Boolean = pending.also { pending = false }
@@ -844,7 +844,7 @@ internal class Model(
     /** Panel and list updates from the step's thread, in order, on the main thread. */
     private fun events(f: CardProof, onDone: (CardProof.Item) -> Unit) = object : CardProof.Events {
         override fun checking() {
-            main.post { if (flow === f) submissionAnnouncement = SubmissionAnnouncement(Submission.CHECKING) }
+            main.post { if (flow === f) submissionAnnouncement = SubmissionAnnouncement(SubmissionNote.CHECKING) }
         }
 
         override fun done(item: CardProof.Item) {
@@ -1857,7 +1857,7 @@ internal class Model(
         val show = { n: Int, running: Boolean ->
             if (direct) readItems = items(tapList.size, tapList.known + n, running) else progressItems = items(2, n, running)
             if (n == 1 && running) submissionAnnouncement.let { said ->
-                main.postDelayed({ if (submissionAnnouncement === said) submissionAnnouncement = SubmissionAnnouncement(Submission.LONGER) }, SUBMISSION_LONGER_MS)
+                main.postDelayed({ if (submissionAnnouncement === said) submissionAnnouncement = SubmissionAnnouncement(SubmissionNote.LONGER) }, SUBMISSION_LONGER_MS)
             }
         }
         show(from, true)

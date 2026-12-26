@@ -881,8 +881,8 @@ final class CardProofModel: ObservableObject {
     private var onHome: Bool { screen.step == .home || screen.step == .unavailable }
 
     /// The tap of 用自然人憑證簽署, as it is now.
-    private func read(_ state: Screens.ReadState, submission: Screens.Submission = .verifying, proofTime: ProofProgressTime? = nil) -> Screen {
-        screens.read(state, list: tapList, came: cardCame, submission: submission, proofTime: proofTime)
+    private func read(_ state: Screens.ReadState, note: Screens.SubmissionNote = .verifying, proofTime: ProofProgressTime? = nil) -> Screen {
+        screens.read(state, list: tapList, came: cardCame, note: note, proofTime: proofTime)
     }
 
     private var tapList: Screens.TapList {
@@ -1842,10 +1842,10 @@ final class CardProofModel: ObservableObject {
         guard let flow, let status else { return }
         let direct = route?.direct == true && signsDirectly && !flow.handedOver
         proofTime.resume(at: deps.flow.elapsed())
-        func says(_ submission: Screens.Submission) {
+        func says(_ note: Screens.SubmissionNote) {
             guard self.flow === flow else { return }
-            screen = direct ? read(.running(reached: tapList.known + 1), submission: submission, proofTime: proofTime)
-                            : screens.progress(reached: 1, stop: nil, submission: submission, proofTime: proofTime)
+            screen = direct ? read(.running(reached: tapList.known + 1), note: note, proofTime: proofTime)
+                            : screens.progress(reached: 1, stop: nil, note: note, proofTime: proofTime)
         }
         says(.verifying)
         let longer = Task { [submissionLonger] in

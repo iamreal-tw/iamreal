@@ -6,8 +6,8 @@ import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.flow.Stop
 
 /** The note beneath the submission row while it is in progress. */
-internal fun submissionDetail(copy: Copy, state: ItemState, isSubmission: Boolean, submission: Submission = Submission.VERIFYING): String? =
-    if (isSubmission && state == ItemState.NOW) copy.say(submission.key) else null
+internal fun submissionDetail(copy: Copy, state: ItemState, isSubmission: Boolean, note: SubmissionNote = SubmissionNote.VERIFYING): String? =
+    if (isSubmission && state == ItemState.NOW) copy.say(note.key) else null
 
 /**
  * Which sentence of the copy a screen shows (design/copy/card-proof.md,
