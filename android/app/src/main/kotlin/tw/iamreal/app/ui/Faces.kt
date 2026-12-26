@@ -190,6 +190,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             LaunchedEffect(link, categoryOfLink) {
                 if (link != null && link.request != shownLink && categoryOfLink >= 0) {
                     pages.scrollToPage(categoryOfLink)
+                    tabs.scrollToItem(categoryOfLink)
                     shownLink = link.request
                 }
             }
