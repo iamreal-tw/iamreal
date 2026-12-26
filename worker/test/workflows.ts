@@ -581,11 +581,21 @@ const receiptSteps = (site: string): YamlMap[] => [
   { name: "Require an upload receipt", id: "version", run: "jq -er 'select(.upload == \"uploaded\" and .version_id != null) | \"id=\" + .version_id' \"$RUNNER_TEMP/receipt.json\" >> \"$GITHUB_OUTPUT\"" },
 ];
 
-/** The deploy workflow's jobs, exactly. */
+const VERIFIER_CHECK: YamlMap = {
+  name: "Check the verifier of the deployed Worker",
+  env: { VERSION: "${{ steps.version.outputs.id }}" },
+  run: 'node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts test "$VERSION"',
+};
+
+/** The build job's steps before the Worker build, the same for both deploys: the keys, and the verifier that is uploaded with the Worker. */
+const VERIFIER_STEPS: YamlMap[] = [
+  { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1" },
+  { name: "Rebuild the public keys, and build the verifier in the Worker from them", run: 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"' },
+];
+
 /** The build job's steps after the Worker build, the same for the test and the production deploy: the Container, the proving keys and the artifacts. */
 const CONTAINER_AND_ARTIFACT_STEPS: YamlMap[] = [
-  { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
-  { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$DEPLOY_SHA\" && docker save \"iamreal-proof-verifier:$DEPLOY_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+  { name: "Build the proof and CRL tree Container", run: "node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$DEPLOY_SHA\" && docker save \"iamreal-proof-verifier:$DEPLOY_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
   { name: "Pack the rebuilt web proving keys", run: 'gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"' },
   { uses: uses("actions/upload-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
   { uses: uses("actions/upload-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
@@ -593,6 +603,7 @@ const CONTAINER_AND_ARTIFACT_STEPS: YamlMap[] = [
   { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
 ];
 
+/** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",
@@ -602,6 +613,7 @@ export const DEPLOY_JOBS: YamlMap = {
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
+      ...VERIFIER_STEPS,
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
       ...CONTAINER_AND_ARTIFACT_STEPS,
     ],
@@ -645,6 +657,7 @@ export const DEPLOY_JOBS: YamlMap = {
       },
       { name: "Check the published web proving keys", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
       ...receiptSteps("iamreal-test"),
+      VERIFIER_CHECK,
     ],
   },
 };
@@ -681,6 +694,7 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
+      ...VERIFIER_STEPS,
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production' },
       { name: "Build the studio's Worker, and check the build", id: "studio", if: "vars.DEPLOY_STUDIO == 'true'", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" production' },
       { uses: uses("actions/upload-artifact"), if: "steps.studio.outcome == 'success'", with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
@@ -1535,6 +1549,7 @@ export const GO_PATHS: readonly string[] = [
   "worker/scripts/issuers-in-spec.ts",
   "worker/scripts/proof-page.ts",
   "worker/scripts/site-files.ts",
+  "worker/scripts/verifier-modules.ts",
   "worker/test-build/**",
   "worker/test/access.ts",
   "worker/test/build.ts",
@@ -1550,6 +1565,7 @@ export const GO_PATHS: readonly string[] = [
   "worker/test/container-capacity.py",
   "worker/test/container-capacity-fixture.ts",
   "worker/test/records-spartan.test.ts",
+  "worker/test/worker-verifier-real.test.ts",
   "worker/wrangler.jsonc",
   "circuits/card-proof/**",
   "circuits/sha256.sh",

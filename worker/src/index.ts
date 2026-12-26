@@ -25,6 +25,8 @@ import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
 import { crlTreeBuilderOf, proofVerifierOf } from "./proof-container.ts";
+import { verifierOf, verifierPathOf } from "./proof-verifier.ts";
+import { checkVerifier } from "./verifier-check.ts";
 import { KEEP_AWAKE_CRON } from "./verify.ts";
 import { exportVerifierStats } from "./verifier-stats.ts";
 import { type VisitorParts, visitor } from "./visitor.ts";
@@ -38,6 +40,7 @@ export { ProofContainer } from "./proof-container.ts";
 export { ProofLog } from "./proof-log.ts";
 export { Starts } from "./starts.ts";
 export { VerifierStats } from "./verifier-stats.ts";
+export { WorkerVerifier } from "./worker-verifier.ts";
 
 // A build whose issuer keys are not one G2 and one G3 key does not start.
 checkIssuerTable(ISSUERS);
@@ -51,7 +54,7 @@ export default {
     if (isAdminPath(url.pathname)) return notOnThisDomain();
     // Then the app domain (src/app-domain.ts): on it there is no API and no page of the site.
     if (isAppDomainHost(env, url.hostname)) return appDomain(request, env, cardFacesOf(env));
-    if (isApiPath(url.pathname)) return api(request, env, { verifier: proofVerifierOf(env) }, (work) => ctx.waitUntil(work));
+    if (isApiPath(url.pathname)) return api(request, env, { verifier: verifierOf(env) }, (work) => ctx.waitUntil(work));
     // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object;
     // and the faces of cards (src/card-faces.ts, `CardFaces`): the object of the list of faces and the data bucket.
     const parts: VisitorParts = { pageData: pageDataOfProofLog(env), faces: cardFacesOf(env) };
@@ -59,7 +62,8 @@ export default {
   },
 
   /**
-   * Every minute (KEEP_AWAKE_CRON), nothing but the verifiers that are kept awake.
+   * Every minute (KEEP_AWAKE_CRON), nothing but the verifiers: the containers that are kept awake, if the
+   * proofs go to them, and the check of the verifier in the Worker, if this version has not passed it.
    *
    * The hourly schedule (wrangler.jsonc, "triggers"): the date of the
    * connection log's oldest entry is published (connection-log.ts), the
@@ -72,9 +76,13 @@ export default {
    */
   async scheduled(controller, env): Promise<void> {
     if (controller.cron === KEEP_AWAKE_CRON) {
+      const checked = checkVerifier(env).catch((e: unknown) => {
+        console.error(JSON.stringify({ event: "verifier_not_checked", error: e instanceof Error ? e.name : "unknown" }));
+      });
       const perIssuer: string = env.VERIFIERS_KEPT_AWAKE;
       if (!/^[012]$/.test(perIssuer)) throw new Error("VERIFIERS_KEPT_AWAKE is not 0, 1 or 2");
-      await proofVerifierOf(env).keepAwake(Number(perIssuer));
+      if (verifierPathOf(env) === "container") await proofVerifierOf(env).keepAwake(Number(perIssuer));
+      await checked;
       return;
     }
     // First, and by itself: the mirror's trouble is not this file's, nor the other way round. If the bucket

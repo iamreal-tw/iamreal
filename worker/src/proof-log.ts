@@ -61,6 +61,7 @@ import { dropRetiredTables } from "./retired-tables.ts";
 import { REDACTION_SHARDS_TABLE, SHARD_READS_PER_ROLLOVER, type ShardSummaries, prefixAccounts } from "./redaction-shards.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { CRL_INDEX_KEY, CRL_TREE_ID, type CrlOrder, type KnownCrl, type NewestCrls, compareCrls, newestCrlLines, newestOfEach, readIndex } from "./crl-index.ts";
+import { isolateName } from "./isolate.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
 import type { CardsOfAccount, CardsOfShortId, Counts, LogPart } from "./page-data.ts";
 import {
@@ -882,6 +883,11 @@ export class ProofLog extends DurableObject<Env> {
   /** The 16 random bytes of a new challenge. `protected` so that the test build can choose them, by overriding this; nothing else does. */
   protected challengeRandom(): Uint8Array {
     return crypto.getRandomValues(new Uint8Array(16));
+  }
+
+  /** For the timing log of the test site: whether a verifier's object shares this one's isolate. */
+  isolate(): string {
+    return isolateName();
   }
 
   /**

@@ -34,6 +34,7 @@ import { unstable_startWorker } from "wrangler";
 import { runSiteCheck } from "../test/site-check.ts";
 import { WORKER_DIR } from "./deploy.ts";
 import { prepareContainerKeys } from "./build-container.ts";
+import { buildVerifierModules } from "./verifier-modules.ts";
 import { prepareProofWasm } from "./proof-page.ts";
 import { deployEnvironment } from "./deploy-environment.ts";
 
@@ -50,6 +51,7 @@ if (data === resolve(WEB_DIR, "local")) throw new Error("web/local/ is the Go ba
 const keys = process.env.IAMREAL_SPARTAN_KEY_DIR;
 if (!keys) throw new Error("Set IAMREAL_SPARTAN_KEY_DIR to the vk/ directory from verifier/spartan-verify/rebuild-keys.sh");
 await prepareContainerKeys(resolve(keys));
+buildVerifierModules(resolve(keys));
 
 console.log("1/5 the browser WASM (web/scripts/build-wasm.sh)");
 prepareProofWasm();

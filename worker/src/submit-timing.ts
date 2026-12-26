@@ -16,9 +16,15 @@ export interface VerifierAttempt {
   /** `ready`: it was not given the proof. `verify`: it was. `stub`: its object did not answer. */
   readonly stage: "ready" | "verify" | "stub";
   readonly reason: string;
+  /** The isolate of its object (isolate.ts), if the detailed timing asked and it answered. */
+  readonly isolate?: string;
 }
 
 export interface VerificationTiming {
+  /** The version of the Worker whose object gave the verdict (worker-verifier.ts). */
+  version?: string;
+  /** The isolate of that object (isolate.ts). */
+  isolate?: string;
   attempts?: VerifierAttempt[];
   status?: number;
   /** From the first instance asked to the last. */

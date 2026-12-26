@@ -39,7 +39,7 @@ test("the entrypoint confirms Threads, changes attribution, lists a face, report
   assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "publish", "publicationStatus", "offer", "offeringStatus", "closeDesigner", "listingStatus", "designerOrder", "changeOrder", "topics", "changeTopics", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
-  assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "FaceCatalog", "ForStudio", "ProofContainer", "ProofLog", "Starts", "VerifierStats"]);
+  assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "FaceCatalog", "ForStudio", "ProofContainer", "ProofLog", "Starts", "VerifierStats", "WorkerVerifier"]);
 });
 
 test("only open topics cross the binding, even before the first listing", async () => {

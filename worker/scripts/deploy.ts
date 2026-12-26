@@ -92,11 +92,13 @@ export const WRANGLER = join(WORKER_DIR, "node_modules", ".bin", "wrangler");
 /**
  * Makes a build of the Worker in `outDir` with `wrangler deploy --dry-run`,
  * without building the Container image. `entry` and `extraArgs` are the test build's
- * (test/build.ts); the deploy build has neither. Runs wrangler with no
- * token. Returns what wrangler printed (the bindings, among other things).
+ * (test/build.ts); the deploy build has neither. Without `verifierModules`,
+ * for tests, generated/verifier/ (verifier-modules.ts) need not be there and
+ * the verifier in the Worker verifies nothing. Runs wrangler with no token. Returns what wrangler printed (the bindings, among other things).
  */
-export function bundleWorker(outDir: string, test?: { entry: string; extraArgs: readonly string[] }, kind: ProofLogKind = "test"): string {
+export function bundleWorker(outDir: string, test?: { entry: string; extraArgs: readonly string[] }, kind: ProofLogKind = "test", verifierModules = true): string {
   const args = buildArgs(outDir, kind);
+  if (!verifierModules) args.push("--alias", "#verifier-modules:./src/no-verifier-modules.ts");
   if (test) {
     args.splice(1, 0, test.entry);
     args.push(...test.extraArgs);
@@ -127,12 +129,15 @@ export function buildSite(kind: ProofLogKind = "test"): void {
   if (kind === "production") writeFileSync(join(WORKER_DIR, "site", "_headers"), siteHeaders(kind));
 }
 
-/** The deploy build of the Worker in `outDir`, checked; throws if a check fails. Returns what wrangler printed. */
-export function buildDeploy(outDir: string, kind: ProofLogKind = "test"): string {
+/**
+ * The deploy build of the Worker in `outDir`, checked; throws if a check fails. Returns what wrangler printed.
+ * Only a test leaves out the `verifierModules`. Who deploys the build also runs them first (`checkVerifierModules`).
+ */
+export function buildDeploy(outDir: string, kind: ProofLogKind = "test", verifierModules = true): string {
   execFileSync(process.execPath, ["--experimental-strip-types", "scripts/admin-assets.ts", "--check"], { cwd: WORKER_DIR });
   execFileSync(process.execPath, ["--experimental-strip-types", "scripts/ui-css.ts", "--check"], { cwd: WORKER_DIR });
-  const output = bundleWorker(outDir, undefined, kind);
-  checkDeployBuild(outDir, output, kind);
+  const output = bundleWorker(outDir, undefined, kind, verifierModules);
+  checkDeployBuild(outDir, output, kind, verifierModules);
   return output;
 }
 

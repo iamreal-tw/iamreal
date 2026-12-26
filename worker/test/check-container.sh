@@ -15,6 +15,8 @@ if ! curl --silent --show-error --fail --max-time 1 --retry 10 --retry-all-error
     docker logs "$id" >&2
     exit 1
 fi
-for test in container-verifier crl-testdata records-spartan records-real; do
+# The verifier in the Worker is compared with the Container: worker/scripts/verifier-modules.ts --test-entries has run.
+export IAMREAL_WORKER_VERIFIER=1
+for test in container-verifier crl-testdata records-spartan records-real worker-verifier-real; do
     node --experimental-strip-types --test --test-concurrency=1 "worker/test/$test.test.ts"
 done

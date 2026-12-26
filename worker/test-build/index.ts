@@ -39,6 +39,8 @@
 //   and make a write or a read of the data bucket go wrong, to see what
 //   becomes of a full log file that could not be moved there.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { openForTests } from "../../verifier/spartan-verify-stream/wasm/verifier.mjs";
+import * as verifierModules from "#verifier-modules";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
@@ -64,10 +66,14 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
 import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
-import { VerifiersBusy } from "../src/verify.ts";
+import { verifierOf } from "../src/proof-verifier.ts";
+import type { VerificationTiming } from "../src/submit-timing.ts";
+import { KEEP_AWAKE_CRON, VerifiersBusy } from "../src/verify.ts";
+import { type KeyVerifier, openVerifier } from "../src/verifier-wasm.ts";
+import { WorkerVerifier as DeployedWorkerVerifier, type WorkerVerdict, loaded as loadedKeys } from "../src/worker-verifier.ts";
 import { verifierMinute } from "../src/verifier-stats-data.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "./card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings, WorkerVerifierFault } from "./card-door.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
@@ -223,6 +229,7 @@ function mirrorBucket(bucket: R2Bucket): R2Bucket {
 const testEnv = (env: Env): Env => ({
   ...env,
   SUBMIT_TIMING: "0",
+  PROOF_VERIFIER: "container",
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
   PROOF_CONTAINER: testProofContainer(env.PROOF_CONTAINER),
@@ -243,7 +250,6 @@ const testEnv = (env: Env): Env => ({
 const STAND_IN: ApiParts = {
   verifier: {
     async warm() {},
-    async keepAwake() {},
     async verify(_circuit, proof) {
       if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
       if (proof[0] === 4) throw new VerifiersBusy();
@@ -297,6 +303,40 @@ export class ProofContainer extends DeployedProofContainer {
         },
       }),
     } as unknown as NonNullable<DurableObjectState["container"]>;
+  }
+}
+
+/** What goes wrong next with the verifier in the Worker, one word each time (`PUT /__test/worker-verifier-fault`). */
+const verifierFaults: WorkerVerifierFault[] = [];
+/** Only in a build with the verifier's files (test-build/verifier-modules.ts). */
+const { TEST_WASM } = { ...verifierModules } as { TEST_WASM?: WebAssembly.Module };
+const takeFault = (...which: WorkerVerifierFault[]): WorkerVerifierFault | undefined =>
+  verifierFaults[0] !== undefined && which.includes(verifierFaults[0]) ? verifierFaults.shift() : undefined;
+
+export class WorkerVerifier extends DeployedWorkerVerifier {
+  protected override async open(circuit: string, onPiece: () => void): Promise<KeyVerifier> {
+    const fault = takeFault("key_bit", "key_short", "key_unreadable", "trap");
+    if (fault === undefined) return super.open(circuit, onPiece);
+    const key = new Uint8Array(await new Response(new Response(verifierModules.KEYS[circuit]).body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    if (fault === "key_bit") key[key.length >> 1]! ^= 1;
+    // The last number of the key has no end now.
+    if (fault === "key_unreadable") key[key.length - 1]! |= 0x80;
+    const file = new Response(fault === "key_short" ? key.subarray(0, -1) : key).body!;
+    if (fault === "key_bit" || fault === "key_short") return openVerifier(verifierModules.WASM!, circuit, file);
+    // The tests' build of the module opens a key that is not the pinned one, and aborts when it is told to.
+    return openVerifier(TEST_WASM!, circuit, file, async (module, name, pieces) => {
+      const { verifier, entries } = fault === "key_unreadable"
+        ? await openForTests(module, name, key, "sv_test_key_open_unpinned")
+        : await openForTests(module, name, pieces);
+      if (fault === "trap") (entries["sv_test_trap_on_next_verify"] as () => void)();
+      return verifier;
+    });
+  }
+
+  override async verify(...proof: Parameters<DeployedWorkerVerifier["verify"]>): Promise<WorkerVerdict> {
+    if (takeFault("drop_keys") !== undefined) loadedKeys.clear();
+    if (takeFault("object_reset") !== undefined) this.ctx.abort("Durable Object's isolate exceeded its memory limit and was reset.");
+    return super.verify(...proof);
   }
 }
 
@@ -1246,6 +1286,21 @@ export default {
         }>();
         await stats.testObserve(at, issuer, expires, woke);
       }
+      return done();
+    }
+    if (route === "PUT /__test/worker-verifier-fault") {
+      verifierFaults.splice(0, Infinity, ...(await request.json<WorkerVerifierFault[]>()));
+      return done();
+    }
+    if (route === "POST /__test/verify") {
+      const { circuit, proof, publicInputs } = await request.json<{ circuit: string; proof: string; publicInputs: string[] }>();
+      const timing: VerificationTiming = {};
+      const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const valid = await verifierOf(testEnv(deployedEnv)).verify(circuit, bytes(proof), publicInputs.map(bytes), timing).catch((e: unknown) => String(e));
+      return json({ valid, attempts: timing.attempts ?? [], cold: timing.cold ?? false });
+    }
+    if (route === "POST /__test/verifier-schedule") {
+      await worker.scheduled({ cron: KEEP_AWAKE_CRON, scheduledTime: Date.now(), noRetry() {} } as ScheduledController, testEnv(deployedEnv));
       return done();
     }
     if (route === "PUT /__test/verifier") {

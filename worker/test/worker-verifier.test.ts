@@ -1,0 +1,432 @@
+// The verifier in the Worker (src/worker-verifier.ts): how its objects take
+// turns, load a key and are replaced by one another. The class and the front
+// that asks it are the deployed ones; only the key is made up here, and the
+// objects are called directly. test/worker-verifier-real.test.ts runs the
+// real keys in the local workerd.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { type TestContext, test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { checkVerifierSettings, configuredVerifiers } from "../scripts/deploy-build-checks.ts";
+import { readCheck } from "../scripts/wait-for-verifier-check.ts";
+import type { VerifierCheck } from "../src/verifier-check-file.ts";
+import type { VerificationTiming } from "../src/submit-timing.ts";
+import { Fault, type FaultReason, type KeyVerifier, openVerifier } from "../src/verifier-wasm.ts";
+import { VerifiersBusy, type WarmableVerifier } from "../src/verify.ts";
+
+const vectors = new URL("../../spec/vectors/spartan-verify/", import.meta.url);
+registerHooks({
+  resolve(name, context, next) {
+    // The check of a deployed version has its proofs from there too.
+    if (name === "#verifier-modules" && context.parentURL?.includes("verifier-check.ts")) {
+      const read = (file: string) => `new Uint8Array(readFileSync(new URL(${JSON.stringify(new URL(file, vectors).href)}))).buffer`;
+      const source = `import { readFileSync } from "node:fs"; export const VALID_PROOFS = { card_proof_rs2048: { proof: ${read("valid.proof")}, publicInputs: ${read("public-inputs.bin")} }, card_proof_rs4096: { proof: ${read("g3-valid.proof")}, publicInputs: ${read("g3-public-inputs.bin")} } };`;
+      return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(source) };
+    }
+    if (name === "#verifier-modules") return next(new URL("../src/no-verifier-modules.ts", import.meta.url).href, context);
+    if (name !== "cloudflare:workers") return next(name, context);
+    const base = "export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }";
+    return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(base) };
+  },
+});
+/** src/worker-verifier.ts's, which this project's types cannot name: it is the Worker's. */
+interface WorkerVerdict {
+  readonly verdict: "valid" | "invalid" | null;
+  readonly reason?: string;
+  readonly cold: boolean;
+  readonly version: string;
+  readonly isolate: string;
+}
+interface Verifying {
+  warm(circuit: string): Promise<string | null>;
+  isolate(): string;
+  verify(circuit: string, proof: Uint8Array, publicInputs: Uint8Array, deadline: number): Promise<WorkerVerdict>;
+}
+/** A copy of the module, with an isolate's keys of its own. */
+let isolates = 0;
+const isolate = async () => await import(`../src/worker-verifier.ts?isolate=${++isolates}`) as {
+  WorkerVerifier: new (ctx: unknown, env: unknown) => Verifying;
+  workerVerifierOf(env: unknown): WarmableVerifier;
+};
+const { verifierOf } = await import("../src/proof-verifier.ts" as string) as { verifierOf(env: unknown): WarmableVerifier };
+Object.assign(globalThis, { scheduler: { wait: (ms: number) => ms === 0 ? turn() : new Promise((resolve) => setTimeout(resolve, ms)) } });
+
+const read = (name: string) => new Uint8Array(readFileSync(new URL(name, vectors)));
+const fields = (bytes: Uint8Array) => Array.from({ length: bytes.length / 32 }, (_, i) => bytes.slice(32 * i, 32 * i + 32));
+const G2 = ["card_proof_rs2048", read("valid.proof"), fields(read("public-inputs.bin"))] as const;
+const G3 = ["card_proof_rs4096", read("g3-valid.proof"), fields(read("g3-public-inputs.bin"))] as const;
+
+/** What happens at each key load, in turn: a fault, or a verifier. The last one stays. */
+type Load = FaultReason | ((onPiece: () => void) => Promise<KeyVerifier>);
+const answers = (verdict: boolean | FaultReason): KeyVerifier => ({
+  verify() {
+    if (typeof verdict === "boolean") return verdict;
+    throw new Fault(verdict);
+  },
+});
+const loads = (verdict: boolean | FaultReason) => async () => answers(verdict);
+
+/** The second object is any idle one: the first of them here, unless a test says otherwise. */
+let random = 0;
+Math.random = () => random;
+
+async function site(plan: Load[], perIssuer = "4") {
+  const { WorkerVerifier, workerVerifierOf } = await isolate();
+  const opened: string[] = [];
+  class Verifier extends WorkerVerifier {
+    async open(circuit: string, onPiece: () => void): Promise<KeyVerifier> {
+      opened.push(circuit);
+      const next = plan.length > 1 ? plan.shift()! : plan[0]!;
+      if (typeof next === "string") throw new Fault(next);
+      return next(onPiece);
+    }
+  }
+  const objects = new Map<string, Verifying>();
+  const asked: string[] = [];
+  /** Taken in place of the object's answer, once each. */
+  const stubErrors: (Error | undefined)[] = [];
+  const env = {
+    CF_VERSION_METADATA: { id: "v1" },
+    PROOF_VERIFIER: "worker",
+    WORKER_VERIFIERS_PER_ISSUER: perIssuer,
+    WORKER_VERIFIER: {
+      getByName(name: string, options: unknown) {
+        assert.deepEqual(options, { locationHint: "apac" });
+        const object = objects.get(name) ?? new Verifier({ waitUntil() {} }, env);
+        objects.set(name, object);
+        return {
+          warm: (circuit: string) => { asked.push(`warm ${name}`); return object.warm(circuit); },
+          isolate: async () => object.isolate(),
+          async verify(...proof: Parameters<Verifying["verify"]>) {
+            asked.push(name);
+            const error = stubErrors.shift();
+            if (error) throw error;
+            return object.verify(...proof);
+          },
+        };
+      },
+    },
+  };
+  return { verifier: workerVerifierOf(env), env, objects, asked, opened, stubErrors };
+}
+
+const fakeTime = (t: TestContext) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-26T00:00:00Z") });
+  return async (ms: number) => {
+    for (let i = 0; i < 20; i++) await turn();
+    t.mock.timers.tick(ms);
+    for (let i = 0; i < 20; i++) await turn();
+  };
+};
+
+test("why the package's verifier gave no verdict becomes one fixed word", async () => {
+  const none = (cause?: unknown) => Object.assign(new Error(cause === undefined ? "out of memory for the request" : "the verifier gave no verdict"), cause !== undefined && { cause });
+  for (const [thrown, reason] of [
+    [none(), "out_of_memory"],
+    [none(new WebAssembly.RuntimeError("unreachable")), "wasm_trap"],
+    [none(new RangeError("Maximum call stack size exceeded")), "wasm_trap"],
+    [none(new Error("the key could not be read")), "key_fault"],
+  ] as const) {
+    const verifier = await openVerifier({} as Parameters<typeof openVerifier>[0], "", (async function* () {})(), async () => ({ memoryBytes: 0, verify() { throw thrown; } }));
+    assert.throws(() => verifier.verify(new Uint8Array(1), new Uint8Array(1)), (error: unknown) => error instanceof Fault && error.reason === reason, reason);
+  }
+});
+
+test("the key is loaded once in an isolate, and stays when the object is made anew", async () => {
+  const { verifier, objects, opened } = await site([loads(true)]);
+  const first: VerificationTiming = {};
+  assert.equal(await verifier.verify(...G2, first), true);
+  assert.equal(first.cold, true);
+  objects.clear();
+  const second: VerificationTiming = {};
+  assert.equal(await verifier.verify(...G2, second), true);
+  assert.equal(second.cold, undefined);
+  assert.equal(second.version, "v1");
+  assert.match(second.isolate!, /^[0-9a-f]{8}$/);
+  assert.equal(second.isolate, first.isolate);
+  assert.deepEqual(opened, [CIRCUITS.card_proof_rs2048.verificationKeySha256]);
+  assert.equal(await verifier.verify(...G3), true);
+  assert.deepEqual(opened, Object.values(CIRCUITS).map((row) => row.verificationKeySha256));
+});
+
+test("a rejected proof is a verdict: no other object is asked", async () => {
+  const { verifier, asked } = await site([loads(false)]);
+  const timing: VerificationTiming = {};
+  assert.equal(await verifier.verify(...G2, timing), false);
+  assert.deepEqual(asked, ["g2-1"]);
+  assert.deepEqual(timing.attempts, []);
+});
+
+test("a proof or public inputs of another form are invalid, and no object is asked", async () => {
+  const { verifier, asked } = await site([loads(true)]);
+  const [circuit, proof, inputs] = G2;
+  assert.equal(await verifier.verify("toString", proof, inputs), false);
+  assert.equal(await verifier.verify(circuit, read("short.proof"), inputs), false);
+  assert.equal(await verifier.verify(circuit, proof, inputs.slice(1)), false);
+  assert.equal(await verifier.verify(circuit, proof, [new Uint8Array(32).fill(255), ...inputs.slice(1)]), false);
+  assert.deepEqual(asked, []);
+});
+
+for (const reason of ["wasm_trap", "key_fault"] as const) {
+  test(`a verifier that ends with ${reason} is not used again, and the proof is verified by another object`, async () => {
+    const { verifier, asked, opened } = await site([loads(reason), loads(true)]);
+    const timing: VerificationTiming = {};
+    assert.equal(await verifier.verify(...G2, timing), true);
+    assert.deepEqual(asked, ["g2-1", "g2-2"]);
+    assert.deepEqual(timing.attempts, [{ instance: "g2-1", stage: "verify", reason }]);
+    assert.equal(opened.length, 2);
+    assert.equal(await verifier.verify(...G2), true);
+    assert.equal(opened.length, 2, "the new one stays");
+  });
+}
+
+test("a key that is not the pinned one gives no verdict: two objects are asked, and the next proof tries again", async () => {
+  const { verifier, asked, opened } = await site(["key_rejected"]);
+  const timing: VerificationTiming = {};
+  await assert.rejects(verifier.verify(...G2, timing), (e) => !(e instanceof VerifiersBusy) && /key_rejected/.test(String(e)));
+  assert.deepEqual(asked, ["g2-1", "g2-2"]);
+  assert.deepEqual(timing.attempts, ["g2-1", "g2-2"].map((instance) => ({ instance, stage: "verify", reason: "key_rejected" })));
+  await assert.rejects(verifier.verify(...G2));
+  assert.equal(opened.length, 4, "a failed load is not kept");
+});
+
+test("an object Cloudflare stopped is replaced by another, and why is said in a fixed word", async () => {
+  for (const [message, reason] of [
+    ["Durable Object's isolate exceeded its memory limit and was reset.", "exceeded_memory"],
+    ["Durable Object exceeded its CPU time limit and was reset.", "exceeded_cpu"],
+    ["@alice", "unknown"],
+  ] as const) {
+    const { verifier, asked, stubErrors } = await site([loads(true)]);
+    stubErrors.push(new Error(message));
+    const timing: VerificationTiming = {};
+    assert.equal(await verifier.verify(...G3, timing), true);
+    assert.deepEqual(asked, ["g3-1", "g3-2"]);
+    assert.deepEqual(timing.attempts, [{ instance: "g3-1", stage: "verify", reason }]);
+    stubErrors.push(new Error(message), new Error(message));
+    await assert.rejects(verifier.verify(...G3), (e) => !(e instanceof VerifiersBusy));
+  }
+});
+
+test("proofs sent at once go to different objects, each issuer's to its own", async () => {
+  const { verifier, asked } = await site([loads(true)]);
+  await Promise.all([verifier.verify(...G2), verifier.verify(...G2), verifier.verify(...G3), verifier.verify(...G2), verifier.verify(...G2), verifier.verify(...G2)]);
+  assert.deepEqual(asked, ["g2-1", "g2-2", "g3-1", "g2-3", "g2-4", "g2-1"]);
+  assert.equal(await verifier.verify(...G2), true);
+  assert.equal(asked.at(-1), "g2-1");
+});
+
+test("an object verifies one proof at a time, and loads the key once for all that wait", async () => {
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  const { verifier, opened } = await site([async () => { await gate; return answers(true); }], "1");
+  const waiting = Promise.all([verifier.warm(), verifier.verify(...G2), verifier.verify(...G2)]);
+  for (let i = 0; i < 20; i++) await turn();
+  assert.equal(opened.filter((circuit) => circuit === CIRCUITS.card_proof_rs2048.verificationKeySha256).length, 1);
+  open();
+  assert.deepEqual((await waiting).slice(1), [true, true]);
+  assert.equal(opened.length, 2, "one for each issuer");
+});
+
+test("two objects of an isolate that need the key at once load it once, and one that failed does not keep the other waiting", async () => {
+  const { verifier, opened, asked } = await site([async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return answers(true); }]);
+  assert.deepEqual(await Promise.all([verifier.verify(...G2), verifier.verify(...G2)]), [true, true]);
+  assert.deepEqual(asked, ["g2-1", "g2-2"]);
+  assert.equal(opened.length, 1);
+
+  const other = await site(["key_rejected", loads(true)]);
+  assert.deepEqual(await Promise.all([other.verifier.verify(...G2), other.verifier.verify(...G2)]), [true, true]);
+  assert.equal(other.opened.length, 2);
+});
+
+test("a challenge has the first object of each issuer load its key, and the next proof goes there", async () => {
+  const { verifier, asked } = await site([loads(true)]);
+  await verifier.warm();
+  const timing: VerificationTiming = {};
+  assert.equal(await verifier.verify(...G2, timing), true);
+  assert.equal(timing.cold, undefined);
+  assert.deepEqual(asked, ["warm g2-1", "warm g3-1", "g2-1"]);
+});
+
+test("a failed warm-up throws nothing, and the proof loads the key itself", async () => {
+  const { verifier } = await site(["key_stream", "key_stream", loads(true)]);
+  await verifier.warm();
+  assert.equal(await verifier.verify(...G2), true);
+});
+
+test("an object that takes too long is given up in time for another, and both too long is busy, not a verdict", async (t) => {
+  const pass = fakeTime(t);
+  const { verifier, asked, opened } = await site([() => new Promise<never>(() => {})]);
+  const timing: VerificationTiming = {};
+  const done = assert.rejects(verifier.verify(...G2, timing), VerifiersBusy);
+  await pass(14_999);
+  assert.deepEqual(asked, ["g2-1"]);
+  await pass(1);
+  assert.deepEqual(asked, ["g2-1", "g2-2"]);
+  for (let i = 0; i < 200; i++) await pass(50);
+  await done;
+  assert.equal(opened.length, 2);
+  assert.deepEqual(timing.attempts, ["g2-1", "g2-2"].map((instance) => ({ instance, stage: "verify", reason: "timeout" })));
+});
+
+test("the next proof does not go to the object that took too long, and the second object is any idle one", async (t) => {
+  const pass = fakeTime(t);
+  const { verifier, asked } = await site([() => new Promise<never>(() => {}), () => new Promise<never>(() => {}), loads(true)]);
+  random = 0.99;
+  t.after(() => { random = 0; });
+  const slow = assert.rejects(verifier.verify(...G2), VerifiersBusy);
+  await pass(15_000);
+  assert.deepEqual(asked, ["g2-1", "g2-4"]);
+  const next = verifier.verify(...G2).catch(() => {});
+  await pass(1);
+  assert.equal(asked[2], "g2-2");
+  await pass(25_000);
+  await slow;
+  await next;
+});
+
+test("overloaded objects are busy, not a failure", async () => {
+  const { verifier, stubErrors } = await site([loads(true)]);
+  const overloaded = () => Object.assign(new Error("Durable Object is overloaded. Too many requests queued."), { overloaded: true });
+  stubErrors.push(overloaded(), overloaded());
+  const timing: VerificationTiming = {};
+  await assert.rejects(verifier.verify(...G2, timing), VerifiersBusy);
+  assert.deepEqual(timing.attempts!.map((a) => a.reason), ["overloaded", "overloaded"]);
+});
+
+test("an object whose isolate's other object was stopped while loading loads the key itself after five seconds", async (t) => {
+  const pass = fakeTime(t);
+  const { env, opened } = await site([() => new Promise<never>(() => {}), loads(true)]);
+  const { verificationKeySha256 } = CIRCUITS.card_proof_rs2048;
+  const objectOf = (name: string) => env.WORKER_VERIFIER.getByName(name, { locationHint: "apac" });
+  void objectOf("g2-1").verify(verificationKeySha256, new Uint8Array(1), new Uint8Array(1), Date.now() + 15_000);
+  await pass(1_000);
+  const answer = objectOf("g2-2").verify(verificationKeySha256, new Uint8Array(1), new Uint8Array(1), Date.now() + 24_000);
+  for (let i = 0; i < 105; i++) await pass(50);
+  assert.equal((await answer).verdict, "valid");
+  assert.equal(opened.length, 2);
+});
+
+test("a load stopped long ago makes nobody wait", async (t) => {
+  const pass = fakeTime(t);
+  const { env, opened } = await site([() => new Promise<never>(() => {}), loads(true)]);
+  const { verificationKeySha256 } = CIRCUITS.card_proof_rs2048;
+  const verify = (name: string) => env.WORKER_VERIFIER.getByName(name, { locationHint: "apac" }).verify(verificationKeySha256, new Uint8Array(1), new Uint8Array(1), Date.now() + 15_000);
+  void verify("g2-1");
+  await pass(600_000);
+  const answer = verify("g2-2");
+  // No timer runs: it does not look again even once.
+  await pass(0);
+  assert.equal(opened.length, 2);
+  assert.equal((await answer).verdict, "valid");
+});
+
+test("an object waits for a slow load that goes on, also when its isolate was busy for longer than five seconds", async (t) => {
+  const pass = fakeTime(t);
+  let onPiece!: () => void;
+  let done!: (verifier: KeyVerifier) => void;
+  const { env, opened } = await site([(piece) => { onPiece = piece; return new Promise((resolve) => { done = resolve; }); }, loads(false)]);
+  const { verificationKeySha256 } = CIRCUITS.card_proof_rs2048;
+  const verify = (name: string) => env.WORKER_VERIFIER.getByName(name, { locationHint: "apac" }).verify(verificationKeySha256, new Uint8Array(1), new Uint8Array(1), Date.now() + 60_000);
+  const answers = [verify("g2-1"), verify("g2-2")];
+  for (let i = 0; i < 90; i++) await pass(50);
+  // Another proof is verified: no timer runs until it is done.
+  await pass(8_000);
+  onPiece();
+  for (let i = 0; i < 90; i++) await pass(50);
+  assert.equal(opened.length, 1);
+  done(await loads(true)());
+  await pass(50);
+  await pass(50);
+  for (const answer of await Promise.all(answers)) assert.equal(answer.verdict, "valid");
+  assert.equal(opened.length, 1);
+});
+
+test("the detailed timing says the isolate of an object that was stopped, or took too long, and the plain one does not", async (t) => {
+  const pass = fakeTime(t);
+  const { verifier, stubErrors } = await site([loads(true)]);
+  for (const detailed of [true, false]) {
+    stubErrors.push(new Error("Durable Object's isolate exceeded its memory limit and was reset."));
+    const timing: VerificationTiming = { detailed };
+    assert.equal(await verifier.verify(...G2, timing), true);
+    assert.deepEqual(timing.attempts, [{ instance: "g2-1", stage: "verify", reason: "exceeded_memory", ...(detailed && { isolate: timing.isolate }) }]);
+  }
+  const slow = await site([() => new Promise<never>(() => {})]);
+  const timing: VerificationTiming = { detailed: true };
+  const busy = assert.rejects(slow.verifier.verify(...G2, timing), VerifiersBusy);
+  await pass(15_000);
+  await pass(10_000);
+  await busy;
+  assert.equal(timing.isolate, undefined);
+  for (const attempt of timing.attempts!) assert.match(attempt.isolate!, /^[0-9a-f]{8}$/);
+});
+
+test("a version passes its check once, by its own code alone, and one that does not is checked ten times", async () => {
+  const { checkVerifier } = await import("../src/verifier-check.ts" as string) as { checkVerifier(env: unknown): Promise<void> };
+  const right = async (): Promise<KeyVerifier> => ({ verify: (proof) => [G2[1], G3[1]].some((valid) => Buffer.compare(valid, proof) === 0) });
+  // The check asks the front of its own copy of the module, and the objects are those of `site`, which run "v1".
+  const check = async (verifier: Load, id: string, times: number) => {
+    const { env } = await site([verifier]);
+    let file = "";
+    let runs = 0;
+    const DATA = { get: async () => file === "" ? null : { json: async () => JSON.parse(file) as unknown }, put: async (_: string, body: string) => { runs++; file = body; } };
+    for (let i = 0; i < times; i++) await checkVerifier({ ...env, DATA, CF_VERSION_METADATA: { id } });
+    const { version, passed, tries, proofs } = JSON.parse(file) as VerifierCheck;
+    return { runs, version, passed, tries, proofs };
+  };
+  const verdicts = (valid: boolean | null, changed: boolean | null) => ["G2", "G3"].map((issuer) => ({ issuer, valid, changed }));
+  assert.deepEqual(await check(right, "v1", 3), { runs: 1, version: "v1", passed: true, tries: 1, proofs: verdicts(true, false) });
+  assert.deepEqual(await check(right, "v2", 12), { runs: 10, version: "v2", passed: false, tries: 10, proofs: verdicts(null, null) });
+  assert.deepEqual(await check(loads(true), "v1", 1), { runs: 1, version: "v1", passed: false, tries: 1, proofs: verdicts(true, true) });
+  assert.deepEqual(await check("key_rejected", "v1", 1), { runs: 1, version: "v1", passed: false, tries: 1, proofs: verdicts(null, null) });
+});
+
+test("a failure and then a timeout is a failure", async (t) => {
+  const pass = fakeTime(t);
+  const { verifier } = await site(["wasm_trap", () => new Promise<never>(() => {})]);
+  const done = assert.rejects(verifier.verify(...G2), (e) => !(e instanceof VerifiersBusy) && /wasm_trap/.test(String(e)));
+  await pass(25_000);
+  await done;
+});
+
+test("an object does not verify a proof whose caller has stopped waiting", async (t) => {
+  const pass = fakeTime(t);
+  let verified = 0;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  const { env } = await site([async () => { await gate; return { verify: () => { verified++; return true; } }; }]);
+  const object = env.WORKER_VERIFIER.getByName("g2-1", { locationHint: "apac" });
+  const { verificationKeySha256 } = CIRCUITS.card_proof_rs2048;
+  const late = object.verify(verificationKeySha256, new Uint8Array(1), new Uint8Array(1), Date.now() + 1_000);
+  const inTime = object.verify(verificationKeySha256, new Uint8Array(1), new Uint8Array(1), Date.now() + 5_000);
+  await pass(1_000);
+  open();
+  const { isolate: _, ...lateAnswer } = await late;
+  assert.deepEqual(lateAnswer, { verdict: null, reason: "timeout", cold: true, version: "v1" });
+  assert.equal((await inTime).verdict, "valid");
+  assert.equal(verified, 1);
+});
+
+test("a setting that is not one of its values verifies nothing", async () => {
+  const { env } = await site([loads(true)]);
+  assert.equal(await verifierOf(env).verify(...G2), true);
+  for (const wrong of [{ PROOF_VERIFIER: "" }, { PROOF_VERIFIER: undefined }, { WORKER_VERIFIERS_PER_ISSUER: "0" }, { WORKER_VERIFIERS_PER_ISSUER: "10" }]) {
+    await assert.rejects(verifierOf({ ...env, ...wrong }).verify(...G2), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
+    await assert.rejects(verifierOf({ ...env, ...wrong }).warm(), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
+  }
+});
+
+test("a deploy waits for its own version's check, and only a passed one ends the wait", () => {
+  const proofs = [{ issuer: "G2", valid: true, changed: false }];
+  const file = { version: "a", checked: "2026-12-26T00:00:00.000Z", passed: true, proofs };
+  assert.equal(readCheck(file, "a"), "passed");
+  for (const other of [{ ...file, version: "b" }, { ...file, passed: false }, { ...file, passed: "true" }, {}, null, []]) assert.notEqual(readCheck(other, "a"), "passed");
+});
+
+test("the settings the deploy checks are the ones the Worker takes", () => {
+  checkVerifierSettings(configuredVerifiers());
+  for (const wrong of [{ path: "Worker", perIssuer: "4" }, { path: undefined, perIssuer: "4" }, { path: "worker", perIssuer: "0" }, { path: "worker", perIssuer: 4 }]) {
+    assert.throws(() => checkVerifierSettings({ test: wrong }));
+  }
+});

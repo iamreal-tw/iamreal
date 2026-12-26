@@ -13,7 +13,13 @@ export interface ProofVerifier {
   verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[], timing?: VerificationTiming): Promise<boolean>;
 }
 
-export interface ContainerVerifier extends ProofVerifier {
+/** What the API asks (api.ts). Which one it is: proof-verifier.ts. */
+export interface WarmableVerifier extends ProofVerifier {
+  /** Get ready for a proof of either issuer, before it is known which. */
+  warm(): Promise<void>;
+}
+
+export interface ContainerVerifier extends WarmableVerifier {
   /** Start each issuer's primary if need be, and the standby only when the primary cannot start or has a proof in hand. */
   warm(): Promise<void>;
   /** Start the first `perIssuer` of each issuer's instances if they are not running (wrangler.jsonc, `VERIFIERS_KEPT_AWAKE`). */
@@ -35,7 +41,7 @@ export const KEEP_AWAKE_CRON = "* * * * *";
 
 /** Apps from before #2049 give up after 30s. A proof verified later than that would be written when its
  * cardholder has already been told that it was not, so the answer comes first. */
-const SUBMISSION_LIMIT_MS = 25_000;
+export const SUBMISSION_LIMIT_MS = 25_000;
 /** Longer than an object takes to say it is not ready, or to have a proof verified (proof-container.ts). */
 const ATTEMPT_LIMIT_MS = 20_000;
 const BETWEEN_ROUNDS_MS = 500;
@@ -54,6 +60,9 @@ export const UNAVAILABLE_HEADER = "X-Iamreal-Verifier-Unavailable";
 export function reasonOf(error: unknown): string {
   if (isOverloaded(error)) return "overloaded";
   if (!(error instanceof Error)) return "unknown";
+  // Cloudflare's own words for an object it stopped.
+  if (/exceeded (?:its |the )?memory limit/i.test(error.message)) return "exceeded_memory";
+  if (/exceeded (?:its |the )?CPU/i.test(error.message)) return "exceeded_cpu";
   if (error.name === "TimeoutError" || /deadline exceeded/i.test(error.message)) return "timeout";
   if (/no container instance/i.test(error.message)) return "no_instance";
   if (/container is not running/i.test(error.message)) return "not_running";
@@ -114,6 +123,18 @@ async function readVerdict(response: Response, deadline: number): Promise<boolea
   throw new Error("Unexpected proof verification response");
 }
 
+/** The circuit's row, and the proof followed by the public inputs. Null if no key has to be asked: such a proof is invalid. */
+export function packProof(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): { row: (typeof CIRCUITS)[CircuitName]; body: Uint8Array<ArrayBuffer> } | null {
+  if (!Object.hasOwn(CIRCUITS, circuit)) return null;
+  const row = CIRCUITS[circuit as CircuitName];
+  if (proof.length !== row.proofLength || publicInputs.length !== row.publicInputCount) return null;
+  if (publicInputs.some((input) => input.length !== 32 || bigintOfBytes(input) >= TOM256_SCALAR_MODULUS)) return null;
+  const body = new Uint8Array(proof.length + 32 * publicInputs.length);
+  body.set(proof);
+  for (const [index, input] of publicInputs.entries()) body.set(input, proof.length + 32 * index);
+  return { row, body };
+}
+
 /** The verifier's private HTTP interface, reached through its Durable Objects. */
 export function containerVerifier(send: (request: Request, instance: string) => Promise<Response>): ContainerVerifier {
   /** Starts the instance if need be. Null if it is ready, or why it is not. */
@@ -149,14 +170,9 @@ export function containerVerifier(send: (request: Request, instance: string) => 
       })));
     },
     async verify(circuit, proof, publicInputs, timing = {}) {
-      if (!Object.hasOwn(CIRCUITS, circuit)) return false;
-      const row = CIRCUITS[circuit as CircuitName];
-      if (proof.length !== row.proofLength || publicInputs.length !== row.publicInputCount) return false;
-      if (publicInputs.some((input) => input.length !== 32 || bigintOfBytes(input) >= TOM256_SCALAR_MODULUS)) return false;
-
-      const body = new Uint8Array(proof.length + 32 * publicInputs.length);
-      body.set(proof);
-      for (const [index, input] of publicInputs.entries()) body.set(input, proof.length + 32 * index);
+      const packed = packProof(circuit, proof, publicInputs);
+      if (packed === null) return false;
+      const { row, body } = packed;
       const headers = new Headers({ "Content-Type": "application/octet-stream" });
       if (timing.detailed) headers.set(SUBMIT_TIMING_HEADER, "1");
 

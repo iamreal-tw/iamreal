@@ -2,7 +2,8 @@
 // (scripts/deploy.ts) as a wrangler dry run, which uploads nothing and
 // needs no account:
 //
-// - "deploy": the build every deploy uploads, made the same way.
+// - "deploy": the build every deploy uploads, made the same way but for the
+//   files of the verifier in the Worker (scripts/verifier-modules.ts).
 // - "test": the test build. The entry point is test-build/index.ts and
 //   `#target` (package.json, "imports") is test-build/target.ts in place of
 //   src/target.ts; the fake MOICA's address, the wait for it and the test's
@@ -21,6 +22,8 @@ export interface TestBuildValues {
   readonly moica: string;
   readonly proofContainerUrl?: TestContainerUrl;
   readonly requestTiming?: boolean;
+  /** With the files of the verifier in the Worker, which have to be in generated/verifier/. */
+  readonly verifierModules?: boolean;
   readonly issuers: readonly IssuerKey[];
   /** How long the mirror waits for the fake MOICA, in milliseconds. */
   readonly crlTimeoutMs: number;
@@ -33,7 +36,7 @@ export interface TestBuildValues {
 export function buildWorker(kind: "deploy", outDir: string): string;
 export function buildWorker(kind: "test", outDir: string, values: TestBuildValues): string;
 export function buildWorker(kind: "deploy" | "test", outDir: string, values?: TestBuildValues): string {
-  if (kind === "deploy") return bundleWorker(outDir);
+  if (kind === "deploy") return bundleWorker(outDir, undefined, "test", false);
   return bundleWorker(outDir, {
     entry: "test-build/index.ts",
     extraArgs: [
@@ -52,6 +55,7 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
       `__IAMREAL_TEST_CRL_CATCH_UP_MS__:${JSON.stringify(values!.crlCatchUpMs)}`,
       "--define",
       `__IAMREAL_TEST_ISSUERS__:${JSON.stringify(values!.issuers)}`,
+      ...(values!.verifierModules ? ["--alias", "#verifier-modules:./test-build/verifier-modules.ts"] : []),
     ],
-  });
+  }, "test", values!.verifierModules === true);
 }

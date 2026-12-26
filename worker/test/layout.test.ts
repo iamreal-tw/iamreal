@@ -20,7 +20,7 @@ test("every development package is pinned to one exact version", () => {
   for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) assert.match(version, /^\d+\.\d+\.\d+$/, name);
 });
 
-test("the code that runs in the Worker imports its own files, protocol/, the face contract and the runtime; the visitors' pages and the admin's frame the shared components and React too", () => {
+test("the code that runs in the Worker imports its own files, protocol/, the face contract, the proof verifier and the runtime; the visitors' pages and the admin's frame the shared components and React too", () => {
   const seen: string[] = [];
   // src/pages/ and src/admin/ are the directories under src/: the files of each import each other and the files of src/
   // above them; the admin's import the pages' escaping too. src/pages/privacy/ is the words of the privacy statement's
@@ -55,14 +55,19 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
         const shared = ui(dir, file) && (/^iamreal-ui\/[a-z0-9-]+\.tsx$/.test(specifier) || specifier === "react" || specifier === "react-dom/static");
         // The card-proof switch uses the shared button variants in its HTML forms.
         const switchButton = dir === "src/admin" && file === "pages.ts" && specifier === "iamreal-ui/button.tsx";
-        assert.ok(shared || switchButton || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
+        // The proof verifier's loader (verifier/spartan-verify-stream) and the files made for it, each in the files that need it.
+        const verifier =
+          (specifier === "#verifier-modules" && ["src/worker-verifier.ts", "src/verifier-check.ts", "test-build/index.ts"].includes(`${dir}/${file}`)) ||
+          (specifier === "../../verifier/spartan-verify-stream/wasm/verifier.mjs" && ["src/verifier-wasm.ts", "test-build/index.ts"].includes(`${dir}/${file}`)) ||
+          (/^\.\.\/generated\/verifier\/[a-z0-9_.-]+\.(wasm|bin)$/.test(specifier) && file === "verifier-modules.ts");
+        assert.ok(verifier || shared || switchButton || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
       }
     }
   }
   const directories = readdirSync(join(WORKER_DIR, "src"), { withFileTypes: true, recursive: true }).filter((e) => e.isDirectory()).map((e) => relative(join(WORKER_DIR, "src"), join(e.parentPath, e.name)));
   assert.deepEqual(directories.sort(), ["admin", "pages", join("pages", "privacy")], "the directories under src/ that the check reads");
   assert.ok(seen.includes("#target") && seen.some((s) => s.startsWith("iamreal-protocol/")) && seen.some((s) => s.startsWith("iamreal-ui/")), "the check read the imports");
-  assert.deepEqual(pkg.imports, { "#target": "./src/target.ts" });
+  assert.deepEqual(pkg.imports, { "#target": "./src/target.ts", "#verifier-modules": "./src/verifier-modules.ts" });
 });
 
 

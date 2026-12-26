@@ -1,5 +1,36 @@
 ## 驗證證明
 
+驗證有兩條路，由 [`wrangler.jsonc`](../wrangler.jsonc) 的 `PROOF_VERIFIER` 選：`worker` 在 Worker 自己的 Durable Object 裡驗（[`worker-verifier.ts`](../src/worker-verifier.ts)），`container` 交給 Container。測試網站先用 `worker`，正式網站用 `container`。兩條路讀同一份標準答案，每一案都要給標準答案的結論（[`worker-verifier-real.test.ts`](../test/worker-verifier-real.test.ts)）。`worker` 不會收下 `container` 拒絕的證明；有兩種不正常的證明，`worker` 會多拒絕或沒有結論（[和 `spartan-verify` 不同的地方](../../verifier/spartan-verify-stream/README.md#和-spartan-verify-不同的地方)）。清冊樹兩種設定都由 Container 建。
+
+### 在 Worker 裡驗
+
+`verifier/spartan-verify-stream` 編成的 wasm 和兩代的精簡金鑰跟著 Worker 一起上傳，不用另外的機器，也就沒有叫醒和拿不到機器的問題。這樣安排的理由：
+
+- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，寫入會多等幾秒，或那一次沒有結論，但不會收下錯的證明，也不會寫壞紀錄。所以先不拆成另一個 Worker：拆開要多一份部署和權限。`submit_timing` 的 `verifier_isolate` 和 `proof_log_isolate` 相同，而且寫入真的因此變慢或失敗時，再重新考慮拆開。一樣閒時挑 1 號，因為發題目時預先載入的是它。每個收件的 isolate 只看得到自己交出去的，所以不同地方同時來的兩筆可能都排在 1 號，等的時間算在第一次的 15 秒裡。第二次隨機挑
+- **金鑰掛在 isolate，不掛在物件。** Cloudflare 幾秒就可能重建物件，isolate 還在，金鑰不用重載。同一個 isolate 裡的兩個物件不會同時載入同一把：後來的等前一個載完，連續看 100 次（每次隔 50 毫秒）都沒有新的進度，才當它被停掉了，自己載入。一分鐘以上沒有進度的，不用再看就接手。兩代落在同一個 isolate 時，兩個 wasm 的記憶體合計約 103 MiB，加上約 11 MB 的壓縮金鑰。試驗時這樣跑 7 筆沒有超過 128 MB 的上限，但很接近，所以上線後要看 `exceeded_memory`
+- **沒有結論就不是「不成立」。** 金鑰核對不過、讀金鑰出錯、wasm 中止、物件被 Cloudflare 停掉，都丟掉那個 wasm，換一個物件再試一次。兩次都只是等太久時算忙碌，不算故障
+- **第一次最多等 15 秒，連同第二次共 25 秒。** 2026-12-26 在 Cloudflare 量到載入金鑰加驗證最慢 13 秒
+
+2026-12-26 用試驗的 Worker 在 Cloudflare 上量到，金鑰已載入時 G2 約 3.1 秒、G3 約 4.8 秒，連同載入約 5.5 秒和 6.5 秒，wasm 的記憶體 47 MiB 和 56 MiB。那時還沒有在 wasm 裡核對金鑰的 SHA-256，正式版的載入會再久一點。
+
+### 部署後的檢查
+
+每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗兩代各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗，連續 10 次沒過也停下。只算這個版本的程式驗出來的：部署後，還在忙的物件最多會繼續跑 5 分鐘的舊程式（[程式更新](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)）。兩個網站都做，不管 `PROOF_VERIFIER` 是什麼，所以正式網站切換之前就看得到它在正式環境能不能用。部署測試網站的工作流程會等這個檔，8 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，把正式網站切到 `worker` 之前和之後，維護者各跑一次：
+
+```sh
+node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts production <部署的版本>
+```
+
+### 退回容器
+
+1. 把那個網站的 `PROOF_VERIFIER` 改成 `container`。測試網站要接住真卡片時，`VERIFIERS_KEPT_AWAKE` 同時改成 `1`，理由在下一節
+2. 照平常的方式部署。只改設定，不用動程式和資料，物件裡沒有存東西
+3. 送一筆。即時輸出的 `verifier_unavailable` 沒有 `g2-1` 這種名稱（那是 Worker 裡的物件），Cloudflare 儀表板上兩個 `primary` 是 Running
+
+來不及等部署時，在儀表板的 Worker 設定改同一個變數，立刻生效，下一次部署會改回 `wrangler.jsonc` 的值。設成別的值時，送出一律回 500。測試在 `worker-verifier-real.test.ts`：同一個 Worker 只改設定，就由容器驗。
+
+### 用容器驗
+
 Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公開輸入交給 Container。Container 執行獨立驗證也使用的 `spartan-verify`。Worker 讀到回應結尾後，逐位元組比對 `valid\n` 或 `invalid\n`，只保留最多 8 個位元組。驗證成立才進入紀錄寫入流程。證明驗不過回 `400 proof`，逾時、斷線及格式錯誤等驗證服務問題會阻止寫入。 [證明驗證規格](../../spec/proof-verification.md)
 
 ### 分代驗證與提早載入金鑰
@@ -71,6 +102,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 | `key_load_ms` | Python 啟動驗證子行程至金鑰就緒，重用為 0 |
 | `verify_ms` | Python 從開始寫入驗證封包到收到判定 |
 | `verifier_rtt_ms` | 最後一次問實例至讀完判定，含就緒探測和轉送 |
+| `verifier_isolate`、`proof_log_isolate` | 給出判定的物件和寫紀錄的物件各在哪個 isolate，隨機產生的代號，相同就是同一個。只有在 Worker 裡驗時才有。沒有給出判定的物件，代號在 `attempts` 那一項的 `isolate`。寫紀錄的物件在驗證前就問，寫入失敗時也看得到；來不及回答的就沒有 |
 | `accept_ms` | Worker 等證明紀錄的 `accept` RPC，含紀錄規則與寫入 |
 | `total_ms` | API 進入到回應準備好，未含裝置往返或後續連線紀錄寫入 |
 
@@ -82,7 +114,8 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 - `status` 是 `503`：沒有等到準備好的實例
 - `stage`：`ready` 還沒把證明交給它，`verify` 交給它之後失敗（`no_binding` 例外，還沒交出去），`stub` 沒有拿到物件的回應
-- `reason`：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`no_binding` 設定裡沒有容器、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
+- `reason`，Worker 裡的：`key_stream` 讀不到金鑰檔、`key_rejected` 不是釘住的金鑰、`key_fault` 驗證途中讀金鑰出錯、`wasm_trap` wasm 中止、`out_of_memory` wasm 要不到記憶體、`exceeded_memory` 和 `exceeded_cpu` 物件超過平台上限、`timeout`。前四個不該出現，看到就先[退回容器](#退回容器)再查
+- `reason`，容器的：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`no_binding` 設定裡沒有容器、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
 
 即時輸出不保存，所以同樣的原因也累加在[驗證容器的每日加總](count-totals.md#驗證容器的每日加總)的 `unavailable`，隔天查得到是哪個實例、哪一段、幾次。
 
