@@ -386,6 +386,8 @@ final class CardProofFlow {
     private var recoveringPlatform: String?
     var recoveringCard: String?
     private var cardState: Data?
+    /// The request the card's state was asked with, to ask again whether a record got through (foundInCardState).
+    private var cardStateBody: Data?
     private var shortID = ""
     /// The scope string and scoped ID the card's state was asked with.
     private var faceCard: FaceCard?
@@ -930,6 +932,7 @@ final class CardProofFlow {
         }
         recoveringPlatform = status.rows.first(where: { $0.currentRedacted })?.platform
         cardState = state
+        cardStateBody = body
         keptUnknown = status.rows.compactMap { row in row.known ? nil : row.current.map { Account(platform: row.platform, username: $0) } }
         phase = .statusKnown
         attempt?.step("state")
@@ -1344,24 +1347,44 @@ final class CardProofFlow {
 
     /// Sends the record. After `Stop.server` with the code `network`, or
     /// one the server turned away as too many, it can be sent again as it is.
-    func submit() async throws -> Done {
-        try await counted { try await self.submitSteps() }
+    /// With no answer, or a record sent again whose challenge was used or ran
+    /// out meanwhile (the first may have got through), the card's
+    /// state says whether the record is in the proof log; `checking` is
+    /// called before it is asked.
+    func submit(checking: () -> Void = {}) async throws -> Done {
+        try await counted { try await self.submitSteps(checking: checking) }
     }
 
-    private func submitSteps() async throws -> Done {
+    private func submitSteps(checking: () -> Void) async throws -> Done {
         guard phase == .submitting || phase == .submitFailed else { throw Stop.state }
         guard let submission, let chosen, let challenge else { throw fail(Stop.state) }
         // The same record again, after a submission that did not get through.
-        if phase == .submitFailed { attempt?.resubmitted() }
+        let again = phase == .submitFailed
+        if again { attempt?.resubmitted() }
         phase = .submitting
         let response: Data
         handedOver = true
         do {
             response = try await deps.backend.submit(deps.counts?.deviceID().map { Self.withDeviceID(submission, $0) } ?? submission)
-        } catch let failure as BackendFailure where failure.code == "network" || failure.tooMany {
+        } catch let failure as BackendFailure where failure.tooMany {
             try live()
             phase = .submitFailed
             throw Stop.server(failure)
+        } catch let failure as BackendFailure where failure.code == "network" || (again && ["challenge_used", "challenge_unknown"].contains(failure.code)) {
+            try live()
+            checking()
+            let found = await foundInCardState(chosen.consequence.accounts, day: String(challenge.prefix(10)), challengeUsed: failure.code == "challenge_used")
+            try live()
+            switch found {
+            case true?:
+                // What the server recorded on each platform, the ordinal and the permit are not known here.
+                response = Data()
+            case false? where failure.code != "network":
+                throw fail(failure)
+            default:
+                phase = .submitFailed
+                throw Stop.server(BackendFailure(code: "network", requestID: nil))
+            }
         } catch {
             throw fail(error)
         }
@@ -1376,6 +1399,31 @@ final class CardProofFlow {
             answer: Answer.read(response, rows: chosen.rows),
             notAfter: notAfter,
             card: faceCard)
+    }
+
+    /// Whether the card's state, asked again, shows the record sent with the
+    /// list `accounts` on `day`: the card's list is that list and its last
+    /// card proof is of that day. A server that said `challengeUsed` took a
+    /// record for this card proof's own challenge, so that is enough. After
+    /// no answer it is not: the card may have declared the same list earlier
+    /// that day, so there must be more records of that day than when the
+    /// card's state was read before the confirmation. Nil when the state
+    /// cannot be read. The request is the one that read it, byte for byte.
+    private func foundInCardState(_ accounts: [Account], day: String, challengeUsed: Bool) async -> Bool? {
+        guard let cardStateBody, let before = cardState,
+              let state = try? await deps.backend.cardState(cardStateBody),
+              let status = try? status(of: state)
+        else { return nil }
+        guard status.lastCardProof == day, !status.rows.contains(where: \.currentRedacted) else { return false }
+        let now = status.rows.compactMap { row in row.current.map { Account(platform: row.platform, username: $0) } }
+        guard now.sorted(by: { $0.platform < $1.platform }) == accounts.sorted(by: { $0.platform < $1.platform }) else { return false }
+        return challengeUsed || Self.records(in: state, on: day) > Self.records(in: before, on: day)
+    }
+
+    /// The records of the card dated `day`, by a `card-state` the core has read (docs/api/card-proof.md, `card-state`).
+    private static func records(in state: Data, on day: String) -> Int {
+        guard let state = try? object(state), state["last_card_proof"] as? String == day else { return 0 }
+        return state["proofs_on_last_date"] as? Int ?? 0
     }
 
     /// Count the successful submission after the model starts asking for the card.
@@ -1460,6 +1508,7 @@ final class CardProofFlow {
         dropSecrets()
         breakOff?()
         cardState = nil
+        cardStateBody = nil
         chosen = nil
         challenge = nil
         held = nil

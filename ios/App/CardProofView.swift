@@ -924,6 +924,8 @@ struct ScreenView: View {
                 small(detail)
                     .padding(.leading, 36)
                     .onAppear { UIAccessibility.post(notification: .announcement, argument: detail) }
+                    // Another sentence is announced too.
+                    .id(detail)
             }
             if !item.why.isEmpty || item.report != nil {
                 StopBox(lines: item.why, report: item.report, perform: perform).padding(.leading, 36)

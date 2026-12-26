@@ -117,7 +117,7 @@ describe("stops", () => {
     [{ code: "proof_check" }, COPY.stops.proof_check, null],
     [{ code: "server", server: "challenge_unknown", status: 400 }, COPY.stops.challenge_expired, "download"],
     [{ code: "server", server: "root", status: 400 }, fill(COPY.stops.rejected, { code: "root" }), "download"],
-    [{ code: "server", server: "challenge_used", status: 400 }, fill(COPY.stops.rejected, { code: "challenge_used" }), "download"],
+    [{ code: "server", server: "challenge_used", status: 400 }, fill(COPY.stops.challenge_used, { code: "challenge_used" }), "download"],
     [{ code: "server", server: "platform", status: 400 }, fill(COPY.stops.rejected, { code: "platform" }), "download"],
     [{ code: "server", server: "crl_stale", status: 503 }, COPY.stops.server_crl_stale, "download"],
     // The maintainer stopped taking card proofs, or the server stopped by itself (docs/api/card-proof.md, paused).

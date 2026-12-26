@@ -49,7 +49,7 @@ const dailyLimitMessage = (limit: number | undefined): Message => (limit === und
  * the codes other than the rows below it; `platform`, a list naming a
  * platform the proof log does not accept, is one of them).
  */
-const REJECTED = new Set(["scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order"]);
+const REJECTED = new Set(["scope", "platform", "malformed", "challenge_attempts", "proof", "root", "date_order"]);
 
 /** The format hint of a platform (design/copy/card-proof.json, `formats`); null if the copy has none. */
 export function formatHint(platform: string): Sentence | null {
@@ -187,6 +187,8 @@ function messageOf(stop: Stop, submitFailed: boolean, slot?: SlotStatus): Messag
       if (stop.server === "daily_limit") return { ...dailyLimitMessage(stop.recordsPerDay), ...id };
       if (stop.server === "switch_limit") return { ...say(s.switch_limit), ...id };
       if (stop.server === "empty") return { ...say(s.empty), ...id };
+      // A record was accepted for this card proof's challenge: it may be public.
+      if (stop.server === "challenge_used") return { ...say(s.challenge_used, { code: stop.server }), ...id };
       if (REJECTED.has(stop.server)) return { ...say(s.rejected, { code: stop.server }), ...id };
       return { ...say(s.server_unreadable, { code: stop.server }), ...id };
     }

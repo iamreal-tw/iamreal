@@ -92,6 +92,7 @@ const EXAMPLES: Record<string, string> = {
 /** Entries whose example in the Markdown differs from EXAMPLES. */
 const OVERRIDES: Record<string, Record<string, string>> = {
   "stops.rejected": { code: "root" },
+  "stops.challenge_used": { code: "challenge_used" },
   "faces.all": { count: "128" },
   // The app writes the name masked, and only after a PIN the card refused.
   "app_before.whose_card": { name: "王○明" },
