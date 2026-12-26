@@ -60,6 +60,11 @@ export function limitedBadge(face: FaceItem | undefined): string | null {
   return face?.maxOrdinal === undefined ? null : fill(COPY.faces.limited_badge, { limit: thousands(face.maxOrdinal) });
 }
 
+/** The button to the page of faces, with how many this card can choose; without the number when the limited list could not be read. */
+export function allFaces(list: FaceChoices): string {
+  return list.offeredLimited === null ? COPY.faces.all_uncounted : fill(COPY.faces.all, { count: thousands(list.faces.length) });
+}
+
 /** The first category of a linked face, if it is still in the list. */
 export function categoryOfFace(list: FaceList, code: string): number | null {
   const category = list.categories.findIndex((c) => c.faces.includes(code));
