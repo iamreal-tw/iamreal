@@ -14,7 +14,7 @@ export interface ProofVerifier {
 }
 
 export interface ContainerVerifier extends ProofVerifier {
-  /** Make sure each issuer's primary is ready. Start the standby only when the primary is not, or has a proof in hand. */
+  /** Start each issuer's primary if need be, and the standby only when the primary cannot start or has a proof in hand. */
   warm(): Promise<void>;
   /** Start the first `perIssuer` of each issuer's instances if they are not running (wrangler.jsonc, `VERIFIERS_KEPT_AWAKE`). */
   keepAwake(perIssuer: number): Promise<void>;
@@ -129,7 +129,8 @@ export function containerVerifier(send: (request: Request, instance: string) => 
     async warm() {
       await Promise.all(Object.values(CIRCUITS).map(async ({ issuer, verificationKeySha256 }) => {
         for (const role of INSTANCE_ROLES) {
-          if (await wake(instanceOf(issuer, role), verificationKeySha256) === null) return;
+          const reason = await wake(instanceOf(issuer, role), verificationKeySha256);
+          if (reason === null || reason === "loading") return;
         }
       }));
     },

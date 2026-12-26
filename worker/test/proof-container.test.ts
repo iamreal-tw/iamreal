@@ -189,22 +189,39 @@ test("the schedule says in the live log which primary has no instance, and tries
   assert.equal(log.mock.callCount(), 1);
 });
 
-test("a challenge starts the standby only when the primary is not ready or has a proof in hand", async (t) => {
+test("with none kept awake, a challenge starts the primary alone, and the standby stays asleep while the primary loads", async (t) => {
   mockTime(t);
-  const { primary, standby, warm, submit, containers } = site();
+  const { primary, standby, keepAwake, warm, submit } = site();
+  await keepAwake(0);
   const key = gate();
   primary.load = () => key.wait;
-  const asleep = warm();
-  await pass(t, 2_000);
-  await asleep;
-  assert.equal(standby.keyLoaded, true);
-  assert.deepEqual(containers.get("proof-g2-standby")!.calls, []);
+  for (let i = 0; i < 2; i++) {
+    const asked = warm();
+    await pass(t, 2_000);
+    await asked;
+  }
+  assert.equal(primary.count("start"), 1);
+  assert.deepEqual(standby.calls, []);
   key.open();
   await pass(t, 100);
+  assert.equal(await submit(), true);
+  assert.equal(primary.count("verify"), 1);
+  assert.deepEqual(standby.calls, []);
+});
 
-  standby.stop();
-  await warm();
-  assert.equal(standby.running, false);
+test("a challenge starts the standby when the primary gets no instance", async (t) => {
+  mockTime(t);
+  const { primary, standby, warm, containers } = site();
+  primary.provided = false;
+  const asked = warm();
+  await pass(t, 2_000);
+  await asked;
+  assert.equal(standby.keyLoaded, true);
+  assert.deepEqual(containers.get("proof-g2-standby")!.calls, []);
+});
+
+test("a challenge starts the standby when the primary has a proof in hand", async () => {
+  const { primary, standby, warm, submit } = site();
   const verdict = gate();
   primary.verify = async () => { await verdict.wait; return valid(); };
   const verification = submit();

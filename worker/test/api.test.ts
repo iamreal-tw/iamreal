@@ -148,7 +148,7 @@ async function listenContainer(t: TestContext, handler: RequestListener): Promis
   return `http://127.0.0.1:${address.port}`;
 }
 
-test("successful challenges check on the verifiers at most once per UTC minute, and on the standbys only if the primaries are not ready", { timeout: 30_000 }, async (t) => {
+test("successful challenges check on the verifiers at most once per UTC minute, and on the standbys only if the primaries cannot start", { timeout: 30_000 }, async (t) => {
   const calls: string[] = [];
   const replies: (() => void)[] = [];
   const listen = (issuer: string) => listenContainer(t, async (request, response) => {
@@ -177,7 +177,7 @@ test("successful challenges check on the verifiers at most once per UTC minute, 
     assert.equal((await worker.fetch("/api/v1/config?start")).status, 200);
     const answers = await Promise.all([ask("203.0.113.2"), ask("203.0.113.3")]);
     for (const answer of answers) assert.equal(answer.status, 200);
-    // First the primaries, which are not ready, and then the standbys.
+    // First the primaries, which cannot load a key, and then the standbys.
     for (let round = 0; round < 2; round++) {
       await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
       for (const reply of replies.splice(0)) reply();
