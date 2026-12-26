@@ -55,6 +55,8 @@ export class ProofContainer extends DurableObject<Env> {
     const [, operation, digest] = (request.method === "POST" ? /^\/(warm|verify)\/([0-9a-f]{64})$/.exec(new URL(request.url).pathname) : null) ?? [];
     const issuer = ISSUER_BY_DIGEST.get(digest ?? "");
     if (digest === undefined || issuer === undefined) return new Response(null, { status: 404 });
+    // Waiting does not help: the settings are wrong.
+    if (!this.container) return unavailable(502, "no_binding");
     if (this.verifying) return unavailable(503, "busy");
     if (operation === "warm") return await this.readySoon(digest, issuer) ? new Response(null, { status: 204 }) : unavailable(503, this.notReadyReason);
 
@@ -82,6 +84,7 @@ export class ProofContainer extends DurableObject<Env> {
   /** The object may have been out of memory while its container ran on, so this asks the container each time. */
   private readySoon(digest: string, issuer: IssuerName): Promise<boolean> {
     if (!this.warming) {
+      this.notReadyReason = "loading";
       this.warming = this.warm(digest, issuer).finally(() => { this.warming = undefined; });
       // The load must outlive the request that began it.
       this.ctx.waitUntil(this.warming);
@@ -174,9 +177,9 @@ export class ProofContainer extends DurableObject<Env> {
       } catch (error) {
         if (isOverloaded(error)) throw error;
         // No instance yet, or the port refuses connections during startup.
-        // A probe that only times out says less than what is known already.
+        // Only the first is trouble. The second is part of loading.
         const reason = reasonOf(error);
-        if (reason !== "timeout") this.notReadyReason = reason;
+        if (reason === "no_instance") this.notReadyReason = reason;
       }
       await scheduler.wait(Math.min(container.running ? 100 : RESTART_WAIT_MS, remaining(deadline)));
     }

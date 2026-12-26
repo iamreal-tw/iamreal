@@ -3275,6 +3275,7 @@ test("the instances of G2 and G3 and the one of the CRL tree all have room in ea
     assert.deepEqual(application!.constraints, { regions: ["APAC"] }, env);
     assert.deepEqual(config.triggers.crons, ["0 * * * *", KEEP_AWAKE_CRON], env);
     assert.match(String(config.vars.VERIFIERS_KEPT_AWAKE), /^[012]$/, env);
+    if (env === "production") assert.notEqual(config.vars.VERIFIERS_KEPT_AWAKE, "0");
     assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 }, env);
   }
 });

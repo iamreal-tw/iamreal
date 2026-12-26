@@ -195,7 +195,8 @@
         "CARD_PROOF_STARTS_PER_MINUTE": "60",
         // How many of each issuer's two verifiers are kept running: "0", "1" (the primary) or "2" (the standby too).
         // What each costs: docs/proof-verification.md, "一直醒著的費用".
-        "VERIFIERS_KEPT_AWAKE": "1",
+        // The test site's sleep, except while a real card is being tried: then "1".
+        "VERIFIERS_KEPT_AWAKE": "0",
         // How many feedback the site keeps in a day (UTC) at most, all networks together (ADR-0041; src/feedback.ts):
         // plain digits, 0 to 10000. Over it, `POST /api/v1/feedback` answers 503 full_today. A starting value for the
         // maintainer to set (README.md, "回饋").
@@ -301,8 +302,7 @@
         "REBUILD_PROOF_LOG": "",
         "COUNT_EVENTS_PER_MINUTE": "600",
         "CARD_PROOF_STARTS_PER_MINUTE": "60",
-        // How many of each issuer's two verifiers are kept running: "0", "1" (the primary) or "2" (the standby too).
-        // What each costs: docs/proof-verification.md, "一直醒著的費用".
+        // As the test environment's above. One of each issuer's is always awake here.
         "VERIFIERS_KEPT_AWAKE": "1",
         "FEEDBACK_PER_DAY": "200",
         "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },

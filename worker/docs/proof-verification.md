@@ -6,15 +6,15 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 
 每個網站各有一個私有 Container application、一份映像和 `ProofContainer` 類別。每一代發證者有一個主要實例和一個備用實例（`proof-g2-primary`、`proof-g2-standby`、`proof-g3-primary`、`proof-g3-standby`），只載入自己那一代的驗證金鑰。`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。同時最多用到 5 個。`max_instances` 是 8，多的 3 個留給換版時還沒停掉的舊實例，沒用到就不計費。 [設定](../wrangler.jsonc)
 
-**哪幾台一直醒著**由 `VERIFIERS_KEPT_AWAKE` 決定，是每一代的台數：`0` 都閒置就休眠，`1` 主要的醒著，`2` 備用的也醒著。兩個網站都是 `1`。每分鐘的排程向這幾台各送一次叫醒。已經醒著、也載入金鑰的馬上回答。被 Cloudflare 停掉的重新啟動、載入金鑰。拿不到機器時在即時輸出寫一行 `verifier_not_ready`，下一分鐘再試。一直醒著是因為從頭叫醒太慢：2026-12-26 在測試網站同時叫醒 8 個休眠的實例，3 個拿不到機器，1 個等了約 40 秒，4 個約 67 秒，而 iOS 和 Android 送出 30 秒就放棄。同樣的理由，休眠中的備用實例多半來不及接住第一筆，尖峰要靠它時設 `2`。
+**哪幾台一直醒著**由 `VERIFIERS_KEPT_AWAKE` 決定，是每一代的台數：`0` 都閒置就休眠，`1` 主要的醒著，`2` 備用的也醒著。正式網站是 `1`。測試網站平常是 `0`，省下費用，要用真卡片驗的時候才改成 `1`。是 `0` 時由發題目叫醒主要的，第一筆可能要等或回 `busy`。每分鐘的排程向這幾台各送一次叫醒。已經醒著、也載入金鑰的馬上回答。被 Cloudflare 停掉的重新啟動、載入金鑰。拿不到機器時在即時輸出寫一行 `verifier_not_ready`，下一分鐘再試。一直醒著是因為從頭叫醒太慢：2026-12-26 在測試網站同時叫醒 8 個休眠的實例，3 個拿不到機器，1 個等了約 40 秒，4 個約 67 秒，而網頁和兩個 app 送出最多等 65 秒，#2049 之前的 app 是 30 秒。同樣的理由，休眠中的備用實例多半來不及接住第一筆，尖峰要靠它時設 `2`。
 
 **送出只交給準備好的實例**，先問主要的，再問備用的（[`verify.ts`](../src/verify.ts)、[`proof-container.ts`](../src/proof-container.ts)，測試在 [`proof-container.test.ts`](../test/proof-container.test.ts)）。這樣做的理由：
 
 - 每次都實際問容器準備好了沒有，不靠物件記得的狀態。物件閒置就離開記憶體，容器還在跑
 - 失敗過的實例可以再試一次，但總次數有上限。一份讓驗證程式結束的證明，不能一直換著實例試
-- 25 秒內沒有實例準備好，就回 `503 busy`，不繼續等。iOS 和 Android 30 秒就放棄，等更久會變成 app 說沒送出、紀錄卻寫入了。`busy` 可以用同一份內容再送，每次重送各算一次題目的送出次數。在同一個請求裡換實例只算一次
+- 25 秒內沒有實例準備好，就回 `503 busy`，不繼續等。#2049 之前的 app 30 秒就放棄，等更久會變成 app 說沒送出、紀錄卻寫入了。之後的 app 和網頁等 65 秒，但從頭叫醒約 67 秒，等滿也不一定趕得上。`busy` 可以用同一份內容再送，每次重送各算一次題目的送出次數。在同一個請求裡換實例只算一次
 
-**發題目時**在背景確認主要的實例，沒準備好或手上有一筆在驗，才叫醒備用的。題目請求沒有世代，所以兩代都確認。全站另用 `Starts` 的 `verifier-warmup` 物件限制每個 UTC 分鐘最多確認一次，只保存最後放行的分鐘，沒有請求或持卡人的欄位。
+**發題目時**在背景確認主要的實例，還在載入就只等它。拿不到機器這類起不來的情況，或手上有一筆在驗，才叫醒備用的。要等一下才知道拿不到機器的，由下一次發題目或送出叫醒備用的：送出時主要的沒準備好，就會問到備用的。題目請求沒有世代，所以兩代都確認。全站另用 `Starts` 的 `verifier-warmup` 物件限制每個 UTC 分鐘最多確認一次，只保存最後放行的分鐘，沒有請求或持卡人的欄位。
 
 Durable Object 等叫醒的期限（`proof-container.ts` 的 `WARM_TIMEOUT_MS`）要比 Python 載入金鑰的上限（`container-verify.py` 的 `KEY_LOAD_TIMEOUT_SECONDS`，120 秒）長。Python 一次只處理一個請求，物件若先放棄，接下來的就緒探測會卡在還沒載完的金鑰後面。載入由 Durable Object 自己的 `waitUntil` 留住，Worker 那一端斷線後仍會做完。 [物件的背景工作](https://developers.cloudflare.com/durable-objects/api/state/#waituntil)
 
@@ -34,7 +34,7 @@ Cloudflare 有時一時給不出實例，回「There is no container instance th
 | 一個網站，`VERIFIERS_KEPT_AWAKE` 是 `1`（2 台） | 9.41 美元 | 40.33 美元 |
 | 一個網站，`VERIFIERS_KEPT_AWAKE` 是 `2`（4 台） | 18.82 美元 | 80.66 美元 |
 
-測試網站和正式網站各算一份，兩站都是 `1` 時每月 80.66 美元。以上沒有扣掉整個帳號每月內含的 25 GiB 小時記憶體和 200 GB 小時磁碟，也不含這三項：
+所以平常只有正式網站的 2 台，每月 40.33 美元。測試網站改成 `1` 的那幾天另計，每天 1.34 美元。以上沒有扣掉整個帳號每月內含的 25 GiB 小時記憶體和 200 GB 小時磁碟，也不含這三項：
 
 - vCPU 只計實際用量，每 vCPU 秒 0.00002 美元。醒著但沒有證明要驗時用得很少，實際數字看帳單
 - 物件留在記憶體裡的時間，[每百萬 GB 秒 12.50 美元](https://developers.cloudflare.com/durable-objects/platform/pricing/)，內含 40 萬。一個物件整個月都留著是 331,776 GB 秒，最多約 4.15 美元。每分鐘才叫醒一次，中間能不能休眠沒有量過
@@ -82,7 +82,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 - `status` 是 `503`：沒有等到準備好的實例
 - `stage`：`ready` 還沒把證明交給它，`verify` 交給它之後失敗，`stub` 沒有拿到物件的回應
-- `reason`：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
+- `reason`：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`no_binding` 設定裡沒有容器、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
 
 即時輸出不保存，所以同樣的原因也累加在[驗證容器的每日加總](count-totals.md#驗證容器的每日加總)的 `unavailable`，隔天查得到是哪個實例、哪一段、幾次。
 
