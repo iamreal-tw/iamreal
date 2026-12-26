@@ -39,7 +39,7 @@
 //   and make a write or a read of the data bucket go wrong, to see what
 //   becomes of a full log file that could not be moved there.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { openVerifier as openStream } from "../../verifier/spartan-verify-stream/wasm/verifier.mjs";
+import { openForTests } from "../../verifier/spartan-verify-stream/wasm/verifier.mjs";
 import * as verifierModules from "#verifier-modules";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
@@ -325,9 +325,8 @@ export class WorkerVerifier extends DeployedWorkerVerifier {
     if (fault === "key_bit" || fault === "key_short") return openVerifier(verifierModules.WASM!, circuit, file);
     // The tests' build of the module opens a key that is not the pinned one, and aborts when it is told to.
     return openVerifier(TEST_WASM!, circuit, file, async (module, name, pieces) => {
-      if (fault === "key_unreadable") return openStream(module, name, pieces, "sv_test_key_open_unpinned");
-      const verifier = await openStream(module, name, pieces);
-      (verifier.exports["sv_test_trap_on_next_verify"] as () => void)();
+      const { verifier, entries } = await openForTests(module, name, pieces, fault === "key_unreadable" ? "sv_test_key_open_unpinned" : undefined);
+      if (fault === "trap") (entries["sv_test_trap_on_next_verify"] as () => void)();
       return verifier;
     });
   }
