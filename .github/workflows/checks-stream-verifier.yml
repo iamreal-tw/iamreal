@@ -63,9 +63,11 @@ jobs:
     # The comparison sends about two thousand proofs to three verifiers.
     timeout-minutes: 240
     steps:
-      # The runner context does not exist where a job's env is set.
+      # The runner context does not exist where a job's env is set. No
+      # CARGO_TARGET_DIR here: the key rebuild builds circom where its
+      # scripts look for it.
       - name: Name the directories the steps share
-        run: printf '%s\n' "CARGO_TARGET_DIR=$RUNNER_TEMP/stream-target" "IAMREAL_SPARTAN_KEY_DIR=$RUNNER_TEMP/card-proof/vk" "IAMREAL_SPARTAN_COMPACT_DIR=$RUNNER_TEMP/compact" "SPARTAN_VERIFY_STREAM=$RUNNER_TEMP/stream-target/release/spartan-verify-stream" "SPARTAN_VERIFY_STREAM_WASM=$RUNNER_TEMP/wasm" >> "$GITHUB_ENV"
+        run: printf '%s\n' "IAMREAL_SPARTAN_KEY_DIR=$RUNNER_TEMP/card-proof/vk" "IAMREAL_SPARTAN_COMPACT_DIR=$RUNNER_TEMP/compact" "SPARTAN_VERIFY_STREAM=$GITHUB_WORKSPACE/verifier/spartan-verify-stream/target/release/spartan-verify-stream" "SPARTAN_VERIFY_STREAM_WASM=$RUNNER_TEMP/wasm" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -101,5 +103,10 @@ jobs:
         run: verifier/spartan-verify-stream/build-wasm.sh --test-entries "$SPARTAN_VERIFY_STREAM_WASM"
       - name: Test the wasm build
         run: node --test verifier/spartan-verify-stream/wasm/test.mjs
+      # The nightly run changes other bits than the last one; a pull
+      # request's run always changes the same ones. compare.py prints the
+      # seed, to run a failure again.
       - name: Compare the verdicts of spartan-verify, the native build and the wasm build
-        run: python3 verifier/spartan-verify-stream/compare.py "$RUNNER_TEMP/spartan-verify/release/spartan-verify" "$SPARTAN_VERIFY_STREAM" "$RUNNER_TEMP/stream-target/release/spartan-verify-stream-compare" "$SPARTAN_VERIFY_STREAM_WASM/spartan_verify_stream.wasm" "$IAMREAL_SPARTAN_KEY_DIR" "$IAMREAL_SPARTAN_COMPACT_DIR" "$RUNNER_TEMP/compare"
+        env:
+          COMPARE_SEED: ${{ github.event_name == 'schedule' && github.run_id || '20261226' }}
+        run: python3 verifier/spartan-verify-stream/compare.py --seed "$COMPARE_SEED" "$RUNNER_TEMP/spartan-verify/release/spartan-verify" "$SPARTAN_VERIFY_STREAM" "$SPARTAN_VERIFY_STREAM-compare" "$SPARTAN_VERIFY_STREAM_WASM/spartan_verify_stream.wasm" "$IAMREAL_SPARTAN_KEY_DIR" "$IAMREAL_SPARTAN_COMPACT_DIR" "$RUNNER_TEMP/compare"

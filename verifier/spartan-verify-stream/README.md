@@ -64,7 +64,7 @@ spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 4. **讀矩陣出錯是「錯誤」，不是「不成立」。** 它表示記憶體裡的金鑰不是釘住的那一把，或程式有錯。驗證器從此只回「錯誤」。（`a_key_that_cannot_be_read_is_a_fault_from_then_on`；`wasm/test.mjs`「a key that cannot be read…」）
 5. **放進 transcript 的金鑰摘要來自 `src/pins.rs` 的常數**，不來自金鑰檔。只有檔頭和空矩陣的那把金鑰，用上游的 `restore_digest_unchecked` 填入這個值，不呼叫會重算的路徑。（`a_wrong_transcript_digest_rejects_the_valid_proof`）
 6. **兩筆證明之間不共用會變的狀態。** 金鑰唯讀，表和累加器每筆重建。（標準答案的順序裡，不成立的後面接成立的）
-7. **wasm 中止之後，那個 instance 不再使用。** wasm 以 `panic=abort` 編譯，Spartan2 的 panic 和要不到記憶體都是 trap，之後記憶體的狀態不可信。`wasm/verifier.mjs` 在 trap 或錯誤之後不再進 wasm，每次呼叫都丟 `VerifierFault`。呼叫端要把它當成「沒有回答」（後端回 500），丟掉這個物件，下一筆重新載入。（`wasm/test.mjs`「after a trap…」）
+7. **wasm 中止之後，那個 instance 不再使用。** wasm 以 `panic=abort` 編譯，Spartan2 的 panic 和要不到記憶體都是 trap，之後記憶體的狀態不可信。`wasm/verifier.mjs` 在 trap 或錯誤之後不再進 wasm，每次呼叫都丟 `VerifierFault`。只有一種「沒有回答」之後可以再問同一個物件：要不到放這一筆請求的記憶體（`sv_alloc` 回 0），這時沒有東西 trap，也還沒進 `sv_verify`。呼叫端要把它當成「沒有回答」（後端回 500），丟掉這個物件，下一筆重新載入。（`wasm/test.mjs`「after a trap…」）
 
 ### 和 `spartan-verify` 不同的地方
 

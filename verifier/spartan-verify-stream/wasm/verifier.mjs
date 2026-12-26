@@ -55,6 +55,7 @@ export async function openVerifier(module, circuit, key) {
  * The module to ship has no such entry.
  */
 export async function openForTests(module, circuit, key, entry = "sv_key_open") {
+  if (entry !== "sv_key_open" && entry !== "sv_test_key_open_unpinned") throw new Error("not an entry that opens a key");
   return open(module, circuit, key, entry);
 }
 
