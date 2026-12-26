@@ -137,7 +137,7 @@ enum FacesView {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line.color, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line.color, lineWidth: 1))
                     // The frame of the one shown: 2 points, 2 off the picture, so that it is seen on dark and light ones
                     // alike. It is drawn in the room there is around every picture: nothing moves (#2046).
                     .overlay {
@@ -216,9 +216,10 @@ enum FacesView {
         static func gap(_ words: [CGFloat], across width: CGFloat) -> CGFloat {
             let tabs = words.map { max($0 + 2 * beside, Theme.minTarget.value) }
             let ends = Theme.gutter.value - beside
+            let usual: CGFloat = 20
             // They all fit.
-            if 2 * ends + tabs.reduce(0, +) + 20 * CGFloat(max(0, words.count - 1)) <= width { return 20 }
-            let gaps = (0...12).flatMap { [CGFloat(20 + $0), CGFloat(20 - $0)] }
+            if 2 * ends + tabs.reduce(0, +) + usual * CGFloat(max(0, words.count - 1)) <= width { return usual }
+            let gaps = (0...12).flatMap { [usual + CGFloat($0), usual - CGFloat($0)] }
             return gaps.first { gap in
                 var left = ends
                 return zip(words, tabs).contains { word, tab in
@@ -226,7 +227,7 @@ enum FacesView {
                     left += tab + gap
                     return (0.25...0.75).contains(shown)
                 }
-            } ?? 20
+            } ?? usual
         }
     }
 

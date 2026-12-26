@@ -554,6 +554,21 @@ final class FacesTests: XCTestCase {
         return (0..<image.width).map { x in Array(bytes[((y * image.width + x) * 4)...].prefix(3)) }
     }
 
+    /// A category out of sight that is chosen as the page opens, as by a link, is scrolled into sight (#2046).
+    func testTheCategoryChosenAsThePageOpensIsInSight() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        var state = try eightFaces(image: ScreensTests.onlyCard, permit: true)
+        for (category, scrolled) in [("hot", false), ("taiwan", true)] {
+            state.category = category
+            var offset: CGFloat?
+            // Narrower than any phone: the four categories do not fit.
+            _ = await ScreensTests.draw(view(firstFace(state)), width: 280, height: 760, settle: 500_000_000) { window in
+                offset = ScreensTests.scrollView(in: window) { !$0.isPagingEnabled && $0.bounds.height < 60 && $0.contentSize.width > $0.bounds.width }?.contentOffset.x
+            }
+            XCTAssertEqual(try XCTUnwrap(offset) > 0, scrolled, category)
+        }
+    }
+
     /// The edge of the screen cuts a category's word when they do not all fit, so that the line is seen to go on (#2046).
     func testTheNextCategoryIsCutByTheEdgeOfTheScreen() {
         // 熱門, 新上架, 限定 and the designers' at 16 points; every word with 6 beside it, the first at the margin of 20.
