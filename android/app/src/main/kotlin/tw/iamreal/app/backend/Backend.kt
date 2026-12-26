@@ -60,7 +60,7 @@ class Backend(private val site: String, private val data: String) : FaceServer {
      * status. A `201` is a record in the proof log whatever follows it (spec/records-response.md): a body that
      * does not arrive whole is no bytes, not a failure.
      */
-    fun submit(body: ByteArray): ByteArray = request("POST", "$site/api/v1/records", body, API_TIMEOUT_MS, MAX_ANSWER, created = true)
+    fun submit(body: ByteArray): ByteArray = request("POST", "$site/api/v1/records", body, SUBMIT_TIMEOUT_MS, MAX_ANSWER, created = true)
 
     /**
      * `POST /api/v1/counts` with [body], the core's (`idc_count`). Its answer says nothing and is not read; a count that
@@ -250,6 +250,9 @@ class Backend(private val site: String, private val data: String) : FaceServer {
         // The time limits of web/src/api.ts: a small JSON answer, and a file of the CRL archive.
         private const val API_TIMEOUT_MS = 30_000
         private const val FILE_TIMEOUT_MS = 5 * 60_000
+
+        // The server's verifier can take 20 s to start and 35 s to verify; 10 s more for the round trip and writing the record.
+        private const val SUBMIT_TIMEOUT_MS = 65_000
 
         // The most the app reads of an answer: a JSON answer; the index; a CRL (G2's is 16.9 MB); a card's image.
         private const val MAX_ANSWER = 1 shl 20

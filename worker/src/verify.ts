@@ -33,7 +33,7 @@ function instanceOf(issuer: IssuerName, role: typeof INSTANCE_ROLES[number]): st
 /** The schedule of `keepAwake`, also in wrangler.jsonc ("triggers"). More often than the containers' idle timeout. */
 export const KEEP_AWAKE_CRON = "* * * * *";
 
-/** The apps give up after 30s. A proof verified later than that would be written when its
+/** Apps from before #2049 give up after 30s. A proof verified later than that would be written when its
  * cardholder has already been told that it was not, so the answer comes first. */
 const SUBMISSION_LIMIT_MS = 25_000;
 /** Longer than an object takes to say it is not ready, or to have a proof verified (proof-container.ts). */

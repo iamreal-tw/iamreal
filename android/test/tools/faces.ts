@@ -18,19 +18,18 @@ export const FACES = {
 export const faceLine = (name: string): string => `${name}\u3000${name === FACES.dark.name ? "測試設計師" : "島民證明"}`;
 /** The categories' tabs on the screen (each reads as its name), left to right. */
 export const categoryTabs = async (): Promise<Node[]> => (await visible()).filter((n) => n.id.startsWith("faces-category-")).sort((a, b) => a.left - b.left);
-/** Verify the recommendation starts with the limited face, then open its own category. */
+/** Verify the picker is open at 熱門, the first category, with the limited face only in its own (#2046), then open that one. */
 export async function limitedCategory(face: string, screen: string): Promise<void> {
-  const recommendation = await waitNode((n) => n.id === "faces-category-:recommended", "the recommendation tab", 20_000);
-  await emulator.tap(recommendation);
-  const limited = await waitNode((n) => n.id === `face-${face}`, "the recommended limited face", 20_000);
-  const ordinary = await waitNode((n) => n.id === `face-${FACES.dark.code}`, "the next recommended face", 20_000);
-  await check(limited.top < ordinary.top || (limited.top === ordinary.top && limited.left < ordinary.left), "the limited face is recommended first");
-  await shot(`${screen}-limited-recommendations`);
   const tab = await waitNode((n) => n.id === "faces-category-:limited", "the limited category", 20_000);
   await check(tab.description === say("faces.limited"), "the limited category uses the shared copy");
-  // After 熱門 and 新上架, before the others (#1918).
+  await waitNode((n) => n.id === `face-${FACES.light.code}`, "the faces of the first category", 20_000);
+  const nodes = await visible();
   const tabs = await categoryTabs();
-  const leading = new Set(["faces-category-:recommended", "faces-category-popular", "faces-category-new-listings"]);
+  await check(tabs[0]?.id === "faces-category-popular" && nodes.some((n) => n.id === "faces-category-popular" && n.selected), `the first category is 熱門, and it is the one open (${JSON.stringify(tabs.map((n) => n.id))})`);
+  await check(!nodes.some((n) => n.id === `face-${face}`), "the limited face is not in the first category");
+  await shot(`${screen}-popular-category`);
+  // After 熱門 and 新上架, before the others (#1918).
+  const leading = new Set(["faces-category-popular", "faces-category-new-listings"]);
   await check(tabs.every((n) => n.id === tab.id || (leading.has(n.id) ? n.left < tab.left : n.left > tab.left)), "the limited category comes after 熱門 and 新上架");
   await emulator.tap(tab);
   await check(await waitUntil(async () => {
@@ -93,7 +92,7 @@ export async function firstFace(o: { name: string; pick?: typeof FACES.dark; lin
   {
     const s = textsOf(await visible());
     await shows(s, "選一張卡面", [step(5), say("app_sign.face_title"), say("app_sign.face_use")]);
-    await check(![say("common.back"), say("faces.title"), say("faces.all"), say("faces.use"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "選一張卡面: no 上一步, and nothing of step 6 yet");
+    await check(![say("common.back"), say("faces.title"), say("faces.all").split("{")[0]!, say("faces.use"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "選一張卡面: no 上一步, and nothing of step 6 yet");
     await check((await useButton()).enabled, "選一張卡面: the card's own face can be gone on with");
   }
   if (o.pick !== undefined) {
@@ -110,6 +109,8 @@ export async function firstFace(o: { name: string; pick?: typeof FACES.dark; lin
     await waitUntil(async () => !(await visible()).some((n) => n.id === `face-${FACES.light.code}`));
     await emulator.tap(await waitNode((n) => n.id === `face-${f.code}` && n.left >= 0 && n.right <= width, `the face ${f.code}, slid to`));
     await waitText(faceLine(f.name), "the line of the face previewed", 20_000);
+    const selected = (await visible()).filter((n) => n.selected).map((n) => n.id).sort();
+    await check(JSON.stringify(selected) === JSON.stringify([`face-${f.code}`, `faces-category-${f.category}`]), `選一張卡面: the face previewed and its category, and no other, are read as selected (${JSON.stringify(selected)})`);
     await waitText(say("faces.designer_notice"), "the notice before the designer face is chosen");
     await shot("first-face-designer-notice");
     await sleep(5_000);

@@ -18,7 +18,7 @@ enum Theme {
     /// The frame around what is signed or made public: lighter than a field's, which is --mute.
     static let frame = RGB("--frame", 0xB9BFC4)
     static let soft = RGB("--soft", 0xF6F7F7)
-    /// The buttons and links, and the cardholder's card where a picture draws it.
+    /// The buttons and links, the category and the face chosen, and the cardholder's card where a picture draws it.
     static let you = RGB("--you", 0xBF2150)
     /// A main button while it is pressed.
     static let youHover = RGB("--you-hover", 0xA51A44)

@@ -99,6 +99,7 @@
     "challenge_expired": "等太久了，沒有公開任何東西。請再讀一次卡片。",
     "submit_failed": "送出失敗，不確定有沒有公開。請再試一次。",
     "rejected": "伺服器沒有接受這次送出的內容（代碼 {code}），沒有公開任何東西。",
+    "challenge_used": "伺服器先前已經收到這份證明，可能已經公開。請再讀一次卡片，查看這張卡片現在對應的帳號。（代碼 {code}）",
     "server_crl_stale": "伺服器拿到的內政部資料超過 3 天沒有更新，現在不能繼續。",
     "daily_limit": "這張卡片今天已經到了一天 {daily_limit} 次的上限，明天才能再取得或更新島民證明。",
     "switch_limit": "清單裡有一個平台不能再改成別的帳號，整份清單都沒有公開。請再讀一次卡片。",
@@ -223,7 +224,8 @@
   "faces": {
     "title": "你的島民證明",
     "pick": "選一張卡面",
-    "all": "看全部",
+    "all": "看全部 {count} 張卡面",
+    "all_uncounted": "看全部卡面",
     "page_title": "卡面",
     "limited": "限定",
     "limited_badge": "前 {limit} 張限定",
@@ -375,7 +377,9 @@
   },
   "app_progress": {
     "keep_open": "請不要關閉 app，也不要切到別的 app。",
-    "expect": "這一步在這支手機上計算，通常不到 1 分鐘。請不要關閉 app，也不要切到別的 app。"
+    "expect": "這一步在這支手機上計算，通常不到 1 分鐘。請不要關閉 app，也不要切到別的 app。",
+    "longer": "還沒有收到伺服器的回應，請再等一下。",
+    "checking": "正在確認這次有沒有公開。"
   },
   "app_faces": {
     "use_after_check": "更新島民證明後換上",

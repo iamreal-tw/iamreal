@@ -51,7 +51,7 @@ class FaceChoiceTest {
     private fun chosen() = server.asked.filter { it.startsWith("card-face") }.map { JSONObject(it.substringAfter(' ')).getString("face") }
 
     @Test
-    fun `only eligible limited faces are offered and lead the recommendations`() {
+    fun `only eligible limited faces are offered, in the limited category alone`() {
         server.limitedAnswer = """{"faces":[
             $limitedFace,
             {"code":"early","name":"early","credit":"","thumbnail":"/face-img/early.png","max_ordinal":999},
@@ -64,9 +64,10 @@ class FaceChoiceTest {
             c.limited()
             val list = c.state.list!!
             if (ordinal == 1000L) {
-                assertEquals(listOf("chishima", "black-bear"), list.categories.first().faces.map { it.code })
-                assertEquals(listOf("chishima"), list.categories.single { it.code == FaceList.LIMITED }.faces.map { it.code })
-                assertEquals(listOf("black-bear"), list.categories.single { it.code == "popular" }.faces.map { it.code })
+                assertEquals(
+                    listOf("popular" to listOf("black-bear"), FaceList.LIMITED to listOf("chishima")),
+                    list.categories.map { c -> c.code to c.faces.map { it.code } },
+                )
                 c.choose("chishima")
                 assertTrue(c.send() is Chosen.Face)
             } else {

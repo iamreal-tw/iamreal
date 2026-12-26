@@ -189,7 +189,7 @@ class BusyTest : VectorCardProofFixture() {
         assertTrue(f.pinKept)
         f.pinDone()
         assertFalse(f.pinKept)
-        assertEquals("state", stopOf { f.resubmit() }.code)
+        assertEquals("state", stopOf { f.resubmit(events) }.code)
 
         // The confirmation: the proof, no card, and the submission turned away.
         server.away("POST /api/v1/records", 503, "busy")
@@ -204,7 +204,7 @@ class BusyTest : VectorCardProofFixture() {
         assertEquals(3, server.bodies("POST /api/v1/challenges").size)
 
         // 再試一次: the same record sent again, nothing signed or computed again.
-        val done = f.resubmit()
+        val done = f.resubmit(events)
         assertEquals(1, card.taps)
         assertEquals(1, card.pinsHanded)
         val records = server.bodies("POST /api/v1/records")
@@ -213,7 +213,7 @@ class BusyTest : VectorCardProofFixture() {
         assertEquals(declared.getString("challenge").substring(0, 10), done.date)
         assertEquals(listOf("threads" to "alice"), done.accounts)
         // The card proof is over.
-        assertEquals("state", stopOf { f.resubmit() }.code)
+        assertEquals("state", stopOf { f.resubmit(events) }.code)
 
         // The counts of the whole card proof (#433): every step of the app's once in the order the app reaches them, the three that were turned away as retries, the record sent again as an
         // action, the three durations, and no stop: the card proof went through.

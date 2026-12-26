@@ -817,7 +817,7 @@ class OneTapTest : VectorCardProofFixture() {
         assertEquals("network", stopOf { f.declare(events) }.values["code"])
         assertFalse(f.pinKept)
         assertFalse(f.signed)
-        assertEquals(listOf("threads" to "alice"), f.resubmit().accounts)
+        assertEquals(listOf("threads" to "alice"), f.resubmit(events).accounts)
         val bodies = server.requests.filter { it.first == records }.map { it.second }
         assertEquals(2, bodies.size)
         assertEquals(bodies[0], bodies[1])

@@ -356,7 +356,7 @@ test("with neither ready the proof goes to whichever is ready first", async (t) 
   ]);
 });
 
-test("a submission that finds no instance ready is told to come again before the apps give up at 30s", async (t) => {
+test("a submission that finds no instance ready is told to come again before the older apps give up at 30s", async (t) => {
   mockTime(t);
   const { primary, standby, submit } = site();
   primary.provided = standby.provided = false;

@@ -133,8 +133,13 @@ struct HTTPBackend: Backend, FeedbackBackend {
         return try await file("crl/\(sha256).crl")
     }
 
+    /// On a session of its own, as a submission: it is also asked after a
+    /// submission that got no answer, whose connection may be dead (as in
+    /// `challenge`).
     func cardState(_ body: Data) async throws -> Data {
-        try await api("POST", "api/v1/card-state", body: body, expecting: 200)
+        let fresh = Self.newSession()
+        defer { fresh.finishTasksAndInvalidate() }
+        return try await api("POST", "api/v1/card-state", body: body, expecting: 200, on: fresh)
     }
 
     /// Asked once more when the first request went out and the head of an
@@ -211,17 +216,22 @@ struct HTTPBackend: Backend, FeedbackBackend {
     }
 
     func submit(_ body: Data) async throws -> Data {
-        var request = URLRequest(url: site.appendingPathComponent("api/v1/records"))
+        // The server's verifier can take 20 s to start and 35 s to verify; 10 s more for the round trip and writing the record.
+        // As web/src/api.ts.
+        var request = URLRequest(url: site.appendingPathComponent("api/v1/records"), timeoutInterval: 65)
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // The status first, then the body: a 201 is a record in the proof log
         // whatever follows it (spec/records-response.md), so a body that
         // does not arrive whole is no bytes, not a failure.
+        // On a session of its own: one sent again does not wait on the connection of the one that got no answer.
+        let fresh = Self.newSession()
+        defer { fresh.finishTasksAndInvalidate() }
         let bytes: URLSession.AsyncBytes
         let response: HTTPURLResponse
         do {
-            let (stream, answer) = try await session.bytes(for: request)
+            let (stream, answer) = try await fresh.bytes(for: request)
             guard let http = answer as? HTTPURLResponse else { throw BackendFailure(code: "network", requestID: nil) }
             (bytes, response) = (stream, http)
         } catch let failure as BackendFailure {
@@ -281,7 +291,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
     private static let mostOfAnAnswer = 1 << 20
 
     /// `query`: the part of the URL after the `?`, as it is.
-    private func api(_ method: String, _ path: String, query: String? = nil, body: Data?, expecting status: Int) async throws -> Data {
+    private func api(_ method: String, _ path: String, query: String? = nil, body: Data?, expecting status: Int, on own: URLSession? = nil) async throws -> Data {
         var url = site.appendingPathComponent(path)
         if let query, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             parts.percentEncodedQuery = query
@@ -293,7 +303,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await send(request)
+        let (data, response) = try await send(request, on: own)
         guard response.statusCode == status else {
             throw Self.failure(data, response: response)
         }
@@ -330,9 +340,9 @@ struct HTTPBackend: Backend, FeedbackBackend {
         return data
     }
 
-    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private func send(_ request: URLRequest, on own: URLSession? = nil) async throws -> (Data, HTTPURLResponse) {
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await (own ?? session).data(for: request)
             guard let http = response as? HTTPURLResponse else { throw BackendFailure(code: "network", requestID: nil) }
             return (data, http)
         } catch let failure as BackendFailure {

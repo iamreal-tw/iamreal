@@ -166,6 +166,9 @@ class CardProof(
 
         /** The panel of a tap: what it shows now, or null when it closes. */
         fun tap(panel: Tap?) {}
+
+        /** The submission had no answer, or the challenge was used: the card's state is asked whether the record got through. */
+        fun checking() {}
     }
 
     enum class PauseReason(val code: String) {
@@ -357,6 +360,9 @@ class CardProof(
     private var intended: Map<String, String>? = null
     var recoveringCard: String? = null
     private var cardState: ByteArray? = null
+
+    /** The request [cardState] was asked with, to ask again whether a record got through ([foundInCardState]). */
+    private var cardStateRequest: ByteArray? = null
     private var status: Status? = null
     private var chosen: Consequence? = null
     private var chosenAccountsJson: ByteArray? = null
@@ -365,7 +371,11 @@ class CardProof(
     private var cardStateTurnedAway = false
 
     /** The record the server did not answer or turned away as too many, and what [Done] is made of: [resubmit] sends it again. */
-    private class Unsent(val record: ByteArray, val shown: Consequence, val challenge: String, val shortId: String, val recordsPerDay: Int, val card: CardKey?)
+    private class Unsent(
+        val record: ByteArray, val shown: Consequence, val challenge: String, val shortId: String, val recordsPerDay: Int, val card: CardKey?,
+        /** The card's state before the record, and the request it was asked with. */
+        val stateBefore: ByteArray, val stateRequest: ByteArray,
+    )
 
     private var unsent: Unsent? = null
 
@@ -1033,6 +1043,7 @@ class CardProof(
         }
         keep {
             cardState = answer
+            cardStateRequest = request
             this.status = status
         }
         attempt.step("state")
@@ -1320,28 +1331,31 @@ class CardProof(
         }
         // The proof holds everything the server needs: the certificate and the signatures are needed by no one.
         val status = status!!
+        val stateBefore = cardState!!
+        val stateRequest = cardStateRequest!!
         dropSecrets()
         live()
         deps.interruptedProof?.finish(proofMarker)
         attempt.took("proved", deps.elapsed() - provedFrom)
         attempt.step("proved")
         events.done(Item.PROVED)
-        return submit(Unsent(record, shown, challenge, status.shortId, status.recordsPerDay, status.card))
+        return submit(Unsent(record, shown, challenge, status.shortId, status.recordsPerDay, status.card, stateBefore, stateRequest), events, again = false)
     }
 
     /** The record [declare] made, sent again without signing or computing anything again. */
-    fun resubmit(): Done = counting {
+    fun resubmit(events: Events): Done = counting {
         val kept = unsent
         if (kept == null || ended) throw Stop("state")
         attempt.resubmitted()
-        submit(kept)
+        submit(kept, events, again = true)
     }
 
     /**
      * The submission. With no answer or turned away as too many, [resubmit] sends the same record again.
-     * The challenge can be accepted only once (docs/api/card-proof/records.md).
+     * The challenge can be accepted only once (docs/api/card-proof/records.md): with no answer, or a record sent
+     * [again] whose challenge was used or ran out meanwhile (the first may have got through), the card's state says whether the record is in the proof log.
      */
-    private fun submit(record: Unsent): Done {
+    private fun submit(record: Unsent, events: Events, again: Boolean): Done {
         // Given up a moment ago: nothing is sent. From here on it cannot be called back.
         keep { handedOver = true }
         unsent = null
@@ -1349,6 +1363,18 @@ class CardProof(
             deps.backend.submit(deps.counts.deviceIdOrNull()?.let { withDeviceId(record.record, it) } ?: record.record)
         } catch (e: ServerException) {
             live()
+            val refused = again && e.code in setOf("challenge_used", "challenge_unknown")
+            if (refused || e.code == Backend.NETWORK) {
+                events.checking()
+                val found = foundInCardState(record, challengeUsed = e.code == "challenge_used")
+                live()
+                // What the server recorded on each platform, the ordinal and the permit are not known here.
+                if (found == true) return done(record, Answer.NOTHING)
+                if (refused && found == null) {
+                    keep { unsent = record }
+                    throw Stop.server(ServerException(Backend.NETWORK, 0, null), "submitting" to "true")
+                }
+            }
             // Not at the limit when the card's state was asked, and at it now: the screen says the limit the state had.
             val limit = if (e.code == "daily_limit") arrayOf("records_per_day" to record.recordsPerDay.toString()) else emptyArray()
             val stop = Stop.server(e, "submitting" to "true", *limit)
@@ -1356,11 +1382,45 @@ class CardProof(
             keep { unsent = record }
             throw stop
         }
+        return done(record, Answer.of(answer, record.shown.rowsJson))
+    }
+
+    private fun done(record: Unsent, answer: Answer): Done {
         ended = true
         attempt.step("done")
         val shown = record.shown
-        return Done(shown.rows, Answer.of(answer, shown.rowsJson), record.challenge.substring(0, 10), record.shortId, shown.accounts, validUntil, record.card)
+        return Done(shown.rows, answer, record.challenge.substring(0, 10), record.shortId, shown.accounts, validUntil, record.card)
     }
+
+    /**
+     * Whether the card's state, asked again, shows [sent]: the card's list is the list sent and its last card proof is of the
+     * record's date. A server that said [challengeUsed] took a record for this card proof's own challenge, so that is enough.
+     * After no answer it is not: the card may have declared the same list earlier that day, so there must be more records of
+     * that day than when the card's state was read before the confirmation. Null when the state cannot be read. The request is
+     * the one that read it, byte for byte.
+     */
+    private fun foundInCardState(sent: Unsent, challengeUsed: Boolean): Boolean? {
+        val day = sent.challenge.substring(0, 10)
+        val state: ByteArray
+        val status = try {
+            state = deps.backend.cardState(sent.stateRequest)
+            answer(DeviceCore.cardStatus(platformsJson!!, state, Platforms.knownJson, nowSeconds()))
+        } catch (_: ServerException) {
+            return null
+        } catch (_: DeviceCoreException) {
+            return null
+        }
+        if (status.isNull("last_card_proof") || status.getString("last_card_proof") != day) return false
+        val rows = status.getJSONArray("rows").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it) } }
+        if (rows.any { it.optJSONObject("current") != null }) return false
+        val now = rows.mapNotNull { row -> (row.opt("current") as? String)?.let { row.getString("platform") to it } }.toMap()
+        if (now != sent.shown.accounts.toMap()) return false
+        return challengeUsed || recordsOn(day, state) > recordsOn(day, sent.stateBefore)
+    }
+
+    /** The records of the card dated [day], by a `card-state` the core has read (docs/api/card-proof/card-state.md). */
+    private fun recordsOn(day: String, state: ByteArray): Long =
+        answer(state).let { if (it.opt("last_card_proof") == day) it.getLong("proofs_on_last_date") else 0 }
 
     // The end --------------------------------------------------------------------------
 
@@ -1395,6 +1455,7 @@ class CardProof(
         dropSecrets()
         status = null
         cardState = null
+        cardStateRequest = null
         chosen = null
         chosenAccountsJson = null
         validUntil = null

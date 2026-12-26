@@ -47,7 +47,7 @@ class FacesViewTest {
                 """{"code":"animals","name":"台灣的動物","faces":["black-bear"]}]}""").toByteArray(),
         )!!.withLimited(listOf(LimitedFace(face("glass-white"), 1000), LimitedFace(face("blue-magpie"), 2500)))
         val v = page(state().copy(list = ordered))
-        assertEquals(listOf(FaceList.RECOMMENDED, "popular", "new-listings", FaceList.LIMITED, "animals"), v.categories.map { it.code })
+        assertEquals(listOf("popular", "new-listings", FaceList.LIMITED, "animals"), v.categories.map { it.code })
         assertEquals(card.say("faces.limited"), v.categories.single { it.code == FaceList.LIMITED }.name)
         assertEquals(
             mapOf(

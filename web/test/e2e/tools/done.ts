@@ -62,6 +62,9 @@ interface YourCardSeen {
   row: string[] | null;
   /** 換一張卡面 is there. */
   change: boolean;
+  /** The button to the page of faces ("" without the row), and what it is to say. */
+  allFaces: string;
+  allFacesWanted: string;
   /** The face the big card shows ("" for the one the Worker draws itself), once its image is drawn. */
   drawn: string;
   /** The page's own small card is shown in place of the server's image (the face the Worker draws itself). */
@@ -152,12 +155,19 @@ export const previewsInAll = () => browser.requests.filter((x) => x.url === `${P
 export const tally = { previewsAtSubmission: 0, choicesAtSubmission: 0 };
 export const chooseRequests = async () => chosenInAll() - chooseBase;
 
+/** The button to the page of faces: the number is the server's list's, which has no limited face (#2046). */
+export const allFacesButton = async (): Promise<string> => {
+  const { faces } = (await (await worker.fetch("/api/v1/faces")).json()) as { faces: unknown[] };
+  return fill(C.faces.all, { count: faces.length });
+};
+
 export const yourCardNow = () =>
-  page.eval<Omit<YourCardSeen, "chooseRequests">>(`({
+  page.eval<Omit<YourCardSeen, "chooseRequests" | "allFacesWanted">>(`({
     title: document.querySelector('[data-step="your-card"] h1').innerText,
     where: document.querySelector('[data-where]').innerText,
     row: document.querySelector('[data-faces-unavailable]') ? null : [...document.querySelectorAll('[data-face-row] [data-face]')].map((b) => b.dataset.face),
     change: !!document.querySelector('[data-faces-change]'),
+    allFaces: document.querySelector('[data-faces-all]')?.textContent ?? "",
     drawn: document.querySelector('[data-face-card]').dataset.drawn,
     ownCard: !!document.querySelector('[data-step="your-card"] [data-proof]:not([hidden])') && !!document.querySelector('[data-face-card]').closest('[hidden]'),
     ownMark: !!document.querySelector('[data-step="your-card"] [data-proof] svg.logo-animated'),
@@ -227,7 +237,7 @@ export async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
     await facesLoaded(page, "your island proof: the faces and the card");
     await page.waitFor(`!!document.querySelector('[data-display-ready]') || null`, "your island proof: the available sharing links");
     if (o.faces) await o.faces();
-    yourCard = { ...(await yourCardNow()), chooseRequests: await chooseRequests() };
+    yourCard = { ...(await yourCardNow()), allFacesWanted: await allFacesButton(), chooseRequests: await chooseRequests() };
     record = await recordNow();
     if (o.shots) await sleep(1500); // the mark's animation on the small card, played out
     if (o.shots) await screenshot(`${o.shots}-6-your-card`);
@@ -359,14 +369,14 @@ export function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): vo
   const had = o.had ?? (o.record === null || o.record.some(([, , kinds]) => kinds.some((k) => k !== K.first && k !== K.again)));
   if (had) {
     check(y!.change && JSON.stringify(y!.row) === "[]", `${o.label}: the card had an account: ${C.faces.change}, no row of faces ${JSON.stringify(y!.row)}`);
-    check(!y!.main.includes(C.faces.pick) && !y!.main.includes(C.faces.all), `${o.label}: the card had an account: no ${C.faces.pick}, no ${C.faces.all}`);
+    check(!y!.main.includes(C.faces.pick) && !y!.allFaces, `${o.label}: the card had an account: no ${C.faces.pick}, no button to all the faces`);
     // The card itself, where it has a face: the web has the server draw it with `face-preview` too (#736, 25).
     const own = d!.pageFace === "" ? 0 : 1;
     const linked = o.linkedDesignerFace !== undefined && o.linkedDesignerFace !== d!.pageFace ? 1 : 0;
     if (!o.faces) check(d!.previews === own + linked, `${o.label}: no row, only the current and linked faces drawn (${d!.previews}, of ${own + linked})`);
   } else {
     check(!y!.change && JSON.stringify(y!.row) === JSON.stringify(ROW), `${o.label}: the row of faces, as the server gives it ${JSON.stringify(y!.row)}`);
-    check(y!.main.includes(C.faces.pick) && y!.main.includes(C.faces.all), `${o.label}: ${C.faces.pick}, ${C.faces.all}`);
+    check(y!.main.includes(C.faces.pick) && y!.allFaces === y!.allFacesWanted, `${o.label}: ${C.faces.pick}, "${y!.allFaces}"`);
   }
   const onward = hangs ? C.common.next : C.common.done;
   check(JSON.stringify(y!.buttons) === JSON.stringify([onward]), `${o.label}: your island proof, ${onward} only ${JSON.stringify(y!.buttons)}`);

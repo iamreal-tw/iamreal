@@ -283,13 +283,8 @@ struct ScreenView: View {
                     .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
                 VStack(alignment: .leading, spacing: 0) {
                     FacesView.Caption(faces: faces)
-                    if !faces.recommendations.isEmpty {
-                        FacesView.Recommendations(tiles: faces.recommendations, perform: perform)
-                            .padding(.top, 6)
-                    }
-                    FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
+                    FacesView.Tabs(faces: faces, width: size.width, perform: perform).padding(.top, 6)
                 }
-                .padding(.bottom, 4)
                 .fixedSize(horizontal: false, vertical: keepPreviewLegible)
                 .background(faceControlsSpace(keepPreviewLegible))
             }
@@ -929,6 +924,8 @@ struct ScreenView: View {
                 small(detail)
                     .padding(.leading, 36)
                     .onAppear { UIAccessibility.post(notification: .announcement, argument: detail) }
+                    // Another sentence is announced too.
+                    .id(detail)
             }
             if !item.why.isEmpty || item.report != nil {
                 StopBox(lines: item.why, report: item.report, perform: perform).padding(.leading, 36)

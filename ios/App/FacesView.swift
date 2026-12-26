@@ -110,7 +110,7 @@ enum FacesView {
         }
     }
 
-    /// One face: its thumbnail, framed in ink when it is the one shown, its name under it.
+    /// One face: its thumbnail, framed in --you when it is the one shown, its name under it.
     struct Tile: View {
         let tile: FaceTile
         var perform: (Action) -> Void
@@ -129,15 +129,22 @@ enum FacesView {
                     }
                     .overlay(alignment: .topLeading) {
                         if let badge = tile.badge {
-                            Text(badge).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.bg.color)
+                            Text(badge).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.ink.color)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Theme.ink.color).clipShape(Capsule())
+                                .background(Theme.bg.color).clipShape(Capsule())
                                 .padding(6)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(tile.picked ? Theme.ink.color : Theme.line.color, lineWidth: tile.picked ? 3 : 1))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line.color, lineWidth: 1))
+                    // The frame of the one shown: 2 points, 2 off the picture, so that it is seen on dark and light ones
+                    // alike. It is drawn in the room there is around every picture: nothing moves (#2046).
+                    .overlay {
+                        if tile.picked {
+                            RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.you.color, lineWidth: 2).padding(-4)
+                        }
+                    }
                     Text(tile.name).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.text.color)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     if let limit = tile.limit {
@@ -153,63 +160,74 @@ enum FacesView {
         }
     }
 
-    /// The page's categories, as tabs scrolled sideways, the one chosen in ink.
+    /// The page's categories in one line scrolled sideways, as the topics of the site's /faces: words without a frame, the one
+    /// chosen in --you over a line (#2046). The line under them all is the page's, right below.
     struct Tabs: View {
         let faces: FacePicker
+        /// The width of the screen, which the line goes across.
+        let width: CGFloat
         var perform: (Action) -> Void
 
         var body: some View {
             ScrollViewReader { scroller in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: Self.gap(faces.categories.map { Self.wordWidth($0.label) }, across: width)) {
                     ForEach(Array(faces.categories.enumerated()), id: \.offset) { index, category in
                         let chosen = index == faces.category
                         SwiftUI.Button { perform(category.action) } label: {
                             Text(category.label)
-                                .font(Theme.body(Theme.sizeSmall, chosen ? Theme.weightHeading : Theme.weightBody))
-                                .foregroundColor(chosen ? Theme.bg.color : Theme.ink.color)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: Self.height)
-                                .background(chosen ? Theme.ink.color : Theme.bg.color)
-                                .clipShape(Capsule())
-                                .overlay(Capsule().stroke(Theme.ink.color, lineWidth: 1))
-                                // As tall to press as any button, drawn lower: the line takes less of the page.
-                                .frame(minHeight: Theme.minTarget.value)
+                                .font(Theme.body(Theme.sizeBody, chosen ? Theme.weightHeading : Theme.weightBody))
+                                .foregroundColor(chosen ? Theme.you.color : Theme.ink.color)
+                                .padding(.horizontal, Self.beside)
+                                .frame(minWidth: Theme.minTarget.value, minHeight: Theme.minTarget.value)
+                                .overlay(alignment: .bottom) {
+                                    if chosen { Theme.you.color.frame(height: 3) }
+                                }
                                 .contentShape(Rectangle())
                         }
                         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
                         .id(index)
                     }
                 }
-                .padding(.horizontal, 2)
+                // The words, not the room around them, start at the page's margin.
+                .padding(.horizontal, Theme.gutter.value - Self.beside)
             }
-            // Chosen by sliding the list, it may be out of sight.
+            // Chosen by sliding the list, or by a link, it may be out of sight.
             .onChange(of: faces.category) { category in
                 if let category { scroller.scrollTo(category, anchor: .center) }
             }
+            .onAppear {
+                if let category = faces.category { scroller.scrollTo(category, anchor: .center) }
             }
-            // Room for the line around the first, which the scroll view would cut.
-            .padding(.horizontal, -2)
+            }
+            // To the edges of the screen, where the next category is cut.
+            .padding(.horizontal, -Theme.gutter.value)
         }
 
-        /// How tall a tab is drawn.
-        static let height: CGFloat = 34
-    }
+        /// The room on each side of a category's word, over the line too.
+        private static let beside: CGFloat = 6
 
-    struct Recommendations: View {
-        let tiles: [FaceTile]
-        var perform: (Action) -> Void
+        private static func wordWidth(_ word: String) -> CGFloat {
+            (word as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: Theme.scaled(Theme.sizeBody))]).width
+        }
 
-        var body: some View {
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(tiles, id: \.code) { tile in
-                        // Each at its own height: a limited face's line under the name does not shrink its picture (#1918).
-                        Tile(tile: tile, perform: perform).frame(width: 112).fixedSize(horizontal: false, vertical: true)
-                    }
+        /// The room between the categories, whose words are `words` wide: the 20 of /faces, or as near to it as has the edge of
+        /// the screen cut a word, which says that there are more.
+        static func gap(_ words: [CGFloat], across width: CGFloat) -> CGFloat {
+            let tabs = words.map { max($0 + 2 * beside, Theme.minTarget.value) }
+            let ends = Theme.gutter.value - beside
+            let usual: CGFloat = 20
+            // They all fit.
+            if 2 * ends + tabs.reduce(0, +) + usual * CGFloat(max(0, words.count - 1)) <= width { return usual }
+            let gaps = (0...12).flatMap { [usual + CGFloat($0), usual - CGFloat($0)] }
+            return gaps.first { gap in
+                var left = ends
+                return zip(words, tabs).contains { word, tab in
+                    let shown = (width - left - (tab - word) / 2) / word
+                    left += tab + gap
+                    return (0.25...0.75).contains(shown)
                 }
-                .padding(3)
-            }
+            } ?? usual
         }
     }
 
