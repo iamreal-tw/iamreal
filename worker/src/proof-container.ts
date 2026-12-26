@@ -11,7 +11,8 @@ import { verifierStatsOf } from "./verifier-stats.ts";
 
 const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
-const TREE_START_TIMEOUT_MS = 20_000;
+// A sleeping container was seen to take 67 s to start and load a key. The schedule can wait.
+const TREE_START_TIMEOUT_MS = 120_000;
 const RESTART_WAIT_MS = 1_000;
 // How long a request waits for the instance before it hears that it is not ready.
 // One that has its key answers in milliseconds.
@@ -51,7 +52,14 @@ export class ProofContainer extends DurableObject<Env> {
    * A proof that was passed on and got no verdict is a 502.
    */
   override async fetch(request: Request): Promise<Response> {
-    if (request.url === TREE_URL) return this.forward(TREE_URL, new Headers(), await request.arrayBuffer(), TREE_START_TIMEOUT_MS, TREE_PORT_TIMEOUT_MS);
+    if (request.url === TREE_URL) {
+      try {
+        return await this.forward(TREE_URL, new Headers(), await request.arrayBuffer(), TREE_START_TIMEOUT_MS, TREE_PORT_TIMEOUT_MS);
+      } catch (error) {
+        this.listening = false;
+        throw error;
+      }
+    }
     const [, operation, digest] = (request.method === "POST" ? /^\/(warm|verify)\/([0-9a-f]{64})$/.exec(new URL(request.url).pathname) : null) ?? [];
     const issuer = ISSUER_BY_DIGEST.get(digest ?? "");
     if (digest === undefined || issuer === undefined) return new Response(null, { status: 404 });

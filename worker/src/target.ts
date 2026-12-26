@@ -33,8 +33,12 @@ export const CRL_SOURCES: readonly CrlSource[] = Object.freeze([
  */
 export const CRL_TIMEOUT_MS: number = 5 * 60 * 1000;
 
-/** The deadline for a tree build, including Container startup. */
-export const CRL_TREE_TIMEOUT_MS = 60_000;
+/**
+ * The deadline for one tree, including Container startup and the second try:
+ * 3 minutes. Both issuers' new CRLs, after CRL_TIMEOUT_MS for fetching them,
+ * then take 11 of the schedule's 15 minutes at most.
+ */
+export const CRL_TREE_TIMEOUT_MS = 180_000;
 
 /**
  * For how long a round of the mirror goes on starting files that an

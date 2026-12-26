@@ -3,6 +3,7 @@ import { registerHooks } from "node:module";
 import { setImmediate as turn } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import type { TreeKeys } from "../src/crl.ts";
 import { VerifiersBusy, type ContainerVerifier } from "../src/verify.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
 
@@ -16,9 +17,10 @@ const hooks = registerHooks({
   },
 });
 const modulePath = "../src/proof-container.ts";
-const { ProofContainer, proofVerifierOf } = await import(modulePath) as {
+const { ProofContainer, crlTreeBuilderOf, proofVerifierOf } = await import(modulePath) as {
   ProofContainer: new (ctx: unknown, env: unknown) => { fetch(request: Request): Promise<Response> };
   proofVerifierOf(env: unknown): ContainerVerifier;
+  crlTreeBuilderOf(env: unknown, timeoutMs: number): (keys: TreeKeys) => Promise<Uint8Array>;
 };
 hooks.deregister();
 Object.assign(globalThis, { scheduler: { wait: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)) } });
@@ -31,6 +33,8 @@ function gate() {
 
 const PRIMARY = "proof-g3-primary";
 const STANDBY = "proof-g3-standby";
+const TREE = "crl-tree";
+const CRL_TREE_TIMEOUT_MS = 180_000; // As src/target.ts, which the Node tests do not import.
 const NO_INSTANCE = "There is no container instance that can be provided to this Durable Object, try again later";
 const valid = () => new Response("valid\n");
 const warmed = (cold = false) => new Response(null, {
@@ -46,6 +50,7 @@ class FakeContainer {
   readonly calls: string[] = [];
   load: () => Promise<void> = async () => {};
   verify: (init: RequestInit) => Promise<Response> = async () => valid();
+  tree: () => Promise<Response> = async () => new Response(new Uint8Array(32));
   start() { this.calls.push("start"); this.running = true; }
   async setInactivityTimeout() {
     if (this.provided) return;
@@ -60,6 +65,7 @@ class FakeContainer {
       if (this.stuck) return new Promise<never>(() => {});
       if (op === "health") return new Response();
       if (op === "verify") return this.verify(init);
+      if (op === TREE) return this.tree();
       const cold = !this.keyLoaded;
       if (cold) await this.load();
       this.keyLoaded = true;
@@ -84,8 +90,8 @@ function site() {
       getByName: () => ({ observe(issuer: string, through: number, wakeDay?: number) { observations.push({ issuer, through, wakeDay }); } }),
     },
     PROOF_CONTAINER: {
-      getByName(name: string, options: unknown) {
-        assert.deepEqual(options, { locationHint: "apac" });
+      getByName(name: string, options?: unknown) {
+        assert.deepEqual(options, name === TREE ? undefined : { locationHint: "apac" });
         const object = objects.get(name);
         assert.ok(object, name);
         return { fetch: async (request: Request) => {
@@ -100,11 +106,12 @@ function site() {
   const place = (name: string) => objects.set(name, new ProofContainer({
     container: containers.get(name), waitUntil: (work: Promise<unknown>) => { background.push(work); },
   }, env));
-  for (const name of [PRIMARY, STANDBY, "proof-g2-primary", "proof-g2-standby"]) {
+  for (const name of [PRIMARY, STANDBY, "proof-g2-primary", "proof-g2-standby", TREE]) {
     containers.set(name, new FakeContainer());
     place(name);
   }
   const verifier = proofVerifierOf(env);
+  const buildTree = crlTreeBuilderOf(env, CRL_TREE_TIMEOUT_MS);
   function submit(timing?: VerificationTiming, circuit: keyof typeof CIRCUITS = "card_proof_rs4096") {
     const row = CIRCUITS[circuit];
     const inputs = Array.from({ length: row.publicInputCount }, (_, i) => {
@@ -116,6 +123,7 @@ function site() {
   }
   return {
     primary: containers.get(PRIMARY)!, standby: containers.get(STANDBY)!, containers, observations, background, stub, place,
+    treeContainer: containers.get(TREE)!, buildTree: () => buildTree({ count: 0, words: new Uint32Array() }),
     submit, warm: verifier.warm, keepAwake: (perIssuer = 1) => verifier.keepAwake(perIssuer),
   };
 }
@@ -166,7 +174,7 @@ test("the setting keeps both of each issuer's instances awake, or none", async (
   await keepAwake(0);
   for (const container of containers.values()) assert.deepEqual(container.calls, []);
   await keepAwake(2);
-  for (const [name, container] of containers) assert.equal(container.keyLoaded, true, name);
+  for (const [name, container] of containers) assert.equal(container.keyLoaded, name !== TREE, name);
 });
 
 test("the schedule says in the live log which primary has no instance, and tries again the next time", async (t) => {
@@ -489,4 +497,55 @@ test("the object answers nothing but its two operations", async () => {
     assert.equal((await object.fetch(new Request(`http://container${path}`, { method }))).status, 404);
   }
   assert.deepEqual(containers.get(PRIMARY)!.calls, []);
+});
+
+test("both issuers' trees are built when the container takes 70s to start", async (t) => {
+  mockTime(t);
+  const { treeContainer, buildTree } = site();
+  treeContainer.provided = false;
+  // One after the other, as the mirror does.
+  const trees = buildTree().then(async (first) => [first, await buildTree()]);
+  await pass(t, 70_000);
+  treeContainer.provided = true;
+  await pass(t, 2_000);
+  assert.deepEqual(await trees, [new Uint8Array(32), new Uint8Array(32)]);
+  assert.equal(treeContainer.count(TREE), 2);
+});
+
+test("a tree is asked for again when its object or its container is lost", async (t) => {
+  mockTime(t);
+  const { treeContainer, buildTree, stub } = site();
+  let lost = 0;
+  stub.error = () => lost++ === 0 ? new Error("Network connection lost.") : undefined;
+  await buildTree();
+  assert.equal(treeContainer.count(TREE), 1);
+
+  // The container runs again before the next request, so only its health says that it is not listening yet.
+  treeContainer.tree = async () => {
+    treeContainer.tree = async () => new Response(new Uint8Array(32));
+    throw new Error("Network connection lost.");
+  };
+  const probes = treeContainer.count("health");
+  await buildTree();
+  assert.equal(treeContainer.count(TREE), 3);
+  assert.equal(treeContainer.count("health"), probes + 1);
+});
+
+test("a tree that keeps failing is reported after the second try, and in time", async (t) => {
+  mockTime(t);
+  const { treeContainer, buildTree } = site();
+  treeContainer.tree = async () => new Response(null, { status: 503 });
+  await assert.rejects(buildTree(), /CRL tree builder unavailable/);
+  assert.equal(treeContainer.count(TREE), 2);
+
+  treeContainer.stop();
+  treeContainer.provided = false;
+  const failed = assert.rejects(buildTree(), /CRL tree build timed out/);
+  await pass(t, CRL_TREE_TIMEOUT_MS);
+  await failed;
+  // Its object gives up too.
+  await pass(t, CRL_TREE_TIMEOUT_MS);
+  const calls = treeContainer.calls.length;
+  await pass(t, 10_000);
+  assert.equal(treeContainer.calls.length, calls);
 });

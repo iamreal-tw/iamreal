@@ -4,7 +4,7 @@ import { type TreeKeys, packTreeKeys } from "./crl.ts";
 
 export const TREE_URL = "http://container/crl-tree";
 
-/** The timeout covers startup, the request and the complete reply. */
+/** A tree that fails is asked for once more. The timeout covers both tries: startup, the request and the complete reply. */
 export function containerTreeBuilder(send: (request: Request) => Promise<Response>, timeoutMs: number) {
   return async (keys: TreeKeys): Promise<Uint8Array> => {
     const abort = new AbortController();
@@ -52,7 +52,11 @@ export function containerTreeBuilder(send: (request: Request) => Promise<Respons
       return root;
     };
     try {
-      return await Promise.race([build(), deadline]);
+      const twice = build().catch((error: unknown) => {
+        if (abort.signal.aborted) throw error;
+        return build();
+      });
+      return await Promise.race([twice, deadline]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
