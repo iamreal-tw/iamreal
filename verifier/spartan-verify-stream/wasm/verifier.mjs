@@ -6,8 +6,9 @@
 function wasi(memory) {
   const view = () => new DataView(memory().buffer);
   return {
-    random_get(ptr, len) {
-      crypto.getRandomValues(new Uint8Array(memory().buffer, ptr, len));
+    // Spartan2 times its steps for its own tracing.
+    clock_time_get(_id, _precision, out) {
+      view().setBigUint64(out, BigInt(Math.round(performance.now() * 1e6)), true);
       return 0;
     },
     environ_sizes_get(count, size) {
