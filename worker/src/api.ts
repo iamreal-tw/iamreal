@@ -94,6 +94,7 @@ interface Notes {
     issuer?: IssuerName;
     beforeVerifyMs?: number;
     acceptMs?: number;
+    proofLogIsolate?: string;
   };
   /**
    * Called by `postRecord` the moment the object counted the submission.
@@ -322,6 +323,10 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
     answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
   } finally {
     if (timing?.verification.detailed) timing.acceptMs = elapsedMs(acceptStarted);
+  }
+  if (timing?.verification.detailed && timing.verification.isolate !== undefined) {
+    // The record may be written already: its answer does not depend on this.
+    timing.proofLogIsolate = await proofLog.isolate().catch(() => undefined);
   }
   if (answer.outcome === "refused") return refuse(answer.code);
   const { seq, recordHash, ordinal, kinds, page, facePermit, facePermitExpires } = answer.record;
@@ -918,6 +923,8 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       verify_ms: verification.verifyMs ?? null,
       verifier_rtt_ms: verification.roundTripMs ?? null,
       accept_ms: timing.acceptMs ?? null,
+      verifier_isolate: verification.isolate ?? null,
+      proof_log_isolate: timing.proofLogIsolate ?? null,
       total_ms: elapsedMs(timing.started),
     }));
   }

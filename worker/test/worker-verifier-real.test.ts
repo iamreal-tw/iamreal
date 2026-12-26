@@ -150,11 +150,15 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
     }
     assert.deepEqual(unavailable(), ["wasm_trap", "wasm_trap", "key_rejected", "key_rejected", "key_fault", "key_fault"]);
     assert.deepEqual(await submit(worker, withProof(read("changed-bit.proof"))), { status: 400, body: { error: "proof" } });
+    await worker.setSettings({ PROOF_VERIFIER: "worker", SUBMIT_TIMING: "1" });
     await worker.setWorkerVerifierFaults(["object_reset"]);
     const accepted = await submit(worker, withProof(read("valid.proof")));
     assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
     assert.equal(accepted.body.seq, 1);
     assert.deepEqual(unavailable(), ["exceeded_memory"]);
+    const timed = JSON.parse(worker.logLines().find((line) => line.includes('"event":"submit_timing"'))!) as Record<string, unknown>;
+    for (const isolate of ["verifier_isolate", "proof_log_isolate"]) assert.match(String(timed[isolate]), /^[0-9a-f]{8}$/, isolate);
+    assert.ok(Number(timed["verifier_rtt_ms"]) > 0);
   });
 
   test("a deployed version checks itself once, and the result is a public file", async () => {

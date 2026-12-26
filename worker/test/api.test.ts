@@ -299,6 +299,8 @@ test("submit timing is live only for counted test-site submissions with the swit
           key_loaded: true,
           key_load_ms: 4200,
           verify_ms: 750,
+          verifier_isolate: null,
+          proof_log_isolate: null,
         });
         for (const duration of [before_verify_ms, waited_ms, verifier_rtt_ms, accept_ms, total_ms]) {
           assert.ok(Number.isInteger(duration) && duration >= 0);

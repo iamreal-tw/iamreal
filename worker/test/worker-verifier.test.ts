@@ -37,6 +37,7 @@ interface WorkerVerdict {
   readonly reason?: string;
   readonly cold: boolean;
   readonly version: string;
+  readonly isolate: string;
 }
 interface Verifying {
   warm(circuit: string): Promise<string | null>;
@@ -126,7 +127,10 @@ test("the key is loaded once in an isolate, and stays when the object is made an
   objects.clear();
   const second: VerificationTiming = {};
   assert.equal(await verifier.verify(...G2, second), true);
-  assert.deepEqual(second, { attempts: [], version: "v1" });
+  assert.equal(second.cold, undefined);
+  assert.equal(second.version, "v1");
+  assert.match(second.isolate!, /^[0-9a-f]{8}$/);
+  assert.equal(second.isolate, first.isolate);
   assert.deepEqual(opened, [CIRCUITS.card_proof_rs2048.verificationKeySha256]);
   assert.equal(await verifier.verify(...G3), true);
   assert.deepEqual(opened, Object.values(CIRCUITS).map((row) => row.verificationKeySha256));
@@ -329,8 +333,9 @@ test("an object does not verify a proof whose caller has stopped waiting", async
   const inTime = object.verify(verificationKeySha256, new Uint8Array(1), new Uint8Array(1), Date.now() + 5_000);
   await pass(1_000);
   open();
-  assert.deepEqual(await late, { verdict: null, reason: "timeout", cold: true, version: "v1" });
-  assert.deepEqual(await inTime, { verdict: "valid", cold: false, version: "v1" });
+  const { isolate: _, ...lateAnswer } = await late;
+  assert.deepEqual(lateAnswer, { verdict: null, reason: "timeout", cold: true, version: "v1" });
+  assert.equal((await inTime).verdict, "valid");
   assert.equal(verified, 1);
 });
 

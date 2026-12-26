@@ -6,7 +6,7 @@
 
 `verifier/spartan-verify-stream` 編成的 wasm 和兩代的精簡金鑰跟著 Worker 一起上傳，不用另外的機器，也就沒有叫醒和拿不到機器的問題。這樣安排的理由：
 
-- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，驗證的那幾秒寫入要等，所以部署後要量。一樣閒時挑 1 號，因為發題目時預先載入的是它。每個收件的 isolate 只看得到自己交出去的，所以不同地方同時來的兩筆可能都排在 1 號，等的時間算在第一次的 15 秒裡。第二次隨機挑
+- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，寫入會多等幾秒，或那一次沒有結論，但不會收下錯的證明，也不會寫壞紀錄。所以先不拆成另一個 Worker：拆開要多一份部署和權限。`submit_timing` 的 `verifier_isolate` 和 `proof_log_isolate` 相同，而且寫入真的因此變慢或失敗時，再重新考慮拆開一樣閒時挑 1 號，因為發題目時預先載入的是它。每個收件的 isolate 只看得到自己交出去的，所以不同地方同時來的兩筆可能都排在 1 號，等的時間算在第一次的 15 秒裡。第二次隨機挑
 - **金鑰掛在 isolate，不掛在物件。** Cloudflare 幾秒就可能重建物件，isolate 還在，金鑰不用重載。同一個 isolate 裡的兩個物件不會同時載入同一把。兩代落在同一個 isolate 時，兩個 wasm 的記憶體合計約 103 MiB，加上約 11 MB 的壓縮金鑰。試驗時這樣跑 7 筆沒有超過 128 MB 的上限，但很接近，所以上線後要看 `exceeded_memory`
 - **沒有結論就不是「不成立」。** 金鑰核對不過、讀金鑰出錯、wasm 中止、物件被 Cloudflare 停掉，都丟掉那個 wasm，換一個物件再試一次。兩次都只是等太久時算忙碌，不算故障
 - **第一次最多等 15 秒，連同第二次共 25 秒。** 2026-12-26 在 Cloudflare 量到載入金鑰加驗證最慢 13 秒
@@ -102,6 +102,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 | `key_load_ms` | Python 啟動驗證子行程至金鑰就緒，重用為 0 |
 | `verify_ms` | Python 從開始寫入驗證封包到收到判定 |
 | `verifier_rtt_ms` | 最後一次問實例至讀完判定，含就緒探測和轉送 |
+| `verifier_isolate`、`proof_log_isolate` | 給出判定的物件和寫紀錄的物件各在哪個 isolate，隨機產生的代號，相同就是同一個。只有在 Worker 裡驗時才有 |
 | `accept_ms` | Worker 等證明紀錄的 `accept` RPC，含紀錄規則與寫入 |
 | `total_ms` | API 進入到回應準備好，未含裝置往返或後續連線紀錄寫入 |
 

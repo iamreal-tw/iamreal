@@ -1,8 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { KEYS, WASM } from "#verifier-modules";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { isolateName } from "./isolate.ts";
 import type { IssuerName } from "./issuers.ts";
-import type { VerifierAttempt } from "./submit-timing.ts";
+import { type VerifierAttempt, elapsedMs } from "./submit-timing.ts";
 import { SUBMISSION_LIMIT_MS, VerifiersBusy, type WarmableVerifier, beforeDeadline, packProof, reasonOf } from "./verify.ts";
 import { type KeyVerifier, Fault, openVerifier } from "./verifier-wasm.ts";
 
@@ -30,6 +31,8 @@ export interface WorkerVerdict {
   readonly cold: boolean;
   /** The version of the Worker whose code verified: after a deploy an object may run the one before for minutes. */
   readonly version: string;
+  /** isolate.ts */
+  readonly isolate: string;
 }
 
 /**
@@ -58,18 +61,18 @@ export class WorkerVerifier extends DurableObject<Env> {
 
   /** `deadline`: when the caller stops waiting. A proof whose turn comes later is not verified. */
   async verify(circuit: string, proof: Uint8Array, publicInputs: Uint8Array, deadline: number): Promise<WorkerVerdict> {
-    const version = this.env.CF_VERSION_METADATA.id;
+    const by = { version: this.env.CF_VERSION_METADATA.id, isolate: isolateName() };
     return this.#inTurn(async () => {
       const cold = !loaded.has(circuit);
       let verifier: KeyVerifier | undefined;
       try {
         if (Date.now() < deadline) verifier = await this.#key(circuit);
-        if (verifier === undefined || Date.now() >= deadline) return { verdict: null, reason: "timeout", cold, version };
-        return { verdict: verifier.verify(proof, publicInputs) ? "valid" : "invalid", cold, version };
+        if (verifier === undefined || Date.now() >= deadline) return { verdict: null, reason: "timeout", cold, ...by };
+        return { verdict: verifier.verify(proof, publicInputs) ? "valid" : "invalid", cold, ...by };
       } catch (error) {
         // The next proof gets a new instance. Another object of this isolate may have replaced it already.
         if (loaded.get(circuit) === verifier) loaded.delete(circuit);
-        return { verdict: null, reason: faultReason(error), cold, version };
+        return { verdict: null, reason: faultReason(error), cold, ...by };
       }
     });
   }
@@ -150,6 +153,7 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
       if (packed === null) return false;
       const { row, body } = packed;
       const perIssuer = count();
+      const started = performance.now();
       const limit = Date.now() + SUBMISSION_LIMIT_MS;
       const attempts: VerifierAttempt[] = timing.attempts = [];
       let failure: Error | undefined;
@@ -158,11 +162,13 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
         name = pickObject(row.issuer, perIssuer, name);
         const entry = { name, until: deadline };
         inFlight.add(entry);
+        const asked = performance.now();
         let reason: string;
         try {
           const answer = await beforeDeadline(deadline, objectOf(name).verify(row.verificationKeySha256, body.subarray(0, proof.length), body.subarray(proof.length), deadline));
           if (answer.cold) timing.cold = true;
           timing.version = answer.version;
+          timing.isolate = answer.isolate;
           if (answer.verdict === "valid") return true;
           if (answer.verdict === "invalid") return false;
           reason = answer.reason ?? "unknown";
@@ -170,6 +176,8 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
           reason = reasonOf(error);
         } finally {
           inFlight.delete(entry);
+          timing.waitedMs = Math.round(asked - started);
+          timing.roundTripMs = elapsedMs(asked);
         }
         // The object is still at work on this proof, or on those before it.
         if (reason === "timeout") inFlight.add({ name, until: Date.now() + FIRST_ATTEMPT_MS });
