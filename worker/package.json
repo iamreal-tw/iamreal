@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#target": "./src/target.ts"
+    "#target": "./src/target.ts",
+    "#verifier-modules": "./src/verifier-modules.ts"
   },
   "scripts": {
     "dev": "node --experimental-strip-types scripts/dev.ts",

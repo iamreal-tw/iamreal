@@ -31,7 +31,9 @@
     { "tag": "v9", "new_sqlite_classes": ["VerifierStats"] },
     // One-time pre-launch reset (#1899). Remove the FACES binding along with Faces.
     // Reusing its name for FaceCatalog in this deploy fails with Cloudflare error 10061.
-    { "tag": "v10", "deleted_classes": ["Faces"], "new_sqlite_classes": ["FaceCatalog"] }
+    { "tag": "v10", "deleted_classes": ["Faces"], "new_sqlite_classes": ["FaceCatalog"] },
+    // v11 makes the class of the objects that verify proofs in the Worker (src/worker-verifier.ts). They store nothing.
+    { "tag": "v11", "new_sqlite_classes": ["WorkerVerifier"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -87,7 +89,7 @@
         "max_instances": 8,
         "constraints": { "regions": ["APAC"] }
       }],
-      // The CRL mirror, every hour. The verifiers kept awake, every minute (src/index.ts, KEEP_AWAKE_CRON).
+      // The CRL mirror, every hour. The verifiers, every minute (src/index.ts, KEEP_AWAKE_CRON).
       "triggers": { "crons": ["0 * * * *", "* * * * *"] },
       // PROOF_LOG: the proof log's object. COUNTS: the object that takes the counts (ADR-0032), which
       // is another one, so that counts never wait on the proof log or it on them. STARTS: the object that
@@ -96,10 +98,13 @@
       // the admin's switch that stops taking card proofs (ADR-0041; src/card-proofs-switch.ts), which a deploy
       // does not change, as it does CARD_PROOFS_PAUSED below. FACE_CATALOG: the object that keeps the list of faces
       // (#687; src/faces.ts), which neither a rebuild from the proof log nor clearing the test log changes.
+      // The id of the deployed version, which the file of the verifier's check names (src/verifier-check.ts).
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "durable_objects": {
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "WORKER_VERIFIER", "class_name": "WorkerVerifier" },
           { "name": "VERIFIER_STATS", "class_name": "VerifierStats" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
@@ -197,6 +202,11 @@
         // What each costs: docs/proof-verification.md, "一直醒著的費用".
         // The test site's sleep, except while a real card is being tried: then "1".
         "VERIFIERS_KEPT_AWAKE": "0",
+        // What verifies the proofs: "worker", the objects of WORKER_VERIFIER, or "container", those of PROOF_CONTAINER.
+        // VERIFIERS_KEPT_AWAKE counts only with "container". Going back: docs/proof-verification.md, "退回容器".
+        "PROOF_VERIFIER": "worker",
+        // How many objects of WORKER_VERIFIER each issuer has, "1" to "9". Each verifies one proof at a time.
+        "WORKER_VERIFIERS_PER_ISSUER": "4",
         // How many feedback the site keeps in a day (UTC) at most, all networks together (ADR-0041; src/feedback.ts):
         // plain digits, 0 to 10000. Over it, `POST /api/v1/feedback` answers 503 full_today. A starting value for the
         // maintainer to set (README.md, "回饋").
@@ -262,10 +272,13 @@
         "constraints": { "regions": ["APAC"] }
       }],
       "triggers": { "crons": ["0 * * * *", "* * * * *"] },
+      // The id of the deployed version, which the file of the verifier's check names (src/verifier-check.ts).
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "durable_objects": {
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "WORKER_VERIFIER", "class_name": "WorkerVerifier" },
           { "name": "VERIFIER_STATS", "class_name": "VerifierStats" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
@@ -304,6 +317,9 @@
         "CARD_PROOF_STARTS_PER_MINUTE": "60",
         // As the test environment's above. One of each issuer's is always awake here.
         "VERIFIERS_KEPT_AWAKE": "1",
+        // As the test environment's above.
+        "PROOF_VERIFIER": "container",
+        "WORKER_VERIFIERS_PER_ISSUER": "4",
         "FEEDBACK_PER_DAY": "200",
         "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
         // The production site's app domain (ADR-0036; README.md, "app 網域"), as the test environment's above:

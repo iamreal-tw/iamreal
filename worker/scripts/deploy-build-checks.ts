@@ -4,7 +4,8 @@
 // the pages write (`PAGE_ADDRESSES`), the link preview's image at the path
 // with its hash (`checkOgImagePath`), and nothing of the test build:
 // no other key, no fake MOICA, no switch for the clock; none of these is a
-// setting (ADR-0028); the Worker has no additional bundle modules.
+// setting (ADR-0028); its other modules are the files of the verifier in the
+// Worker and no more (`checkBundleModules`).
 //
 // And the configuration it is uploaded with gives an invocation the CPU
 // time a round of the CRL mirror counts on (`checkCpuLimit`), and has
@@ -39,6 +40,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import arrangement from "../src/admin/arrangement-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
@@ -51,7 +53,9 @@ import { ADMIN_HOSTS } from "../src/headers.ts";
 import { ROUND_CPU_MS } from "../src/round-budget.ts";
 import { APP_STORE, GOOGLE_PLAY } from "../src/pages/face.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
+import { openVerifier } from "../src/verifier-wasm.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
+import { VERIFIER_VECTORS, VERIFIER_WASM, compactKeyName } from "./verifier-modules.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
 import { type ProofLogKind, COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, MORE_FILE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
 
@@ -378,6 +382,10 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     FACE_CATALOG: "Durable Object",
     CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable",
     VERIFIERS_KEPT_AWAKE: "Environment Variable",
+    WORKER_VERIFIER: "Durable Object",
+    PROOF_VERIFIER: "Environment Variable",
+    WORKER_VERIFIERS_PER_ISSUER: "Environment Variable",
+    CF_VERSION_METADATA: "Worker Version Metadata",
     FEEDBACK_PER_DAY: "Environment Variable",
     FEEDBACK_MAIL: "Send Email",
     FEEDBACK_NOTICE: "Environment Variable",
@@ -397,9 +405,64 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
   assert.deepEqual(bindingsIn(wranglerOutput), kind === "test" ? { ...common, ...testOnly } : common, "the deploy build's bindings");
 }
 
-/** The verifier and tree builder run in the Container. */
-export function checkBundleModules(b: BuildContents): void {
-  assert.deepEqual(b.files, {}, "the deploy build bundles no additional modules");
+/** The files of the verifier in the Worker (verifier-modules.ts), as they are in generated/verifier/, and no other. The tree builder runs in the Container. */
+export function checkBundleModules(b: BuildContents, verifierModules = true): void {
+  const expected = verifierModules ? VERIFIER_FILES.map((name) => [name, createHash("sha256").update(readFileSync(join(GENERATED_VERIFIER, name))).digest("hex")]) : [];
+  assert.deepEqual(b.files, Object.fromEntries(expected), "the deploy build bundles the verifier's files and no other module");
+}
+
+const GENERATED_VERIFIER = join(REPO, "worker", "generated", "verifier");
+const VERIFIER_FILES = [VERIFIER_WASM, ...Object.values(CIRCUITS).map((row) => compactKeyName(row.verificationKeySha256)), ...Object.keys(VERIFIER_VECTORS)];
+
+/** What a Worker may have, uncompressed (https://developers.cloudflare.com/workers/platform/limits/, read 2026-12-26). */
+const MAX_WORKER_BYTES = 64 * 2 ** 20;
+
+/**
+ * The verifier in the build of `dir` verifies: with the build's own wasm and
+ * keys, the valid proof of each circuit in spec/vectors/spartan-verify/ is
+ * valid, and with one bit changed it is not. The wasm refuses any key but
+ * the ones it was built for (verifier/spartan-verify-stream), so this also
+ * checks the keys' lengths and SHA-256. Takes a few seconds, and is not part
+ * of `checkDeployBuild`, which the tests run without these files.
+ */
+export async function checkVerifierModules(dir: string): Promise<void> {
+  const files = filesUnder(dir).filter((f) => !/\.map$|README\.md$/.test(f));
+  const size = files.reduce((sum, f) => sum + statSync(f).size, 0);
+  assert.ok(size < MAX_WORKER_BYTES, `the deploy build is ${size} bytes, and a Worker may have ${MAX_WORKER_BYTES}`);
+  const read = (name: string): Uint8Array<ArrayBuffer> => {
+    const found = files.filter((f) => f.endsWith(`-${name}`));
+    assert.equal(found.length, 1, `the deploy build has one ${name}`);
+    return new Uint8Array(readFileSync(found[0]!));
+  };
+  const module = new WebAssembly.Module(read(VERIFIER_WASM));
+  assert.ok(!WebAssembly.Module.exports(module).some(({ name }) => name === "sv_test_trap"), "the verifier's wasm is not the tests' one");
+  for (const { issuer, verificationKeySha256 } of Object.values(CIRCUITS)) {
+    const key = new Blob([read(compactKeyName(verificationKeySha256))]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const verifier = await openVerifier(module, verificationKeySha256, key);
+    const generation = issuer === "G2" ? "g2" : "g3";
+    const publicInputs = read(`${generation}-public-inputs.bin`);
+    const proof = read(`${generation}-valid.proof.bin`);
+    assert.equal(verifier.verify(proof, publicInputs), true, `the build's verifier accepts the valid ${issuer} proof`);
+    proof[proof.length - 1]! ^= 1;
+    assert.equal(verifier.verify(proof, publicInputs), false, `the build's verifier rejects the ${issuer} proof with one bit changed`);
+  }
+}
+
+/** `PROOF_VERIFIER` and `WORKER_VERIFIERS_PER_ISSUER` of every environment are values the Worker takes: with another, no proof would verify, and that would only be seen after the deploy. */
+export function checkVerifierSettings(configured: Readonly<Record<string, { path: unknown; perIssuer: unknown }>>): void {
+  assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
+  for (const [env, { path, perIssuer }] of Object.entries(configured)) {
+    assert.ok(path === "container" || path === "worker", `PROOF_VERIFIER of the ${env} environment is container or worker`);
+    assert.ok(typeof perIssuer === "string" && /^[1-9]$/.test(perIssuer), `WORKER_VERIFIERS_PER_ISSUER of the ${env} environment is 1 to 9`);
+  }
+}
+
+export function configuredVerifiers(): Record<string, { path: unknown; perIssuer: unknown }> {
+  const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
+  return Object.fromEntries(Object.keys(rawConfig.env ?? {}).map((env) => {
+    const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
+    return [env, { path: vars.PROOF_VERIFIER, perIssuer: vars.WORKER_VERIFIERS_PER_ISSUER }];
+  }));
 }
 
 const WRANGLER_CONFIG = join(REPO, "worker", "wrangler.jsonc");
@@ -831,8 +894,8 @@ export function checkProofPages(pages: Readonly<Record<string, ConfiguredProofPa
 /** Where the checks expect the page: the directory `buildSite` builds into (deploy.ts). */
 export { PROOF_DIR };
 
-/** Every check above but the card proof page's, on the build in `dir`; throws on the first that fails. */
-export function checkDeployBuild(dir: string, wranglerOutput: string, kind: ProofLogKind = "test"): void {
+/** Every check above but the card proof page's and `checkVerifierModules`, on the build in `dir`; throws on the first that fails. */
+export function checkDeployBuild(dir: string, wranglerOutput: string, kind: ProofLogKind = "test", verifierModules = true): void {
   const b = readBuild(dir);
   checkAddresses(b);
   checkOgImagePath(b);
@@ -840,7 +903,8 @@ export function checkDeployBuild(dir: string, wranglerOutput: string, kind: Proo
   checkNothingOfTheTestBuild(b);
   const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env: kind }, { hideWarnings: true });
   checkBindings(wranglerOutput, kind, vars.PUBLISH_FACE_MAP);
-  checkBundleModules(b);
+  checkBundleModules(b, verifierModules);
+  checkVerifierSettings(configuredVerifiers());
   checkCpuLimit(configuredCpuMs());
   checkSiteFiles(configuredSites(kind));
   checkClearedOn(configuredClearedOn());

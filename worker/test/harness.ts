@@ -599,6 +599,8 @@ export interface StartOptions {
   readonly proofContainerUrl?: TestContainerUrl;
   /** Timestamp the app harness's requests in Node and in the test Worker. */
   readonly requestTiming?: boolean;
+  /** With the files of the verifier in the Worker (test/build.ts). The setting `PROOF_VERIFIER` says whether proofs go to it. */
+  readonly verifierModules?: boolean;
   /** How long the mirror waits for the fake MOICA, in milliseconds. The deployed build waits minutes (src/target.ts). */
   readonly crlTimeoutMs?: number;
   /** Override the build deadline to exercise timeout without a minute-long wait. */
@@ -865,6 +867,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       moica: moica.origin,
       proofContainerUrl: options.proofContainerUrl,
       requestTiming: options.requestTiming,
+      verifierModules: options.verifierModules,
       crlTreeTimeoutMs: options.crlTreeTimeoutMs,
       issuers: options.issuers ?? testIssuers(),
       crlTimeoutMs: options.crlTimeoutMs ?? 2000,

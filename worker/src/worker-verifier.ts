@@ -1,0 +1,153 @@
+import { DurableObject } from "cloudflare:workers";
+import { KEYS, WASM } from "#verifier-modules";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import type { IssuerName } from "./issuers.ts";
+import type { VerifierAttempt } from "./submit-timing.ts";
+import { SUBMISSION_LIMIT_MS, VerifiersBusy, type WarmableVerifier, beforeDeadline, packProof, reasonOf } from "./verify.ts";
+import { type KeyVerifier, VerifierFault, openVerifier } from "./verifier-wasm.ts";
+
+/** Longer than the slowest verification seen on Cloudflare, the key's loading included (13 s),
+ * and short enough for a second object to verify within the submission's own limit. */
+const FIRST_ATTEMPT_MS = 15_000;
+
+/** The keys this isolate has loaded, by the published key's SHA-256. Not kept by the object: Cloudflare makes
+ * an object anew within seconds while its isolate stays, and loading takes seconds. Objects may share an
+ * isolate, but only a finished verifier is shared: a load in progress ends with the object that began it. */
+const loaded = new Map<string, KeyVerifier>();
+
+/** `reason`, a fixed word for the log, if there is no verdict. `cold`: the key was loaded for this. */
+export interface WorkerVerdict {
+  readonly verdict: "valid" | "invalid" | null;
+  readonly reason?: string;
+  readonly cold: boolean;
+}
+
+/**
+ * Verifies one proof at a time with the key of one circuit. An object of its
+ * own, because verifying is seconds of computation in which its isolate does
+ * nothing else: the proof log's object must not wait for it (ADR-0023).
+ */
+export class WorkerVerifier extends DurableObject<Env> {
+  #last: Promise<unknown> = Promise.resolve();
+
+  /** Loads the key if this isolate does not have it. Null, or why it could not. */
+  async warm(circuit: string): Promise<string | null> {
+    if (loaded.has(circuit)) return null;
+    const loading = this.#inTurn(async () => {
+      try {
+        await this.#key(circuit);
+        return null;
+      } catch (error) {
+        return faultReason(error);
+      }
+    });
+    // The load is worth finishing even if the request that asked for it is gone.
+    this.ctx.waitUntil(loading);
+    return loading;
+  }
+
+  /** `deadline`: when the caller stops waiting. A proof whose turn comes later is not verified. */
+  async verify(circuit: string, proof: Uint8Array, publicInputs: Uint8Array, deadline: number): Promise<WorkerVerdict> {
+    return this.#inTurn(async () => {
+      const cold = !loaded.has(circuit);
+      let verifier: KeyVerifier | undefined;
+      try {
+        if (Date.now() < deadline) verifier = await this.#key(circuit);
+        if (verifier === undefined || Date.now() >= deadline) return { verdict: null, reason: "timeout", cold };
+        return { verdict: verifier.verify(proof, publicInputs) ? "valid" : "invalid", cold };
+      } catch (error) {
+        // The next proof gets a new instance. Another object of this isolate may have replaced it already.
+        if (loaded.get(circuit) === verifier) loaded.delete(circuit);
+        return { verdict: null, reason: faultReason(error), cold };
+      }
+    });
+  }
+
+  async #key(circuit: string): Promise<KeyVerifier> {
+    const ready = loaded.get(circuit);
+    if (ready !== undefined) return ready;
+    const verifier = await this.open(circuit);
+    loaded.set(circuit, verifier);
+    return verifier;
+  }
+
+  protected open(circuit: string): Promise<KeyVerifier> {
+    const key = Object.hasOwn(KEYS, circuit) ? KEYS[circuit] : undefined;
+    if (WASM === null || key === undefined) throw new VerifierFault("key_unknown");
+    return openVerifier(WASM, circuit, new Response(key).body!.pipeThrough(new DecompressionStream("gzip")));
+  }
+
+  #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    // The wait lets the answer before this one leave, and the clock, which stands still while a proof is verified, move on.
+    const turn = this.#last.then(() => scheduler.wait(0)).then(work);
+    this.#last = turn.catch(() => {});
+    return turn;
+  }
+}
+
+const faultReason = (error: unknown): string => error instanceof VerifierFault ? error.reason : reasonOf(error);
+
+/** Verifications in progress from this isolate, which are not seen by others. An entry expires,
+ * because a request whose client disconnects may be cancelled before it can remove its own. */
+const inFlight = new Set<{ readonly name: string; readonly until: number }>();
+
+/** The object with the fewest verifications from this isolate, the first if several have: it is the one `warm` made ready. */
+function pickObject(issuer: IssuerName, count: number, except?: string): string {
+  const names = Array.from({ length: count }, (_, i) => `${issuer.toLowerCase()}-${i + 1}`);
+  const load = new Map(names.filter((name) => name !== except || count === 1).map((name) => [name, 0]));
+  const now = Date.now();
+  for (const entry of inFlight) {
+    if (entry.until <= now) inFlight.delete(entry);
+    else if (load.has(entry.name)) load.set(entry.name, load.get(entry.name)! + 1);
+  }
+  const least = Math.min(...load.values());
+  return [...load.keys()].find((name) => load.get(name) === least)!;
+}
+
+/** The verifiers that are Durable Objects of this Worker (wrangler.jsonc, `WORKER_VERIFIERS_PER_ISSUER`). */
+export function workerVerifierOf(env: Env): WarmableVerifier {
+  const count = (): number => {
+    const perIssuer: string = env.WORKER_VERIFIERS_PER_ISSUER;
+    if (!/^[1-9]$/.test(perIssuer)) throw new Error("WORKER_VERIFIERS_PER_ISSUER is not 1 to 9");
+    return Number(perIssuer);
+  };
+  // An object stays where it is first made.
+  const objectOf = (name: string) => env.WORKER_VERIFIER.getByName(name, { locationHint: "apac" });
+  return {
+    async warm() {
+      const perIssuer = count();
+      await Promise.allSettled(Object.values(CIRCUITS).map((row) => objectOf(pickObject(row.issuer, perIssuer)).warm(row.verificationKeySha256)));
+    },
+    async verify(circuit, proof, publicInputs, timing = {}) {
+      const packed = packProof(circuit, proof, publicInputs);
+      if (packed === null) return false;
+      const { row, body } = packed;
+      const perIssuer = count();
+      const limit = Date.now() + SUBMISSION_LIMIT_MS;
+      const attempts: VerifierAttempt[] = timing.attempts = [];
+      let failure: Error | undefined;
+      let name: string | undefined;
+      for (const deadline of [Math.min(limit, Date.now() + FIRST_ATTEMPT_MS), limit]) {
+        name = pickObject(row.issuer, perIssuer, name);
+        const entry = { name, until: deadline };
+        inFlight.add(entry);
+        let reason: string;
+        try {
+          const answer = await beforeDeadline(deadline, objectOf(name).verify(row.verificationKeySha256, body.subarray(0, proof.length), body.subarray(proof.length), deadline));
+          if (answer.cold) timing.cold = true;
+          if (answer.verdict === "valid") return true;
+          if (answer.verdict === "invalid") return false;
+          reason = answer.reason ?? "unknown";
+        } catch (error) {
+          reason = reasonOf(error);
+        } finally {
+          inFlight.delete(entry);
+        }
+        attempts.push({ instance: name, stage: "verify", reason });
+        // Waiting too long for a turn is not a failure of the verifier.
+        if (reason !== "timeout") failure ??= new Error(`Proof verification unavailable: ${reason}`);
+      }
+      throw failure ?? new VerifiersBusy();
+    },
+  };
+}

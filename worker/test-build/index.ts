@@ -39,6 +39,7 @@
 //   and make a write or a read of the data bucket go wrong, to see what
 //   becomes of a full log file that could not be moved there.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import * as verifierModules from "#verifier-modules";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
@@ -64,10 +65,12 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
 import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
-import { VerifiersBusy } from "../src/verify.ts";
+import { KEEP_AWAKE_CRON, VerifiersBusy } from "../src/verify.ts";
+import { type KeyVerifier, openVerifier } from "../src/verifier-wasm.ts";
+import { WorkerVerifier as DeployedWorkerVerifier, type WorkerVerdict } from "../src/worker-verifier.ts";
 import { verifierMinute } from "../src/verifier-stats-data.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "./card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings, WorkerVerifierFault } from "./card-door.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
@@ -223,6 +226,7 @@ function mirrorBucket(bucket: R2Bucket): R2Bucket {
 const testEnv = (env: Env): Env => ({
   ...env,
   SUBMIT_TIMING: "0",
+  PROOF_VERIFIER: "container",
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
   PROOF_CONTAINER: testProofContainer(env.PROOF_CONTAINER),
@@ -297,6 +301,42 @@ export class ProofContainer extends DeployedProofContainer {
         },
       }),
     } as unknown as NonNullable<DurableObjectState["container"]>;
+  }
+}
+
+/** What goes wrong next with the verifier in the Worker, one word each time (`PUT /__test/worker-verifier-fault`). */
+const verifierFaults: WorkerVerifierFault[] = [];
+/** Only in a build with the verifier's files (test-build/verifier-modules.ts). */
+const { TRAP_WASM } = { ...verifierModules } as { TRAP_WASM?: WebAssembly.Module };
+const takeFault = (...which: WorkerVerifierFault[]): WorkerVerifierFault | undefined =>
+  verifierFaults[0] !== undefined && which.includes(verifierFaults[0]) ? verifierFaults.shift() : undefined;
+
+export class WorkerVerifier extends DeployedWorkerVerifier {
+  protected override async open(circuit: string): Promise<KeyVerifier> {
+    const fault = takeFault("key_bit", "key_short", "trap");
+    if (fault === undefined) return super.open(circuit);
+    if (fault === "trap") {
+      // The tests' build of the module has a function that panics. This instance calls it to verify.
+      const { instantiate } = WebAssembly;
+      const trapping = async (_module: WebAssembly.Module, imports: WebAssembly.Imports) => {
+        const { exports } = await instantiate(TRAP_WASM!, imports);
+        return { exports: { ...exports, sv_verify: exports["sv_test_trap"] } };
+      };
+      Object.assign(WebAssembly, { instantiate: trapping });
+      try {
+        return await super.open(circuit);
+      } finally {
+        Object.assign(WebAssembly, { instantiate });
+      }
+    }
+    const key = new Uint8Array(await new Response(new Response(verifierModules.KEYS[circuit]).body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    key[key.length >> 1]! ^= 1;
+    return openVerifier(verifierModules.WASM!, circuit, new Response(fault === "key_short" ? key.subarray(0, -1) : key).body!);
+  }
+
+  override async verify(...proof: Parameters<DeployedWorkerVerifier["verify"]>): Promise<WorkerVerdict> {
+    if (takeFault("object_reset") !== undefined) this.ctx.abort("Durable Object's isolate exceeded its memory limit and was reset.");
+    return super.verify(...proof);
   }
 }
 
@@ -1246,6 +1286,14 @@ export default {
         }>();
         await stats.testObserve(at, issuer, expires, woke);
       }
+      return done();
+    }
+    if (route === "PUT /__test/worker-verifier-fault") {
+      verifierFaults.splice(0, Infinity, ...(await request.json<WorkerVerifierFault[]>()));
+      return done();
+    }
+    if (route === "POST /__test/verifier-schedule") {
+      await worker.scheduled({ cron: KEEP_AWAKE_CRON, scheduledTime: Date.now(), noRetry() {} } as ScheduledController, testEnv(deployedEnv), ctx);
       return done();
     }
     if (route === "PUT /__test/verifier") {

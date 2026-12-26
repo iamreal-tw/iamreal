@@ -45,11 +45,16 @@ export interface RuleStateAnswer {
   readonly accounts: readonly { readonly platform: string; readonly username: string; readonly account_cards: number }[];
 }
 
+/** What `PUT /__test/worker-verifier-fault` takes: what goes wrong with the next keys the verifier in the Worker loads, or with its next proofs. */
+export type WorkerVerifierFault = "key_bit" | "key_short" | "trap" | "object_reset";
+
 /** The settings of the environment a test may replace (`PUT /__test/settings`); wrangler.jsonc has the deployed ones. */
 export interface TestSettings {
   readonly PROOF_LOG_KIND?: string;
   readonly PROOF_LOG_OBJECT_NAME?: string;
   readonly SUBMIT_TIMING?: string;
+  /** What verifies the proofs (src/proof-verifier.ts). The tests start with "container". */
+  readonly PROOF_VERIFIER?: string;
   /** The maintainer stopped taking card proofs (src/settings.ts): "true" stops it. wrangler.jsonc sets "false". */
   readonly CARD_PROOFS_PAUSED?: string;
   /** The name of a rebuild from the proof log the maintainer asks for (src/settings.ts). wrangler.jsonc sets "". */

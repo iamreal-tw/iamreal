@@ -51,6 +51,8 @@ export function measureConfig(): Raw {
     name: MEASURE_WORKER,
     main: join(WORKER_DIR, "measure-build", "index.ts"),
     compatibility_date: top["compatibility_date"],
+    // The measurement verifies nothing.
+    alias: { "#verifier-modules": join(WORKER_DIR, "test-build", "no-verifier-modules.ts") },
     send_metrics: false,
     migrations: top["migrations"],
     limits: top["limits"],

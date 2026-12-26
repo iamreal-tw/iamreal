@@ -52,7 +52,7 @@ import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submit-timing.ts";
-import { VerifiersBusy, type ContainerVerifier } from "./verify.ts";
+import { VerifiersBusy, type WarmableVerifier } from "./verify.ts";
 import { submitBand } from "./verifier-stats-data.ts";
 import { verifierStatsOf } from "./verifier-stats.ts";
 
@@ -252,7 +252,7 @@ async function postChallenge(_request: Request, env: Env, parts: ApiParts, notes
   return ok({ challenge: issued.challenge });
 }
 
-async function warmVerifiers(env: Env, verifier: ContainerVerifier): Promise<void> {
+async function warmVerifiers(env: Env, verifier: WarmableVerifier): Promise<void> {
   try {
     if (await env.STARTS.getByName("verifier-warmup").takeWarmup()) await verifier.warm();
   } catch {
@@ -776,7 +776,7 @@ async function postCardImage(request: Request, env: Env): Promise<Reply> {
 /** What the API is given besides the environment: the pieces that are behind an interface, so that each can be replaced by itself. */
 export interface ApiParts {
   /** Warms the verifier on a challenge and verifies each submitted proof (verify.ts). */
-  readonly verifier: ContainerVerifier;
+  readonly verifier: WarmableVerifier;
 }
 
 interface Endpoint {

@@ -32,6 +32,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WORKER_DIR, WRANGLER, buildDeploy, buildSite, deployTokenOf, envFileValue, pushedContainerReference, uploadArgs, wranglerEnv } from "./deploy.ts";
 import { buildContainerImage } from "./build-container.ts";
+import { checkVerifierModules } from "./deploy-build-checks.ts";
+import { buildVerifierModules } from "./verifier-modules.ts";
 import { PROOF_DIR } from "./proof-page.ts";
 import { packProvingKeys, uploadProvingKeys } from "./proving-keys.ts";
 
@@ -59,17 +61,19 @@ const packed = join(dir, "proving-keys");
 const config = join(WORKER_DIR, `wrangler-upload-${randomUUID()}.jsonc`);
 let status = 1;
 try {
+  const keys = join(dir, "card-proof");
+  const rebuilt = spawnSync(join(WORKER_DIR, "../verifier/spartan-verify/rebuild-keys.sh"), [keys],
+    { cwd: WORKER_DIR, stdio: "inherit", env: wranglerEnv(process.env) });
+  if (rebuilt.status !== 0) throw new Error("Failed to rebuild the card proof keys", { cause: rebuilt.error });
+  buildVerifierModules(join(keys, "vk"));
   buildSite();
   buildDeploy(build);
+  await checkVerifierModules(build);
   let r;
   if (draft) {
     r = spawnSync(WRANGLER, [...uploadArgs(entry), "--dry-run", "--containers-rollout=none"],
       { cwd: WORKER_DIR, stdio: "inherit", env: wranglerEnv(process.env) });
   } else {
-    const keys = join(dir, "card-proof");
-    const rebuilt = spawnSync(join(WORKER_DIR, "../verifier/spartan-verify/rebuild-keys.sh"), [keys],
-      { cwd: WORKER_DIR, stdio: "inherit", env: wranglerEnv(process.env) });
-    if (rebuilt.status !== 0) throw new Error("Failed to rebuild the card proof keys", { cause: rebuilt.error });
     await packProvingKeys(keys, packed);
     const image = `iamreal-proof-verifier:local-${randomUUID()}`;
     await buildContainerImage(join(keys, "vk"), image);
