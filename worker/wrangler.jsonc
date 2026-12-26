@@ -317,10 +317,11 @@
         "REBUILD_PROOF_LOG": "",
         "COUNT_EVENTS_PER_MINUTE": "600",
         "CARD_PROOF_STARTS_PER_MINUTE": "60",
-        // As the test environment's above. One of each issuer's is always awake here.
+        // As the test environment's above. Not used while PROOF_VERIFIER is "worker"; "1", so that going back to
+        // the containers is that one setting.
         "VERIFIERS_KEPT_AWAKE": "1",
         // As the test environment's above.
-        "PROOF_VERIFIER": "container",
+        "PROOF_VERIFIER": "worker",
         "WORKER_VERIFIERS_PER_ISSUER": "4",
         "FEEDBACK_PER_DAY": "200",
         "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },

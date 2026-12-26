@@ -72,7 +72,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 ## 後端和部署
 
-- 後端全部放在 Cloudflare，用 TypeScript 重寫：一份證明紀錄一個 Durable Object，紀錄的正本在 R2，Worker 把證明交給 Container 同步驗證，清冊也交給 Container 建樹。新的後端放 `worker/`，和裝置共用的 TypeScript 放 `protocol/`。[ADR-0023](0023-backend-runs-on-cloudflare.md)
+- 後端全部放在 Cloudflare，用 TypeScript 重寫：一份證明紀錄一個 Durable Object，紀錄的正本在 R2，Worker 在自己的 Durable Object 裡同步驗證證明，驗證的 Container 留著當退路，清冊交給 Container 建樹。新的後端放 `worker/`，和裝置共用的 TypeScript 放 `protocol/`。[ADR-0023](0023-backend-runs-on-cloudflare.md)
 - 限流分三層；被打時過卡先讓路；全站的總量上限擋在 `GET /api/v1/config`。[ADR-0026](0026-rate-limiting-in-three-layers.md)
 - 測試網站是同一個 Worker 專案的另一個環境，只收真卡片，不定期清空。[ADR-0028](0028-test-site-is-a-second-environment.md)
 - 正式網站只從 GitHub Actions 部署，推版本標籤、核准後才部署；部署權杖一個 Worker 一把；快取只有推到 `main` 的執行能存，部署碰不到快取。[ADR-0029](0029-production-deploys-only-from-github-actions.md)
