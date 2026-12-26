@@ -8,6 +8,8 @@ mod eval;
 pub mod pins;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod published;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod serve;
 mod verify;
 #[cfg(target_arch = "wasm32")]
 mod wasm;

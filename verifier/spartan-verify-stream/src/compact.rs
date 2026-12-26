@@ -40,9 +40,9 @@ pub struct Key<'a> {
     pub matrices: [Matrix<'a>; 3],
 }
 
-struct Cursor<'a>(&'a [u8]);
+struct Reader<'a>(&'a [u8]);
 
-impl<'a> Cursor<'a> {
+impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         if self.0.len() < n {
             return Err("compact key ends early".into());
@@ -97,7 +97,7 @@ fn unzigzag(value: u64) -> i64 {
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Key<'_>> {
-    let mut c = Cursor(bytes);
+    let mut c = Reader(bytes);
     if c.take(8)? != MAGIC {
         return Err("not a compact key".into());
     }
@@ -144,12 +144,12 @@ impl Matrix<'_> {
         value_count: u32,
         mut entry: impl FnMut(u64, u64, u32) -> Result<()>,
     ) -> Result<()> {
-        let mut c = Cursor(self.body);
+        let mut c = Reader(self.body);
         let mut first = 0i64;
         let mut seen = 0u64;
         for row in 0..u64::from(self.rows) {
             let count = c.varint()?;
-            seen += count;
+            seen = seen.saturating_add(count);
             if seen > u64::from(self.nnz) {
                 return Err("more entries than declared".into());
             }
@@ -226,7 +226,7 @@ impl Key<'_> {
             flush(&mut buffer, &mut *out, true)?;
             // Row boundaries: one more than the rows, starting at zero.
             out.write_all(&(u64::from(matrix.rows) + 1).to_le_bytes())?;
-            let mut c = Cursor(matrix.body);
+            let mut c = Reader(matrix.body);
             let mut boundary = 0u64;
             buffer.extend_from_slice(&boundary.to_le_bytes());
             for _ in 0..matrix.rows {
@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn an_integer_has_one_spelling() {
         let read = |bytes: &[u8]| {
-            let mut cursor = Cursor(bytes);
+            let mut cursor = Reader(bytes);
             cursor.varint().ok().filter(|_| cursor.0.is_empty())
         };
         for value in [

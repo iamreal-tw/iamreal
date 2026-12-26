@@ -1,7 +1,10 @@
 //! A verifier exists only for a compact key whose bytes match a pin, and
 //! says "valid" by one path only.
 
-use crate::{E, FIELD_BYTES, Result, Scalar, compact, pins::Pin};
+use crate::{
+    E, FIELD_BYTES, Result, Scalar, compact,
+    pins::{self, Pin},
+};
 use bincode::Options;
 use ff::PrimeField;
 use sha2::{Digest, Sha256};
@@ -79,11 +82,24 @@ fn values_match(values: &[Scalar], expected: &[u8]) -> bool {
 }
 
 impl Verifier {
-    /// Takes the compact key's bytes. Returns a verifier only when their
-    /// length and SHA-256 are the pinned ones and the two digests the
-    /// header states are the pinned ones. The transcript digest comes from
-    /// the pin, never from the bytes.
-    pub fn open(pin: &Pin, blob: Vec<u8>) -> Result<Verifier> {
+    /// Takes the compact key's bytes for the circuit whose published key
+    /// has this SHA-256. Returns a verifier only when their length and
+    /// SHA-256 are the ones pinned for that circuit and the two digests
+    /// the header states are the pinned ones. The transcript digest comes
+    /// from the pin, never from the bytes.
+    pub fn open(circuit_sha256: &[u8; 32], blob: Vec<u8>) -> Result<Verifier> {
+        let pin = pins::for_circuit(circuit_sha256).ok_or("no pin for this circuit")?;
+        Self::open_pinned(pin, blob)
+    }
+
+    /// For tests and the comparison only: `open` under a pin that is not
+    /// one of `pins::PINS`.
+    #[cfg(feature = "test-entries")]
+    pub fn open_with_pin(pin: &Pin, blob: Vec<u8>) -> Result<Verifier> {
+        Self::open_pinned(pin, blob)
+    }
+
+    fn open_pinned(pin: &Pin, blob: Vec<u8>) -> Result<Verifier> {
         let blob = blob.into_boxed_slice();
         if blob.len() != pin.compact_len {
             return Err("compact key is not of the pinned length".into());
@@ -127,9 +143,12 @@ impl Verifier {
         let Ok(key) = compact::parse(&self.blob) else {
             return Verdict::Fault;
         };
-        // Some(true): the matrices were read to the end. Some(false):
-        // reading them failed.
-        let mut read = None;
+        enum Matrices {
+            NotAskedFor,
+            ReadToTheEnd,
+            Unreadable,
+        }
+        let mut matrices = Matrices::NotAskedFor;
         // Upstream can panic when the proof does not have the expected
         // shape; `spartan-verify` answers invalid then, and so does this
         // (where panics unwind: in the wasm build a panic ends the
@@ -141,11 +160,11 @@ impl Verifier {
                     let evals = catch_unwind(AssertUnwindSafe(|| key.evaluate(r_x, r_y)));
                     match evals {
                         Ok(Ok(evals)) => {
-                            read = Some(true);
+                            matrices = Matrices::ReadToTheEnd;
                             Ok(evals)
                         }
                         _ => {
-                            read = Some(false);
+                            matrices = Matrices::Unreadable;
                             Err(SpartanError::InvalidIndex)
                         }
                     }
@@ -153,11 +172,11 @@ impl Verifier {
                 .ok()?;
             Some(values_match(&values, inputs))
         }));
-        match (read, accepted) {
-            (Some(false), _) => Verdict::Fault,
-            (Some(true), Ok(Some(true))) => Verdict::Valid,
-            // Spartan2 accepted without asking for the matrices.
-            (None, Ok(Some(true))) => Verdict::Fault,
+        match (matrices, accepted) {
+            (Matrices::Unreadable, _) => Verdict::Fault,
+            (Matrices::ReadToTheEnd, Ok(Some(true))) => Verdict::Valid,
+            // Spartan2 accepted without the matrices.
+            (Matrices::NotAskedFor, Ok(Some(true))) => Verdict::Fault,
             _ => Verdict::Invalid,
         }
     }

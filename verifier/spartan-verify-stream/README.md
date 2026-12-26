@@ -8,7 +8,7 @@
 
 **接受範圍和 `spartan-verify` 相同**：同一筆證明、同一組公開輸入，兩邊的結論一樣。
 
-- 和上游 Spartan2 只差一處。`spartan2-verify-with-matrix-evals.patch` 是對釘住的提交（和 `verifier/spartan-verify/Cargo.toml` 同一個）唯一的改動，只動 `src/zk_spartan.rs`：`verify` 的本體原樣搬進 `verify_with_matrix_evals`，A、B、C 三個矩陣在 (r_x, r_y) 的值改由呼叫端提供；原本算這三個值的程式原樣留在 `matrix_evals`，`verify` 改成呼叫這兩個。sum-check、內積證明、Hyrax、transcript 都沒有動。`patched-spartan2.sh` 從釘住的提交加這個 patch 產生建置用的 `spartan2-patched/`（不進版本庫），`--check` 重做一次並比對
+- 和上游 Spartan2 只差一處。`spartan2-verify-with-matrix-evals.patch` 是對釘住的提交（和 `verifier/spartan-verify/Cargo.toml` 同一個）唯一的改動，只動 `src/zk_spartan.rs`：`verify` 的本體原樣搬進 `verify_with_matrix_evals`，A、B、C 三個矩陣在 (r_x, r_y) 的值改由呼叫端提供；原本算這三個值的程式原樣留在 `matrix_evals`，`verify` 改成呼叫這兩個。sum-check、內積證明、Hyrax、transcript 都沒有動。`patched-spartan2.sh` 從釘住的提交加這個 patch 產生建置用的 `spartan2-patched/`（不進版本庫），`--check` 重做一次並比對。兩支建置腳本只在這個目錄不存在時才產生它，所以改了 patch 之後要自己重跑；工作流程每次從頭產生
 - `src/eval.rs` 用拆開的 eq 表算那三個值（下面「為什麼是同一個值」）
 - `src/compact.rs` 是同一把金鑰的精簡寫法。`regenerate` 把它逐位元組寫回公布的金鑰檔，所以任何人都能雜湊後和[電路表](../../spec/proof-verification.md#circuits-and-proving-system)的 `circuit` 比對
 - `src/pins.rs` 是每個電路釘住的值；`src/verify.rs` 只在金鑰和釘住的值相符時才給出驗證器
@@ -21,7 +21,8 @@
 ```sh
 verifier/spartan-verify-stream/patched-spartan2.sh          # 產生 spartan2-patched/；最後可以給一個含那個提交的本機 Git 庫
 export IAMREAL_SPARTAN_KEY_DIR="$PWD/card-proof-build/vk"
-(cd verifier/spartan-verify-stream && cargo +1.99.1 test --locked --release)
+(cd verifier/spartan-verify-stream && cargo +1.99.1 test --locked --release --features test-entries \
+  && cargo +1.99.1 build --locked --release)                # 最後一步把指令重編成不帶測試入口的
 
 verifier/spartan-verify-stream/build-keys.sh "$IAMREAL_SPARTAN_KEY_DIR" "$PWD/compact"   # <sha256>.irvk，並核對釘住的值
 verifier/spartan-verify-stream/build-wasm.sh "$PWD/wasm"                  # spartan_verify_stream.wasm
@@ -33,12 +34,13 @@ cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/C
 python3 verifier/spartan-verify-stream/compare.py \
   verifier/spartan-verify/target/release/spartan-verify \
   verifier/spartan-verify-stream/target/release/spartan-verify-stream \
+  verifier/spartan-verify-stream/target/release/spartan-verify-stream-compare \
   "$PWD/wasm/spartan_verify_stream.wasm" "$IAMREAL_SPARTAN_KEY_DIR" "$PWD/compact" "$PWD/compare-out"
 ```
 
 沒有設 `IAMREAL_SPARTAN_KEY_DIR` 時，`tests/keys.rs` 的測試會略過，只跑不需要金鑰的單元測試。
 
-`compare.py` 不帶參數是大量比對：每份基準證明改位元（頭尾各 16 個位元組逐位元，加 `--flips` 個隨機位置）、截斷、補零、位移、延長、換公開輸入，再換另一代的金鑰、換一把改了一個係數的金鑰，並確認被改過的精簡金鑰載不進來。`--vectors-only` 只送[標準答案](../../spec/vectors/spartan-verify/README.md)和後端測試的假卡證明。`.github/workflows/checks-stream-verifier.yml` 在 PR 動到這個套件或它比對的對象時、每晚、手動時，跑上面全部。
+`compare.py` 不加 `--vectors-only` 是大量比對：每份基準證明改位元（頭尾各 16 個位元組逐位元，加 `--flips` 個隨機位置）、截斷、補零、位移、延長、換公開輸入，再換另一代的金鑰、換一把改了一個係數的金鑰，並確認被改過的精簡金鑰載不進來。`--vectors-only` 只送[標準答案](../../spec/vectors/spartan-verify/README.md)和後端測試的假卡證明。`.github/workflows/checks-stream-verifier.yml` 在 PR 動到這個套件或它比對的對象時、每晚、手動時，跑上面全部。
 
 原生指令：
 
@@ -48,13 +50,15 @@ spartan-verify-stream check PUBLISHED.vk COMPACT.irvk    核對精簡金鑰和�
 spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 ```
 
-`serve` 的參數和請求格式同 [`spartan-verify`](../spartan-verify/README.md)，第一個參數換成精簡金鑰。金鑰讀不了時行程以非零狀態結束，那一筆沒有回覆。`serve-unpinned` 和 `public-values` 只給 `compare.py` 用。
+`serve` 的參數和請求格式同 [`spartan-verify`](../spartan-verify/README.md)，第一個參數換成精簡金鑰；證明長度和公開輸入個數要等於電路表的。金鑰讀不了時行程以非零狀態結束，那一筆沒有回覆。
+
+能拿「不是釘住的金鑰」開驗證器的入口都在 cargo feature `test-entries` 後面，只給測試和比對用：`Verifier::open_with_pin`、另一支指令 `spartan-verify-stream-compare`（`compare.py` 用），和 wasm 的兩個測試入口。不帶這個 feature 時，`Verifier::open` 是唯一的建立方式，只收 `src/pins.rs` 裡的電路。
 
 ## 一定要守住的
 
 每一條後面是測它的地方。
 
-1. **先核對，後使用，同一塊記憶體。** `Verifier::open` 拿到金鑰的位元組之後，核對長度和 SHA-256 等於釘住的值、檔頭記的兩個雜湊等於釘住的值，才建立驗證器；之後這塊記憶體不再寫入。wasm 版的 SHA-256 在 wasm 裡對自己記憶體中的那一塊算。（`tests/keys.rs` `only_the_pinned_bytes_open`；`wasm/test.mjs`「there is no verifier unless…」）
+1. **先核對，後使用，同一塊記憶體。** `Verifier::open` 拿到電路的 `circuit` 和金鑰的位元組之後，核對長度和 SHA-256 等於釘住的值、檔頭記的兩個雜湊等於釘住的值，才建立驗證器；之後這塊記憶體不再寫入。wasm 版的 SHA-256 在 wasm 裡對自己記憶體中的那一塊算。（`tests/keys.rs` `only_the_pinned_bytes_open`；`wasm/test.mjs`「there is no verifier unless…」）
 2. **核對失敗就沒有驗證器。** `open` 回傳錯誤，`sv_key_open` 回傳 0，`openVerifier` 丟出例外；沒有可以拿來驗證的東西。（同上）
 3. **回答「成立」只有一條路**：證明的長度是電路表的長度、照唯一的寫法解開而且沒有多餘的位元組；三個矩陣完整讀完、沒有錯；`verify_with_matrix_evals` 成功；它回傳的公開值和請求的公開輸入逐位元組相同。（`src/verify.rs` 的 `verify_once`；`the_shared_vectors_have_their_verdicts`、`compare.py`）
 4. **讀矩陣出錯是「錯誤」，不是「不成立」。** 它表示記憶體裡的金鑰不是釘住的那一把，或程式有錯。驗證器從此只回「錯誤」。（`a_key_that_cannot_be_read_is_a_fault_from_then_on`；`wasm/test.mjs`「a key that cannot be read…」）
@@ -91,7 +95,7 @@ spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 - **執行時**：只核對精簡金鑰的長度、SHA-256 和檔頭的兩個雜湊。「這個 SHA-256 對應到電路表那一把金鑰」由建置時的核對建立，任何人拿公布的金鑰都能重做
 - 檔頭記的兩個雜湊不參與寫回公布檔，所以單看格式，改了它們寫回的結果不變；執行時拿它們和常數比對，放進 transcript 的是常數。檔頭以外的任何一個位元組改了，寫回的就不是同一份公布檔（`src/compact.rs` 的 `a_changed_or_cut_compact_key_never_writes_the_same_published_bytes`）
 
-電路換了金鑰時：重建金鑰，`compact` 印出新的四個值，改 `src/pins.rs`，`build-keys.sh` 要通過。
+電路換了金鑰時：重建金鑰，`compact` 印出新的四個值，改 `src/pins.rs`，`build-keys.sh` 要通過。`compare.py` 和 `wasm/test.mjs` 另外各寫了一次兩個電路的 `circuit`、證明長度和公開輸入個數，一起改。
 
 ## wasm 的介面
 
@@ -113,9 +117,10 @@ sv_verify(verifier, proof, proof_len, inputs, inputs_len) -> 1 成立｜0 不成
 import { openVerifier, VerifierFault } from "./wasm/verifier.mjs";
 const verifier = await openVerifier(module, circuit, key); // key：Uint8Array，或一塊一塊給的 (async) iterable
 verifier.verify(proof, inputs);                            // "valid" 或 "invalid"；沒有回答時丟 VerifierFault
+verifier.memoryBytes;                                      // 這個 instance 的 wasm 記憶體大小
 ```
 
-一個 instance 開一把金鑰。`--test-entries` 的那一份多兩個匯出，檔名不同，不得打包進後端：`sv_test_trap_on_next_verify`（讓下一次 `sv_verify` panic）和 `sv_test_key_open_unpinned`（照檔頭開一把不是電路表上的金鑰）。`wasm/test.mjs` 核對正式那一份的匯出和匯入就是上面這些。
+一個 instance 開一把金鑰。`--test-entries` 的那一份多兩個匯出，檔名不同，不得打包進後端：`sv_test_trap_on_next_verify`（讓下一次 `sv_verify` panic）和 `sv_test_key_open_unpinned`（照檔頭開一把不是電路表上的金鑰）。`wasm/verifier.mjs` 的 `openForTests` 只給這個套件的測試用。`wasm/test.mjs` 核對正式那一份的匯出和匯入就是上面這些。
 
 ## 升級 Spartan2
 

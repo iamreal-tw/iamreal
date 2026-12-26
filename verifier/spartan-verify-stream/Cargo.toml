@@ -8,9 +8,20 @@ publish = false
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[[bin]]
+name = "spartan-verify-stream"
+path = "src/main.rs"
+
+# What compare.py needs besides the command above. Not for a deployment.
+[[bin]]
+name = "spartan-verify-stream-compare"
+path = "src/bin/compare.rs"
+required-features = ["test-entries"]
+
 [features]
-# Adds two wasm entries for tests: one that panics and one that opens a key
-# without a pin. Never in the module the backend ships.
+# For tests and the comparison: opening a key under a pin that is not one
+# of src/pins.rs, and in the wasm build an entry for that and one that
+# panics. Never in what the backend ships.
 test-entries = []
 
 [dependencies]

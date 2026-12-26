@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { openVerifier, VerifierFault } from "./verifier.mjs";
+import { openForTests, openVerifier, VerifierFault } from "./verifier.mjs";
 
 const G2 = "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1";
 const G3 = "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35";
@@ -82,15 +82,22 @@ test("there is no verifier unless the bytes are the pinned compact key", async (
   ]) {
     await assert.rejects(openVerifier(shipped, circuit, bytes), undefined, label);
   }
+  // A source that fails part of the way, as a decompression stream can.
+  const failing = (async function* () {
+    yield key.subarray(0, 1 << 20);
+    throw new Error("stream failed");
+  })();
+  await assert.rejects(openVerifier(shipped, G2, failing), /stream failed/);
   // The shipped module cannot open a key without a pin at all.
-  await assert.rejects(openVerifier(shipped, G2, key, "sv_test_key_open_unpinned"));
+  await assert.rejects(openForTests(shipped, G2, key, "sv_test_key_open_unpinned"));
 });
 
 test("after a trap the verifier gives no verdict and is not entered again", async () => {
-  const verifier = await openVerifier(testBuild, G2, keys[G2]);
+  const { verifier, entries } = await openForTests(testBuild, G2, keys[G2]);
   const [proof, inputs] = [vector("valid.proof"), vector("public-inputs.bin")];
   assert.equal(verifier.verify(proof, inputs), "valid");
-  verifier.exports.sv_test_trap_on_next_verify();
+  assert.ok(verifier.memoryBytes > keys[G2].length);
+  entries.sv_test_trap_on_next_verify();
   assert.throws(() => verifier.verify(proof, inputs), (error) => error instanceof VerifierFault && error.cause instanceof WebAssembly.RuntimeError);
   // Were the instance entered again it would trap again; the wrapper
   // refuses before that.
@@ -106,8 +113,18 @@ test("a key that cannot be read gives no verdict, then and afterwards", async ()
   // inside an integer.
   const broken = Buffer.from(keys[G2]);
   broken[broken.length - 1] |= 0x80;
-  const verifier = await openVerifier(testBuild, G2, broken, "sv_test_key_open_unpinned");
+  const { verifier } = await openForTests(testBuild, G2, broken, "sv_test_key_open_unpinned");
   const [proof, inputs] = [vector("valid.proof"), vector("public-inputs.bin")];
   assert.throws(() => verifier.verify(proof, inputs), (error) => error instanceof VerifierFault && error.cause.message === "the key could not be read");
   assert.throws(() => verifier.verify(proof, inputs), (error) => error instanceof VerifierFault && error.message === "the verifier was discarded");
+});
+
+test("a well-formed key with one coefficient changed rejects the valid proof", async () => {
+  // Under its own hashes, and with the published key's transcript digest
+  // still stated: only the matrix evaluations differ. The value table
+  // follows the magic, the two digests, the head and two lengths.
+  const other = Buffer.from(keys[G2]);
+  other[8 + 64 + 4 + 33954 + 4 + 2 * 32] ^= 2;
+  const { verifier } = await openForTests(testBuild, G2, other, "sv_test_key_open_unpinned");
+  assert.equal(verifier.verify(vector("valid.proof"), vector("public-inputs.bin")), "invalid");
 });

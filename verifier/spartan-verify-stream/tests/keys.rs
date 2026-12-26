@@ -2,6 +2,9 @@
 //! IAMREAL_SPARTAN_KEY_DIR to the directory of `<sha256>.vk` files that
 //! verifier/spartan-verify/rebuild-keys.sh writes.
 
+#[cfg(not(feature = "test-entries"))]
+compile_error!("run these tests with --features test-entries");
+
 use bincode::Options;
 use ff::Field;
 use sha2::{Digest, Sha256};
@@ -24,6 +27,12 @@ fn hex(bytes: &[u8]) -> String {
 
 fn published_path(pin: &Pin) -> Option<PathBuf> {
     let Some(dir) = env::var_os("IAMREAL_SPARTAN_KEY_DIR") else {
+        // On a developer's machine the tests that need the keys are
+        // skipped; in a workflow that would be a check that checks nothing.
+        assert!(
+            env::var_os("CI").is_none(),
+            "IAMREAL_SPARTAN_KEY_DIR is not set"
+        );
         eprintln!("skipping: set IAMREAL_SPARTAN_KEY_DIR to the rebuilt keys");
         return None;
     };
@@ -61,14 +70,8 @@ fn valid(generation: usize) -> (Vec<u8>, Vec<u8>) {
 /// A pin for bytes that are not a card circuit's compact key: their own
 /// length and SHA-256, and the digests their header states.
 fn own_pin(generation: usize, blob: &[u8]) -> Pin {
-    let key = compact::parse(blob).unwrap();
-    Pin {
-        published_sha256: key.sha256,
-        transcript_digest: key.transcript_digest,
-        compact_sha256: Sha256::digest(blob).into(),
-        compact_len: blob.len(),
-        ..PINS[generation]
-    }
+    let pin = &PINS[generation];
+    Pin::stated_by(blob, pin.proof_len, pin.input_count).unwrap()
 }
 
 /// Offsets into a compact key: (the stated SHA-256, the stated transcript
@@ -123,7 +126,7 @@ fn the_pinned_values_are_those_of_the_published_keys() {
 #[test]
 fn the_shared_vectors_have_their_verdicts() {
     let Some(keys) = compact_keys() else { return };
-    let g2 = Verifier::open(&PINS[G2], keys[G2].clone()).unwrap();
+    let g2 = Verifier::open(&PINS[G2].published_sha256, keys[G2].clone()).unwrap();
     for (proof, inputs, expected) in [
         ("valid.proof", "public-inputs.bin", Verdict::Valid),
         ("changed-bit.proof", "public-inputs.bin", Verdict::Invalid),
@@ -140,7 +143,7 @@ fn the_shared_vectors_have_their_verdicts() {
             "{proof} {inputs}"
         );
     }
-    let g3 = Verifier::open(&PINS[G3], keys[G3].clone()).unwrap();
+    let g3 = Verifier::open(&PINS[G3].published_sha256, keys[G3].clone()).unwrap();
     for (proof, inputs, expected) in [
         ("g3-valid.proof", "g3-public-inputs.bin", Verdict::Valid),
         ("valid.proof", "public-inputs.bin", Verdict::Invalid),
@@ -170,7 +173,7 @@ fn a_proof_is_invalid_under_the_other_circuits_key() {
             ..PINS[key]
         };
         let (proof, inputs) = valid(other);
-        let verifier = Verifier::open(&pin, keys[key].clone()).unwrap();
+        let verifier = Verifier::open_with_pin(&pin, keys[key].clone()).unwrap();
         assert_eq!(verifier.verify(&proof, &inputs), Verdict::Invalid);
     }
 }
@@ -182,7 +185,10 @@ fn only_the_pinned_bytes_open() {
     let pin = &PINS[G2];
     let (stated_sha256, stated_digest, head, values, body) = offsets(blob);
     let refused = |label: &str, bytes: Vec<u8>| {
-        assert!(Verifier::open(pin, bytes).is_err(), "{label}");
+        assert!(
+            Verifier::open(&pin.published_sha256, bytes).is_err(),
+            "{label}"
+        );
     };
     for (label, at) in [
         ("the magic", 0),
@@ -202,6 +208,7 @@ fn only_the_pinned_bytes_open() {
     refused("one byte more", [blob.as_slice(), &[0]].concat());
     refused("nothing", Vec::new());
     refused("the other circuit's key", keys[G3].clone());
+    assert!(Verifier::open(&[0; 32], blob.clone()).is_err());
     // The pin of one circuit with the other's lengths or hashes swapped in.
     for swapped in [
         Pin {
@@ -221,13 +228,15 @@ fn only_the_pinned_bytes_open() {
             ..*pin
         },
     ] {
-        assert!(Verifier::open(&swapped, blob.clone()).is_err());
+        assert!(Verifier::open_with_pin(&swapped, blob.clone()).is_err());
     }
 }
 
-/// The transcript digest comes from the pin. With the right key under a
-/// pin that states another digest, every challenge differs and the valid
-/// proof is rejected: whatever the header says is not used.
+/// The digest absorbed into the transcript decides the verdict: with
+/// every matrix of the right key but another digest (in the pin and, as
+/// `open` requires, in the header), every challenge differs and the valid
+/// proof is rejected. That a header which states another digest than the
+/// pin does not open at all is in `only_the_pinned_bytes_open`.
 #[test]
 fn a_wrong_transcript_digest_rejects_the_valid_proof() {
     let Some(keys) = compact_keys() else { return };
@@ -235,7 +244,7 @@ fn a_wrong_transcript_digest_rejects_the_valid_proof() {
     let mut blob = keys[G2].clone();
     let (_, stated_digest, ..) = offsets(&blob);
     blob[stated_digest] ^= 1;
-    let verifier = Verifier::open(&own_pin(G2, &blob), blob).unwrap();
+    let verifier = Verifier::open_with_pin(&own_pin(G2, &blob), blob).unwrap();
     assert_eq!(verifier.verify(&proof, &inputs), Verdict::Invalid);
 }
 
@@ -249,7 +258,7 @@ fn a_key_with_one_coefficient_changed_rejects_the_valid_proof() {
     let (.., values, _) = offsets(&blob);
     // The third most used coefficient, low byte.
     blob[values + 2 * 32] ^= 2;
-    let verifier = Verifier::open(&own_pin(G2, &blob), blob).unwrap();
+    let verifier = Verifier::open_with_pin(&own_pin(G2, &blob), blob).unwrap();
     assert_eq!(verifier.verify(&proof, &inputs), Verdict::Invalid);
 }
 
@@ -275,7 +284,7 @@ fn a_key_that_cannot_be_read_is_a_fault_from_then_on() {
         }
         // Not through assert_ne: it would print both keys.
         assert!(blob != keys[G2], "{label}");
-        let verifier = Verifier::open(&own_pin(G2, &blob), blob).unwrap();
+        let verifier = Verifier::open_with_pin(&own_pin(G2, &blob), blob).unwrap();
         assert_eq!(verifier.verify(&proof, &inputs), Verdict::Fault, "{label}");
         assert_eq!(verifier.verify(&proof, &inputs), Verdict::Fault, "{label}");
         // Not even an answer that needs no key.

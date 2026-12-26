@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sv_key_open(
     let Some(pin) = circuit(circuit_sha256) else {
         return std::ptr::null_mut();
     };
-    match Verifier::open(pin, blob) {
+    match Verifier::open(&pin.published_sha256, blob) {
         Ok(verifier) => Box::into_raw(Box::new(verifier)),
         Err(_) => std::ptr::null_mut(),
     }
@@ -100,19 +100,14 @@ pub unsafe extern "C" fn sv_test_key_open_unpinned(
     key: *mut u8,
     len: usize,
 ) -> *mut Verifier {
-    use sha2::{Digest, Sha256};
     let blob = unsafe { Vec::from_raw_parts(key, len, len) };
-    let (Some(pin), Ok(stated)) = (circuit(circuit_sha256), crate::compact::parse(&blob)) else {
+    let Some(pin) = circuit(circuit_sha256) else {
         return std::ptr::null_mut();
     };
-    let pin = pins::Pin {
-        published_sha256: stated.sha256,
-        transcript_digest: stated.transcript_digest,
-        compact_sha256: Sha256::digest(&blob).into(),
-        compact_len: len,
-        ..*pin
+    let Ok(pin) = pins::Pin::stated_by(&blob, pin.proof_len, pin.input_count) else {
+        return std::ptr::null_mut();
     };
-    match Verifier::open(&pin, blob) {
+    match Verifier::open_with_pin(&pin, blob) {
         Ok(verifier) => Box::into_raw(Box::new(verifier)),
         Err(_) => std::ptr::null_mut(),
     }
