@@ -195,15 +195,13 @@ test("with none kept awake, a challenge starts the primary alone, and the standb
   await keepAwake(0);
   const key = gate();
   primary.load = () => key.wait;
-  for (let i = 0; i < 2; i++) {
-    const asked = warm();
-    await pass(t, 2_000);
-    await asked;
-  }
+  const asked = [warm(), warm()];
+  await pass(t, 10_000);
   assert.equal(primary.count("start"), 1);
   assert.deepEqual(standby.calls, []);
   key.open();
-  await pass(t, 100);
+  await pass(t, 2_000);
+  await Promise.all(asked);
   assert.equal(await submit(), true);
   assert.equal(primary.count("verify"), 1);
   assert.deepEqual(standby.calls, []);
@@ -218,6 +216,33 @@ test("a challenge starts the standby when the primary gets no instance", async (
   await asked;
   assert.equal(standby.keyLoaded, true);
   assert.deepEqual(containers.get("proof-g2-standby")!.calls, []);
+});
+
+test("a challenge leaves a primary that takes long to load alone", async (t) => {
+  mockTime(t);
+  const { primary, standby, warm } = site();
+  primary.load = () => new Promise(() => {});
+  const asked = warm();
+  await pass(t, 23_000);
+  await asked;
+  assert.equal(primary.count("start"), 1);
+  assert.deepEqual(standby.calls, []);
+});
+
+test("a challenge starts the standby when the primary fails only after some seconds", async (t) => {
+  mockTime(t);
+  const failures: ((primary: FakeContainer) => void)[] = [
+    (primary) => { primary.load = async () => { await new Promise((resolve) => setTimeout(resolve, 5_000)); throw new Error("Network connection lost."); }; },
+    (primary) => { primary.setInactivityTimeout = async () => { await new Promise((resolve) => setTimeout(resolve, 3_000)); primary.running = false; throw new Error(NO_INSTANCE); }; },
+  ];
+  for (const fail of failures) {
+    const { primary, standby, warm } = site();
+    fail(primary);
+    const asked = warm();
+    await pass(t, 10_000);
+    await asked;
+    assert.equal(standby.keyLoaded, true);
+  }
 });
 
 test("a challenge starts the standby when the primary has a proof in hand", async () => {

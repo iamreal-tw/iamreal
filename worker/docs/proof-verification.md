@@ -14,7 +14,7 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 - 失敗過的實例可以再試一次，但總次數有上限。一份讓驗證程式結束的證明，不能一直換著實例試
 - 25 秒內沒有實例準備好，就回 `503 busy`，不繼續等。#2049 之前的 app 30 秒就放棄，等更久會變成 app 說沒送出、紀錄卻寫入了。之後的 app 和網頁等 65 秒，但從頭叫醒約 67 秒，等滿也不一定趕得上。`busy` 可以用同一份內容再送，每次重送各算一次題目的送出次數。在同一個請求裡換實例只算一次
 
-**發題目時**在背景確認主要的實例，還在載入就只等它。拿不到機器這類起不來的情況，或手上有一筆在驗，才叫醒備用的。要等一下才知道拿不到機器的，由下一次發題目或送出叫醒備用的：送出時主要的沒準備好，就會問到備用的。題目請求沒有世代，所以兩代都確認。全站另用 `Starts` 的 `verifier-warmup` 物件限制每個 UTC 分鐘最多確認一次，只保存最後放行的分鐘，沒有請求或持卡人的欄位。
+**發題目時**在背景確認主要的實例，最多看 20 秒。主要的還在載入就不動備用的，起不來或手上有一筆在驗，才叫醒備用的。超過 20 秒才失敗的，由送出時叫醒：主要的沒準備好，送出就會問到備用的。題目請求沒有世代，所以兩代都確認。全站另用 `Starts` 的 `verifier-warmup` 物件限制每個 UTC 分鐘最多確認一次，只保存最後放行的分鐘，沒有請求或持卡人的欄位。
 
 Durable Object 等叫醒的期限（`proof-container.ts` 的 `WARM_TIMEOUT_MS`）要比 Python 載入金鑰的上限（`container-verify.py` 的 `KEY_LOAD_TIMEOUT_SECONDS`，120 秒）長。Python 一次只處理一個請求，物件若先放棄，接下來的就緒探測會卡在還沒載完的金鑰後面。載入由 Durable Object 自己的 `waitUntil` 留住，Worker 那一端斷線後仍會做完。 [物件的背景工作](https://developers.cloudflare.com/durable-objects/api/state/#waituntil)
 
@@ -22,7 +22,7 @@ Cloudflare 有時一時給不出實例，回「There is no container instance th
 
 **位置。** `constraints.regions` 是 `APAC`，容器只開在亞太區。物件第一次建立時帶 `locationHint: "apac"`，因為物件建立後不會搬，而排程可能從任何地方執行。這個提示 Cloudflare 只盡力照做。Cloudflare 的文件沒有寫亞太區沒有機器時是等待還是報錯，部署到測試網站後要實測。 [容器的位置](https://developers.cloudflare.com/containers/concepts/placement/) · [物件的位置](https://developers.cloudflare.com/durable-objects/reference/data-location/)
 
-**換版部署之後多久會好。** 部署指令成功只表示換版開始，容器之後才逐台換掉。 [容器的換版](https://developers.cloudflare.com/containers/configuration/rollouts/) 2026-12-24 量到的是指令完成後約 95 到 100 秒。被換掉的主要實例最晚一分鐘後由排程叫醒，再加上啟動和載入金鑰，照上面量到的約 40 到 67 秒。所以部署後約 4 分鐘內過卡可能要等或回 `busy`，這是推算，沒有實測。拿不到機器時會更久。從每代 4 個實例的版本第一次換過來時，舊實例最多還占著 5 分鐘的名額，挑沒有人過卡超過 5 分鐘的時候部署。看好了沒有：即時輸出不再有 `verifier_not_ready`，儀表板上兩個 `primary` 是 Running。人多的時候不要部署。
+**換版部署之後多久會好。** 部署指令成功只表示換版開始，容器之後才逐台換掉。 [容器的換版](https://developers.cloudflare.com/containers/configuration/rollouts/) 2026-12-24 量到的是指令完成後約 95 到 100 秒。以下照 `VERIFIERS_KEPT_AWAKE` 是 `1` 或 `2` 寫，是 `0` 時要等下一次發題目才叫醒。被換掉的主要實例最晚一分鐘後由排程叫醒，再加上啟動和載入金鑰，照上面量到的約 40 到 67 秒。所以部署後約 4 分鐘內過卡可能要等或回 `busy`，這是推算，沒有實測。拿不到機器時會更久。從每代 4 個實例的版本第一次換過來時，舊實例最多還占著 5 分鐘的名額，挑沒有人過卡超過 5 分鐘的時候部署。看好了沒有：即時輸出不再有 `verifier_not_ready`，儀表板上兩個 `primary` 是 Running。人多的時候不要部署。
 
 ### 一直醒著的費用
 
@@ -81,7 +81,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 兩個網站都記，不用打開 `SUBMIT_TIMING`。有實例沒有給出判定時，即時輸出寫一行 `verifier_unavailable`，有請求編號、世代、回應的狀態碼和 `attempts`。每一項是實例的名稱、停在哪一段和原因。同一個實例連續因為同樣的理由沒收，只記一次。換了實例之後成功的也會寫，這時 `status` 是 201。
 
 - `status` 是 `503`：沒有等到準備好的實例
-- `stage`：`ready` 還沒把證明交給它，`verify` 交給它之後失敗，`stub` 沒有拿到物件的回應
+- `stage`：`ready` 還沒把證明交給它，`verify` 交給它之後失敗（`no_binding` 例外，還沒交出去），`stub` 沒有拿到物件的回應
 - `reason`：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`no_binding` 設定裡沒有容器、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
 
 即時輸出不保存，所以同樣的原因也累加在[驗證容器的每日加總](count-totals.md#驗證容器的每日加總)的 `unavailable`，隔天查得到是哪個實例、哪一段、幾次。
