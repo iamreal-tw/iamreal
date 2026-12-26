@@ -24,6 +24,9 @@ class ProgressViewTest {
     @Test
     fun `the server verification detail belongs only to an active submission`() {
         assertEquals(copy.say("progress.submit_detail"), submissionDetail(copy, ItemState.NOW, isSubmission = true))
+        for ((said, key) in listOf(Submission.LONGER to "app_progress.longer", Submission.CHECKING to "app_progress.checking")) {
+            assertEquals(copy.say(key), submissionDetail(copy, ItemState.NOW, isSubmission = true, submission = said))
+        }
         for (state in ItemState.entries) {
             assertNull(submissionDetail(copy, state, isSubmission = false))
             if (state != ItemState.NOW) assertNull(submissionDetail(copy, state, isSubmission = true))

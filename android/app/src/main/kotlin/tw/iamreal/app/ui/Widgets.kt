@@ -540,7 +540,7 @@ internal fun TaskList(
                 }
             }
             val announcement = submissionAnnouncement?.takeIf { i == labels.lastIndex }
-            submissionDetail(copy, state, isSubmission = announcement != null)?.let { detail ->
+            submissionDetail(copy, state, isSubmission = announcement != null, submission = announcement?.submission ?: Submission.VERIFYING)?.let { detail ->
                 Small(detail, Modifier.padding(start = 38.dp))
                 val view = LocalView.current
                 LaunchedEffect(announcement, detail) {

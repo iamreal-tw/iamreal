@@ -211,7 +211,9 @@ struct HTTPBackend: Backend, FeedbackBackend {
     }
 
     func submit(_ body: Data) async throws -> Data {
-        var request = URLRequest(url: site.appendingPathComponent("api/v1/records"))
+        // The server's verifier can take 20 s to start and 35 s to verify; 10 s more for the round trip and writing the record.
+        // As web/src/api.ts.
+        var request = URLRequest(url: site.appendingPathComponent("api/v1/records"), timeoutInterval: 65)
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

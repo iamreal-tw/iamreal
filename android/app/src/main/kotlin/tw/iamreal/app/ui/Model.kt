@@ -62,8 +62,21 @@ import tw.iamreal.app.ui.demo.SenseDemoPlayer
 /** What an item of a list shows after it: nothing yet, in progress, done, stopped here. */
 internal enum class ItemState { NONE, NOW, DONE, HALT }
 
-/** One announcement for a submission attempt, even if its view is recreated. */
-internal class SubmissionAnnouncement {
+/**
+ * What a submission in progress says, by its sentence in the copy: the server verifies the proof; it takes longer than usual;
+ * no answer came, and the card's state is asked whether the record got through.
+ */
+internal enum class Submission(val key: String) {
+    VERIFYING("progress.submit_detail"),
+    LONGER("app_progress.longer"),
+    CHECKING("app_progress.checking"),
+}
+
+/** How long a submission waits for its answer before the screen says that it takes longer. */
+private const val SUBMISSION_LONGER_MS = 30_000L
+
+/** One announcement for what a submission attempt says ([submission]), even if its view is recreated. */
+internal class SubmissionAnnouncement(val submission: Submission = Submission.VERIFYING) {
     private var pending = true
 
     fun take(): Boolean = pending.also { pending = false }
@@ -830,6 +843,10 @@ internal class Model(
 
     /** Panel and list updates from the step's thread, in order, on the main thread. */
     private fun events(f: CardProof, onDone: (CardProof.Item) -> Unit) = object : CardProof.Events {
+        override fun checking() {
+            main.post { if (flow === f) submissionAnnouncement = SubmissionAnnouncement(Submission.CHECKING) }
+        }
+
         override fun done(item: CardProof.Item) {
             main.post { if (flow === f) onDone(item) }
         }
@@ -1826,7 +1843,7 @@ internal class Model(
     fun retryDeclare() {
         val f = flow ?: return
         if (step != Step.PROGRESS || progressButton != ProgressButton.RETRY) return
-        progress(f, 1) { f.resubmit() }
+        progress(f, 1) { f.resubmit(it) }
     }
 
     /** The proof and the submission: [run] on the card proof, the first [from] items done already. Of an update ([direct]) they are the last ones of the tap's list. */
@@ -1839,6 +1856,9 @@ internal class Model(
         progressButton = ProgressButton.NONE
         val show = { n: Int, running: Boolean ->
             if (direct) readItems = items(tapList.size, tapList.known + n, running) else progressItems = items(2, n, running)
+            if (n == 1 && running) submissionAnnouncement.let { said ->
+                main.postDelayed({ if (submissionAnnouncement === said) submissionAnnouncement = SubmissionAnnouncement(Submission.LONGER) }, SUBMISSION_LONGER_MS)
+            }
         }
         show(from, true)
         step = if (direct) Step.READ else Step.PROGRESS

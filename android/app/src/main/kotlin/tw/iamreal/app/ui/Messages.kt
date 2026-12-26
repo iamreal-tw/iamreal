@@ -6,8 +6,8 @@ import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.flow.Stop
 
 /** The note beneath the submission row while it is in progress. */
-internal fun submissionDetail(copy: Copy, state: ItemState, isSubmission: Boolean): String? =
-    if (isSubmission && state == ItemState.NOW) copy.say("progress.submit_detail") else null
+internal fun submissionDetail(copy: Copy, state: ItemState, isSubmission: Boolean, submission: Submission = Submission.VERIFYING): String? =
+    if (isSubmission && state == ItemState.NOW) copy.say(submission.key) else null
 
 /**
  * Which sentence of the copy a screen shows (design/copy/card-proof.md,
@@ -83,6 +83,8 @@ internal class Messages(private val c: Copy) {
             "paused" -> c.say(if (stop.values["pause_reason"] == "proof_untrusted") "stops.paused_proof_untrusted" else "stops.paused")
             // The app's sentences for these three are not written yet.
             "challenge_unknown", "switch_limit", "empty" -> null
+            // A record was accepted for this card proof's challenge: it may be public.
+            "challenge_used" -> c.say("stops.challenge_used", "code" to code)
             in REJECTED -> c.say("stops.rejected", "code" to code)
             else -> c.say("stops.server_unreadable", "code" to code)
         }
@@ -766,6 +768,6 @@ internal class Messages(private val c: Copy) {
         fun sharedWith(text: String, url: String, version: String?): String = "$text\n" + if (version == null) url else "$url?v=$version"
 
         /** Codes of a submission the server did not accept that have no sentence of their own (card-proof.md, step 5). */
-        private val REJECTED = setOf("scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order")
+        private val REJECTED = setOf("scope", "platform", "malformed", "challenge_attempts", "proof", "root", "date_order")
     }
 }

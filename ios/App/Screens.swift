@@ -78,17 +78,26 @@ struct Screens {
 
     // The two lists ----------------------------------------------------------------
 
+    /// What a submission in progress says, by its sentence in the copy: the server verifies the proof; it takes longer than
+    /// usual; no answer came, and the card's state is asked whether the record got through.
+    enum Submission: String {
+        case verifying = "progress.submit_detail"
+        case longer = "app_progress.longer"
+        case checking = "app_progress.checking"
+    }
+
     /// The items of a list: those before `reached` are done, the one at
     /// `reached` is in progress while `running`, or stopped there with
     /// `why`; the ones after it show nothing yet.
     /// `report`: 回報問題 under why the halted item stopped.
-    /// `submitLast`: the last item submits the proof to the server.
-    func items(_ labels: [String], reached: Int, running: Bool, why: [String]?, report: Button? = nil, submitLast: Bool = false) -> [Item] {
+    /// `submitLast`: the last item submits the proof to the server;
+    /// `submission`: what it says of that while it waits.
+    func items(_ labels: [String], reached: Int, running: Bool, why: [String]?, report: Button? = nil, submitLast: Bool = false, submission: Submission = .verifying) -> [Item] {
         labels.enumerated().map { index, label in
             if index < reached { return Item(label: label, state: .done, status: copy("common.done")) }
             if index == reached, let why { return Item(label: label, state: .halted, status: copy("common.halted"), why: why, report: report) }
             if index == reached, running {
-                let detail = submitLast && index == labels.count - 1 ? copy("progress.submit_detail") : nil
+                let detail = submitLast && index == labels.count - 1 ? copy(submission.rawValue) : nil
                 return Item(label: label, state: .working, status: copy("common.working"), workingDetail: detail)
             }
             return Item(label: label, state: .pending, status: "")
@@ -334,7 +343,7 @@ struct Screens {
 
     /// The tap of 用自然人憑證簽署, and what follows it. Until the card came (`came`), where it goes, above the system's panel; then
     /// the list. It goes on by itself.
-    func read(_ state: ReadState, list: TapList = .all, came: Bool = true, proofTime: ProofProgressTime? = nil) -> Screen {
+    func read(_ state: ReadState, list: TapList = .all, came: Bool = true, submission: Submission = .verifying, proofTime: ProofProgressTime? = nil) -> Screen {
         let state4 = says("app_read.state", single: "app_read.state_single")
         let labels: [String]
         switch list {
@@ -354,7 +363,7 @@ struct Screens {
             return Screen(step: .read, blocks: [title] + message(stop, tap: 1).map(Block.message), buttons: [back, Button(label: copy("progress.retry"), action: .readCard)], cancel: cancel)
         case .running(let reached):
             if reached == 0, !came { return Screen(step: .read, blocks: waitsForCard) }
-            let progress = Block.items(items(labels, reached: reached, running: true, why: nil, submitLast: list == .publishes))
+            let progress = Block.items(items(labels, reached: reached, running: true, why: nil, submitLast: list == .publishes, submission: submission))
             if reached < list.signed { return Screen(step: .read, blocks: [.title(copy("app_sign.busy_title")), progress]) }
             // An update is given up when the app is left before it was sent.
             var blocks: [Block] = [title, .text(copy("app_read.lift"))]
@@ -802,15 +811,16 @@ struct Screens {
     /// before the confirmation. `reached`: how many items are done (0 to
     /// 2); `stop`: why it stopped at the next one, and whether the record
     /// can be sent again as it is; `recordsPerDay`: the server's limit of a
-    /// day as the card's state had it, for `daily_limit`.
+    /// day as the card's state had it, for `daily_limit`; `submission`: what
+    /// the submission says while it waits.
     func progress(reached: Int, stop: Flow.Stop?, submitFailed: Bool = false, recordsPerDay: Int? = nil,
-                  proofTime: ProofProgressTime? = nil) -> Screen {
+                  submission: Submission = .verifying, proofTime: ProofProgressTime? = nil) -> Screen {
         var blocks: [Block] = [.title(copy("progress.title"))]
         if stop == nil, reached < proofLabels.count {
             blocks.append(.text(copy(reached == 0 ? "app_progress.expect" : "app_progress.keep_open")))
         }
         let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 1, recordsPerDay: recordsPerDay) }
-        blocks.append(.items(items(proofLabels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton), submitLast: true)))
+        blocks.append(.items(items(proofLabels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton), submitLast: true, submission: submission)))
         if let proofTime { blocks.append(.proofElapsed(copy("progress.elapsed"), proofTime)) }
         guard let stop else { return Screen(step: .confirm, blocks: blocks) }
         if stop.tooMany {
@@ -1193,7 +1203,9 @@ struct Screens {
             case "account_redacted": sentence = copy("stops.account_redacted")
             case "switch_limit": sentence = copy("stops.switch_limit")
             case "empty": sentence = copy("stops.empty")
-            case "scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order":
+            // A record was accepted for this card proof's challenge: it may be public.
+            case "challenge_used": sentence = copy("stops.challenge_used", ["code": failure.code])
+            case "scope", "platform", "malformed", "challenge_attempts", "proof", "root", "date_order":
                 sentence = copy("stops.rejected", ["code": failure.code])
             default: sentence = copy("stops.server_unreadable", ["code": failure.code])
             }

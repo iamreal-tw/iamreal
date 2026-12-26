@@ -881,8 +881,8 @@ final class CardProofModel: ObservableObject {
     private var onHome: Bool { screen.step == .home || screen.step == .unavailable }
 
     /// The tap of 用自然人憑證簽署, as it is now.
-    private func read(_ state: Screens.ReadState, proofTime: ProofProgressTime? = nil) -> Screen {
-        screens.read(state, list: tapList, came: cardCame, proofTime: proofTime)
+    private func read(_ state: Screens.ReadState, submission: Screens.Submission = .verifying, proofTime: ProofProgressTime? = nil) -> Screen {
+        screens.read(state, list: tapList, came: cardCame, submission: submission, proofTime: proofTime)
     }
 
     private var tapList: Screens.TapList {
@@ -1815,6 +1815,9 @@ final class CardProofModel: ObservableObject {
 
     private var proofTime = ProofProgressTime()
 
+    /// How long a submission waits for its answer before the screen says that it takes longer, in nanoseconds. Tests shorten it.
+    var submissionLonger: UInt64 = 30_000_000_000
+
     private func proveAndSubmit() async {
         guard let flow else { return }
         let direct = route?.direct == true
@@ -1839,10 +1842,22 @@ final class CardProofModel: ObservableObject {
         guard let flow, let status else { return }
         let direct = route?.direct == true && signsDirectly && !flow.handedOver
         proofTime.resume(at: deps.flow.elapsed())
-        screen = direct ? read(.running(reached: tapList.known + 1), proofTime: proofTime)
-                        : screens.progress(reached: 1, stop: nil, proofTime: proofTime)
+        func says(_ submission: Screens.Submission) {
+            guard self.flow === flow else { return }
+            screen = direct ? read(.running(reached: tapList.known + 1), submission: submission, proofTime: proofTime)
+                            : screens.progress(reached: 1, stop: nil, submission: submission, proofTime: proofTime)
+        }
+        says(.verifying)
+        let longer = Task { [submissionLonger] in
+            try? await Task.sleep(nanoseconds: submissionLonger)
+            if !Task.isCancelled { says(.longer) }
+        }
         do {
-            let done = try await flow.submit()
+            let done = try await flow.submit(checking: {
+                longer.cancel()
+                says(.checking)
+            })
+            longer.cancel()
             guard self.flow === flow else { return }
             // The progress screen can stay up while the app loads the card face.
             proofTime.pause(at: deps.flow.elapsed())
@@ -1903,6 +1918,7 @@ final class CardProofModel: ObservableObject {
             }
             await afterRecorded()
         } catch {
+            longer.cancel()
             guard self.flow === flow else { return }
             let stop = error as? CardProofFlow.Stop ?? .state
             if case .server(let failure) = stop, failure.code == "account_redacted" {
