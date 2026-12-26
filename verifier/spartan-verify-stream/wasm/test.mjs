@@ -1,0 +1,113 @@
+// node --test wasm/test.mjs, with
+//   SPARTAN_VERIFY_STREAM_WASM  the directory build-wasm.sh wrote both
+//                               modules to
+//   IAMREAL_SPARTAN_COMPACT_DIR the directory build-keys.sh wrote
+//                               <sha256>.irvk to
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { openVerifier, VerifierFault } from "./verifier.mjs";
+
+const G2 = "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1";
+const G3 = "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35";
+const wasmDir = process.env.SPARTAN_VERIFY_STREAM_WASM;
+const keyDir = process.env.IAMREAL_SPARTAN_COMPACT_DIR;
+assert.ok(wasmDir && keyDir, "set SPARTAN_VERIFY_STREAM_WASM and IAMREAL_SPARTAN_COMPACT_DIR");
+
+const shipped = await WebAssembly.compile(readFileSync(join(wasmDir, "spartan_verify_stream.wasm")));
+const testBuild = await WebAssembly.compile(readFileSync(join(wasmDir, "spartan_verify_stream_test_entries.wasm")));
+const keys = { [G2]: readFileSync(join(keyDir, `${G2}.irvk`)), [G3]: readFileSync(join(keyDir, `${G3}.irvk`)) };
+const vector = (name) => readFileSync(new URL(`../../../spec/vectors/spartan-verify/${name}`, import.meta.url));
+
+test("the shipped module has only the entries and imports the README lists", () => {
+  const entries = WebAssembly.Module.exports(shipped).filter((e) => e.kind === "function").map((e) => e.name);
+  assert.deepEqual(entries.sort(), ["sv_alloc", "sv_free", "sv_key_len", "sv_key_open", "sv_verify"]);
+  const imports = WebAssembly.Module.imports(shipped).map((i) => `${i.module}.${i.name}`);
+  assert.deepEqual(imports.sort(), EXPECTED_IMPORTS);
+});
+
+const EXPECTED_IMPORTS = [
+  "wasi_snapshot_preview1.environ_get",
+  "wasi_snapshot_preview1.environ_sizes_get",
+  "wasi_snapshot_preview1.fd_write",
+  "wasi_snapshot_preview1.proc_exit",
+  "wasi_snapshot_preview1.random_get",
+  "wasi_snapshot_preview1.sched_yield",
+];
+
+test("the shared vectors have their verdicts", async () => {
+  const g2 = await openVerifier(shipped, G2, keys[G2]);
+  for (const [proof, inputs, expected] of [
+    ["valid.proof", "public-inputs.bin", "valid"],
+    ["changed-bit.proof", "public-inputs.bin", "invalid"],
+    ["valid.proof", "changed-input.bin", "invalid"],
+    ["short.proof", "public-inputs.bin", "invalid"],
+    ["g3-valid.proof", "g3-public-inputs.bin", "invalid"],
+    // An invalid proof leaves nothing behind for the next one.
+    ["valid.proof", "public-inputs.bin", "valid"],
+    ["independent.proof", "public-inputs.bin", "valid"],
+  ]) {
+    assert.equal(g2.verify(vector(proof), vector(inputs)), expected, `${proof} ${inputs}`);
+  }
+  // The key arrives in pieces, as from a decompression stream.
+  const pieces = (function* () {
+    for (let at = 0; at < keys[G3].length; at += 1 << 20) yield keys[G3].subarray(at, at + (1 << 20));
+  })();
+  const g3 = await openVerifier(shipped, G3, pieces);
+  assert.equal(g3.verify(vector("g3-valid.proof"), vector("g3-public-inputs.bin")), "valid");
+  assert.equal(g3.verify(vector("valid.proof"), vector("public-inputs.bin")), "invalid");
+  assert.equal(g3.verify(vector("g3-independent.proof"), vector("g3-public-inputs.bin")), "valid");
+});
+
+test("there is no verifier unless the bytes are the pinned compact key", async () => {
+  const key = keys[G2];
+  const changed = (at) => {
+    const copy = Buffer.from(key);
+    copy[at] ^= 1;
+    return copy;
+  };
+  for (const [label, circuit, bytes] of [
+    ["first byte", G2, changed(0)],
+    ["stated SHA-256", G2, changed(8)],
+    ["stated transcript digest", G2, changed(40)],
+    ["a matrix", G2, changed(key.length >> 1)],
+    ["last byte", G2, changed(key.length - 1)],
+    ["one byte fewer", G2, key.subarray(0, key.length - 1)],
+    ["one byte more", G2, Buffer.concat([key, Buffer.alloc(1)])],
+    ["empty", G2, Buffer.alloc(0)],
+    ["the other circuit's key", G2, keys[G3]],
+    ["the other circuit's name", G3, key],
+    ["an unknown circuit", "00".repeat(32), key],
+  ]) {
+    await assert.rejects(openVerifier(shipped, circuit, bytes), undefined, label);
+  }
+  // The shipped module cannot open a key without a pin at all.
+  await assert.rejects(openVerifier(shipped, G2, key, "sv_test_key_open_unpinned"));
+});
+
+test("after a trap the verifier gives no verdict and is not entered again", async () => {
+  const verifier = await openVerifier(testBuild, G2, keys[G2]);
+  const [proof, inputs] = [vector("valid.proof"), vector("public-inputs.bin")];
+  assert.equal(verifier.verify(proof, inputs), "valid");
+  verifier.exports.sv_test_trap_on_next_verify();
+  assert.throws(() => verifier.verify(proof, inputs), (error) => error instanceof VerifierFault && error.cause instanceof WebAssembly.RuntimeError);
+  // Were the instance entered again it would trap again; the wrapper
+  // refuses before that.
+  for (const args of [[proof, inputs], [Buffer.alloc(0), Buffer.alloc(0)]]) {
+    assert.throws(() => verifier.verify(...args), (error) => error instanceof VerifierFault && error.message === "the verifier was discarded");
+  }
+  // A new instance answers.
+  assert.equal((await openVerifier(testBuild, G2, keys[G2])).verify(proof, inputs), "valid");
+});
+
+test("a key that cannot be read gives no verdict, then and afterwards", async () => {
+  // Under its own hashes, so that it opens: the last matrix now ends
+  // inside an integer.
+  const broken = Buffer.from(keys[G2]);
+  broken[broken.length - 1] |= 0x80;
+  const verifier = await openVerifier(testBuild, G2, broken, "sv_test_key_open_unpinned");
+  const [proof, inputs] = [vector("valid.proof"), vector("public-inputs.bin")];
+  assert.throws(() => verifier.verify(proof, inputs), (error) => error instanceof VerifierFault && error.cause.message === "the key could not be read");
+  assert.throws(() => verifier.verify(proof, inputs), (error) => error instanceof VerifierFault && error.message === "the verifier was discarded");
+});

@@ -1,0 +1,23 @@
+[package]
+name = "spartan-verify-stream"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+# Adds two wasm entries for tests: one that panics and one that opens a key
+# without a pin. Never in the module the backend ships.
+test-entries = []
+
+[dependencies]
+bincode = "=1.3.3"
+ff = "=0.13.1"
+sha2 = "=0.10.9"
+sha3 = "=0.10.9"
+# Created by patched-spartan2.sh: the commit verifier/spartan-verify pins,
+# with spartan2-verify-with-matrix-evals.patch applied.
+spartan2 = { path = "spartan2-patched", default-features = false }
