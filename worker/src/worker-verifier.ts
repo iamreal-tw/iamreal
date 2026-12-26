@@ -17,12 +17,15 @@ const FIRST_ATTEMPT_MS = 15_000;
  * Exported for the test build, which empties it. */
 export const loaded = new Map<string, KeyVerifier>();
 
-/** A load in progress, with how many pieces of the key it has read. It keeps this isolate's other objects from
+/** A load in progress, with how many pieces of the key it has read and when it read the last. It keeps this isolate's other objects from
  * loading the same key: two instances of it may be more memory than an isolate has. They look again every
  * `LOOK_AGAIN_MS`, because an object cannot wait for another's promise. The object that loads may have been
  * stopped, so one that saw no new piece in `LOOKS` looks takes over. Looks and not a time: nobody looks, and
- * nothing is read, while a proof is verified in this isolate. */
-const loading = new Map<string, { pieces: number }>();
+ * nothing is read, while a proof is verified in this isolate. Only a load that read nothing for `ABANDONED_MS`,
+ * longer than any computation here, is one stopped long ago, which nobody need look at. */
+interface Load { pieces: number; at: number }
+const loading = new Map<string, Load>();
+const ABANDONED_MS = 60_000;
 const LOOK_AGAIN_MS = 50;
 const LOOKS = 100;
 
@@ -85,18 +88,18 @@ export class WorkerVerifier extends DurableObject<Env> {
   }
 
   async #key(circuit: string): Promise<KeyVerifier> {
-    let other: { pieces: number } | undefined;
-    for (let looks = 0; !loaded.has(circuit) && (other = loading.get(circuit)) !== undefined && looks < LOOKS; looks++) {
+    let other: Load | undefined;
+    for (let looks = 0; !loaded.has(circuit) && (other = loading.get(circuit)) !== undefined && Date.now() - other.at < ABANDONED_MS && looks < LOOKS; looks++) {
       const pieces = other.pieces;
       await scheduler.wait(LOOK_AGAIN_MS);
       if (loading.get(circuit) !== other || other.pieces !== pieces) looks = -1;
     }
     const ready = loaded.get(circuit);
     if (ready !== undefined) return ready;
-    const load = { pieces: 0 };
+    const load: Load = { pieces: 0, at: Date.now() };
     loading.set(circuit, load);
     try {
-      const verifier = await this.open(circuit, () => { load.pieces++; });
+      const verifier = await this.open(circuit, () => { load.pieces++; load.at = Date.now(); });
       loaded.set(circuit, verifier);
       return verifier;
     } finally {

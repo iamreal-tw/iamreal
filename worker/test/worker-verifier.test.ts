@@ -308,6 +308,20 @@ test("an object whose isolate's other object was stopped while loading loads the
   assert.equal(opened.length, 2);
 });
 
+test("a load stopped long ago makes nobody wait", async (t) => {
+  const pass = fakeTime(t);
+  const { env, opened } = await site([() => new Promise<never>(() => {}), loads(true)]);
+  const { verificationKeySha256 } = CIRCUITS.card_proof_rs2048;
+  const verify = (name: string) => env.WORKER_VERIFIER.getByName(name, { locationHint: "apac" }).verify(verificationKeySha256, new Uint8Array(1), new Uint8Array(1), Date.now() + 15_000);
+  void verify("g2-1");
+  await pass(600_000);
+  const answer = verify("g2-2");
+  // No timer runs: it does not look again even once.
+  await pass(0);
+  assert.equal(opened.length, 2);
+  assert.equal((await answer).verdict, "valid");
+});
+
 test("an object waits for a slow load that goes on, also when its isolate was busy for longer than five seconds", async (t) => {
   const pass = fakeTime(t);
   let onPiece!: () => void;
