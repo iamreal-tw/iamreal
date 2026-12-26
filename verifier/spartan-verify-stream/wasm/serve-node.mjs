@@ -1,14 +1,17 @@
-// node serve-node.mjs WASM COMPACT_KEY SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
+// node serve-node.mjs WASM COMPACT_KEY SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT [ENTRY]
 // The request loop of spartan-verify, answered by the wasm build, for
 // ../compare.py. Besides `valid` and `invalid` it can reply `fault`, after
 // which it opens a new instance.
 import { readFileSync } from "node:fs";
-import { openVerifier, VerifierFault } from "./verifier.mjs";
+import { openForTests, openVerifier, VerifierFault } from "./verifier.mjs";
 
-const [wasmPath, keyPath, sha256, proofLength, inputCount] = process.argv.slice(2);
+const [wasmPath, keyPath, sha256, proofLength, inputCount, entry] = process.argv.slice(2);
 const module = await WebAssembly.compile(readFileSync(wasmPath));
 const key = readFileSync(keyPath);
-let verifier = await openVerifier(module, sha256, key);
+// ENTRY, with the module built with --test-entries: open through it.
+const open = async () =>
+  entry ? (await openForTests(module, sha256, key, entry)).verifier : openVerifier(module, sha256, key);
+let verifier = await open();
 let pending = Buffer.alloc(0);
 process.stdout.write("ready\n");
 for await (const chunk of process.stdin) {
@@ -26,7 +29,7 @@ for await (const chunk of process.stdin) {
       } catch (error) {
         if (!(error instanceof VerifierFault)) throw error;
         reply = "fault";
-        verifier = await openVerifier(module, sha256, key);
+        verifier = await open();
       }
     }
     pending = pending.subarray(8 + length);

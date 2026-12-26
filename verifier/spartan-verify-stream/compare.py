@@ -9,7 +9,8 @@ usage: compare.py [--vectors-only] [--flips N] [--seed N]
 
 SPARTAN_VERIFY and STREAM are the two binaries, HELPER is
 spartan-verify-stream-compare (built with --features test-entries), WASM
-is the module build-wasm.sh wrote, KEY_DIR holds <sha256>.vk for both circuits and
+is the module build-wasm.sh wrote (the one it writes with --test-entries
+has to be beside it, for the keys that are not pinned), KEY_DIR holds <sha256>.vk for both circuits and
 COMPACT_DIR the <sha256>.irvk that build-keys.sh made from them. OUT_DIR
 receives cases.tsv, each server's stderr and temporary keys. `node` is
 taken from PATH.
@@ -86,25 +87,30 @@ def servers(tag, sha256, proof_len, count):
 
 
 def run(tag, group, cases):
-    """cases: (label, proof, inputs, expected). Returns verdict counts."""
+    """cases: (label, proof, inputs, expected). `expected` is the verdict
+    of all the verifiers, or one verdict for each of them in the order of
+    `group` where they are known to differ. Returns the counts of the
+    first verifier's verdicts."""
     counts = {VALID: 0, INVALID: 0}
     started = time.time()
+    differing = 0
     for label, proof, inputs, expected in cases:
         for server in group:
             server.send(proof, inputs)
         replies = [server.reply() for server in group]
-        # A `fault` from the wasm build is a disagreement too.
-        if len(set(replies)) != 1 or replies[0] not in counts:
-            raise SystemExit(f"DISAGREE {tag} {label}: {[(s.name, r) for s, r in zip(group, replies)]}")
-        if replies[0] != expected:
-            raise SystemExit(f"UNEXPECTED {tag} {label}: {replies[0]!r}, expected {expected!r}")
+        wanted = list(expected) if isinstance(expected, tuple) else [expected] * len(group)
+        # A `fault` from the wasm build is never expected.
+        if replies != wanted:
+            kind = "DISAGREE" if len(set(replies)) != 1 and len(set(wanted)) == 1 else "UNEXPECTED"
+            raise SystemExit(f"{kind} {tag} {label}: {[(s.name, r) for s, r in zip(group, replies)]}, expected {wanted}")
         counts[replies[0]] += 1
-        LOG.write(f"{tag}\t{label}\t{replies[0].decode().strip()}\n")
+        differing += len(set(wanted)) != 1
+        LOG.write(f"{tag}\t{label}\t{' '.join(r.decode().strip() for r in replies)}\n")
     LOG.flush()
     for server in group:
         server.close()
     print(f"{tag}: {len(cases)} cases, valid {counts[VALID]}, invalid {counts[INVALID]}, "
-          f"all agree ({time.time() - started:.0f}s)", flush=True)
+          f"{differing} where the wasm build is known to differ, all as expected ({time.time() - started:.0f}s)", flush=True)
     return counts
 
 
@@ -114,14 +120,93 @@ def flip(data, bit):
     return bytes(out)
 
 
+# What the three verifiers say, in the order of `servers`, to a proof that
+# the wasm build cannot decode and the other two accept: see `structure`.
+WASM_ONLY_INVALID = (VALID, VALID, INVALID)
+
+
+def values_at(proof, inputs):
+    """Where the public values are in the proof (each little-endian)."""
+    values = b"".join(inputs[at:at + 32][::-1] for at in range(0, len(inputs), 32))
+    at = proof.find(values)
+    if at < 0 or proof.find(values, at + 1) >= 0:
+        raise SystemExit("cannot place the public values in the proof")
+    return at
+
+
+def unread_bits(proof, inputs):
+    """The bits of a proof that Spartan2's verification does not read.
+
+    A proof carries its instance, which states three sizes (num_shared,
+    num_precommitted, num_rest: 8 bytes each, little-endian) that
+    verification takes from the key instead. They come right before the
+    byte that says there are no blind variables and the length of the
+    public values. Changing them changes neither the statement nor what
+    spartan-verify and the native build say. The wasm build has a usize of
+    32 bits and cannot decode a value of 2^32 or more: it says invalid.
+    """
+    end = values_at(proof, inputs) - 8 - 1
+    return range((end - 24) * 8, end * 8)
+
+
+def put(proof, at, value):
+    """`proof` with the 8-byte integer at `at` replaced."""
+    return proof[:at] + (value % (1 << 64)).to_bytes(8, "little") + proof[at + 8:]
+
+
+def structure(name, proof, inputs):
+    """Changes to the fields that give a proof its structure."""
+    cases = []
+    values = values_at(proof, inputs)
+    sizes = unread_bits(proof, inputs)[0] // 8
+    # The three sizes nothing reads.
+    for field in range(3):
+        at = sizes + 8 * field
+        for label, value in (("1", 1), ("12345", 12345), ("2^32-1", (1 << 32) - 1)):
+            cases.append((f"{name}:unread-size-{field}-is-{label}", put(proof, at, value), inputs, VALID))
+        for label, value in (("2^32", 1 << 32), ("2^40+7", (1 << 40) + 7), ("2^64-1", (1 << 64) - 1)):
+            cases.append((f"{name}:unread-size-{field}-is-{label}", put(proof, at, value), inputs, WASM_ONLY_INVALID))
+    # The mark that says whether there are blind variables.
+    for mark in (1, 2, 255):
+        cases.append((f"{name}:blind-variables-mark-{mark}",
+                      proof[:values - 9] + bytes([mark]) + proof[values - 8:], inputs, INVALID))
+    # The two lengths around the public values: theirs and the challenges'.
+    for label, at in (("public-values", values - 8), ("challenges", values + len(inputs))):
+        stated = int.from_bytes(proof[at:at + 8], "little")
+        for change, value in (("-1", stated - 1), ("+1", stated + 1), ("+2^32", stated + (1 << 32)), ("0", 0)):
+            if value != stated:
+                cases.append((f"{name}:{label}-length{change}", put(proof, at, value), inputs, INVALID))
+    # A second spelling of a public value v, as v + p, where that fits: in
+    # the proof, in the inputs, in both.
+    for i in range(len(inputs) // 32):
+        v = int.from_bytes(inputs[32 * i:32 * i + 32], "big")
+        if v + P < 1 << 256:
+            at = values + 32 * i
+            spelled = proof[:at] + (v + P).to_bytes(32, "little") + proof[at + 32:]
+            other = inputs[:32 * i] + (v + P).to_bytes(32, "big") + inputs[32 * i + 32:]
+            cases += [(f"{name}:value-{i}-plus-p-in-the-proof", spelled, inputs, INVALID),
+                      (f"{name}:value-{i}-plus-p-in-the-inputs", proof, other, INVALID),
+                      (f"{name}:value-{i}-plus-p-in-both", spelled, other, INVALID)]
+            break
+    return cases
+
+
 def mutations(name, proof, inputs, count, rng):
     cases = []
     bits = len(proof) * 8
+    unread = unread_bits(proof, inputs)
     # One bit of the proof: the first and last 16 bytes bit by bit, then
     # random positions over the whole proof.
     positions = list(range(128)) + list(range(bits - 128, bits)) + [rng.randrange(bits) for _ in range(ARGS.flips)]
     for bit in positions:
-        cases.append((f"{name}:proof-bit-{bit}", flip(proof, bit), inputs, INVALID))
+        expected = INVALID
+        if bit in unread:
+            # The sizes are below 2^32: a bit in the upper half of one
+            # makes it one the wasm build cannot decode.
+            expected = WASM_ONLY_INVALID if (bit - unread[0]) % 64 >= 32 else VALID
+        cases.append((f"{name}:proof-bit-{bit}", flip(proof, bit), inputs, expected))
+    for bit in (unread[0] - 1, unread[-1] + 1):
+        cases.append((f"{name}:beside-the-unread-sizes-bit-{bit}", flip(proof, bit), inputs, INVALID))
     # Public inputs: each one changed by one bit, set to zero, set to p-1.
     for i in range(count):
         at = i * 32
@@ -196,26 +281,29 @@ def main():
         for a, b in ((0, 2), (2, 3), (3, 0)):
             if names[a][2] != names[b][2]:
                 cases.append((f"{names[a][0]}-with-inputs-of-{names[b][0]}", names[a][1], names[b][2], INVALID))
+        cases += structure(*names[0])
         if not ARGS.vectors_only:
+            cases += structure(*names[2])
             for name, proof, inputs in (names[0], names[2]):
                 cases += mutations(name, proof, inputs, inputs_count, rng)
         cases.append((f"{names[0][0]}:at-the-end", names[0][1], names[0][2], VALID))
         count(issuer, servers(issuer, sha256, proof_len, inputs_count), cases)
 
     # The other circuit's key: each proof under the key of the other
-    # generation. The unmodified verifier and the native build are told the
-    # frame sizes of the proof's own circuit, so that the bytes reach
-    # Spartan2; the wasm build knows the lengths of its key's circuit.
+    # generation, told the lengths of the proof's own circuit so that the
+    # bytes reach Spartan2. The native build and the wasm build only open
+    # a key under its own circuit's name, so here both go through their
+    # entries for tests, which take the key at its word.
     for issuer, other in (("G2", "G3"), ("G3", "G2")):
-        _, proof_len, inputs_count = CIRCUITS[issuer]
-        other_sha, other_proof_len, other_count = CIRCUITS[other]
+        sha256, proof_len, inputs_count = CIRCUITS[issuer]
+        other_sha = CIRCUITS[other][0]
         tag = f"{issuer}-proofs-under-{other}-key"
         lengths = [str(proof_len), str(inputs_count)]
         group = [
             Server(f"{tag}-oracle", [ARGS.spartan_verify, published(other_sha), other_sha] + lengths),
             Server(f"{tag}-native", [ARGS.helper, "serve-unpinned", compact(other_sha)] + lengths),
-            Server(f"{tag}-wasm", ["node", str(HERE / "wasm/serve-node.mjs"), ARGS.wasm, compact(other_sha),
-                                   other_sha, str(other_proof_len), str(other_count)]),
+            Server(f"{tag}-wasm", ["node", str(HERE / "wasm/serve-node.mjs"), ARGS.wasm_tests, compact(other_sha),
+                                   sha256] + lengths + ["sv_test_key_open_unpinned"]),
         ]
         cases = [(name, proof, inputs, INVALID) for name, proof, inputs in proofs[issuer][:4]]
         count(tag, group, cases)
@@ -245,9 +333,9 @@ def main():
 
     # The published key with one coefficient changed: a different key.
     # Named as the pinned one, every verifier refuses it. Under its own
-    # hashes it is a well-formed key, and the unmodified verifier and the
-    # native build (told to take the key at its word) must both reject the
-    # valid proofs with it.
+    # hashes it is a well-formed key, and the unmodified verifier, the
+    # native build and the wasm build (the last two told to take the key at
+    # its word) must all reject the valid proofs with it.
     other = bytearray(Path(published(sha256)).read_bytes())
     other[33954 + 8 + 32 * 1000] ^= 2
     other_key = os.path.join(ARGS.out, "changed.vk")
@@ -263,6 +351,8 @@ def main():
     group = [
         Server("changed-key-oracle", [ARGS.spartan_verify, other_key, other_sha] + tail[1:]),
         Server("changed-key-native", [ARGS.helper, "serve-unpinned", other_compact] + tail[1:]),
+        Server("changed-key-wasm", ["node", str(HERE / "wasm/serve-node.mjs"), ARGS.wasm_tests, other_compact]
+               + tail + ["sv_test_key_open_unpinned"]),
     ]
     count("G2-proofs-under-changed-key", group,
           [(name, proof, inputs, INVALID) for name, proof, inputs in proofs["G2"][:4]])
@@ -270,7 +360,7 @@ def main():
     os.remove(other_compact)
 
     print(f"total: {sum(totals.values())} proof cases, valid {totals[VALID]}, invalid {totals[INVALID]}; "
-          "no disagreement", flush=True)
+          "every reply as expected", flush=True)
 
 
 if __name__ == "__main__":
@@ -281,6 +371,7 @@ if __name__ == "__main__":
     for name in ("spartan_verify", "stream", "helper", "wasm", "keys", "compact", "out"):
         parser.add_argument(name)
     ARGS = parser.parse_args()
+    ARGS.wasm_tests = str(Path(ARGS.wasm).with_name("spartan_verify_stream_test_entries.wasm"))
     os.makedirs(ARGS.out, exist_ok=True)
     LOG = open(os.path.join(ARGS.out, "cases.tsv"), "w")
     main()

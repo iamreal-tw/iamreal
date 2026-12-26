@@ -1,7 +1,9 @@
 # The verifier that reads the verification key's matrices once
 # (verifier/spartan-verify-stream/, #2056) against the unmodified
-# spartan-verify: the same verdict on every proof, from the native build
-# and from the wasm build.
+# spartan-verify: it accepts nothing that spartan-verify rejects. The
+# native build gives the same verdict on every proof; the wasm build
+# differs only where the package's README says, and compare.py states
+# what each of the three says to those proofs.
 #
 # The job rebuilds both card verification keys from the pinned sources,
 # writes Spartan2 at the pinned commit with the package's one patch, and
@@ -60,13 +62,17 @@ jobs:
     runs-on: ubuntu-24.04
     # The comparison sends about two thousand proofs to three verifiers.
     timeout-minutes: 240
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/stream-target
-      IAMREAL_SPARTAN_KEY_DIR: ${{ runner.temp }}/card-proof/vk
-      IAMREAL_SPARTAN_COMPACT_DIR: ${{ runner.temp }}/compact
-      SPARTAN_VERIFY_STREAM: ${{ runner.temp }}/stream-target/release/spartan-verify-stream
-      SPARTAN_VERIFY_STREAM_WASM: ${{ runner.temp }}/wasm
     steps:
+      # The runner context does not exist where a job's env is set.
+      - name: Name the directories the steps share
+        run: |
+          {
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/stream-target"
+            echo "IAMREAL_SPARTAN_KEY_DIR=$RUNNER_TEMP/card-proof/vk"
+            echo "IAMREAL_SPARTAN_COMPACT_DIR=$RUNNER_TEMP/compact"
+            echo "SPARTAN_VERIFY_STREAM=$RUNNER_TEMP/stream-target/release/spartan-verify-stream"
+            echo "SPARTAN_VERIFY_STREAM_WASM=$RUNNER_TEMP/wasm"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
