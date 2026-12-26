@@ -3,7 +3,7 @@ import { registerHooks } from "node:module";
 import { setImmediate as turn } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
-import type { ContainerVerifier } from "../src/verify.ts";
+import { VerifiersBusy, type ContainerVerifier } from "../src/verify.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
 
 // Exercise the actual DO and the Worker's choice of instance. Only the runtime
@@ -41,6 +41,7 @@ const warmed = (cold = false) => new Response(null, {
 class FakeContainer {
   running = false;
   provided = true;
+  stuck = false;
   keyLoaded = false;
   readonly calls: string[] = [];
   load: () => Promise<void> = async () => {};
@@ -56,6 +57,7 @@ class FakeContainer {
       const op = new URL(url).pathname.split("/")[1]!;
       this.calls.push(op);
       if (!this.running) throw new Error("The container is not running, consider calling start()");
+      if (this.stuck) return new Promise<never>(() => {});
       if (op === "health") return new Response();
       if (op === "verify") return this.verify(init);
       const cold = !this.keyLoaded;
@@ -64,6 +66,7 @@ class FakeContainer {
       return warmed(cold);
     } };
   }
+  async destroy() { this.calls.push("destroy"); this.stop(); }
   /** Cloudflare stopped it, for maintenance or a deploy. */
   stop() { this.running = this.keyLoaded = false; }
   count(op: string) { return this.calls.filter((call) => call === op).length; }
@@ -325,7 +328,7 @@ test("with neither ready the proof goes to whichever is ready first", async (t) 
   standby.load = () => key.wait;
   const timing: VerificationTiming = {};
   const result = submit(timing);
-  await pass(t, 15_000);
+  await pass(t, 12_000);
   key.open();
   await pass(t, 2_100);
   assert.equal(await result, true);
@@ -336,20 +339,39 @@ test("with neither ready the proof goes to whichever is ready first", async (t) 
   ]);
 });
 
-test("a submission that finds no instance ends within 55s, before the web page gives up", async (t) => {
+test("a submission that finds no instance ready is told to come again before the apps give up at 30s", async (t) => {
   mockTime(t);
   const { primary, standby, submit } = site();
   primary.provided = standby.provided = false;
   let ended = false;
-  const result = assert.rejects(submit()).then(() => { ended = true; });
-  await pass(t, 50_000);
+  const result = assert.rejects(submit(), VerifiersBusy).then(() => { ended = true; });
+  await pass(t, 20_000);
   assert.equal(ended, false);
   await pass(t, 5_600);
   assert.equal(ended, true);
   await result;
   // A second between starts, not one for every probe.
-  assert.ok(primary.count("start") <= 56);
+  assert.ok(primary.count("start") <= 26);
   assert.equal(primary.count("verify"), 0);
+});
+
+test("a container that runs and never answers is destroyed after longer than a key load, and started again", async (t) => {
+  mockTime(t);
+  quiet(t);
+  const { primary, keepAwake } = site();
+  await keepAwake();
+  primary.stuck = true;
+  for (let minute = 0; minute < 2; minute++) {
+    void keepAwake();
+    await pass(t, 60_000);
+  }
+  assert.equal(primary.count("destroy"), 0);
+  await pass(t, 6_000);
+  assert.equal(primary.count("destroy"), 1);
+  primary.stuck = false;
+  await keepAwake();
+  assert.equal(primary.count("start"), 2);
+  assert.equal(primary.keyLoaded, true);
 });
 
 test("a container the platform could not provide yet is started again, and counts one wake", async (t) => {

@@ -72,7 +72,9 @@ export default {
    */
   async scheduled(controller, env): Promise<void> {
     if (controller.cron === KEEP_AWAKE_CRON) {
-      await proofVerifierOf(env).keepAwake(Number(env.VERIFIERS_KEPT_AWAKE));
+      const perIssuer: string = env.VERIFIERS_KEPT_AWAKE;
+      if (!/^[012]$/.test(perIssuer)) throw new Error("VERIFIERS_KEPT_AWAKE is not 0, 1 or 2");
+      await proofVerifierOf(env).keepAwake(Number(perIssuer));
       return;
     }
     // First, and by itself: the mirror's trouble is not this file's, nor the other way round. If the bucket

@@ -64,6 +64,7 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
 import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
+import { VerifiersBusy } from "../src/verify.ts";
 import { verifierMinute } from "../src/verifier-stats-data.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "./card-door.ts";
@@ -237,7 +238,7 @@ const testEnv = (env: Env): Env => ({
  * is accepted, 1 is rejected, and on 2 it cannot run, as the Worker's
  * verifier when its Container does not start. 3 is accepted
  * after the test clock is moved one millisecond on: a verification that
- * took time, for the challenge that expires during it.
+ * took time, for the challenge that expires during it. On 4 none is ready in time.
  */
 const STAND_IN: ApiParts = {
   verifier: {
@@ -245,6 +246,7 @@ const STAND_IN: ApiParts = {
     async keepAwake() {},
     async verify(_circuit, proof) {
       if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
+      if (proof[0] === 4) throw new VerifiersBusy();
       if (proof[0] === 3) setTestClock(now().getTime() + 1);
       return proof[0] !== 1;
     },

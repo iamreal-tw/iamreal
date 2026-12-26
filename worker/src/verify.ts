@@ -33,13 +33,17 @@ function instanceOf(issuer: IssuerName, role: typeof INSTANCE_ROLES[number]): st
 /** The schedule of `keepAwake`, also in wrangler.jsonc ("triggers"). More often than the containers' idle timeout. */
 export const KEEP_AWAKE_CRON = "* * * * *";
 
-/** The apps give up after 30s and the web page after 65s. */
-const SUBMISSION_LIMIT_MS = 55_000;
+/** The apps give up after 30s. A proof verified later than that would be written when its
+ * cardholder has already been told that it was not, so the answer comes first. */
+const SUBMISSION_LIMIT_MS = 25_000;
 /** Longer than an object takes to say it is not ready, or to have a proof verified (proof-container.ts). */
 const ATTEMPT_LIMIT_MS = 20_000;
 const BETWEEN_ROUNDS_MS = 500;
 /** Two for each instance. An instance that is not ready, or is busy, has not failed. */
 const MAX_FAILURES = 4;
+
+/** No instance was ready in time. Nothing is wrong with the proof, and it can be sent again. */
+export class VerifiersBusy extends Error {}
 
 /** Why an instance gave no verdict, with a 503 if it was not given the proof and a 502 if it was. */
 export const UNAVAILABLE_HEADER = "X-Iamreal-Verifier-Unavailable";
@@ -151,20 +155,20 @@ export function containerVerifier(send: (request: Request, instance: string) => 
       const limit = Date.now() + SUBMISSION_LIMIT_MS;
       const started = performance.now();
       const attempts: VerifierAttempt[] = timing.attempts = [];
-      const missed = (attempt: VerifierAttempt) => {
+      const noteAttempt = (attempt: VerifierAttempt) => {
         const last = attempts.filter(({ instance }) => instance === attempt.instance).at(-1);
         // An instance may be asked many times while its key loads.
         if (last?.stage !== attempt.stage || last.reason !== attempt.reason) attempts.push(attempt);
       };
       let failure: unknown = new Error("Proof verification unavailable");
       let failures = 0;
-      // An instance takes the proof only if it is ready, and otherwise says so at once.
+      // An instance takes the proof only if it is ready, and otherwise soon says that it is not.
       // So whichever is ready first verifies it, and the primary if both are.
       for (;;) {
         for (const role of INSTANCE_ROLES) {
           const instance = instanceOf(row.issuer, role);
           const deadline = Math.min(limit, Date.now() + ATTEMPT_LIMIT_MS);
-          if (deadline <= Date.now()) throw failure;
+          if (deadline <= Date.now()) throw new VerifiersBusy();
           const asked = performance.now();
           let stage: VerifierAttempt["stage"] = "stub";
           try {
@@ -174,7 +178,7 @@ export function containerVerifier(send: (request: Request, instance: string) => 
             const reason = response.headers.get(UNAVAILABLE_HEADER);
             if (response.status === 503 && reason !== null) {
               await response.body?.cancel();
-              missed({ instance, stage: "ready", reason });
+              noteAttempt({ instance, stage: "ready", reason });
               if (reason !== "busy") timing.cold = true;
               continue;
             }
@@ -184,10 +188,10 @@ export function containerVerifier(send: (request: Request, instance: string) => 
             if (timing.detailed) readVerificationTiming(response.headers, timing);
             if (response.status === 200) return await readVerdict(response, deadline);
             await response.body?.cancel();
-            missed({ instance, stage, reason: reason ?? `http_${response.status}` });
+            noteAttempt({ instance, stage, reason: reason ?? `http_${response.status}` });
           } catch (error) {
             failure = error;
-            missed({ instance, stage, reason: reasonOf(error) });
+            noteAttempt({ instance, stage, reason: reasonOf(error) });
           } finally {
             if (timing.detailed) {
               timing.waitedMs = Math.round(asked - started);

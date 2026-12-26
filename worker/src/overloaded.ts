@@ -1,9 +1,9 @@
 /**
- * Whether a call to the proof log's object was turned away because the
- * object is overloaded: Cloudflare sets `overloaded` on such an error, and
+ * Whether a call to an object was turned away because the object is
+ * overloaded: Cloudflare sets `overloaded` on such an error, and
  * says not to retry it at once
  * (https://developers.cloudflare.com/durable-objects/best-practices/error-handling/).
- * The API answers `503` `busy` and a page answers the page of too many
+ * When it is the proof log's, the API answers `503` `busy` and a page answers the page of too many
  * people (ADR-0026, "Durable Object 撐不住時").
  */
 export function isOverloaded(e: unknown): boolean {

@@ -11,7 +11,7 @@ import { verifierStatsOf } from "./verifier-stats.ts";
 
 const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
-const START_TIMEOUT_MS = 20_000;
+const TREE_START_TIMEOUT_MS = 20_000;
 const RESTART_WAIT_MS = 1_000;
 // How long a request waits for the instance before it hears that it is not ready.
 // One that has its key answers in milliseconds.
@@ -20,6 +20,7 @@ const READY_WAIT_MS = 1_500;
 const VERIFY_TIMEOUT_MS = 12_000;
 // Longer than KEY_LOAD_TIMEOUT_SECONDS in container-verify.py. Python serves one
 // request at a time, so giving up first would leave health probes waiting on the load.
+// It is also how long the start may take: a container that is silent for longer is stuck.
 const WARM_TIMEOUT_MS = 125_000;
 const TREE_PORT_TIMEOUT_MS = 45_000;
 const ISSUER_BY_DIGEST = new Map<string, IssuerName>(
@@ -37,7 +38,7 @@ export class ProofContainer extends DurableObject<Env> {
   private warming?: Promise<boolean>;
   private verifying = false;
   /** Why the instance is not ready, as far as is known. */
-  private trouble = "loading";
+  private notReadyReason = "loading";
 
   protected get container(): DurableObjectState["container"] {
     return this.ctx.container;
@@ -46,24 +47,25 @@ export class ProofContainer extends DurableObject<Env> {
   /**
    * `/warm` answers 204 if the instance is ready: its container runs and has
    * its key. `/verify` passes the proof on only then. Otherwise both answer
-   * 503 at once, and the instance goes on starting by itself.
+   * 503 within READY_WAIT_MS, and the instance goes on starting by itself.
+   * A proof that was passed on and got no verdict is a 502.
    */
   override async fetch(request: Request): Promise<Response> {
-    if (request.url === TREE_URL) return this.forward(TREE_URL, new Headers(), await request.arrayBuffer(), TREE_PORT_TIMEOUT_MS);
+    if (request.url === TREE_URL) return this.forward(TREE_URL, new Headers(), await request.arrayBuffer(), TREE_START_TIMEOUT_MS, TREE_PORT_TIMEOUT_MS);
     const [, operation, digest] = (request.method === "POST" ? /^\/(warm|verify)\/([0-9a-f]{64})$/.exec(new URL(request.url).pathname) : null) ?? [];
     const issuer = ISSUER_BY_DIGEST.get(digest ?? "");
     if (digest === undefined || issuer === undefined) return new Response(null, { status: 404 });
     if (this.verifying) return unavailable(503, "busy");
-    if (operation === "warm") return await this.readySoon(digest, issuer) ? new Response(null, { status: 204 }) : unavailable(503, this.trouble);
+    if (operation === "warm") return await this.readySoon(digest, issuer) ? new Response(null, { status: 204 }) : unavailable(503, this.notReadyReason);
 
     // Taken before the first await, so that a second proof does not come in between.
     this.verifying = true;
     try {
       const body = await request.arrayBuffer();
-      if (!await this.readySoon(digest, issuer)) return unavailable(503, this.trouble);
+      if (!await this.readySoon(digest, issuer)) return unavailable(503, this.notReadyReason);
       const headers = new Headers({ "Content-Type": "application/octet-stream" });
       if (submitTimingEnabled(this.env) && request.headers.get(SUBMIT_TIMING_HEADER) === "1") headers.set(SUBMIT_TIMING_HEADER, "1");
-      const response = await this.forward(request.url, headers, body, VERIFY_TIMEOUT_MS, issuer);
+      const response = await this.forward(request.url, headers, body, READY_WAIT_MS, VERIFY_TIMEOUT_MS, issuer);
       if (response.status === 200) return response;
       void response.body?.cancel().catch(() => {});
       const failed = unavailable(502, `http_${response.status}`);
@@ -89,27 +91,30 @@ export class ProofContainer extends DurableObject<Env> {
 
   private async warm(digest: string, issuer: IssuerName): Promise<boolean> {
     try {
-      const response = await this.forward(new URL(`/warm/${digest}`, CONTAINER_ORIGIN).href, new Headers(), new ArrayBuffer(0), WARM_TIMEOUT_MS, issuer);
+      const response = await this.forward(new URL(`/warm/${digest}`, CONTAINER_ORIGIN).href, new Headers(), new ArrayBuffer(0), WARM_TIMEOUT_MS, WARM_TIMEOUT_MS, issuer);
       void response.body?.cancel().catch(() => {});
       if (response.status === 204) {
-        this.trouble = "loading";
+        this.notReadyReason = "loading";
         return true;
       }
-      this.trouble = `http_${response.status}`;
+      this.notReadyReason = `http_${response.status}`;
     } catch (error) {
-      this.trouble = reasonOf(error);
+      const reason = reasonOf(error);
+      if (reason !== "timeout") this.notReadyReason = reason;
+      // Nothing else ends a container that runs and does not answer: being asked keeps it from idling out.
+      else if (this.container?.running) await this.container.destroy().catch(() => {});
     }
     this.listening = false;
     return false;
   }
 
-  private async forward(url: string, headers: Headers, body: ArrayBuffer, timeoutMs: number, issuer?: IssuerName): Promise<Response> {
+  private async forward(url: string, headers: Headers, body: ArrayBuffer, startTimeoutMs: number, timeoutMs: number, issuer?: IssuerName): Promise<Response> {
     const container = this.container;
     if (!container) throw new Error("Proof Container binding unavailable");
     const started = Date.now();
     if (issuer !== undefined && container.running) this.observe(issuer, started);
     try {
-      await this.ensureListening(container, started + START_TIMEOUT_MS, issuer);
+      await this.ensureListening(container, started + startTimeoutMs, issuer);
       const deadline = Date.now() + timeoutMs;
       return await beforeDeadline(deadline, container.getTcpPort(PORT).fetch(url, {
         method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(remaining(deadline)),
@@ -162,18 +167,20 @@ export class ProofContainer extends DurableObject<Env> {
         });
         void health.body?.cancel().catch(() => {});
         if (health.status === 200) {
-          this.trouble = "loading";
+          this.notReadyReason = "loading";
           if (started && issuer !== undefined) this.observe(issuer, Date.now(), true);
           return;
         }
       } catch (error) {
         if (isOverloaded(error)) throw error;
         // No instance yet, or the port refuses connections during startup.
-        this.trouble = reasonOf(error);
+        // A probe that only times out says less than what is known already.
+        const reason = reasonOf(error);
+        if (reason !== "timeout") this.notReadyReason = reason;
       }
       await scheduler.wait(Math.min(container.running ? 100 : RESTART_WAIT_MS, remaining(deadline)));
     }
-    throw new Error("Proof Container did not become ready");
+    throw new Error("Proof Container deadline exceeded");
   }
 }
 

@@ -52,7 +52,7 @@ import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submit-timing.ts";
-import type { ContainerVerifier } from "./verify.ts";
+import { VerifiersBusy, type ContainerVerifier } from "./verify.ts";
 import { submitBand } from "./verifier-stats-data.ts";
 import { verifierStatsOf } from "./verifier-stats.ts";
 
@@ -275,8 +275,9 @@ async function warmVerifiers(env: Env, verifier: ContainerVerifier): Promise<voi
  *   4. the object: the challenge again, the back end's rule on `smt_root`
  *      (`crl_stale`, `root`), the record rules; then the record is written.
  *
- * A verifier that could not run gives no verdict: the answer is `500`, and
- * the object is not asked to write anything.
+ * A verifier that could not run gives no verdict: the answer is `500`, or
+ * `503` `busy` if none was ready in time, and the object is not asked to
+ * write anything.
  *
  * From step 2 on, once the object counted the submission, it is one the
  * connection log keeps (`notes.counted`), however it ends: the challenge is
@@ -310,6 +311,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   try {
     verifies = await recordVerifies(fields, ISSUERS, parts.verifier, timing?.verification);
   } catch (e) {
+    if (e instanceof VerifiersBusy) return { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
     throw new Internal("verifier", e);
   }
   if (!verifies) return fail(400, "proof");

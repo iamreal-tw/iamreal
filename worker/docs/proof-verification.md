@@ -8,17 +8,21 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 
 **哪幾台一直醒著**由 `VERIFIERS_KEPT_AWAKE` 決定，是每一代的台數：`0` 都閒置就休眠，`1` 主要的醒著，`2` 備用的也醒著。兩個網站都是 `1`。每分鐘的排程向這幾台各送一次叫醒。已經醒著、也載入金鑰的馬上回答。被 Cloudflare 停掉的重新啟動、載入金鑰。拿不到機器時在即時輸出寫一行 `verifier_not_ready`，下一分鐘再試。一直醒著是因為從頭叫醒太慢：2026-12-26 在測試網站同時叫醒 8 個休眠的實例，3 個拿不到機器，1 個等了約 40 秒，4 個約 67 秒，而 iOS 和 Android 送出 30 秒就放棄。同樣的理由，休眠中的備用實例多半來不及接住第一筆，尖峰要靠它時設 `2`。
 
-**送出只交給準備好的實例。** Worker 先問主要的，再問備用的。物件每次都實際問容器：在跑、金鑰載入了，才把證明轉過去。還沒準備好或手上已有一筆時，最多 1.5 秒就回 `503` 並附上原因，實例繼續自己啟動。兩個都不能收時，隔半秒再輪流問，誰先準備好就由誰驗。收下證明後回錯誤、斷線或 12 秒沒有結果的，算失敗一次，換另一個。兩個都失敗時重新探測，各再試一次，總共 4 次。整筆最多等 55 秒，比網頁送出的 65 秒逾時短。題目的送出次數與寫入流程各只執行一次。
+**送出只交給準備好的實例**，先問主要的，再問備用的（[`verify.ts`](../src/verify.ts)、[`proof-container.ts`](../src/proof-container.ts)，測試在 [`proof-container.test.ts`](../test/proof-container.test.ts)）。這樣做的理由：
 
-**發題目時**，Worker 用 `waitUntil` 在背景確認兩代主要的實例，沒準備好或手上有一筆在驗，才叫醒備用的。題目請求沒有世代。內部送的是空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。題目沿用每來源限流。全站另用 `Starts` 的 `verifier-warmup` 物件，每個 UTC 分鐘最多確認一次，覆寫保存最後放行的分鐘，沒有請求或持卡人的欄位。這不占用 `config?start` 的額度。限流服務失敗就略過，發題目不等限流或容器回應。
+- 每次都實際問容器準備好了沒有，不靠物件記得的狀態。物件閒置就離開記憶體，容器還在跑
+- 失敗過的實例可以再試一次，但總次數有上限。一份讓驗證程式結束的證明，不能一直換著實例試
+- 25 秒內沒有實例準備好，就回 `503 busy`，不繼續等。iOS 和 Android 30 秒就放棄，等更久會變成 app 說沒送出、紀錄卻寫入了。`busy` 可以用同一份內容再送，每次重送各算一次題目的送出次數。在同一個請求裡換實例只算一次
+
+**發題目時**在背景確認主要的實例，沒準備好或手上有一筆在驗，才叫醒備用的。題目請求沒有世代，所以兩代都確認。全站另用 `Starts` 的 `verifier-warmup` 物件限制每個 UTC 分鐘最多確認一次，只保存最後放行的分鐘，沒有請求或持卡人的欄位。
 
 Durable Object 等叫醒的期限（`proof-container.ts` 的 `WARM_TIMEOUT_MS`）要比 Python 載入金鑰的上限（`container-verify.py` 的 `KEY_LOAD_TIMEOUT_SECONDS`，120 秒）長。Python 一次只處理一個請求，物件若先放棄，接下來的就緒探測會卡在還沒載完的金鑰後面。載入由 Durable Object 自己的 `waitUntil` 留住，Worker 那一端斷線後仍會做完。 [物件的背景工作](https://developers.cloudflare.com/durable-objects/api/state/#waituntil)
 
-Cloudflare 有時一時給不出實例，回「There is no container instance that can be provided to this Durable Object, try again later」。這時 `start()` 照樣正常返回，之後 `running` 變回 `false`，接著的呼叫都失敗。所以在啟動期限（20 秒）內每秒重新啟動一次。 [容器的啟動和 `running`](https://developers.cloudflare.com/durable-objects/api/container/)
+Cloudflare 有時一時給不出實例，回「There is no container instance that can be provided to this Durable Object, try again later」。這時 `start()` 照樣正常返回，之後 `running` 變回 `false`，接著的呼叫都失敗。所以要一直重新啟動。相反的情況是容器在跑卻一直不回答，每分鐘的排程又讓它不會閒置休眠，所以超過期限就把它關掉重來。 [容器的啟動和 `running`](https://developers.cloudflare.com/durable-objects/api/container/)
 
 **位置。** `constraints.regions` 是 `APAC`，容器只開在亞太區。物件第一次建立時帶 `locationHint: "apac"`，因為物件建立後不會搬，而排程可能從任何地方執行。這個提示 Cloudflare 只盡力照做。Cloudflare 的文件沒有寫亞太區沒有機器時是等待還是報錯，部署到測試網站後要實測。 [容器的位置](https://developers.cloudflare.com/containers/concepts/placement/) · [物件的位置](https://developers.cloudflare.com/durable-objects/reference/data-location/)
 
-**換版部署之後多久會好。** 部署指令成功只表示換版開始，容器之後才逐台換掉。 [容器的換版](https://developers.cloudflare.com/containers/configuration/rollouts/) 2026-12-24 量到的是指令完成後約 95 到 100 秒。被換掉的主要實例最晚一分鐘後由排程叫醒，再加上啟動和載入金鑰，照上面量到的約 40 到 67 秒。所以部署後約 4 分鐘內過卡可能要等，這是推算，沒有實測。拿不到機器時會更久。看好了沒有：即時輸出不再有 `verifier_not_ready`，儀表板上兩個 `primary` 是 Running。人多的時候不要部署。
+**換版部署之後多久會好。** 部署指令成功只表示換版開始，容器之後才逐台換掉。 [容器的換版](https://developers.cloudflare.com/containers/configuration/rollouts/) 2026-12-24 量到的是指令完成後約 95 到 100 秒。被換掉的主要實例最晚一分鐘後由排程叫醒，再加上啟動和載入金鑰，照上面量到的約 40 到 67 秒。所以部署後約 4 分鐘內過卡可能要等或回 `busy`，這是推算，沒有實測。拿不到機器時會更久。從每代 4 個實例的版本第一次換過來時，舊實例最多還占著 5 分鐘的名額，挑沒有人過卡超過 5 分鐘的時候部署。看好了沒有：即時輸出不再有 `verifier_not_ready`，儀表板上兩個 `primary` 是 Running。人多的時候不要部署。
 
 ### 一直醒著的費用
 
@@ -76,6 +80,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 兩個網站都記，不用打開 `SUBMIT_TIMING`。有實例沒有給出判定時，即時輸出寫一行 `verifier_unavailable`，有請求編號、世代、回應的狀態碼和 `attempts`。每一項是實例的名稱、停在哪一段和原因。同一個實例連續因為同樣的理由沒收，只記一次。換了實例之後成功的也會寫，這時 `status` 是 201。
 
+- `status` 是 `503`：沒有等到準備好的實例
 - `stage`：`ready` 還沒把證明交給它，`verify` 交給它之後失敗，`stub` 沒有拿到物件的回應
 - `reason`：`busy` 手上有一筆、`loading` 啟動或載入金鑰中、`no_instance` 拿不到機器、`not_running`、`not_listening`、`disconnected`、`timeout`、`overloaded`、`http_<狀態碼>`、`unknown`。只用這些固定的字，不寫錯誤原本的訊息
 
@@ -93,7 +98,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 |---|---|
 | 超過 10 秒的比例很低 | 維持 |
 | 冷啟動多、常超過 10 秒 | 看 `unavailable` 的原因。常是備用的還沒準備好時，`VERIFIERS_KEPT_AWAKE` 改成 `2` |
-| 兩代幾乎一直同時醒著 | 評估一個 4 GiB 容器放兩把金鑰。[雙金鑰的記憶體量測](../../docs/research/verifier-two-keys-memory-2026-12-12.md) |
+| 要省下一直醒著的費用 | 評估一個 4 GiB 容器放兩把金鑰。[雙金鑰的記憶體量測](../../docs/research/verifier-two-keys-memory-2026-12-12.md) |
 | 某一代很少用 | 評估那一代不要一直醒著，要改程式 |
 | 尖峰時確認有排隊（`unavailable` 有很多 `busy`） | `VERIFIERS_KEPT_AWAKE` 改成 `2`。還不夠時加實例：一起改 `INSTANCE_ROLES`（`src/verify.ts`）和 `max_instances` |
 
@@ -129,7 +134,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 | G2、G3 交錯，共 6 筆 | 32.98 秒 | 6 筆通過 |
 | G2、G3 交錯，共 8 筆 | 33.62 秒 | 6 筆通過，末兩筆分別約在 1 毫秒內重置連線及中斷寫入 |
 
-同樣四筆，按代別相鄰時只要換一次金鑰，交錯時要換三次。交錯六筆已接近 Durable Object 的 35 秒轉送時限。建議在真實綁定上重測之後，先試同時最多四筆（一筆驗證、三筆等待），超出時直接回現有的 `503 busy`。四筆交錯的原生樣本約 22 秒，還有餘裕留給環境差異。這是排隊上限的建議值。
+同樣四筆，按代別相鄰時只要換一次金鑰，交錯時要換三次。這是分代前的數字。現在一個實例只有一把金鑰，也一次只收一筆，不在 Python 排隊。
 
 測試網站部署規格為 1 vCPU、3 GiB（`memory_mib: 3072`）。建置同一映像時，Linux CI 用 1 vCPU、2 GiB 的上限跑兩代向量和假卡寫入測試。原生驗證行程量到的峰值為 1.35 GiB。Cloudflare 在建立這個 Container application 時要求每個 vCPU 至少 3 GiB，演練時 1 vCPU、2 GiB 收到 `VALIDATE_INPUT`。 [Cloudflare 自訂 Container 規格](https://developers.cloudflare.com/changelog/post/2026-09-29-remove-disk-to-memory-ratio/)
 
