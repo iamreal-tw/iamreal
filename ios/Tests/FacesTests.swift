@@ -24,7 +24,7 @@ final class FacesTests: XCTestCase {
 
     private static let thumb = { (n: Character) in "/face-img/\(String(repeating: n, count: 64)).360.png" }
 
-    /// Three faces, two categories (one face in both), a row of two; and what the app cannot show, left out.
+    /// Three faces, two categories (one face in both), the row the app does not use (#2045); and what the app cannot show, left out.
     static let listBody = Data(#"""
     {"faces":[
       {"code":"black-bear","name":"台灣黑熊","credit":"島民證明","credit_url":null,"thumbnail":"\#(thumb("a"))","votes":3,"designer_sees_use":false},
@@ -512,6 +512,77 @@ final class FacesTests: XCTestCase {
             XCTAssertEqual(size(picture).width, empty.width, accuracy: 0.5, "\(picture)")
             XCTAssertEqual(size(picture).height, empty.height, accuracy: 0.5, "\(picture)")
         }
+    }
+
+    /// The face shown has a frame in --you with white between it and the picture, on a dark picture and a light one, and takes
+    /// no more room than the others; 使用中 is dark on white on both (#2046).
+    func testTheFrameOfTheFaceShownIsSeenOnAnyPictureAndMovesNothing() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        for (what, colour) in [("dark", UIColor.black), ("light", UIColor.white)] {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 227), format: format).pngData { context in
+                colour.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 360, height: 227))
+            }
+            func tile(_ picked: Bool) -> FacesView.Tile {
+                FacesView.Tile(tile: FaceTile(code: "a", name: "甲", thumbnail: data, picked: picked, action: .pickFace("a"), badge: copy("faces.in_use"))) { _ in }
+            }
+            let room = CGSize(width: 170, height: 1000)
+            XCTAssertEqual(UIHostingController(rootView: tile(true)).sizeThatFits(in: room), UIHostingController(rootView: tile(false)).sizeThatFits(in: room), what)
+            let drawn = await ScreensTests.draw(tile(true).padding(10), width: 190, height: nil, settle: 300_000_000)
+            let picture = try XCTUnwrap(drawn)
+            // Across the left edge, below the badge, where the picture starts at 10: the frame, white, the picture.
+            let edge = try Self.pixels(picture, y: 80)
+            let frame = try XCTUnwrap(edge.prefix(10).firstIndex { $0[0] > 170 && $0[1] < 60 && $0[2] < 100 }, what)
+            XCTAssertTrue(edge[(frame + 1)...10].contains { $0.allSatisfy { $0 > 225 } }, "\(what), white inside the frame")
+            // The badge, 6 from the corner of the picture: ink words on white.
+            let badge = try (18..<34).flatMap { try Self.pixels(picture, y: $0)[20..<60] }
+            XCTAssertTrue(badge.contains { $0.allSatisfy { $0 > 240 } }, "\(what), the badge's ground")
+            XCTAssertTrue(badge.contains { $0.allSatisfy { $0 < 90 } }, "\(what), the badge's words")
+        }
+    }
+
+    /// The line `y` of a picture of one pixel a point: red, green and blue of each, in sRGB.
+    private static func pixels(_ picture: UIImage, y: Int) throws -> [[UInt8]] {
+        let image = try XCTUnwrap(picture.cgImage)
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (0..<image.width).map { x in Array(bytes[((y * image.width + x) * 4)...].prefix(3)) }
+    }
+
+    /// A category out of sight that is chosen as the page opens, as by a link, is scrolled into sight (#2046).
+    func testTheCategoryChosenAsThePageOpensIsInSight() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        var state = try eightFaces(image: ScreensTests.onlyCard, permit: true)
+        for (category, scrolled) in [("hot", false), ("taiwan", true)] {
+            state.category = category
+            var offset: CGFloat?
+            // Narrower than any phone: the four categories do not fit.
+            _ = await ScreensTests.draw(view(firstFace(state)), width: 280, height: 760, settle: 500_000_000) { window in
+                offset = ScreensTests.scrollView(in: window) { !$0.isPagingEnabled && $0.bounds.height < 60 && $0.contentSize.width > $0.bounds.width }?.contentOffset.x
+            }
+            XCTAssertEqual(try XCTUnwrap(offset) > 0, scrolled, category)
+        }
+    }
+
+    /// The edge of the screen cuts a category's word when they do not all fit, so that the line is seen to go on (#2046).
+    func testTheNextCategoryIsCutByTheEdgeOfTheScreen() {
+        // 熱門, 新上架, 限定 and the designers' at 16 points; every word with 6 beside it, the first at the margin of 20.
+        let words: [CGFloat] = [32, 48, 32, 32, 32, 32, 32, 80, 48]
+        for width in [CGFloat(375), 390, 393, 402, 430, 440] {
+            let gap = FacesView.Tabs.gap(words, across: width)
+            var left: CGFloat = 20
+            let cut = words.contains { word in
+                defer { left += word + 12 + gap }
+                return left + word * 0.25 <= width && width <= left + word * 0.75
+            }
+            XCTAssertTrue(cut, "\(width), \(gap)")
+        }
+        XCTAssertEqual(FacesView.Tabs.gap([32, 48], across: 390), 20, "they fit")
     }
 
     func testAtTheLimitOfADayThePageSaysTomorrowBeforeTheCardIsRead() throws {

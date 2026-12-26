@@ -1,7 +1,7 @@
 import CoreFoundation
 import Foundation
 
-/// The faces, categories and recommended row from the public lists.
+/// The faces and categories from the public lists.
 /// Limited faces enter the picker's list only for an eligible ordinal (#1904).
 struct FaceList: Equatable {
     struct Face: Equatable {
@@ -29,7 +29,6 @@ struct FaceList: Equatable {
     /// In ascending order of code.
     var faces: [Face]
     var categories: [Category]
-    var row: [String] = []
     static let limitedCategory = ":limited"
 
     func includingLimited(_ limited: [Face], ordinal: Int?) -> FaceList {
@@ -38,23 +37,17 @@ struct FaceList: Equatable {
             face.maxOrdinal.map { ordinal <= $0 } ?? false
         }
         guard !eligible.isEmpty else { return self }
-        let codes = eligible.map(\.code)
         // After 熱門 and 新上架, before the designers' categories (#1918).
         let afterServers = categories.prefix { Self.leadingCategories.contains($0.code) }.count
         var ordered = categories
-        ordered.insert(Category(code: Self.limitedCategory, name: "", faces: codes), at: afterServers)
+        ordered.insert(Category(code: Self.limitedCategory, name: "", faces: eligible.map(\.code)), at: afterServers)
         return FaceList(
             faces: (faces + eligible).sorted { $0.code < $1.code },
-            categories: ordered,
-            row: codes + row)
+            categories: ordered)
     }
 
     /// The server's own categories, which it lists first: 熱門 and 新上架 (worker/src/face-list.ts).
     static let leadingCategories: Set<String> = ["popular", "new-listings"]
-
-    var limitedRecommendations: [String] {
-        categories.contains { $0.code == Self.limitedCategory } ? row : []
-    }
 
     func face(_ code: String) -> Face? {
         faces.first { $0.code == code }
@@ -125,13 +118,11 @@ struct FaceList: Equatable {
             let faces = (category["faces"] as? [Any] ?? []).compactMap { $0 as? String }.filter(known.contains)
             return faces.isEmpty ? nil : Category(code: code, name: name, faces: faces)
         }
-        row = (answer["row"] as? [String] ?? []).filter(known.contains)
     }
 
-    init(faces: [Face], categories: [Category], row: [String] = []) {
+    init(faces: [Face], categories: [Category]) {
         self.faces = faces
         self.categories = categories
-        self.row = row
     }
 }
 
