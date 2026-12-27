@@ -118,6 +118,8 @@ jobs:
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the packages
         run: pnpm install --frozen-lockfile
+      - name: Boot the simulator without its background work
+        run: ios/quiet-simulator.sh "iPhone 17"
       - name: Proof masks change across simulator app launches
         env:
           IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
