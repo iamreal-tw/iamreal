@@ -2,7 +2,8 @@
 // makes generated/verifier/, the files src/verifier-modules.ts imports. The
 // keys are the directory's (verifier/spartan-verify/rebuild-keys.sh), in the
 // compact form of verifier/spartan-verify-stream, whose build-keys.sh checks
-// that each gives back the published key.
+// that each gives back the published key. The wasm that builds the CRLs'
+// trees is with them (device-core/checks/build-wasm.sh).
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -12,10 +13,12 @@ import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { deployEnvironment } from "./deploy-environment.ts";
 
 const PACKAGE = fileURLToPath(new URL("../../verifier/spartan-verify-stream", import.meta.url));
+const CHECKS = fileURLToPath(new URL("../../device-core/checks", import.meta.url));
 const VECTORS = fileURLToPath(new URL("../../spec/vectors/spartan-verify", import.meta.url));
 const GENERATED = fileURLToPath(new URL("../generated", import.meta.url));
 
 export const VERIFIER_WASM = "spartan_verify_stream.wasm";
+export const TREE_WASM = "crl_tree_step.wasm";
 export const compactKeyName = (circuit: string): string => `${circuit}.irvk.gz.bin`;
 /** The name of each proof and its public inputs, and the vector it is a copy of. */
 export const VERIFIER_VECTORS = {
@@ -51,6 +54,7 @@ export function buildVerifierModules(keys: string, testEntries = false): void {
   const out = mkdtempSync(join(GENERATED, "verifier-"));
   try {
     run("build-wasm.sh", out);
+    runIn(CHECKS, "build-wasm.sh", out);
     if (testEntries) run("build-wasm.sh", "--test-entries", out);
     const compact = join(out, "keys");
     run("build-keys.sh", resolve(keys), compact);

@@ -57,7 +57,7 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
         const switchButton = dir === "src/admin" && file === "pages.ts" && specifier === "iamreal-ui/button.tsx";
         // The proof verifier's loader (verifier/spartan-verify-stream) and the files made for it, each in the files that need it.
         const verifier =
-          (specifier === "#verifier-modules" && ["src/worker-verifier.ts", "src/verifier-check.ts", "test-build/index.ts"].includes(`${dir}/${file}`)) ||
+          (specifier === "#verifier-modules" && ["src/worker-verifier.ts", "src/worker-crl-tree.ts", "src/verifier-check.ts", "test-build/index.ts"].includes(`${dir}/${file}`)) ||
           (specifier === "../../verifier/spartan-verify-stream/wasm/verifier.mjs" && ["src/verifier-wasm.ts", "test-build/index.ts"].includes(`${dir}/${file}`)) ||
           (/^\.\.\/generated\/verifier\/[a-z0-9_.-]+\.(wasm|bin)$/.test(specifier) && file === "verifier-modules.ts");
         assert.ok(verifier || shared || switchButton || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);

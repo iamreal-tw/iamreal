@@ -55,7 +55,9 @@ import { APP_STORE, GOOGLE_PLAY } from "../src/pages/face.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { openVerifier } from "../src/verifier-wasm.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
-import { VERIFIER_VECTORS, VERIFIER_WASM, compactKeyName } from "./verifier-modules.ts";
+import { KEY_WORDS, type TreeKeys, reversed } from "../src/crl.ts";
+import { buildCrlTree } from "../src/crl-tree-wasm.ts";
+import { TREE_WASM, VERIFIER_VECTORS, VERIFIER_WASM, compactKeyName } from "./verifier-modules.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
 import { type ProofLogKind, COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, MORE_FILE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
 
@@ -385,6 +387,8 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     WORKER_VERIFIER: "Durable Object",
     PROOF_VERIFIER: "Environment Variable",
     WORKER_VERIFIERS_PER_ISSUER: "Environment Variable",
+    WORKER_CRL_TREE: "Durable Object",
+    CRL_TREE_BUILDER: "Environment Variable",
     CF_VERSION_METADATA: "Worker Version Metadata",
     FEEDBACK_PER_DAY: "Environment Variable",
     FEEDBACK_MAIL: "Send Email",
@@ -405,14 +409,14 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
   assert.deepEqual(bindingsIn(wranglerOutput), kind === "test" ? { ...common, ...testOnly } : common, "the deploy build's bindings");
 }
 
-/** The files of the verifier in the Worker (verifier-modules.ts), as they are in generated/verifier/, and no other. The tree builder runs in the Container. */
+/** The files of the verifier in the Worker (verifier-modules.ts), as they are in generated/verifier/, and no other. The Container's tree builder is not among them. */
 export function checkBundleModules(b: BuildContents, verifierModules = true): void {
   const expected = verifierModules ? VERIFIER_FILES.map((name) => [name, createHash("sha256").update(readFileSync(join(GENERATED_VERIFIER, name))).digest("hex")]) : [];
   assert.deepEqual(b.files, Object.fromEntries(expected), "the deploy build bundles the verifier's files and no other module");
 }
 
 const GENERATED_VERIFIER = join(REPO, "worker", "generated", "verifier");
-const VERIFIER_FILES = [VERIFIER_WASM, ...Object.values(CIRCUITS).map((row) => compactKeyName(row.verificationKeySha256)), ...Object.keys(VERIFIER_VECTORS)];
+const VERIFIER_FILES = [VERIFIER_WASM, TREE_WASM, ...Object.values(CIRCUITS).map((row) => compactKeyName(row.verificationKeySha256)), ...Object.keys(VERIFIER_VECTORS)];
 
 /** What a Worker may have, uncompressed (https://developers.cloudflare.com/workers/platform/limits/, read 2026-12-26). */
 const MAX_WORKER_BYTES = 64 * 2 ** 20;
@@ -422,7 +426,8 @@ const MAX_WORKER_BYTES = 64 * 2 ** 20;
  * keys, the valid proof of each circuit in spec/vectors/spartan-verify/ is
  * valid, and with one bit changed it is not. The wasm refuses any key but
  * the ones it was built for (verifier/spartan-verify-stream), so this also
- * checks the keys' lengths and SHA-256. Takes a few seconds, and is not part
+ * checks the keys' lengths and SHA-256. The wasm that builds the CRLs' trees
+ * is run too. Takes a few seconds, and is not part
  * of `checkDeployBuild`, which the tests run without these files.
  */
 export async function checkVerifierModules(dir: string): Promise<void> {
@@ -446,22 +451,44 @@ export async function checkVerifierModules(dir: string): Promise<void> {
     proof[proof.length - 1]! ^= 1;
     assert.equal(verifier.verify(proof, publicInputs), false, `the build's verifier rejects the ${issuer} proof with one bit changed`);
   }
+  await checkTreeModule(new WebAssembly.Module(read(TREE_WASM)));
 }
 
-/** `PROOF_VERIFIER` and `WORKER_VERIFIERS_PER_ISSUER` of every environment are values the Worker takes: with another, no proof would verify, and that would only be seen after the deploy. */
-export function checkVerifierSettings(configured: Readonly<Record<string, { path: unknown; perIssuer: unknown }>>): void {
-  assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
-  for (const [env, { path, perIssuer }] of Object.entries(configured)) {
-    assert.ok(path === "container" || path === "worker", `PROOF_VERIFIER of the ${env} environment is container or worker`);
-    assert.ok(typeof perIssuer === "string" && /^[1-9]$/.test(perIssuer), `WORKER_VERIFIERS_PER_ISSUER of the ${env} environment is 1 to 9`);
+/** Serial numbers of CRL entries as the mirror's reading of a CRL gives them (src/crl.ts, `TreeKeys`): in the tree's order. */
+export function treeKeysOf(serials: readonly bigint[]): TreeKeys {
+  const rows = serials.map((serial) => Array.from({ length: KEY_WORDS }, (_, w) => {
+    const word = Number((serial >> BigInt(32 * w)) & 0xffffffffn);
+    return w < 4 ? reversed(word) : word;
+  }));
+  rows.sort((a, b) => a.map((word, w) => word - b[w]!).find((d) => d !== 0) ?? 0);
+  return { words: Uint32Array.from(rows.flat()), count: rows.length };
+}
+
+/** The wasm that builds the CRLs' trees gives the roots of spec/vectors/poseidon7.json. */
+async function checkTreeModule(module: WebAssembly.Module): Promise<void> {
+  const { revocation_tree } = JSON.parse(readFileSync(join(REPO, "spec", "vectors", "poseidon7.json"), "utf8")) as { revocation_tree: { cases: { serials: string[]; root: string }[] } };
+  assert.ok(revocation_tree.cases.some(({ serials }) => serials.length > 1), "a tree with a branch is among the vectors");
+  for (const { serials, root } of revocation_tree.cases) {
+    const built = await buildCrlTree(module, treeKeysOf(serials.map(BigInt)), async () => {});
+    assert.equal(`0x${Buffer.from(built).toString("hex")}`, root, `the build's tree of ${serials.length} keys has the root of the vectors`);
   }
 }
 
-export function configuredVerifiers(): Record<string, { path: unknown; perIssuer: unknown }> {
+/** `PROOF_VERIFIER`, `WORKER_VERIFIERS_PER_ISSUER` and `CRL_TREE_BUILDER` of every environment are values the Worker takes: with another, no proof would verify or no tree be built, and that would only be seen after the deploy. */
+export function checkVerifierSettings(configured: Readonly<Record<string, { path: unknown; perIssuer: unknown; treeBuilder: unknown }>>): void {
+  assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
+  for (const [env, { path, perIssuer, treeBuilder }] of Object.entries(configured)) {
+    assert.ok(path === "container" || path === "worker", `PROOF_VERIFIER of the ${env} environment is container or worker`);
+    assert.ok(typeof perIssuer === "string" && /^[1-9]$/.test(perIssuer), `WORKER_VERIFIERS_PER_ISSUER of the ${env} environment is 1 to 9`);
+    assert.ok(treeBuilder === "container" || treeBuilder === "worker", `CRL_TREE_BUILDER of the ${env} environment is container or worker`);
+  }
+}
+
+export function configuredVerifiers(): Record<string, { path: unknown; perIssuer: unknown; treeBuilder: unknown }> {
   const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
   return Object.fromEntries(Object.keys(rawConfig.env ?? {}).map((env) => {
     const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
-    return [env, { path: vars.PROOF_VERIFIER, perIssuer: vars.WORKER_VERIFIERS_PER_ISSUER }];
+    return [env, { path: vars.PROOF_VERIFIER, perIssuer: vars.WORKER_VERIFIERS_PER_ISSUER, treeBuilder: vars.CRL_TREE_BUILDER }];
   }));
 }
 

@@ -455,7 +455,9 @@ test("a deploy waits for its own version's check, and only a passed one ends the
 
 test("the settings the deploy checks are the ones the Worker takes", () => {
   checkVerifierSettings(configuredVerifiers());
-  for (const wrong of [{ path: "Worker", perIssuer: "4" }, { path: undefined, perIssuer: "4" }, { path: "worker", perIssuer: "0" }, { path: "worker", perIssuer: 4 }]) {
-    assert.throws(() => checkVerifierSettings({ test: wrong }));
+  const right = { path: "worker", perIssuer: "4", treeBuilder: "container" };
+  checkVerifierSettings({ test: right });
+  for (const wrong of [{ path: "Worker" }, { path: undefined }, { perIssuer: "0" }, { perIssuer: 4 }, { treeBuilder: "" }, { treeBuilder: undefined }]) {
+    assert.throws(() => checkVerifierSettings({ test: { ...right, ...wrong } }));
   }
 });

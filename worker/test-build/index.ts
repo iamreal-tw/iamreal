@@ -230,6 +230,7 @@ const testEnv = (env: Env): Env => ({
   ...env,
   SUBMIT_TIMING: "0",
   PROOF_VERIFIER: "container",
+  CRL_TREE_BUILDER: "container",
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
   PROOF_CONTAINER: testProofContainer(env.PROOF_CONTAINER),
@@ -286,6 +287,7 @@ type FailingWrite = keyof typeof FAILING_WRITES;
 /** The site-wide limit's object: the deployed one, as it is. */
 export { ForStudio };
 export { Starts } from "../src/starts.ts";
+export { WorkerCrlTree } from "../src/worker-crl-tree.ts";
 
 /** Exercise the deployed forwarding logic against a local process without launching a VM. */
 export class ProofContainer extends DeployedProofContainer {

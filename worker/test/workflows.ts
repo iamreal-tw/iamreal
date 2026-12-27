@@ -1566,6 +1566,7 @@ export const GO_PATHS: readonly string[] = [
   "worker/test/container-capacity-fixture.ts",
   "worker/test/records-spartan.test.ts",
   "worker/test/worker-verifier-real.test.ts",
+  "worker/test/worker-crl-tree-real.test.ts",
   "worker/wrangler.jsonc",
   "circuits/card-proof/**",
   "circuits/sha256.sh",
