@@ -334,7 +334,7 @@ reader, a browser or the server said in words is never sent.
 | `clock` | android, ios | The phone's clock is outside the years the core takes (2000 to 2049) |
 | `username` | web, android, ios | An account typed is not in its platform's format |
 | `blocked_switch_limit` | web, android, ios | The list switches a slot whose switches are used up |
-| `blocked_empty` | web, android, ios | The list is empty, and the card declares no account. Web: also when the cardholder goes on with the field for another account left empty, though the card declares one. The apps do not count an empty field there, nor one before the PIN |
+| `blocked_empty` | web, android, ios | The list is empty, and the card declares no account. Web: also when the cardholder goes on with the field for another account left empty. The apps count neither an empty field there or before the PIN, nor an empty list found right after the tap |
 | `blocked_daily_limit` | web, android, ios | The server writes no more records of the card today (`card-state`, `daily_limit`) |
 | `server_network` | web, android, ios | No answer from the server |
 | `server_malformed_response` | web, android, ios | An answer the device cannot read |
