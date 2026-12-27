@@ -1,4 +1,9 @@
-/** The verifier gave no verdict and must not be used again. `cause` is what happened. */
+/**
+ * The verifier gave no verdict; `cause` is what happened. After a trap or a
+ * key that could not be read every later call throws this too. Only "out of
+ * memory for the request" leaves the verifier usable; discarding it then is
+ * also safe.
+ */
 export class VerifierFault extends Error {}
 
 export interface Verifier {

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Sends the same proofs to the unmodified spartan-verify, to this package's
 native build and to its wasm build, and requires the same reply to every
-one. Then gives the two builds keys that are not the pinned ones, which
+one, except the changes README.md lists as the known difference, where the
+wasm build alone must say invalid. Then gives the two builds keys that are not the pinned ones, which
 they must refuse.
 
 usage: compare.py [--vectors-only] [--flips N] [--seed N]
