@@ -299,6 +299,8 @@ const front = await startWorkerSite({
   proofContainerUrl: recording?.origin ?? container?.origin,
   recordAnswer: recording?.recordAnswer,
   requestTiming: onIosSimulator,
+  // The harness's own 2 seconds are for tests of a MOICA that does not answer. This one always does, on a machine that can be busy (#2068).
+  crlTimeoutMs: 60_000,
   issuers,
   settings: SETTINGS,
   own: async (req, res, path) => {
@@ -442,7 +444,8 @@ try {
 } finally {
   if (onIosSimulator || failures !== 0) {
     for (const line of worker.logLines()) {
-      if ((onIosSimulator && line.startsWith("app-backend timing ")) || (failures !== 0 && line.includes('"event":"internal_error"'))) console.error(line);
+      const crlFailed = /"event":"crl_(mirror|index|patch)"/.test(line) && line.includes('"result":"failed"');
+      if ((onIosSimulator && line.startsWith("app-backend timing ")) || (failures !== 0 && (line.includes('"event":"internal_error"') || crlFailed))) console.error(line);
     }
   }
   rmSync(join(out, "backend.json"), { force: true });
