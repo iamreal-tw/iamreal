@@ -55,6 +55,8 @@ export interface TestSettings {
   readonly SUBMIT_TIMING?: string;
   /** What verifies the proofs (src/proof-verifier.ts). The tests start with "container". */
   readonly PROOF_VERIFIER?: string;
+  /** What builds the CRLs' trees (src/crl-tree-builder.ts). The tests start with "container". */
+  readonly CRL_TREE_BUILDER?: string;
   /** The maintainer stopped taking card proofs (src/settings.ts): "true" stops it. wrangler.jsonc sets "false". */
   readonly CARD_PROOFS_PAUSED?: string;
   /** The name of a rebuild from the proof log the maintainer asks for (src/settings.ts). wrangler.jsonc sets "". */

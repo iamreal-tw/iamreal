@@ -220,6 +220,37 @@ pub enum TreeResult {
     InTree { root: Fe },
 }
 
+/// The nodes above `2^split_bits` subtrees, each given as its root and how
+/// many keys it holds, indexed by its group's low bits. In the result,
+/// `levels[l][prefix]` is the node of the keys whose `l` low bits are
+/// `prefix`, and how many keys it holds.
+fn join_levels(
+    split_bits: usize,
+    subtrees: &[(Fe, usize)],
+    hash: &mut impl TreeHash,
+) -> Result<Vec<Vec<(Fe, usize)>>, TreeError> {
+    if split_bits >= usize::BITS as usize || subtrees.len() != 1 << split_bits {
+        return Err(TreeError::Hash);
+    }
+    let mut levels: Vec<Vec<(Fe, usize)>> = vec![Vec::new(); split_bits + 1];
+    levels[split_bits] = subtrees.to_vec();
+    for level in (0..split_bits).rev() {
+        let mut nodes = Vec::with_capacity(1 << level);
+        for prefix in 0..1usize << level {
+            let left = levels[level + 1][prefix];
+            let right = levels[level + 1][prefix | (1 << level)];
+            // A subtree with at most one key is that key's leaf, or empty.
+            nodes.push(match left.1 + right.1 {
+                0 => (ZERO, 0),
+                1 => (if left.1 == 1 { left.0 } else { right.0 }, 1),
+                count => (hash.hash(&[left.0, right.0])?, count),
+            });
+        }
+        levels[level] = nodes;
+    }
+    Ok(levels)
+}
+
 /// The whole tree from its `2^split_bits` parts. Each part was built at
 /// level `split_bits` and is indexed by its group's low bits. Only the
 /// target's group was built with the target.
@@ -239,27 +270,8 @@ pub fn combine_with_count(
     target: Key,
     hash: &mut impl TreeHash,
 ) -> Result<(TreeResult, usize), TreeError> {
-    if split_bits >= usize::BITS as usize || parts.len() != 1 << split_bits {
-        return Err(TreeError::Hash);
-    }
-    // levels[l][prefix]: the node of the keys whose l low bits are
-    // `prefix`, and how many keys it holds.
-    let mut levels: Vec<Vec<(Fe, usize)>> = vec![Vec::new(); split_bits + 1];
-    levels[split_bits] = parts.iter().map(|part| (part.root, part.count)).collect();
-    for level in (0..split_bits).rev() {
-        let mut nodes = Vec::with_capacity(1 << level);
-        for prefix in 0..1usize << level {
-            let left = levels[level + 1][prefix];
-            let right = levels[level + 1][prefix | (1 << level)];
-            // A subtree with at most one key is that key's leaf, or empty.
-            nodes.push(match left.1 + right.1 {
-                0 => (ZERO, 0),
-                1 => (if left.1 == 1 { left.0 } else { right.0 }, 1),
-                count => (hash.hash(&[left.0, right.0])?, count),
-            });
-        }
-        levels[level] = nodes;
-    }
+    let roots: Vec<_> = parts.iter().map(|part| (part.root, part.count)).collect();
+    let levels = join_levels(split_bits, &roots, hash)?;
     let (root, count) = levels[0][0];
 
     // The top levels of the target's path.
@@ -337,7 +349,19 @@ pub fn build_tree(
 
 /// Builds only the root of the Tom-256 revocation tree.
 pub fn revocation_tree_root(keys: &mut [Key]) -> Result<Fe, TreeError> {
-    Ok(build_part(keys, 0, None, &mut Poseidon7)?.root)
+    subtree_root(keys, 0)
+}
+
+/// The root of the subtree, from `level` down, over `keys`, which share
+/// their `level` low bits. [`join_subtree_roots`] takes it.
+pub fn subtree_root(keys: &mut [Key], level: usize) -> Result<Fe, TreeError> {
+    Ok(build_part(keys, level, None, &mut Poseidon7)?.root)
+}
+
+/// The tree's root from the root and key count of each of its
+/// `2^split_bits` subtrees, indexed by their keys' low bits.
+pub fn join_subtree_roots(split_bits: usize, subtrees: &[(Fe, usize)]) -> Result<Fe, TreeError> {
+    Ok(join_levels(split_bits, subtrees, &mut Poseidon7)?[0][0].0)
 }
 
 /// Builds a Tom-256 revocation tree in four independent subtrees.

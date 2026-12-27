@@ -185,6 +185,13 @@ cargo test --locked -p iamreal-device-checks
 cargo test --locked --release -p iamreal-device-core --test proof -- --test-threads=1
 ```
 
+### 後端建樹的程式
+
+後端有兩種跑法，都用 `checks/src/tree.rs`，算出的樹根相同：
+
+- `checks/src/bin/iamreal-crl-root.rs`：容器裡的指令，一次算完整棵樹。
+- `checks/examples/crl-tree-step.rs`：一次算一棵子樹，或把子樹的根接成樹根，讓 Worker 在中間做別的事。`checks/build-wasm.sh` 把它編成 `wasm32-wasip1`，位元組不隨程式庫和建置目錄的位置變。它用標準輸入和輸出收發，不匯出收指標的函式，所以 `checks/` 仍然不准 `unsafe`。它放在 `examples/`，因為核心的原始碼不准寫標準輸出（`ios/check-app.sh`）。
+
 ### 讀清冊的記憶體
 
 清冊是 app 從資料網域下載的；驗過簽章之前，檔裡的位元組可以是路上任何人放的。所以 `checks/src/crl.rs` 的 `parse_crl` 讀到驗章為止，用的記憶體不隨元素裡放了多少東西而長，只隨檔案的大小長。鏡像最多存 32 MiB 的檔，下面量的是這個大小之內最壞的檔；這個上限是鏡像的，核心自己不看檔案多大（app 交什麼就讀什麼）（[#410](https://github.com/iamreal-tw/iamreal/issues/410)）：

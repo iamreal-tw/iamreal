@@ -12,6 +12,7 @@ use iamreal_device_checks::key::Key;
 use iamreal_device_checks::poseidon7::Poseidon7;
 use iamreal_device_checks::tree::{AbsenceProof, TreeResult, build_tree as build_in_one_thread};
 use iamreal_device_checks::tree::{TreeError, build_revocation_tree as build_tree};
+use iamreal_device_checks::tree::{join_subtree_roots, partition, subtree_root};
 use serde_json::Value;
 
 fn cases<'a>(value: &'a Value, key: &str) -> &'a Vec<Value> {
@@ -208,4 +209,31 @@ fn low_127_bit_collisions_refuse_the_tree() {
             .collect();
         assert_eq!(build_tree(&keys, key("0x0")), Err(TreeError::Collision));
     }
+}
+
+/// As the backend builds a tree in a Worker: each subtree by itself, then
+/// the root from the subtrees' roots and key counts alone.
+#[test]
+fn the_root_from_the_subtrees_roots() {
+    let v = vectors("poseidon7.json");
+    for case in cases(&v["revocation_tree"], "cases") {
+        let keys: Vec<Key> = case["serials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| key(s.as_str().unwrap()))
+            .collect();
+        for split_bits in [0, 1, 3, 8] {
+            let parts: Vec<(Fe, usize)> = partition(&keys, split_bits)
+                .iter_mut()
+                .map(|group| (subtree_root(group, split_bits).unwrap(), group.len()))
+                .collect();
+            assert_eq!(
+                join_subtree_roots(split_bits, &parts),
+                Ok(field(text(case, "root")))
+            );
+        }
+    }
+    // Not two subtrees for each half.
+    assert_eq!(join_subtree_roots(1, &[([0; 32], 0)]), Err(TreeError::Hash));
 }

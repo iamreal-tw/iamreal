@@ -24,7 +24,8 @@ import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
 import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
-import { crlTreeBuilderOf, proofVerifierOf } from "./proof-container.ts";
+import { chosenTreeBuilder } from "./crl-tree-builder.ts";
+import { proofVerifierOf } from "./proof-container.ts";
 import { verifierOf, verifierPathOf } from "./proof-verifier.ts";
 import { checkVerifier } from "./verifier-check.ts";
 import { KEEP_AWAKE_CRON } from "./verify.ts";
@@ -40,6 +41,7 @@ export { ProofContainer } from "./proof-container.ts";
 export { ProofLog } from "./proof-log.ts";
 export { Starts } from "./starts.ts";
 export { VerifierStats } from "./verifier-stats.ts";
+export { WorkerCrlTree } from "./worker-crl-tree.ts";
 export { WorkerVerifier } from "./worker-verifier.ts";
 
 // A build whose issuer keys are not one G2 and one G3 key does not start.
@@ -194,7 +196,7 @@ async function mirrorRound(env: Env): Promise<void> {
     timeoutMs: CRL_TIMEOUT_MS,
     catchUpMs: CRL_CATCH_UP_MS,
     issuers: ISSUERS,
-    buildTree: crlTreeBuilderOf(env, CRL_TREE_TIMEOUT_MS),
+    buildTree: chosenTreeBuilder(env, CRL_TREE_TIMEOUT_MS),
     tell: async () => {
       // The settings are read where everything reads them, before the
       // object is asked: with settings that do not fit each other nothing

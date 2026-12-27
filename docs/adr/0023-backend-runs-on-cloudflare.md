@@ -16,7 +16,7 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 - **紀錄的正本**：R2 上的紀錄目錄。Durable Object 只留還沒寫滿一檔的紀錄；寫滿 100 筆，把那一檔寫到 R2，讀回來核對後才刪掉自己的那 100 筆。檔名和內容都從紀錄算得出來，重做的結果相同。
 - **驗證證明**：Worker 先請 Durable Object 檢查題目並算一次送出，完成驗證前的檢查、重建公開輸入，再同步呼叫驗證程式。驗證程式拿這份證明、這組公開輸入和指定的驗證金鑰，只回答證明是否成立。驗證程式有兩條路，由一個設定選一條：Worker 自己的 Durable Object 執行 `verifier/spartan-verify-stream` 的 wasm，或經 Durable Object 呼叫 Container 裡的 `spartan-verify`。兩條路讀同一份標準答案。wasm 不會收下 `spartan-verify` 拒絕的證明；不正常的證明可能多拒絕或沒有結論，已知的情況列在 [`verifier/spartan-verify-stream/`](../../verifier/spartan-verify-stream/README.md#和-spartan-verify-不同的地方)。驗過後才請寫入紀錄的 Durable Object 檢查清冊樹根和紀錄規則並寫入（`docs/api/card-proof.md`）。
 - **訪客的頁面**：衍生表在同一個 Durable Object，和紀錄在同一個交易裡更新。Worker 在照 IP 的頁面限流之後，以 Cache API 快取公開且共用的 HTML，快取各資料中心一份，與瀏覽器共用 60 秒的期限（ADR-0026）。過卡的四個介面（題目、卡片現況、送出、設定）的回應不快取。
-- **清冊鏡像**：Cron Trigger 每小時抓內政部的清冊，原始檔存 R2；檔案和上一次相同就停，不同才由 Worker 驗章，再交給同一個 Container 用 `device-core` 的 Rust 建樹、算樹根。
+- **清冊鏡像**：Cron Trigger 每小時抓內政部的清冊，原始檔存 R2；檔案和上一次相同就停，不同才由 Worker 驗章，再用 `device-core` 的 Rust 建樹、算樹根。建樹有兩條路，由一個設定選一條：同一個 Container，或 Worker 自己的 Durable Object 執行同一份 Rust 編成的 wasm。
 - **指紋**：Durable Object 每寫入一筆就更新滾動的雜湊（ADR-0021），每天台灣時間換日時在指紋檔加一行。
 - **靜態檔**：過卡的頁面（`web/` 建置出來的檔案）用 Workers Static Assets。清冊、紀錄目錄、雜湊清單、指紋檔放在資料網域連接的 R2 桶。瀏覽器從另一個 R2 桶的證明金鑰網域下載金鑰，核對未壓縮長度和程式庫記的 SHA-256（ADR-0012、ADR-0027）。這些公開下載不經過後端的程式。
 - **部署**：一個 Worker 專案，過卡的頁面和後端同一個提交、同一次部署。
@@ -41,7 +41,7 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 
 ## Consequences
 
-- **後端要能執行 Container。** Worker 經 Durable Object 呼叫建樹的程式。驗證的 Container 留著當退路（[Cloudflare Containers](https://developers.cloudflare.com/containers/)）。
+- **後端要能執行 Container。** 建樹預設經 Durable Object 呼叫 Container。改由 Worker 自己的 Durable Object 建樹後，Container 只剩退路。驗證的 Container 已經是退路（[Cloudflare Containers](https://developers.cloudflare.com/containers/)）。
 - **驗證和清冊鏡像各放在換得掉的介面後面。** Container 和 Go 的獨立驗證使用同一支 Rust 驗證指令，Worker 裡的那條路是改過的另一份（ADR-0030）；清冊的樹由 Go 的獨立實作重建並核對（ADR-0030）。
 - **Worker 的排程負責抓清冊、存檔和驗章。** 先前在 Worker 裡用 Poseidon2 建樹時量到的排程限制和調整記在[第一次在 Cloudflare 上建樹](../../worker/docs/schedule.md#cloudflare-上第一次建樹)。
 - **驗證失敗或驗證程式沒有給出結論時，不寫入紀錄。** 金鑰核對不過、讀金鑰出錯、wasm 中止或物件被停掉，都算沒有結論，不算證明不成立。 Worker 呼叫前的檢查照 `spec/proof-verification.md`。
