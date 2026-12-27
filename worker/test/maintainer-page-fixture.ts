@@ -4,7 +4,8 @@
 // index, and the last runs of two workflows. Made up, and the same each
 // time: test/maintainer-page.test.ts checks the page's numbers against them,
 // and test/maintainer-page-browser.ts draws the page from them.
-import type { Cell, DayTotals, MonthTotals, Run, Sources } from "../scripts/maintainer-page.ts";
+import { emptyVerifierDay } from "../src/verifier-stats-data.ts";
+import type { Cell, DayTotals, MonthTotals, Run, Sources, VerifierTotals } from "../scripts/maintainer-page.ts";
 
 export const FIXTURE_DAYS = ["2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"];
 const STEPS = ["open", "read", "component", "certificates", "certificate", "config", "circuit", "engine", "crl", "tree", "checked", "pin", "scope_signed", "state", "chosen", "confirmed", "challenge", "code_signed", "proved", "done"];
@@ -83,6 +84,15 @@ export function fixtureLastMonth(): MonthTotals {
   return { ...fixtureMonth(), month: "2026-10", days: ["2026-10-31"], cards: {}, devices: { days: ["2026-10-31"], cards_2: 4, cards_3_or_more: 1 } };
 }
 
+/** Two days (Taiwan) of the verifier's totals: one with nothing wrong, one with verifications that gave no answer. */
+export const VERIFIER_DAYS: VerifierTotals[] = [
+  { ...emptyVerifierDay(), date: "2026-11-25", submissions: 41, submissions_g2: 11, submissions_g3: 30, submit_at_most_5s: 38, submit_over_5s_at_most_10s: 3 },
+  {
+    ...emptyVerifierDay(), date: "2026-11-26", submissions: 1200, submissions_g2: 300, submissions_g3: 900, cold_submissions: 4, submit_at_most_5s: 1100, submit_over_5s_at_most_10s: 80, submit_over_10s: 20,
+    unavailable: { "g3-1 verify timeout": 9, "g3-2 verify timeout": 5, "g2-1 stub timeout": 1, "g2-1 verify wasm_trap": 2, "g2 ready some_new_code": 3 },
+  },
+];
+
 export const FINGERPRINTS = [
   { date: "2026-11-24", count: 1520 },
   { date: "2026-11-25", count: 1588 },
@@ -110,6 +120,7 @@ export function fixtureSources(o: { days?: DayTotals[]; months?: MonthTotals[] }
   const files = new Map<string, string>();
   for (const d of o.days ?? fixtureDays()) files.set(`count-totals/day/${d.date}.json`, `${JSON.stringify(d)}\n`);
   for (const m of o.months ?? [fixtureLastMonth(), fixtureMonth()]) files.set(`count-totals/month/${m.month}.json`, `${JSON.stringify(m)}\n`);
+  for (const d of VERIFIER_DAYS) files.set(`count-totals/verifier/${d.date}.json`, `${JSON.stringify(d)}\n`);
   const asked: string[] = [];
   return {
     asked,

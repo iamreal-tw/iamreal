@@ -3,17 +3,20 @@
 // maintainer's login. It reads the counts' totals and the state of the
 // operations, and writes one HTML file to open in a browser:
 //
-//   node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <file>]
+//   node --experimental-strip-types scripts/maintainer-page.ts [--site test|production] [--days 30] [--out <file>]
 //
-// - The totals are in the bucket that is not public, under `count-totals/`
-//   (README.md, "使用統計的加總"). They are read with the token of the
-//   connection log's query (scripts/connection-log.ts, README.md,
-//   "查連線紀錄"): "Object Read only" on the bucket iamreal-test-logs, and
+// - One run reads one site and the page is of that site alone: its bucket,
+//   its key file and its data domain go together (SITES). The test site,
+//   unless asked. The page's title says which.
+// - The totals are in the site's bucket that is not public, under
+//   `count-totals/` (README.md, "使用統計的加總"). They are read with the
+//   token of the connection log's query (scripts/connection-log.ts,
+//   README.md, "查連線紀錄"): "Object Read only" on that one bucket, and
 //   nothing wider. Its keys are in the maintainer's file, never in the
 //   repository. Nothing of `connection/` or `count-events/` is read.
 // - The state of the operations is read from what is public: the data
 //   domain's fingerprint file and CRL index, and GitHub's record of the last
-//   daily re-verification and the last outside check.
+//   daily re-verification and the last outside check (the test site's only).
 // - The page is the file and nothing else: its styles are in it, it has no
 //   script, and its Content-Security-Policy (`default-src 'none'`) lets it
 //   load nothing. Opening it sends no request; its links go out only when
@@ -25,18 +28,25 @@
 // a page of the site.
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type IndexLine, compareNumbers, readIndex, usable } from "../src/crl-index.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
 import { ISSUER_NAMES, type IssuerName } from "../src/issuers.ts";
-import { type Store, keysIn, r2Store } from "./connection-log.ts";
+import { VERIFIER_STATS_PREFIX, type VerifierDay } from "../src/verifier-stats-data.ts";
+import { BUCKET, KEY_FILE, type Keys, type Store, keysIn, r2Store } from "./connection-log.ts";
 
 /** The prefixes of src/count-totals.ts, written again: that file needs the Workers runtime's types. test/maintainer-page.test.ts reads them there. */
 export const DAY_TOTALS_PREFIX = "count-totals/day/";
 export const MONTH_TOTALS_PREFIX = "count-totals/month/";
-/** The test site's data domain. */
-export const DATA_ORIGIN = DATA_ORIGINS.test;
+
+/** What differs between the two sites. The data domain is DATA_ORIGINS's. */
+export const SITES = {
+  test: { name: "測試網站", bucket: BUCKET, keyFile: KEY_FILE, watch: "watch-test.yml", out: "iamreal-maintainer-page.html" },
+  production: { name: "正式網站", bucket: "iamreal-logs", keyFile: join(dirname(KEY_FILE), "connection-log-production.env"), watch: null, out: "iamreal-maintainer-page-production.html" },
+} as const;
+export type Site = keyof typeof SITES;
+
 /** Where the public repository's runs are (GitHub's REST API), and where a run's own page is. */
 export const RUNS_API = "https://api.github.com/repos/iamreal-tw/iamreal/actions/workflows";
 /**
@@ -46,8 +56,8 @@ export const RUNS_API = "https://api.github.com/repos/iamreal-tw/iamreal/actions
  * https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api).
  */
 const USER_AGENT = "Mozilla/5.0 (compatible)";
-/** The workflows whose last run the page shows: the daily re-verification and the outside check of the test site. */
-export const WORKFLOWS = { reverify: "reverify.yml", watch: "watch-test.yml" } as const;
+/** The daily re-verification: one run does both sites. */
+const REVERIFY = "reverify.yml";
 /** How many days of totals the page shows unless asked; and of months, how many. */
 export const DEFAULT_DAYS = 30;
 const MONTHS = 3;
@@ -93,6 +103,9 @@ export interface MonthTotals {
   devices: { days: string[]; cards_2: number; cards_3_or_more: number } | null;
 }
 
+/** A day (Taiwan) of the verifier's totals (src/verifier-stats.ts). */
+export type VerifierTotals = VerifierDay & { date: string };
+
 /** The last finished run of a workflow, as GitHub records it. */
 export interface Run {
   conclusion: string;
@@ -102,16 +115,18 @@ export interface Run {
 
 /** Everything the page shows, read at one time. */
 export interface Snapshot {
+  site: Site;
   /** When it was read (ISO, UTC). */
   made: string;
   days: DayTotals[];
   months: MonthTotals[];
+  verifier: VerifierTotals[];
   /** The last lines of the fingerprint file, newest first; null if it could not be read. */
   fingerprints: { date: string; count: number }[] | null;
   /** Each issuer key's newest usable line of the CRL index; null if the index could not be read. */
   crls: Record<IssuerName, IndexLine | null> | null;
-  /** The last finished run of each workflow; null if it could not be read. */
-  runs: Record<keyof typeof WORKFLOWS, Run | null>;
+  /** The last finished run of each workflow; null if it could not be read. No `watch` for a site without an outside check. */
+  runs: { reverify: Run | null; watch?: Run | null };
 }
 
 /** Where the snapshot is read from. */
@@ -125,7 +140,7 @@ export interface Sources {
 }
 
 /** Reads the last `days` days of totals and the last months, and the state of the operations. */
-export async function gather(src: Sources, o: { days: number; now: Date }): Promise<Snapshot> {
+export async function gather(src: Sources, o: { site: Site; days: number; now: Date }): Promise<Snapshot> {
   const read = async <T>(keys: string[]): Promise<T[]> => {
     const out: T[] = [];
     for (const key of keys) {
@@ -134,10 +149,11 @@ export async function gather(src: Sources, o: { days: number; now: Date }): Prom
     }
     return out;
   };
-  // Only what is under the two prefixes, whatever a listing answers.
+  // Only what is under the prefix, whatever a listing answers.
   const under = async (prefix: string): Promise<string[]> => (await src.totals.keys(prefix)).filter((k) => k.startsWith(prefix) && !k.includes(".."));
   const days = await read<DayTotals>((await under(DAY_TOTALS_PREFIX)).slice(-o.days));
   const months = await read<MonthTotals>((await under(MONTH_TOTALS_PREFIX)).slice(-MONTHS));
+  const verifier = await read<VerifierTotals>((await under(VERIFIER_STATS_PREFIX)).slice(-o.days));
 
   const fingerprints = await (async () => {
     try {
@@ -175,8 +191,9 @@ export async function gather(src: Sources, o: { days: number; now: Date }): Prom
       return null;
     }
   };
-  const runs = { reverify: await runOf(WORKFLOWS.reverify), watch: await runOf(WORKFLOWS.watch) };
-  return { made: o.now.toISOString(), days, months, fingerprints, crls, runs };
+  const { watch } = SITES[o.site];
+  const runs = { reverify: await runOf(REVERIFY), ...(watch !== null && { watch: await runOf(watch) }) };
+  return { site: o.site, made: o.now.toISOString(), days, months, verifier, fingerprints, crls, runs };
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +251,7 @@ function operations(s: Snapshot): string {
           "清冊存檔：每把發證金鑰最新的一行",
         );
   const runRow = (name: string, r: Run | null): string[] => (r === null ? [escape(name), "讀不到", "", ""] : [escape(name), escape(r.conclusion), escape(r.created_at), `<a href="${escape(r.html_url)}">執行紀錄</a>`]);
-  const runs = table(["工作", "結果", "開始的時間（UTC）", ""], [runRow("每天的獨立驗證（reverify）", s.runs.reverify), runRow("外部檢查（watch-test）", s.runs.watch)], "最近一次執行（GitHub）");
+  const runs = table(["工作", "結果", "開始的時間（UTC）", ""], [runRow("每天的獨立驗證（reverify）：測試和正式網站一起跑", s.runs.reverify), ...(s.runs.watch === undefined ? [] : [runRow("外部檢查（watch-test）", s.runs.watch)])], "最近一次執行（GitHub）");
   return `${fp}${crl}${runs}`;
 }
 
@@ -248,7 +265,7 @@ function cardProofs(days: readonly DayTotals[]): string {
     const allStarted = sum(started);
     const funnel = table(
       ["步驟", "走到的嘗試", "佔開始的"],
-      [["開始", num(allStarted), share(allStarted, allStarted)], ...orderedSteps(days, client, reached).map(([step, v]) => [escape(step), num(v), share(v, allStarted)])],
+      [["開始", num(allStarted), share(allStarted, allStarted)], ...orderedSteps(days, client, reached).map(([step, v]) => [worded(STEP_WORDS, step), num(v), share(v, allStarted)])],
       `漏斗（這 ${days.length} 天加起來）`,
     );
     parts.push(
@@ -265,11 +282,161 @@ function orderedSteps(days: readonly DayTotals[], client: string, reached: [stri
   return order.map((s) => [s, sums.get(s) ?? 0] as [string, number]);
 }
 
+/**
+ * What each code of spec/counts.md's steps, reasons and actions means, in
+ * the maintainer's words. test/maintainer-page.test.ts holds the three to
+ * the codes of that file.
+ */
+export const STEP_WORDS: Readonly<Record<string, string>> = {
+  open: "打開過卡頁面，或 app 過卡的第一個畫面",
+  read: "按下按鈕，要讀卡片",
+  component: "連上內政部的元件",
+  certificates: "從卡片讀到憑證",
+  certificate: "有一張憑證通過裝置的檢查",
+  config: "拿到後端的設定",
+  circuit: "算證明要用的電路檔下載好，內容正確",
+  engine: "算證明的程式準備好",
+  crl: "廢止清冊下載好，檢查通過",
+  tree: "確認憑證不在廢止清冊上",
+  checked: "不需要簽章的檢查全部通過",
+  pin: "輸入 PIN 碼",
+  scope_signed: "卡片簽好場合字串",
+  state: "查到這張卡片目前的狀態",
+  chosen: "選好帳號或停用，裝置顯示會有什麼結果",
+  confirmed: "按下確認",
+  challenge: "拿到這次過卡的題目",
+  code_signed: "卡片簽好宣告碼",
+  proved: "算好證明，通過裝置自己的檢查",
+  done: "後端收下，過卡完成",
+};
+export const REASON_WORDS: Readonly<Record<string, string>> = {
+  component_unreachable: "連不上內政部的元件",
+  no_reader: "找不到讀卡機",
+  no_card: "讀卡機裡沒有卡片",
+  popup_blocked: "瀏覽器擋住了元件的視窗",
+  nfc_off: "手機的 NFC 沒有打開",
+  no_nfc: "手機沒有 NFC",
+  no_tap: "等太久，沒有感應到卡片",
+  tap_cancelled: "持卡人關掉了感應的畫面",
+  other_card: "感應到的不是剛才那張卡片",
+  pin_maybe_received: "送 PIN 碼時感應中斷，不確定卡片有沒有收到，可能已經算一次輸入",
+  channel: "手機和卡片建立不了安全連線",
+  first_generation: "app 讀不了這張卡片，可能是第一代的自然人憑證",
+  pin_incorrect: "PIN 碼錯誤",
+  card_locked: "卡片被鎖住",
+  card_error: "卡片、讀卡機或元件回報其他錯誤",
+  card_signature: "卡片的簽章核對不過",
+  no_certificate: "卡片裡沒有憑證",
+  cert_expired: "憑證過期",
+  cert_not_yet_valid: "憑證還沒生效",
+  cert_not_citizen_primary: "不是國民的正卡憑證",
+  cert_unsupported_format: "憑證的格式不支援",
+  cert_unknown_issuer: "憑證不是由我們接受的發證金鑰簽發",
+  cert_ambiguous: "卡片裡有不只一張符合的憑證",
+  crl_unavailable: "下載不到可以用的廢止清冊",
+  crl_hash: "廢止清冊的內容和檔名對不上",
+  crl_unusable: "廢止清冊的檔案不能用",
+  crl_rollback: "廢止清冊比這台裝置用過的還舊",
+  crl_stale: "最新的廢止清冊太舊",
+  revoked: "憑證已經廢止",
+  artifact: "算證明要用的檔案下載不到，或內容不對",
+  engine: "算證明的程式啟動不了，或算到一半失敗",
+  proof_check: "算好的證明沒有通過裝置自己的檢查",
+  challenge_malformed: "題目的格式不對",
+  challenge_not_today: "題目的日期和裝置的日期不同",
+  idle: "等太久：網頁是 PIN 碼已經保留 5 分鐘；app 是卡片簽章後 5 分鐘內沒有按確認，或剩下的時間不夠再感應一次",
+  state: "程式的步驟順序錯了，是程式的問題",
+  app_too_old: "app 版本太舊",
+  clock: "手機的時間不在 2000 到 2049 年之間",
+  username: "帳號的格式不對",
+  blocked_switch_limit: "改帳號的次數用完了，裝置先擋下",
+  blocked_empty: "沒有填帳號：卡片原本也沒有帳號，或在網頁改帳號的畫面留空",
+  blocked_daily_limit: "這張卡片今天的次數用完了，裝置先擋下",
+  server_network: "後端沒有回應",
+  server_malformed_response: "看不懂後端的回應",
+  server_paused: "後端暫停收過卡",
+  server_rate_limited: "同一個網路一分鐘內的請求太多，後端擋下",
+  server_busy: "這一分鐘開始過卡的人太多，或後端忙不過來",
+  server_internal: "後端自己出錯",
+  server_crl_stale: "後端說廢止清冊太舊",
+  server_challenge_unknown: "後端不認得這個題目，或題目已經過期",
+  server_challenge_used: "後端說題目已經用過",
+  server_challenge_attempts: "後端說同一個題目送出太多次",
+  server_proof: "後端驗證證明不通過",
+  server_root: "後端說證明用的不是最近的廢止清冊",
+  server_date_order: "後端說題目的日期比這張卡片上次過卡早，或比證明紀錄最新的日期早超過 4 天",
+  server_empty: "後端說沒有填帳號，卡片原本也沒有帳號",
+  server_switch_limit: "後端說改帳號的次數用完了",
+  server_daily_limit: "後端說這張卡片今天的次數用完了",
+  server_malformed: "後端說送出的格式不對",
+  server_scope: "後端說場合不對",
+  server_platform: "後端說平台不對",
+  server_other: "後端回了其他錯誤",
+};
+export const ACTION_WORDS: Readonly<Record<string, string>> = {
+  tap_dropped: "感應到一半，卡片離開手機",
+  resubmit: "沒送成功，再送一次",
+  done_copy_link: "過卡完成後，複製島民證明的連結",
+  done_share_threads: "過卡完成後，按下分享到 Threads",
+  done_share_sheet: "在 app 首頁按下「用其他 app 分享」",
+  start_card_proof: "按下開始過卡",
+  download_app_android: "按下 Android app 的連結",
+  download_app_ios: "按下 iOS app 的連結",
+  copy_proof_link: "複製島民證明的連結",
+};
+/** A code in words with the code after it, as HTML; the code alone if it has no words. */
+export function worded(words: Readonly<Record<string, string>>, code: string): string {
+  return Object.hasOwn(words, code) ? `${escape(words[code]!)}（<code>${escape(code)}</code>）` : `<code>${escape(code)}</code>`;
+}
+
+/** Why a verification gave no answer, in words (docs/proof-verification.md, "送出失敗的原因"). A code not here is shown by itself. */
+const VERIFIER_REASONS: Readonly<Record<string, string>> = {
+  key_stream: "讀不到驗證用的金鑰檔",
+  key_rejected: "驗證用的金鑰不是我們指定的那一把",
+  key_fault: "驗到一半，讀金鑰出錯",
+  wasm_trap: "驗證程式中途停掉",
+  out_of_memory: "驗證程式要不到記憶體",
+  exceeded_memory: "用的記憶體超過 Cloudflare 的上限",
+  exceeded_cpu: "用的計算時間超過 Cloudflare 的上限",
+  timeout: "等太久，不再等它",
+  overloaded: "同時太多筆，Cloudflare 不收",
+  disconnected: "連線中斷",
+};
+/** The ones that should never happen. */
+const VERIFIER_FAULTS: readonly string[] = ["key_stream", "key_rejected", "key_fault", "wasm_trap"];
+
+function verifier(days: readonly VerifierTotals[]): string {
+  if (days.length === 0) return "";
+  const missed = (d: VerifierTotals): number => sum(Object.values(d.unavailable ?? {}));
+  const row = (name: string, ds: readonly VerifierTotals[]): string[] => {
+    const total = (pick: (d: VerifierTotals) => number): string => num(sum(ds.map(pick)));
+    return [name, total((d) => d.submissions), total((d) => d.submissions_g2), total((d) => d.submissions_g3), total((d) => d.submit_at_most_5s), total((d) => d.submit_over_5s_at_most_10s), total((d) => d.submit_over_10s), total(missed)];
+  };
+  const daily = table(
+    ["日期（台灣）", "送出筆數", "其中 G2 卡片", "其中 G3 卡片", "5 秒以內", "超過 5 秒，10 秒以內", "超過 10 秒", "沒有驗出結果的次數"],
+    [row(`全部 ${days.length} 天`, days), ...days.map((d) => row(escape(d.date), [d])).reverse()],
+    "每天",
+  );
+  // A key is "instance stage reason": the instances and the stages are added up.
+  const byReason = new Map<string, { times: number; last: string }>();
+  for (const d of days) {
+    for (const [key, times] of Object.entries(d.unavailable ?? {})) {
+      const reason = key.slice(key.lastIndexOf(" ") + 1);
+      byReason.set(reason, { times: (byReason.get(reason)?.times ?? 0) + times, last: d.date });
+    }
+  }
+  const isFault = (reason: string): boolean => VERIFIER_FAULTS.includes(reason);
+  const rows = [...byReason]
+    .sort(([a, x], [b, y]) => Number(isFault(b)) - Number(isFault(a)) || y.times - x.times || (a < b ? -1 : 1))
+    .map(([reason, { times, last }]) => [escape(Object.hasOwn(VERIFIER_REASONS, reason) ? VERIFIER_REASONS[reason]! : "其他"), `<code>${escape(reason)}</code>`, num(times), escape(last), isFault(reason) ? "<strong>不該出現，請工程師照 worker/docs/proof-verification.md「送出失敗的原因」處理</strong>" : ""]);
+  return `${daily}${table(["原因", "代碼", "次數", "最近一次", ""], rows, `沒有驗出結果的原因（這 ${days.length} 天加起來）`)}`;
+}
+
 function reasons(days: readonly DayTotals[]): string {
   const parts = clientsIn(days).map((client) => {
     const stops = totalsOf(days, (d) => d.stops[client]);
     const retries = totalsOf(days, (d) => d.retries[client]);
-    return `<h3>${escape(client)}</h3><div class="row"><div>${table(["原因", "次數"], stops.map(([r, v]) => [escape(r), num(v)]), "停下來")}</div><div>${table(["原因", "次數"], retries.map(([r, v]) => [escape(r), num(v)]), "重試")}</div></div>`;
+    return `<h3>${escape(client)}</h3><div class="row"><div>${table(["原因", "次數"], stops.map(([r, v]) => [worded(REASON_WORDS, r), num(v)]), "停下來")}</div><div>${table(["原因", "次數"], retries.map(([r, v]) => [worded(REASON_WORDS, r), num(v)]), "重試")}</div></div>`;
   });
   return `${parts.join("")}`;
 }
@@ -277,7 +444,7 @@ function reasons(days: readonly DayTotals[]): string {
 function actions(days: readonly DayTotals[]): string {
   const parts = clientsIn(days).map((client) => {
     const sums = totalsOf(days, (d) => d.actions[client]);
-    return sums.length === 0 ? "" : `<h3>${escape(client)}</h3>${table(["動作", "次數"], sums.map(([a, v]) => [escape(a), num(v)]), "次數")}`;
+    return sums.length === 0 ? "" : `<h3>${escape(client)}</h3>${table(["動作", "次數"], sums.map(([a, v]) => [worded(ACTION_WORDS, a), num(v)]), "次數")}`;
   });
   return `${parts.join("")}`;
 }
@@ -289,7 +456,7 @@ function durations(days: readonly DayTotals[]): string {
     if (steps.length === 0) return "";
     const rows = steps.map((step) => {
       const counts = levels.map((l) => sum(days.map((d) => d.durations[client]?.[step]?.[l] ?? 0)));
-      return [escape(step), ...counts.map(num)];
+      return [worded(STEP_WORDS, step), ...counts.map(num)];
     });
     return `<h3>${escape(client)}</h3>${table(["步驟", ...levels], rows)}`;
   });
@@ -316,7 +483,7 @@ function cells(months: readonly MonthTotals[]): string {
           .filter(([, v]) => v.attempts > 0)
           .map(([value, v]) => {
             const top = Object.entries(v.stops).sort((a, b) => b[1] - a[1])[0];
-            return [escape(value), num(v.attempts), num(v.done), share(v.done, v.attempts), top ? `${escape(top[0])}（${n(top[1])}）` : ""];
+            return [escape(value), num(v.attempts), num(v.done), share(v.done, v.attempts), top ? `${worded(REASON_WORDS, top[0])}，${n(top[1])} 次` : ""];
           });
         if (rows.length > 0) parts.push(table(["值", "嘗試", "完成", "完成的比例", "最多的停下原因"], rows, `${m.month}　${client}　${DIMENSION_NAMES[dim] ?? dim}`));
       }
@@ -393,6 +560,7 @@ code { font-size: 12px; }
 
 /** The page of a snapshot: one HTML file, with nothing outside it. */
 export function pageOf(s: Snapshot): string {
+  const { name } = SITES[s.site];
   const first = s.days[0]?.date;
   const last = s.days.at(-1)?.date;
   const range = first === undefined ? "還沒有每天的加總" : `${first} 到 ${last}，${s.days.length} 天（UTC）`;
@@ -401,8 +569,9 @@ export function pageOf(s: Snapshot): string {
   const sections: readonly [string, string, string, string | null, string][] = [
     ["operations", "營運的狀況", "營運的狀況", "都來自公開的檔和公開的執行紀錄。", operations(s)],
     ["card-proofs", "過卡", "過卡", "照嘗試編號接起來之後的嘗試：算在它第一筆使用統計的那一天。", cardProofs(s.days)],
+    ["verifier", "驗證證明", "後端驗證證明", "持卡人的裝置送出證明，後端要驗過才收。開始驗證的送出，不論最後成功或失敗，都算一筆；秒數從後端收到，算到準備好回覆。沒有驗出結果時，後端會再試一次，所以「沒有驗出結果的次數」裡，同一筆送出可能算兩次，也可能最後還是成功。沒有列出的日期就是沒有資料。", verifier(s.verifier)],
     ["reasons", "原因", "停下來和重試的原因", `這 ${days} 天加起來，次數多的在前；沒有發生的不列。`, reasons(s.days)],
-    ["actions", "動作", "動作", `這 ${days} 天加起來，次數多的在前；沒有發生的不列（spec/counts.md「Actions of a card proof」「Actions of a visitor」）。done_ 開頭的是過卡完成之後按的。`, actions(s.days)],
+    ["actions", "動作", "動作", `這 ${days} 天加起來，次數多的在前；沒有發生的不列（spec/counts.md「Actions of a card proof」「App actions without IDs」「Actions of a visitor」）。`, actions(s.days)],
     ["durations", "花了多久", "花了多久", `這 ${days} 天加起來，每一級幾次（spec/counts.md「Durations」）。`, durations(s.days)],
     ["clients", "客戶端", "各客戶端的使用統計", "每天收下的使用統計筆數；「每分鐘的檔」是那一天有幾個檔，「沒留下」是超過每分鐘的上限沒有留下的筆數。", clients(s.days)],
     ["cells", "型號、版本、讀卡機", "型號、版本、讀卡機", `每月的檔；每一天每一種分法只留嘗試最多的 ${KEPT_PER_DAY} 個值，其餘的在 other。`, cells(s.months)],
@@ -419,12 +588,12 @@ export function pageOf(s: Snapshot): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>iamreal 維護者的數字</title>
+<title>iamreal 維護者的數字：${name}</title>
 <style>${STYLE}</style>
 </head>
 <body>
-<h1>iamreal 維護者的數字</h1>
-<p class="made">測試網站。產生的時間 ${escape(s.made)}；加總：${escape(range)}。這一頁只在這台電腦上，打開時不送出任何東西，只有按了執行紀錄的連結才會連到 GitHub。</p>
+<h1>iamreal 維護者的數字：${name}</h1>
+<p class="made">這一頁只有${name}的數字。產生的時間 ${escape(s.made)}；加總：${escape(range)}。當天的統計隔天才有（台灣時間）：後端驗證證明的在凌晨 1 點過後，其他的在早上 10 點過後。這一頁只在這台電腦上，打開時不送出任何東西，只有按了執行紀錄的連結才會連到 GitHub。</p>
 <nav>${nav}</nav>
 ${body}
 </body>
@@ -447,26 +616,33 @@ export async function lastRun(workflow: string, fetchFn: typeof fetch = fetch): 
   return { conclusion: run.conclusion, created_at: run.created_at, html_url: run.html_url };
 }
 
-/** `--days N` and `--out <file>`. Throws on anything else. */
-export function optionsOf(args: readonly string[]): { days: number; out: string } {
+/** Where a site's page is read from: its own bucket and data domain. */
+export function sourcesOf(site: Site, keys: Keys, fetchFn: typeof fetch = fetch): Sources {
+  return { totals: r2Store(keys, SITES[site].bucket, fetchFn), data: (path) => fetchFn(new URL(path, DATA_ORIGINS[site])), run: (w) => lastRun(w, fetchFn) };
+}
+
+/** `--site test|production`, `--days N` and `--out <file>`. Throws on anything else. */
+export function optionsOf(args: readonly string[]): { site: Site; days: number; out: string } {
+  let site: Site = "test";
   let days = DEFAULT_DAYS;
-  let out = join(tmpdir(), "iamreal-maintainer-page.html");
+  let out: string | undefined;
   for (let i = 0; i < args.length; i += 2) {
     const [name, value] = [args[i], args[i + 1]];
     if (value === undefined) throw new Error(`${name} needs a value`);
-    if (name === "--days" && /^[1-9]\d{0,2}$/.test(value)) days = Number(value);
+    if (name === "--site" && (value === "test" || value === "production")) site = value;
+    else if (name === "--days" && /^[1-9]\d{0,2}$/.test(value)) days = Number(value);
     else if (name === "--out") out = value;
-    else throw new Error(`not an option: ${name} ${value} (--days 1 to 999, --out <file>)`);
+    else throw new Error(`not an option: ${name} ${value} (--site test|production, --days 1 to 999, --out <file>)`);
   }
-  return { days, out };
+  return { site, days, out: out ?? join(tmpdir(), SITES[site].out) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const { days, out } = optionsOf(process.argv.slice(2));
-    const snapshot = await gather({ totals: r2Store(keysIn()), data: (path) => fetch(new URL(path, DATA_ORIGIN)), run: (w) => lastRun(w) }, { days, now: new Date() });
+    const { site, days, out } = optionsOf(process.argv.slice(2));
+    const snapshot = await gather(sourcesOf(site, keysIn(SITES[site].keyFile)), { site, days, now: new Date() });
     writeFileSync(out, pageOf(snapshot), { mode: 0o600 });
-    console.log(`${out}: ${snapshot.days.length} days, ${snapshot.months.length} months. Open it in a browser.`);
+    console.log(`${SITES[site].name} ${out}: ${snapshot.days.length} days, ${snapshot.months.length} months. Open it in a browser.`);
   } catch (e) {
     console.error(e instanceof Error ? e.message : "failed");
     process.exitCode = 1;

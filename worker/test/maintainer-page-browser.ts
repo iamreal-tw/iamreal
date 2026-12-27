@@ -21,7 +21,7 @@ const WIDTH = 1280;
 
 const dir = mkdtempSync(join(tmpdir(), "iamreal-maintainer-page-"));
 const file = join(dir, "maintainer-page.html");
-writeFileSync(file, pageOf(await gather(fixtureSources(), { days: DEFAULT_DAYS, now: new Date("2026-11-27T03:00:00Z") })));
+writeFileSync(file, pageOf(await gather(fixtureSources(), { site: "test", days: DEFAULT_DAYS, now: new Date("2026-11-27T03:00:00Z") })));
 const url = pathToFileURL(file).href;
 
 const profile = join(dir, "profile");

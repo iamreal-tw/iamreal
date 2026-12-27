@@ -36,7 +36,7 @@ export const BUCKET = "iamreal-test-logs";
 /** Where the maintainer keeps the token's keys: README.md, "查連線紀錄". */
 export const KEY_FILE = join(homedir(), ".config", "iamreal", "connection-log.env");
 /** The section of README.md that says how to make the token and the file. */
-export const README_SECTION = "worker/README.md「查連線紀錄」";
+export const README_SECTION = "worker/docs/connection-log.md「讀儲存桶的權杖」";
 
 /** One entry, as the back end wrote it (connection-log.ts, entryOf). */
 export interface Entry {
