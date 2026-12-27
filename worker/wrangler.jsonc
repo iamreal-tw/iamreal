@@ -331,7 +331,7 @@
         // As the test environment's above.
         "PROOF_VERIFIER": "worker",
         "WORKER_VERIFIERS_PER_ISSUER": "4",
-        "CRL_TREE_BUILDER": "container",
+        "CRL_TREE_BUILDER": "worker",
         "FEEDBACK_PER_DAY": "200",
         "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
         // The production site's app domain (ADR-0036; README.md, "app 網域"), as the test environment's above:
