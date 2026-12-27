@@ -299,8 +299,9 @@ const front = await startWorkerSite({
   proofContainerUrl: recording?.origin ?? container?.origin,
   recordAnswer: recording?.recordAnswer,
   requestTiming: onIosSimulator,
-  // The harness's own 2 seconds are for tests of a MOICA that does not answer. This one always does, on a machine that can be busy (#2068).
-  crlTimeoutMs: 60_000,
+  // The harness's own 2 seconds are for tests of a MOICA that does not answer. This one always does, on a machine that can be busy
+  // (#2068). Under the 60 seconds the iPhone's tests wait for PUT /__app-test/crl, so that they see its status.
+  crlTimeoutMs: 45_000,
   issuers,
   settings: SETTINGS,
   own: async (req, res, path) => {
