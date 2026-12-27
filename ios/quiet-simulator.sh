@@ -9,7 +9,7 @@ set -euo pipefail
 device=${1:?give the name or the identifier of a simulator}
 service="user/$(id -u)/com.apple.dasd"
 xcrun simctl bootstatus "$device" -b
-xcrun simctl spawn "$device" launchctl bootout "$service" || true # Checked below: it fails when the scheduler was stopped before.
+xcrun simctl spawn "$device" launchctl bootout "$service"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
     if ! xcrun simctl spawn "$device" launchctl print "$service" >/dev/null 2>&1; then
         # So that a simulator that does not answer is not taken for a quiet one.
