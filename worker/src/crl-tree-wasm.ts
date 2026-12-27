@@ -14,7 +14,7 @@ const JOIN = 1;
  * succeed. One instance serves a whole tree: with a new one for each step, those not yet collected were seen to hold 68 MiB.
  */
 function openSteps(module: WebAssembly.Module): (request: Uint8Array) => Uint8Array {
-  let input = new Uint8Array();
+  let input: Uint8Array = new Uint8Array();
   let read = 0;
   let output = new Uint8Array(32);
   let written = 0;
