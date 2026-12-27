@@ -265,7 +265,7 @@ function cardProofs(days: readonly DayTotals[]): string {
     const allStarted = sum(started);
     const funnel = table(
       ["步驟", "走到的嘗試", "佔開始的"],
-      [["開始", num(allStarted), share(allStarted, allStarted)], ...orderedSteps(days, client, reached).map(([step, v]) => [escape(step), num(v), share(v, allStarted)])],
+      [["開始", num(allStarted), share(allStarted, allStarted)], ...orderedSteps(days, client, reached).map(([step, v]) => [worded(STEP_WORDS, step), num(v), share(v, allStarted)])],
       `漏斗（這 ${days.length} 天加起來）`,
     );
     parts.push(
@@ -280,6 +280,113 @@ function orderedSteps(days: readonly DayTotals[], client: string, reached: [stri
   const order = Object.keys(days.at(-1)?.attempts[client]?.reached ?? {});
   const sums = new Map(reached);
   return order.map((s) => [s, sums.get(s) ?? 0] as [string, number]);
+}
+
+/**
+ * What each code of spec/counts.md's steps, reasons and actions means, in
+ * the maintainer's words. test/maintainer-page.test.ts holds the three to
+ * the codes of that file.
+ */
+export const STEP_WORDS: Readonly<Record<string, string>> = {
+  open: "打開過卡頁面，或 app 過卡的第一個畫面",
+  read: "按下讀卡片",
+  component: "連上內政部的元件",
+  certificates: "從卡片讀到憑證",
+  certificate: "有一張憑證通過裝置的檢查",
+  config: "拿到後端的設定",
+  circuit: "算證明要用的電路檔下載好，內容正確",
+  engine: "算證明的程式準備好",
+  crl: "廢止清冊下載好，檢查通過",
+  tree: "確認憑證不在廢止清冊上",
+  checked: "不需要簽章的檢查全部通過",
+  pin: "輸入 PIN 碼",
+  scope_signed: "卡片簽好場合字串",
+  state: "查到這張卡片目前的狀態",
+  chosen: "選好要填的帳號",
+  confirmed: "按下確認",
+  challenge: "拿到這次過卡的題目",
+  code_signed: "卡片簽好宣告碼",
+  proved: "算好證明",
+  done: "後端收下，過卡完成",
+};
+export const REASON_WORDS: Readonly<Record<string, string>> = {
+  component_unreachable: "連不上內政部的元件",
+  no_reader: "找不到讀卡機",
+  no_card: "讀卡機裡沒有卡片",
+  popup_blocked: "瀏覽器擋住了元件的視窗",
+  nfc_off: "手機的 NFC 沒有打開",
+  no_nfc: "手機沒有 NFC",
+  no_tap: "等太久，沒有感應到卡片",
+  tap_cancelled: "持卡人關掉了感應的畫面",
+  other_card: "換成了另一張卡片",
+  pin_maybe_received: "送 PIN 碼時感應中斷，卡片可能已經算了一次",
+  channel: "手機和卡片建立不了安全連線",
+  first_generation: "app 讀不了的第一代卡片",
+  pin_incorrect: "PIN 碼錯誤",
+  card_locked: "卡片被鎖住",
+  card_error: "卡片、讀卡機或元件回報其他錯誤",
+  card_signature: "卡片的簽章核對不過",
+  no_certificate: "卡片裡沒有憑證",
+  cert_expired: "憑證過期",
+  cert_not_yet_valid: "憑證還沒生效",
+  cert_not_citizen_primary: "不是國民的正卡憑證",
+  cert_unsupported_format: "憑證的格式不支援",
+  cert_unknown_issuer: "憑證不是由我們接受的發證金鑰簽發",
+  cert_ambiguous: "卡片裡有不只一張符合的憑證",
+  crl_unavailable: "下載不到可以用的廢止清冊",
+  crl_hash: "廢止清冊的內容和檔名對不上",
+  crl_unusable: "廢止清冊的檔案不能用",
+  crl_rollback: "廢止清冊比這台裝置用過的還舊",
+  crl_stale: "最新的廢止清冊太舊",
+  revoked: "憑證已經廢止",
+  artifact: "算證明要用的檔案下載不到，或內容不對",
+  engine: "算證明的程式啟動不了，或算到一半失敗",
+  proof_check: "算好的證明沒有通過裝置自己的檢查",
+  challenge_malformed: "題目的格式不對",
+  challenge_not_today: "題目的日期和裝置的日期不同",
+  idle: "超過 5 分鐘沒有完成，或剩下的時間不夠再感應一次",
+  state: "程式的步驟順序錯了，是程式的問題",
+  app_too_old: "app 版本太舊",
+  clock: "手機的時間不對",
+  username: "帳號的格式不對",
+  blocked_switch_limit: "改帳號的次數用完了，裝置先擋下",
+  blocked_empty: "沒有填帳號，卡片原本也沒有帳號",
+  blocked_daily_limit: "這張卡片今天的次數用完了，裝置先擋下",
+  server_network: "後端沒有回應",
+  server_malformed_response: "看不懂後端的回應",
+  server_paused: "後端暫停收過卡",
+  server_rate_limited: "短時間送出太多次，後端擋下",
+  server_busy: "同時過卡的人太多，後端忙不過來",
+  server_internal: "後端自己出錯",
+  server_crl_stale: "後端說廢止清冊太舊",
+  server_challenge_unknown: "後端不認得這個題目，或題目已經過期",
+  server_challenge_used: "後端說題目已經用過",
+  server_challenge_attempts: "後端說同一個題目送出太多次",
+  server_proof: "後端驗證證明不通過",
+  server_root: "後端說證明用的不是最近的廢止清冊",
+  server_date_order: "後端說題目的日期比已有的紀錄早",
+  server_empty: "後端說沒有填帳號，卡片原本也沒有帳號",
+  server_switch_limit: "後端說改帳號的次數用完了",
+  server_daily_limit: "後端說這張卡片今天的次數用完了",
+  server_malformed: "後端說送出的格式不對",
+  server_scope: "後端說場合不對",
+  server_platform: "後端說平台不對",
+  server_other: "後端回了其他錯誤",
+};
+export const ACTION_WORDS: Readonly<Record<string, string>> = {
+  tap_dropped: "感應到一半，卡片離開手機",
+  resubmit: "沒送成功，再送一次",
+  done_copy_link: "過卡完成後，複製島民證明的連結",
+  done_share_threads: "過卡完成後，按下分享到 Threads",
+  done_share_sheet: "在 app 首頁按下分享",
+  start_card_proof: "按下開始過卡",
+  download_app_android: "按下 Android app 的連結",
+  download_app_ios: "按下 iOS app 的連結",
+  copy_proof_link: "複製島民證明的連結",
+};
+/** A code in words with the code after it, as HTML; the code alone if it has no words. */
+export function worded(words: Readonly<Record<string, string>>, code: string): string {
+  return Object.hasOwn(words, code) ? `${escape(words[code]!)}（<code>${escape(code)}</code>）` : `<code>${escape(code)}</code>`;
 }
 
 /** Why a verification gave no answer, in words (docs/proof-verification.md, "送出失敗的原因"). A code not here is shown by itself. */
@@ -329,7 +436,7 @@ function reasons(days: readonly DayTotals[]): string {
   const parts = clientsIn(days).map((client) => {
     const stops = totalsOf(days, (d) => d.stops[client]);
     const retries = totalsOf(days, (d) => d.retries[client]);
-    return `<h3>${escape(client)}</h3><div class="row"><div>${table(["原因", "次數"], stops.map(([r, v]) => [escape(r), num(v)]), "停下來")}</div><div>${table(["原因", "次數"], retries.map(([r, v]) => [escape(r), num(v)]), "重試")}</div></div>`;
+    return `<h3>${escape(client)}</h3><div class="row"><div>${table(["原因", "次數"], stops.map(([r, v]) => [worded(REASON_WORDS, r), num(v)]), "停下來")}</div><div>${table(["原因", "次數"], retries.map(([r, v]) => [worded(REASON_WORDS, r), num(v)]), "重試")}</div></div>`;
   });
   return `${parts.join("")}`;
 }
@@ -337,7 +444,7 @@ function reasons(days: readonly DayTotals[]): string {
 function actions(days: readonly DayTotals[]): string {
   const parts = clientsIn(days).map((client) => {
     const sums = totalsOf(days, (d) => d.actions[client]);
-    return sums.length === 0 ? "" : `<h3>${escape(client)}</h3>${table(["動作", "次數"], sums.map(([a, v]) => [escape(a), num(v)]), "次數")}`;
+    return sums.length === 0 ? "" : `<h3>${escape(client)}</h3>${table(["動作", "次數"], sums.map(([a, v]) => [worded(ACTION_WORDS, a), num(v)]), "次數")}`;
   });
   return `${parts.join("")}`;
 }
@@ -349,7 +456,7 @@ function durations(days: readonly DayTotals[]): string {
     if (steps.length === 0) return "";
     const rows = steps.map((step) => {
       const counts = levels.map((l) => sum(days.map((d) => d.durations[client]?.[step]?.[l] ?? 0)));
-      return [escape(step), ...counts.map(num)];
+      return [worded(STEP_WORDS, step), ...counts.map(num)];
     });
     return `<h3>${escape(client)}</h3>${table(["步驟", ...levels], rows)}`;
   });
@@ -376,7 +483,7 @@ function cells(months: readonly MonthTotals[]): string {
           .filter(([, v]) => v.attempts > 0)
           .map(([value, v]) => {
             const top = Object.entries(v.stops).sort((a, b) => b[1] - a[1])[0];
-            return [escape(value), num(v.attempts), num(v.done), share(v.done, v.attempts), top ? `${escape(top[0])}（${n(top[1])}）` : ""];
+            return [escape(value), num(v.attempts), num(v.done), share(v.done, v.attempts), top ? `${worded(REASON_WORDS, top[0])}，${n(top[1])} 次` : ""];
           });
         if (rows.length > 0) parts.push(table(["值", "嘗試", "完成", "完成的比例", "最多的停下原因"], rows, `${m.month}　${client}　${DIMENSION_NAMES[dim] ?? dim}`));
       }

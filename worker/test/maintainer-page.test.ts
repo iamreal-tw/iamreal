@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { DAY_TOTALS_PREFIX, DEFAULT_DAYS, KEPT_PER_DAY, MONTH_TOTALS_PREFIX, SITES, type Snapshot, gather, lastRun, optionsOf, pageOf, sourcesOf } from "../scripts/maintainer-page.ts";
+import { ACTION_WORDS, DAY_TOTALS_PREFIX, DEFAULT_DAYS, KEPT_PER_DAY, MONTH_TOTALS_PREFIX, REASON_WORDS, SITES, STEP_WORDS, type Snapshot, gather, lastRun, optionsOf, pageOf, sourcesOf, worded } from "../scripts/maintainer-page.ts";
 import { FINGERPRINTS, FIXTURE_DAYS, RUNS, androidDone, androidStarted, fixtureDays, fixtureMonth, fixtureSources, webDone, webStarted } from "./maintainer-page-fixture.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { freshProofLog, publishG3 } from "./records.ts";
@@ -31,6 +31,11 @@ function rowsOf(html: string, caption: string): string[][] {
   const body = html.slice(html.indexOf("<tbody>", at) + 7, html.indexOf("</tbody>", at));
   return [...body.matchAll(/<tr>(.*?)<\/tr>/g)].map((r) => [...r[1]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => textOf(c[1]!).replace(/(\d),(?=\d{3})/g, "$1")));
 }
+
+/** A step's, a reason's or an action's cell, as text. */
+const step = (code: string): string => textOf(worded(STEP_WORDS, code));
+const reason = (code: string): string => textOf(worded(REASON_WORDS, code));
+const action = (code: string): string => textOf(worded(ACTION_WORDS, code));
 
 /** The part of the page under the heading of one client in a section. */
 function clientPart(html: string, section: string, client: string): string {
@@ -84,10 +89,10 @@ describe("the maintainer's page of a fixed set of files", () => {
     const steps = Object.keys(days[0]!.attempts.web!.reached);
     assert.deepEqual(
       funnel.slice(1).map((r) => r.slice(0, 2)),
-      steps.map((s) => [s, String(days.reduce((a, d) => a + d.attempts.web!.reached[s]!, 0))]),
+      steps.map((s) => [step(s), String(days.reduce((a, d) => a + d.attempts.web!.reached[s]!, 0))]),
     );
     // Done is the last step, once: the day's `done` is the attempts that reached it.
-    assert.deepEqual(funnel.at(-1)!.slice(0, 2), ["done", String(days.reduce((a, d) => a + d.attempts.web!.done, 0))]);
+    assert.deepEqual(funnel.at(-1)!.slice(0, 2), [step("done"), String(days.reduce((a, d) => a + d.attempts.web!.done, 0))]);
   });
 
   test("the reasons: each code's sum over the days, most first, none that did not happen", () => {
@@ -96,7 +101,7 @@ describe("the maintainer's page of a fixed set of files", () => {
     const sums = (pick: (d: (typeof days)[number]) => Record<string, number>) => {
       const out = new Map<string, number>();
       for (const d of days) for (const [k, v] of Object.entries(pick(d))) out.set(k, (out.get(k) ?? 0) + v);
-      return [...out].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, v]) => [k, String(v)]);
+      return [...out].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, v]) => [reason(k), String(v)]);
     };
     assert.deepEqual(rowsOf(web, "停下來"), sums((d) => d.stops.web!));
     assert.deepEqual(rowsOf(web, "重試"), sums((d) => d.retries.web!));
@@ -109,7 +114,7 @@ describe("the maintainer's page of a fixed set of files", () => {
     const rows = [...body.matchAll(/<tr>(.*?)<\/tr>/g)].map((r) => [...r[1]!.matchAll(/<td>(.*?)<\/td>/g)].map((c) => textOf(c[1]!).replace(/,/g, "")));
     assert.deepEqual(
       rows,
-      ["crl", "tree", "proved"].map((s) => [s, ...Object.keys(days[0]!.durations.web![s]!).map((l) => String(days.reduce((a, d) => a + d.durations.web![s]![l]!, 0)))]),
+      ["crl", "tree", "proved"].map((s) => [step(s), ...Object.keys(days[0]!.durations.web![s]!).map((l) => String(days.reduce((a, d) => a + d.durations.web![s]![l]!, 0)))]),
     );
   });
 
@@ -118,14 +123,14 @@ describe("the maintainer's page of a fixed set of files", () => {
     const sums = (client: string) => {
       const out = new Map<string, number>();
       for (const d of days) for (const [k, v] of Object.entries(d.actions[client]!)) out.set(k, (out.get(k) ?? 0) + v);
-      return [...out].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, v]) => [k, String(v)]);
+      return [...out].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, v]) => [action(k), String(v)]);
     };
     const web = rowsOf(clientPart(html, "actions", "web"), "次數");
     assert.deepEqual(web, sums("web"));
     // Written out by hand: 9 + 10 + … + 15, and 4 + 6 + … + 16.
-    assert.deepEqual(web.find((r) => r[0] === "done_copy_link"), ["done_copy_link", "84"]);
-    assert.deepEqual(web.find((r) => r[0] === "done_share_threads"), ["done_share_threads", "70"]);
-    assert.deepEqual(rowsOf(clientPart(html, "actions", "android"), "次數"), [["tap_dropped", "42"]]);
+    assert.deepEqual(web.find((r) => r[0] === "過卡完成後，複製島民證明的連結（done_copy_link）")?.[1], "84");
+    assert.deepEqual(web.find((r) => r[0] === action("done_share_threads"))?.[1], "70");
+    assert.deepEqual(rowsOf(clientPart(html, "actions", "android"), "次數"), [[action("tap_dropped"), "42"]]);
   });
 
   test("the months' cells: each value's attempts and done, most attempts first; then the attempts without the value, and other", () => {
@@ -199,6 +204,39 @@ describe("the maintainer's page of a fixed set of files", () => {
     const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]!);
     assert.ok(hrefs.length > 0);
     for (const h of hrefs) assert.ok(h.startsWith("#") || h.startsWith("https://github.com/iamreal-tw/iamreal/actions/runs/"), h);
+  });
+});
+
+describe("the codes in words", () => {
+  const spec = readFileSync(join(WORKER_DIR, "..", "spec", "counts.md"), "utf8");
+  /** The codes of the table under a heading of spec/counts.md. */
+  const codesOf = (heading: string): string[] => {
+    const section = spec.split(/^#{2,3} /m).find((s) => s.startsWith(`${heading}\n`));
+    assert.ok(section !== undefined, heading);
+    const codes = [...section.matchAll(/^\| `([a-z0-9_]+)` \|/gm)].map((m) => m[1]!);
+    assert.ok(codes.length > 0, heading);
+    return codes;
+  };
+
+  for (const [name, words, headings] of [
+    ["steps", STEP_WORDS, ["Steps"]],
+    ["reasons", REASON_WORDS, ["Reasons"]],
+    ["actions", ACTION_WORDS, ["Actions of a card proof", "App actions without IDs", "Actions of a visitor"]],
+  ] as const) {
+    test(`${name}: every code of spec/counts.md has its words in Chinese, and there is no other`, () => {
+      assert.deepEqual(Object.keys(words).sort(), headings.flatMap(codesOf).sort());
+      for (const [code, text] of Object.entries(words)) assert.match(text, /\p{Script=Han}/u, code);
+    });
+  }
+
+  test("a timed step is a step, so it has its words", () => {
+    for (const code of codesOf("Timed steps")) assert.ok(Object.hasOwn(STEP_WORDS, code), code);
+  });
+
+  test("the words, then the code in brackets; a code with no words is shown by itself, escaped", () => {
+    assert.equal(textOf(worded(REASON_WORDS, "pin_incorrect")), "PIN 碼錯誤（pin_incorrect）");
+    assert.equal(worded(REASON_WORDS, "toString"), "<code>toString</code>");
+    assert.equal(worded(REASON_WORDS, "<b>"), "<code>&#60;b&#62;</code>");
   });
 });
 
@@ -342,12 +380,12 @@ describe("the totals the Worker writes are read as the page reads the fixed ones
     // The file says what was put in, and the page what the file says.
     assert.deepEqual([day.attempts.web.started, day.attempts.web.done], [2, 1]);
     assert.deepEqual(rowsOf(clientPart(html, "card-proofs", "web"), "每天"), [[D, "2", "1", "50.0%"]]);
-    assert.deepEqual(rowsOf(clientPart(html, "reasons", "web"), "停下來"), [["component_unreachable", String(day.stops.web.component_unreachable)]]);
+    assert.deepEqual(rowsOf(clientPart(html, "reasons", "web"), "停下來"), [[reason("component_unreachable"), String(day.stops.web.component_unreachable)]]);
     assert.equal(day.durations.web.proved["10s_30s"], 1);
-    assert.match(clientPart(html, "durations", "web"), /<td>proved<\/td>(<td>.*?<\/td>){3}<td><span class="n" data-n="1">1<\/span><\/td>/);
+    assert.match(clientPart(html, "durations", "web"), /<code>proved<\/code>）<\/td>(<td>.*?<\/td>){3}<td><span class="n" data-n="1">1<\/span><\/td>/);
     assert.deepEqual(rowsOf(html, "2026-11　web　讀卡機")[0]!.slice(0, 3), ["ACS ACR39U ICC Reader 0", "2", "1"]);
     // The actions after done: in the day's file and on the page; the attempt they carry is still the one done, not another begun.
     assert.deepEqual([day.actions.web.done_copy_link, day.actions.web.done_share_threads], [1, 2]);
-    assert.deepEqual(rowsOf(clientPart(html, "actions", "web"), "次數"), [["done_share_threads", "2"], ["done_copy_link", "1"]]);
+    assert.deepEqual(rowsOf(clientPart(html, "actions", "web"), "次數"), [[action("done_share_threads"), "2"], [action("done_copy_link"), "1"]]);
   });
 });
