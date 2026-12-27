@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { checkProofLog, freshProofLog, mustSubmit, newCard, publishG3, sub, wantError } from "./records.ts";
 
-const RETIRED = ["ballot_counts", "ballots", "ballots_counted", "challenge_uses", "like_counts", "like_publication", "likes", "likes_waiting"];
+const RETIRED = ["ballot_counts", "ballots", "ballots_counted", "challenge_uses", "crl_tree_pending", "like_counts", "like_publication", "likes", "likes_waiting"];
 
 let worker: TestWorker;
 

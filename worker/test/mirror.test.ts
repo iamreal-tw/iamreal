@@ -52,9 +52,10 @@ const vectors = JSON.parse(readFileSync(new URL("../../spec/vectors/poseidon7.js
 const knownRoot = (...serials: string[]): string => vectors.revocation_tree.cases.find((c) => c.serials.join(",") === serials.join(","))!.root.slice(2);
 const ROOT_OF_5 = knownRoot("0x5");
 
-test("an unbuilt newer CRL stops record intake for its issuer until the next round succeeds", async (t) => {
+test("while a newer CRL's tree is being built, and when it cannot be, card proofs go on with the newest published CRL, until the new root is in the index", async (t) => {
   let outage: "none" | "failed" | "disconnected" | "timeout" | "zero" | "short" | "long" | "bom" | "modulus" | "partial" = "none";
   const nextRoot = knownRoot("0x2", "0x4", "0x5");
+  let building = (): void => {};
   const container = createServer(async (req, res) => {
     assert.equal(req.url, "/crl-tree");
     let size = 0;
@@ -63,7 +64,7 @@ test("an unbuilt newer CRL stops record intake for its issuer until the next rou
     if (size === 20) return res.end(Buffer.from(ROOT_OF_5, "hex"));
     if (outage === "disconnected") return res.destroy();
     if (outage === "failed") return res.writeHead(503).end();
-    if (outage === "timeout") return;
+    if (outage === "timeout") return building();
     if (outage === "partial") return void res.write(Buffer.from(nextRoot.slice(0, 32), "hex"));
     if (outage === "short") return res.end(Buffer.alloc(31));
     if (outage === "long") return res.end(Buffer.alloc(33));
@@ -105,23 +106,45 @@ test("an unbuilt newer CRL stops record intake for its issuer until the next rou
   worker.moica.serve("G3", g3New);
   for (const failure of ["failed", "disconnected", "timeout", "zero", "short", "long", "bom", "modulus", "partial"] as const) {
     outage = failure;
-    assert.equal((await worker.runSchedule()).outcome, "exception", failure);
+    const started = new Promise<void>((resolve) => (building = resolve));
+    const running = worker.runSchedule();
+    if (failure === "timeout") {
+      // The tree is being built, and nothing has failed yet.
+      await started;
+      assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201);
+    }
+    assert.equal((await running).outcome, "exception", failure);
+    assert.ok(indexed(worker).some((l) => l.includes('"result":"failed"') && l.includes(sha256Hex(g3New))), `${failure}: the log names the CRL without a tree`);
     if (failure === "timeout" || failure === "partial") {
       assert.match(worker.logLines().join("\n"), /CRL tree build timed out/);
       await worker.proofLog.restart();
     }
     assert.ok((await worker.files("crl/")).some((f) => f.key === nameOf(g3New)), failure);
     assert.equal(lineOf((await indexOf(worker)).lines, g3New), undefined, failure);
-    for (const root of [ROOT_OF_5, "0".repeat(64)]) {
-      assert.deepEqual(await submit(worker, await sub(worker, newCard(), root, "threads:alice")), {
-        status: 503, body: { error: "crl_stale" },
-      }, failure);
-    }
+    assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201, failure);
+    // The CRL without a tree gives no root to accept.
+    assert.deepEqual(await submit(worker, await sub(worker, newCard(), nextRoot, "threads:alice")), { status: 400, body: { error: "root" } }, failure);
   }
+
+  // The published CRL's own age still counts: 2026-11-23 in Taiwan is the fourth day after its date.
+  await worker.setClock(new Date("2026-11-22T16:00:00Z"));
+  assert.deepEqual(await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice")), { status: 503, body: { error: "crl_stale" } });
 
   outage = "none";
   await round(worker);
   assert.equal(lineOf((await indexOf(worker)).lines, g3New)?.root, nextRoot);
+  assert.equal((await submit(worker, await sub(worker, newCard(), nextRoot, "threads:alice"))).status, 201);
+
+  // Once a CRL was the newest, its line going from the index does not bring the one before it back.
+  worker.moica.serve("G3", g3Old);
+  await worker.deleteFile(nameOf(g3New));
+  await round(worker);
+  assert.equal(lineOf((await indexOf(worker)).lines, g3New), undefined);
+  for (const root of [ROOT_OF_5, nextRoot]) {
+    assert.deepEqual(await submit(worker, await sub(worker, newCard(), root, "threads:alice")), { status: 503, body: { error: "crl_stale" } });
+  }
+  worker.moica.serve("G3", g3New);
+  await round(worker);
   assert.equal((await submit(worker, await sub(worker, newCard(), nextRoot, "threads:alice"))).status, 201);
 });
 

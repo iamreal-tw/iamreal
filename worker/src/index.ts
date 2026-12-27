@@ -195,10 +195,6 @@ async function mirrorRound(env: Env): Promise<void> {
     catchUpMs: CRL_CATCH_UP_MS,
     issuers: ISSUERS,
     buildTree: crlTreeBuilderOf(env, CRL_TREE_TIMEOUT_MS),
-    beginTree: async (issuer, candidate) => {
-      proofLogSettingsOf(env);
-      await proofLogOf(env).beginCrlTree(issuer, candidate);
-    },
     tell: async () => {
       // The settings are read where everything reads them, before the
       // object is asked: with settings that do not fit each other nothing
