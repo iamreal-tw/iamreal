@@ -30,7 +30,11 @@ function wasi(memory) {
   };
 }
 
-/** The verifier gave no verdict and must not be used again. */
+/**
+ * The verifier gave no verdict. After a trap or a key that could not be
+ * read every later call throws this too. Only "out of memory for the
+ * request" leaves the verifier usable; discarding it then is also safe.
+ */
 export class VerifierFault extends Error {}
 
 const FIELD_BYTES = 32;
@@ -115,7 +119,9 @@ class Verifier {
    * @param {Uint8Array} proof
    * @param {Uint8Array} inputs the public inputs, 32 bytes each
    * @returns {"valid" | "invalid"} "invalid" without entering the module
-   *   when either length is not the circuit's
+   *   when either length is not the circuit's. An array whose buffer was
+   *   transferred away has length 0, so it is "invalid", not an error:
+   *   do not pass one.
    * @throws {TypeError} when an argument is not a Uint8Array
    * @throws {VerifierFault} when the module trapped or could not read its
    *   key, now or in an earlier call. That is not a verdict on the proof.

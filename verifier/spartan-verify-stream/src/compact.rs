@@ -69,7 +69,7 @@ impl<'a> Reader<'a> {
             }
             value |= u64::from(byte & 0x7f) << shift;
             if byte < 0x80 {
-                // One spelling per number, so one compact file per key.
+                // One spelling per number; the pin decides which file is the key's.
                 if byte == 0 && shift != 0 {
                     return Err("varint has a redundant byte".into());
                 }
@@ -424,10 +424,12 @@ mod tests {
         assert_eq!(key.values[0], 1);
     }
 
-    /// No compact file but the one made from it writes a published file
-    /// back: any change to any byte after the two stated digests is an
-    /// error or another published file. (The digests are not part of what
-    /// is written back; `Verifier::open` compares them with the pin.)
+    /// Changing one byte after the two stated digests, cutting the file or
+    /// adding to it is an error or writes another published file. Other
+    /// compact files can write the same published file back (one more
+    /// unused value in the table does); `Verifier::open` refuses those by
+    /// the pinned SHA-256 and length of the compact file. (The digests are
+    /// not part of what is written back; it compares them with the pin.)
     #[test]
     fn a_changed_or_cut_compact_key_never_writes_the_same_published_bytes() {
         let published = published();
