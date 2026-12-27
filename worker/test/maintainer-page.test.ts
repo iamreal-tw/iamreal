@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { DAY_TOTALS_PREFIX, DEFAULT_DAYS, KEPT_PER_DAY, MONTH_TOTALS_PREFIX, type Snapshot, gather, lastRun, optionsOf, pageOf } from "../scripts/maintainer-page.ts";
+import { DAY_TOTALS_PREFIX, DEFAULT_DAYS, KEPT_PER_DAY, MONTH_TOTALS_PREFIX, SITES, type Snapshot, gather, lastRun, optionsOf, pageOf, sourcesOf } from "../scripts/maintainer-page.ts";
 import { FINGERPRINTS, FIXTURE_DAYS, RUNS, androidDone, androidStarted, fixtureDays, fixtureMonth, fixtureSources, webDone, webStarted } from "./maintainer-page-fixture.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { freshProofLog, publishG3 } from "./records.ts";
@@ -48,7 +48,7 @@ describe("the maintainer's page of a fixed set of files", () => {
   let asked: string[];
   before(async () => {
     const src = fixtureSources();
-    snapshot = await gather(src, { days: DEFAULT_DAYS, now: NOW });
+    snapshot = await gather(src, { site: "test", days: DEFAULT_DAYS, now: NOW });
     html = pageOf(snapshot);
     asked = src.asked;
   });
@@ -56,7 +56,7 @@ describe("the maintainer's page of a fixed set of files", () => {
   test("it reads the days' and the months' totals and nothing else of the bucket, and the public files", () => {
     assert.deepEqual(
       asked.filter((a) => a.startsWith("list") || a.startsWith("get")),
-      [`list ${DAY_TOTALS_PREFIX}`, ...FIXTURE_DAYS.map((d) => `get count-totals/day/${d}.json`), `list ${MONTH_TOTALS_PREFIX}`, "get count-totals/month/2026-10.json", "get count-totals/month/2026-11.json"],
+      [`list ${DAY_TOTALS_PREFIX}`, ...FIXTURE_DAYS.map((d) => `get count-totals/day/${d}.json`), `list ${MONTH_TOTALS_PREFIX}`, "get count-totals/month/2026-10.json", "get count-totals/month/2026-11.json", "list count-totals/verifier/", "get count-totals/verifier/2026-11-25.json", "get count-totals/verifier/2026-11-26.json"],
     );
     assert.deepEqual(asked.filter((a) => !a.startsWith("list") && !a.startsWith("get")), ["data /proof-log/fingerprints.jsonl", "data /crl/index.jsonl", "run reverify.yml", "run watch-test.yml"]);
   });
@@ -171,8 +171,25 @@ describe("the maintainer's page of a fixed set of files", () => {
       ["G3", "4471", "2026-11-26T15:30:00Z", "2026-11-26"],
     ]);
     assert.deepEqual(rowsOf(html, "最近一次執行").map((r) => r.slice(0, 3)), [
-      ["每天的獨立驗證（reverify）", RUNS["reverify.yml"]!.conclusion, RUNS["reverify.yml"]!.created_at],
+      ["每天的獨立驗證（reverify）：測試和正式網站一起跑", RUNS["reverify.yml"]!.conclusion, RUNS["reverify.yml"]!.created_at],
       ["外部檢查（watch-test）", RUNS["watch-test.yml"]!.conclusion, RUNS["watch-test.yml"]!.created_at],
+    ]);
+  });
+
+  test("the verifier: each day's submissions, the three levels of time, and how often there was no answer, with the sum first", () => {
+    const section = html.slice(html.indexOf('<section id="verifier">'));
+    assert.deepEqual(rowsOf(section, "每天"), [
+      ["全部 2 天", "1241", "311", "930", "1138", "83", "20", "20"],
+      ["2026-11-26", "1200", "300", "900", "1100", "80", "20", "20"],
+      ["2026-11-25", "41", "11", "30", "38", "3", "0", "0"],
+    ]);
+  });
+
+  test("the verifier's reasons: added up over instances and stages, the ones that should never happen first and marked, a code with no words by itself", () => {
+    assert.deepEqual(rowsOf(html, "沒有驗出結果的原因"), [
+      ["驗證程式中途停掉", "wasm_trap", "2", "2026-11-26", "不該出現，要查"],
+      ["等太久，不再等它", "timeout", "15", "2026-11-26", ""],
+      ["其他", "some_new_code", "3", "2026-11-26", ""],
     ]);
   });
 
@@ -185,13 +202,44 @@ describe("the maintainer's page of a fixed set of files", () => {
   });
 });
 
+describe("one page is of one site", () => {
+  test("the bucket of each site is the one its Worker writes to, and the two share no key file and no page file", () => {
+    const config = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8");
+    const bucketsOf = (text: string) => [...text.matchAll(/"binding": "CONNECTION_LOG", "bucket_name": "([^"]+)"/g)].map((m) => m[1]);
+    const production = config.indexOf('"production": {');
+    assert.ok(production > 0);
+    assert.deepEqual([bucketsOf(config.slice(0, production)), bucketsOf(config.slice(production))], [[SITES.test.bucket], [SITES.production.bucket]]);
+    assert.notEqual(SITES.test.keyFile, SITES.production.keyFile);
+    assert.notEqual(optionsOf(["--site", "production"]).out, optionsOf([]).out);
+  });
+
+  for (const [site, bucket, data, other] of [["test", "iamreal-test-logs", "test-data.iamreal.tw", "正式網站"], ["production", "iamreal-logs", "data.iamreal.tw", "測試網站"]] as const) {
+    test(`${site}: every request goes to its own bucket, under count-totals/, and its own data domain, and the title names it`, async () => {
+      const asked: URL[] = [];
+      const fetchFn = (async (url: string | URL | Request) => {
+        asked.push(new URL(String(url)));
+        return new Response("<ListBucketResult></ListBucketResult>", { status: 200 });
+      }) as typeof fetch;
+      const html = pageOf(await gather(sourcesOf(site, { accountId: "made-up", accessKeyId: "made-up", secretAccessKey: "made-up" }, fetchFn), { site, days: DEFAULT_DAYS, now: NOW }));
+      const r2 = asked.filter((u) => u.hostname.endsWith(".r2.cloudflarestorage.com"));
+      assert.deepEqual(r2.map((u) => [u.pathname, u.searchParams.get("prefix")]), [DAY_TOTALS_PREFIX, MONTH_TOTALS_PREFIX, "count-totals/verifier/"].map((prefix) => [`/${bucket}`, prefix]));
+      assert.deepEqual(asked.filter((u) => u.hostname.endsWith("iamreal.tw")).map((u) => u.href), [`https://${data}/proof-log/fingerprints.jsonl`, `https://${data}/crl/index.jsonl`]);
+      // The outside check is the test site's: the production page does not show it.
+      assert.equal(asked.some((u) => u.pathname.includes("watch-test.yml")), site === "test");
+      assert.equal(html.includes("watch-test"), site === "test");
+      for (const tag of ["title", "h1"]) assert.ok(html.includes(`<${tag}>iamreal 維護者的數字：${SITES[site].name}</${tag}>`), tag);
+      assert.ok(!html.includes(`這一頁只有${other}`));
+    });
+  }
+});
+
 describe("what other people wrote is only text on the page", () => {
   test("a domain, a reader's name, a short ID: escaped, nothing of them is markup", async () => {
     const days = fixtureDays();
     days[6]!.sources.home!.domains[`"><script>alert(1)</script>`] = 999;
     const months = [{ ...fixtureMonth() }];
     months[0]!.card_proofs.web!.reader!.values[`<img src=x onerror=alert(1)>`] = { attempts: 500, done: 0, stops: {}, retries: {} };
-    const html = pageOf(await gather(fixtureSources({ days, months }), { days: DEFAULT_DAYS, now: NOW }));
+    const html = pageOf(await gather(fixtureSources({ days, months }), { site: "test", days: DEFAULT_DAYS, now: NOW }));
     assert.doesNotMatch(html, /<script|<img/);
     assert.ok(html.includes("&#60;script&#62;") && html.includes("&#60;img src=x"));
   });
@@ -200,7 +248,7 @@ describe("what other people wrote is only text on the page", () => {
 describe("where the page's numbers come from when something cannot be read", () => {
   test("no totals, no public files, no runs: the page says so, and is made", async () => {
     const src = fixtureSources({ days: [], months: [] });
-    const html = pageOf(await gather({ ...src, data: async () => new Response("", { status: 503 }), run: async () => { throw new Error("offline"); } }, { days: DEFAULT_DAYS, now: NOW }));
+    const html = pageOf(await gather({ ...src, data: async () => new Response("", { status: 503 }), run: async () => { throw new Error("offline"); } }, { site: "test", days: DEFAULT_DAYS, now: NOW }));
     for (const s of ["還沒有每天的加總", "讀不到指紋檔", "讀不到清冊存檔的索引", "讀不到"]) assert.ok(html.includes(s), s);
   });
 
@@ -222,18 +270,20 @@ describe("where the page's numbers come from when something cannot be read", () 
     assert.equal(await lastRun("reverify.yml", answer(403, {}) as typeof fetch), null);
   });
 
-  test("the options: --days and --out, and nothing else", () => {
+  test("the options: --site, --days and --out, and nothing else; the test site unless asked", () => {
     assert.equal(optionsOf([]).days, DEFAULT_DAYS);
-    assert.deepEqual(optionsOf(["--days", "7", "--out", "/tmp/x.html"]), { days: 7, out: "/tmp/x.html" });
-    for (const bad of [["--days", "0"], ["--days", "x"], ["--days"], ["--token", "x"]]) assert.throws(() => optionsOf(bad));
+    assert.equal(optionsOf([]).site, "test");
+    assert.equal(optionsOf(["--site", "production"]).site, "production");
+    assert.deepEqual(optionsOf(["--days", "7", "--out", "/tmp/x.html"]), { site: "test", days: 7, out: "/tmp/x.html" });
+    for (const bad of [["--site", "prod"], ["--site"], ["--days", "0"], ["--days", "x"], ["--days"], ["--token", "x"]]) assert.throws(() => optionsOf(bad));
   });
 
   test("a listing that answers a key outside the totals' prefixes: that key is not read", async () => {
     const src = fixtureSources();
     const keys = src.totals.keys;
     src.totals.keys = async (prefix) => [...(await keys(prefix)), "connection/2026-11-20/x.json", `${prefix}../../connection/x.json`];
-    await gather(src, { days: DEFAULT_DAYS, now: NOW });
-    assert.deepEqual(src.asked.filter((a) => a.startsWith("get") && !/^get count-totals\/(day|month)\/[0-9-]+\.json$/.test(a)), []);
+    await gather(src, { site: "test", days: DEFAULT_DAYS, now: NOW });
+    assert.deepEqual(src.asked.filter((a) => a.startsWith("get") && !/^get count-totals\/(day|month|verifier)\/[0-9-]+\.json$/.test(a)), []);
   });
 
   test("the prefixes and the number of values a day keeps, written again, are src/count-totals.ts's", () => {
@@ -287,7 +337,7 @@ describe("the totals the Worker writes are read as the page reads the fixed ones
       keys: async (prefix: string) => [...files.keys()].filter((k) => k.startsWith(prefix)).sort(),
       text: async (key: string) => files.get(key) ?? null,
     };
-    const html = pageOf(await gather({ totals: store, data: async () => new Response("", { status: 404 }), run: async () => null }, { days: DEFAULT_DAYS, now: NOW }));
+    const html = pageOf(await gather({ totals: store, data: async () => new Response("", { status: 404 }), run: async () => null }, { site: "test", days: DEFAULT_DAYS, now: NOW }));
 
     // The file says what was put in, and the page what the file says.
     assert.deepEqual([day.attempts.web.started, day.attempts.web.done], [2, 1]);

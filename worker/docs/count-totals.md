@@ -26,13 +26,28 @@
 
 ```sh
 cd worker
-node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <檔名>]
+node --experimental-strip-types scripts/maintainer-page.ts                     # 測試網站
+node --experimental-strip-types scripts/maintainer-page.ts --site production   # 正式網站
 ```
 
+跑完會印出檔案在哪裡，例如 `正式網站 /…/iamreal-maintainer-page-production.html: …`，用瀏覽器打開它。一次只讀一個網站，頁面的標題寫著是哪一個，兩個網站的數字不會放在同一頁。
+
+| | 測試網站 | 正式網站 |
+|---|---|---|
+| `--site` | `test`，不寫就是它 | `production` |
+| 權杖只勾哪一個儲存桶 | `iamreal-test-logs` | `iamreal-logs` |
+| 權杖存到哪個檔 | `~/.config/iamreal/connection-log.env` | `~/.config/iamreal/connection-log-production.env` |
+| 不寫 `--out` 時的檔名 | `iamreal-maintainer-page.html` | `iamreal-maintainer-page-production.html` |
+
+**數字什麼時候有**：只有已經結束的日子，看不到當天的。後端驗證證明的數字照台灣的日期，隔天凌晨 1 點過後有。其他的照 UTC 的日期（台灣早上 8 點到隔天早上 8 點），結束後 2 小時才算，也就是台灣時間早上 10 點過後。
+
+其他選項：
+
 - `--days`：最近幾天的加總，預設 30；每月的檔讀最近 3 個月
-- `--out`：寫到哪裡，預設系統暫存目錄的 `iamreal-maintainer-page.html`（權限 600）。不要寫進程式庫的目錄
-- **要哪一種權限**：只要讀不公開的儲存桶裡的 `count-totals/`。用的是[查連線紀錄](connection-log.md#查連線紀錄)的同一把權杖、同一個金鑰檔（`~/.config/iamreal/connection-log.env`）：R2 的「Object Read only」，只限 `iamreal-test-logs` 一個儲存桶。不要為這一頁建別的權杖，也不要用讀得到整個帳號的。照那一節的做法，要看的時候才建、看完刪。這把權杖也讀得到連線紀錄（有 IP），一樣當敏感的東西保管；這支指令只列出、讀取 `count-totals/day/` 和 `count-totals/month/` 底下的檔
-- 營運的狀況讀公開的東西，不用權杖：公開資料網域的 `proof-log/fingerprints.jsonl`（最後 14 行）、`crl/index.jsonl`（兩把發證金鑰各自最新的一行），和 GitHub 公開的 API 上 `reverify.yml`、`watch-test.yml` 在 `main` 最近一次跑完的結果。這兩個請求不登入，帶一般的 `User-Agent`；GitHub 對沒登入的請求照 IP 算，「The primary rate limit for unauthenticated requests is 60 requests per hour」（[Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)，2026-11-27 讀的），一次跑用兩個
+- `--out`：寫到哪裡，預設在系統暫存目錄，檔名照上表（權限 600）。不要寫進程式庫的目錄
+- **要哪一種權限**：只要讀不公開的儲存桶裡的 `count-totals/`。用的是[查連線紀錄](connection-log.md#查連線紀錄)的同一種權杖：R2 的「Object Read only」，一個網站一把，各只限上表的那一個儲存桶，各存一個檔。測試網站的和查連線紀錄是同一把、同一個檔。不要為這一頁建別的權杖，也不要用讀得到整個帳號的。照那一節的做法，要看的時候才建、看完刪。權杖也讀得到那個網站的連線紀錄（有 IP），一樣當敏感的東西保管；這支指令只列出、讀取 `count-totals/day/`、`count-totals/month/` 和 `count-totals/verifier/` 底下的檔
+- 營運的狀況讀公開的東西，不用權杖：公開資料網域的 `proof-log/fingerprints.jsonl`（最後 14 行）、`crl/index.jsonl`（兩把發證金鑰各自最新的一行），和 GitHub 公開的 API 上 `reverify.yml`、`watch-test.yml` 在 `main` 最近一次跑完的結果。`watch-test.yml` 只檢查測試網站，正式網站的頁面沒有這一列。`reverify.yml` 一次跑兩個網站，任何一個沒通過，結果都是失敗，要點進執行紀錄看是哪一個。這兩個請求不登入，帶一般的 `User-Agent`；GitHub 對沒登入的請求照 IP 算，「The primary rate limit for unauthenticated requests is 60 requests per hour」（[Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)，2026-11-27 讀的），一次最多用兩個
+- 沒有驗出結果的次數把同一種原因在各個實例、各個段落的加在一起。要看是哪一個實例，讀那一天的檔（[驗證容器的每日加總](#驗證容器的每日加總)）
 
 頁面上有什麼在指令裡，測試在 [`test/maintainer-page.test.ts`](../test/maintainer-page.test.ts)。[`test/maintainer-page-browser.ts`](../test/maintainer-page-browser.ts)（不在 `pnpm test` 裡，要 Chrome）用無頭的 Chrome 打開固定的那一頁，記下所有的請求，除了檔案本身有任何一個就失敗，再照桌機寬度截圖到 `design/screens/maintainer-page-desktop.png`（不在版控裡；`pnpm screens maintainer` 跑的就是它，`design/screens/README.md`）。
 

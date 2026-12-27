@@ -3,17 +3,20 @@
 // maintainer's login. It reads the counts' totals and the state of the
 // operations, and writes one HTML file to open in a browser:
 //
-//   node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <file>]
+//   node --experimental-strip-types scripts/maintainer-page.ts [--site test|production] [--days 30] [--out <file>]
 //
-// - The totals are in the bucket that is not public, under `count-totals/`
-//   (README.md, "使用統計的加總"). They are read with the token of the
-//   connection log's query (scripts/connection-log.ts, README.md,
-//   "查連線紀錄"): "Object Read only" on the bucket iamreal-test-logs, and
+// - One run reads one site and the page is of that site alone: its bucket,
+//   its key file and its data domain go together (SITES). The test site,
+//   unless asked. The page's title says which.
+// - The totals are in the site's bucket that is not public, under
+//   `count-totals/` (README.md, "使用統計的加總"). They are read with the
+//   token of the connection log's query (scripts/connection-log.ts,
+//   README.md, "查連線紀錄"): "Object Read only" on that one bucket, and
 //   nothing wider. Its keys are in the maintainer's file, never in the
 //   repository. Nothing of `connection/` or `count-events/` is read.
 // - The state of the operations is read from what is public: the data
 //   domain's fingerprint file and CRL index, and GitHub's record of the last
-//   daily re-verification and the last outside check.
+//   daily re-verification and the last outside check (the test site's only).
 // - The page is the file and nothing else: its styles are in it, it has no
 //   script, and its Content-Security-Policy (`default-src 'none'`) lets it
 //   load nothing. Opening it sends no request; its links go out only when
@@ -25,18 +28,25 @@
 // a page of the site.
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type IndexLine, compareNumbers, readIndex, usable } from "../src/crl-index.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
 import { ISSUER_NAMES, type IssuerName } from "../src/issuers.ts";
-import { type Store, keysIn, r2Store } from "./connection-log.ts";
+import { VERIFIER_STATS_PREFIX, type VerifierDay } from "../src/verifier-stats-data.ts";
+import { BUCKET, KEY_FILE, type Keys, type Store, keysIn, r2Store } from "./connection-log.ts";
 
 /** The prefixes of src/count-totals.ts, written again: that file needs the Workers runtime's types. test/maintainer-page.test.ts reads them there. */
 export const DAY_TOTALS_PREFIX = "count-totals/day/";
 export const MONTH_TOTALS_PREFIX = "count-totals/month/";
-/** The test site's data domain. */
-export const DATA_ORIGIN = DATA_ORIGINS.test;
+
+/** What differs between the two sites. The data domain is DATA_ORIGINS's. */
+export const SITES = {
+  test: { name: "測試網站", bucket: BUCKET, keyFile: KEY_FILE, watch: "watch-test.yml", out: "iamreal-maintainer-page.html" },
+  production: { name: "正式網站", bucket: "iamreal-logs", keyFile: join(dirname(KEY_FILE), "connection-log-production.env"), watch: null, out: "iamreal-maintainer-page-production.html" },
+} as const;
+export type Site = keyof typeof SITES;
+
 /** Where the public repository's runs are (GitHub's REST API), and where a run's own page is. */
 export const RUNS_API = "https://api.github.com/repos/iamreal-tw/iamreal/actions/workflows";
 /**
@@ -46,8 +56,8 @@ export const RUNS_API = "https://api.github.com/repos/iamreal-tw/iamreal/actions
  * https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api).
  */
 const USER_AGENT = "Mozilla/5.0 (compatible)";
-/** The workflows whose last run the page shows: the daily re-verification and the outside check of the test site. */
-export const WORKFLOWS = { reverify: "reverify.yml", watch: "watch-test.yml" } as const;
+/** The daily re-verification: one run does both sites. */
+const REVERIFY = "reverify.yml";
 /** How many days of totals the page shows unless asked; and of months, how many. */
 export const DEFAULT_DAYS = 30;
 const MONTHS = 3;
@@ -93,6 +103,9 @@ export interface MonthTotals {
   devices: { days: string[]; cards_2: number; cards_3_or_more: number } | null;
 }
 
+/** A day (Taiwan) of the verifier's totals (src/verifier-stats.ts). */
+export type VerifierTotals = VerifierDay & { date: string };
+
 /** The last finished run of a workflow, as GitHub records it. */
 export interface Run {
   conclusion: string;
@@ -102,16 +115,18 @@ export interface Run {
 
 /** Everything the page shows, read at one time. */
 export interface Snapshot {
+  site: Site;
   /** When it was read (ISO, UTC). */
   made: string;
   days: DayTotals[];
   months: MonthTotals[];
+  verifier: VerifierTotals[];
   /** The last lines of the fingerprint file, newest first; null if it could not be read. */
   fingerprints: { date: string; count: number }[] | null;
   /** Each issuer key's newest usable line of the CRL index; null if the index could not be read. */
   crls: Record<IssuerName, IndexLine | null> | null;
-  /** The last finished run of each workflow; null if it could not be read. */
-  runs: Record<keyof typeof WORKFLOWS, Run | null>;
+  /** The last finished run of each workflow; null if it could not be read. No `watch` for a site without an outside check. */
+  runs: { reverify: Run | null; watch?: Run | null };
 }
 
 /** Where the snapshot is read from. */
@@ -125,7 +140,7 @@ export interface Sources {
 }
 
 /** Reads the last `days` days of totals and the last months, and the state of the operations. */
-export async function gather(src: Sources, o: { days: number; now: Date }): Promise<Snapshot> {
+export async function gather(src: Sources, o: { site: Site; days: number; now: Date }): Promise<Snapshot> {
   const read = async <T>(keys: string[]): Promise<T[]> => {
     const out: T[] = [];
     for (const key of keys) {
@@ -134,10 +149,11 @@ export async function gather(src: Sources, o: { days: number; now: Date }): Prom
     }
     return out;
   };
-  // Only what is under the two prefixes, whatever a listing answers.
+  // Only what is under the prefix, whatever a listing answers.
   const under = async (prefix: string): Promise<string[]> => (await src.totals.keys(prefix)).filter((k) => k.startsWith(prefix) && !k.includes(".."));
   const days = await read<DayTotals>((await under(DAY_TOTALS_PREFIX)).slice(-o.days));
   const months = await read<MonthTotals>((await under(MONTH_TOTALS_PREFIX)).slice(-MONTHS));
+  const verifier = await read<VerifierTotals>((await under(VERIFIER_STATS_PREFIX)).slice(-o.days));
 
   const fingerprints = await (async () => {
     try {
@@ -175,8 +191,9 @@ export async function gather(src: Sources, o: { days: number; now: Date }): Prom
       return null;
     }
   };
-  const runs = { reverify: await runOf(WORKFLOWS.reverify), watch: await runOf(WORKFLOWS.watch) };
-  return { made: o.now.toISOString(), days, months, fingerprints, crls, runs };
+  const { watch } = SITES[o.site];
+  const runs = { reverify: await runOf(REVERIFY), ...(watch !== null && { watch: await runOf(watch) }) };
+  return { site: o.site, made: o.now.toISOString(), days, months, verifier, fingerprints, crls, runs };
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +251,7 @@ function operations(s: Snapshot): string {
           "清冊存檔：每把發證金鑰最新的一行",
         );
   const runRow = (name: string, r: Run | null): string[] => (r === null ? [escape(name), "讀不到", "", ""] : [escape(name), escape(r.conclusion), escape(r.created_at), `<a href="${escape(r.html_url)}">執行紀錄</a>`]);
-  const runs = table(["工作", "結果", "開始的時間（UTC）", ""], [runRow("每天的獨立驗證（reverify）", s.runs.reverify), runRow("外部檢查（watch-test）", s.runs.watch)], "最近一次執行（GitHub）");
+  const runs = table(["工作", "結果", "開始的時間（UTC）", ""], [runRow("每天的獨立驗證（reverify）：測試和正式網站一起跑", s.runs.reverify), ...(s.runs.watch === undefined ? [] : [runRow("外部檢查（watch-test）", s.runs.watch)])], "最近一次執行（GitHub）");
   return `${fp}${crl}${runs}`;
 }
 
@@ -263,6 +280,49 @@ function orderedSteps(days: readonly DayTotals[], client: string, reached: [stri
   const order = Object.keys(days.at(-1)?.attempts[client]?.reached ?? {});
   const sums = new Map(reached);
   return order.map((s) => [s, sums.get(s) ?? 0] as [string, number]);
+}
+
+/** Why a verification gave no answer, in words (docs/proof-verification.md, "送出失敗的原因"). A code not here is shown by itself. */
+const VERIFIER_REASONS: Readonly<Record<string, string>> = {
+  key_stream: "讀不到驗證用的金鑰檔",
+  key_rejected: "驗證用的金鑰不是我們指定的那一把",
+  key_fault: "驗到一半，讀金鑰出錯",
+  wasm_trap: "驗證程式中途停掉",
+  out_of_memory: "驗證程式要不到記憶體",
+  exceeded_memory: "用的記憶體超過 Cloudflare 的上限",
+  exceeded_cpu: "用的計算時間超過 Cloudflare 的上限",
+  timeout: "等太久，不再等它",
+  overloaded: "同時太多筆，Cloudflare 不收",
+  disconnected: "連線中斷",
+};
+/** The ones that should never happen. */
+const VERIFIER_FAULTS: readonly string[] = ["key_stream", "key_rejected", "key_fault", "wasm_trap"];
+
+function verifier(days: readonly VerifierTotals[]): string {
+  if (days.length === 0) return "";
+  const missed = (d: VerifierTotals): number => sum(Object.values(d.unavailable ?? {}));
+  const row = (name: string, ds: readonly VerifierTotals[]): string[] => {
+    const of = (pick: (d: VerifierTotals) => number): string => num(sum(ds.map(pick)));
+    return [name, of((d) => d.submissions), of((d) => d.submissions_g2), of((d) => d.submissions_g3), of((d) => d.submit_at_most_5s), of((d) => d.submit_over_5s_at_most_10s), of((d) => d.submit_over_10s), of(missed)];
+  };
+  const daily = table(
+    ["日期（台灣）", "送出筆數", "其中 G2 卡片", "其中 G3 卡片", "5 秒以內", "超過 5 秒，10 秒以內", "超過 10 秒", "沒有驗出結果的次數"],
+    [row(`全部 ${days.length} 天`, days), ...days.map((d) => row(escape(d.date), [d])).reverse()],
+    "每天",
+  );
+  // A key is "instance stage reason": the instances and the stages are added up.
+  const reasons = new Map<string, { times: number; last: string }>();
+  for (const d of days) {
+    for (const [key, times] of Object.entries(d.unavailable ?? {})) {
+      const reason = key.slice(key.lastIndexOf(" ") + 1);
+      reasons.set(reason, { times: (reasons.get(reason)?.times ?? 0) + times, last: d.date });
+    }
+  }
+  const isFault = (reason: string): boolean => VERIFIER_FAULTS.includes(reason);
+  const rows = [...reasons]
+    .sort(([a, x], [b, y]) => Number(isFault(b)) - Number(isFault(a)) || y.times - x.times || (a < b ? -1 : 1))
+    .map(([reason, { times, last }]) => [escape(Object.hasOwn(VERIFIER_REASONS, reason) ? VERIFIER_REASONS[reason]! : "其他"), `<code>${escape(reason)}</code>`, num(times), escape(last), isFault(reason) ? "<strong>不該出現，要查</strong>" : ""]);
+  return `${daily}${table(["原因", "代碼", "次數", "最近一次", ""], rows, `沒有驗出結果的原因（這 ${days.length} 天加起來）`)}`;
 }
 
 function reasons(days: readonly DayTotals[]): string {
@@ -393,6 +453,7 @@ code { font-size: 12px; }
 
 /** The page of a snapshot: one HTML file, with nothing outside it. */
 export function pageOf(s: Snapshot): string {
+  const { name } = SITES[s.site];
   const first = s.days[0]?.date;
   const last = s.days.at(-1)?.date;
   const range = first === undefined ? "還沒有每天的加總" : `${first} 到 ${last}，${s.days.length} 天（UTC）`;
@@ -401,6 +462,7 @@ export function pageOf(s: Snapshot): string {
   const sections: readonly [string, string, string, string | null, string][] = [
     ["operations", "營運的狀況", "營運的狀況", "都來自公開的檔和公開的執行紀錄。", operations(s)],
     ["card-proofs", "過卡", "過卡", "照嘗試編號接起來之後的嘗試：算在它第一筆使用統計的那一天。", cardProofs(s.days)],
+    ["verifier", "驗證證明", "後端驗證證明", "持卡人的裝置送出證明，後端要驗過才收。成功和失敗的送出都算一筆；秒數從後端收到，算到準備好回覆。沒有驗出結果時，後端會再試，所以一筆送出可能算好幾次，也可能最後還是成功。沒有列出的日期就是沒有資料。", verifier(s.verifier)],
     ["reasons", "原因", "停下來和重試的原因", `這 ${days} 天加起來，次數多的在前；沒有發生的不列。`, reasons(s.days)],
     ["actions", "動作", "動作", `這 ${days} 天加起來，次數多的在前；沒有發生的不列（spec/counts.md「Actions of a card proof」「Actions of a visitor」）。done_ 開頭的是過卡完成之後按的。`, actions(s.days)],
     ["durations", "花了多久", "花了多久", `這 ${days} 天加起來，每一級幾次（spec/counts.md「Durations」）。`, durations(s.days)],
@@ -419,12 +481,12 @@ export function pageOf(s: Snapshot): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>iamreal 維護者的數字</title>
+<title>iamreal 維護者的數字：${name}</title>
 <style>${STYLE}</style>
 </head>
 <body>
-<h1>iamreal 維護者的數字</h1>
-<p class="made">測試網站。產生的時間 ${escape(s.made)}；加總：${escape(range)}。這一頁只在這台電腦上，打開時不送出任何東西，只有按了執行紀錄的連結才會連到 GitHub。</p>
+<h1>iamreal 維護者的數字：${name}</h1>
+<p class="made">這一頁只有${name}的數字。產生的時間 ${escape(s.made)}；加總：${escape(range)}。當天的數字隔天才有（台灣時間）：後端驗證證明在凌晨 1 點過後，其他的在早上 10 點過後。這一頁只在這台電腦上，打開時不送出任何東西，只有按了執行紀錄的連結才會連到 GitHub。</p>
 <nav>${nav}</nav>
 ${body}
 </body>
@@ -447,26 +509,33 @@ export async function lastRun(workflow: string, fetchFn: typeof fetch = fetch): 
   return { conclusion: run.conclusion, created_at: run.created_at, html_url: run.html_url };
 }
 
-/** `--days N` and `--out <file>`. Throws on anything else. */
-export function optionsOf(args: readonly string[]): { days: number; out: string } {
+/** Where a site's page is read from: its own bucket and data domain. */
+export function sourcesOf(site: Site, keys: Keys, fetchFn: typeof fetch = fetch): Sources {
+  return { totals: r2Store(keys, SITES[site].bucket, fetchFn), data: (path) => fetchFn(new URL(path, DATA_ORIGINS[site])), run: (w) => lastRun(w, fetchFn) };
+}
+
+/** `--site test|production`, `--days N` and `--out <file>`. Throws on anything else. */
+export function optionsOf(args: readonly string[]): { site: Site; days: number; out: string } {
+  let site: Site = "test";
   let days = DEFAULT_DAYS;
-  let out = join(tmpdir(), "iamreal-maintainer-page.html");
+  let out: string | undefined;
   for (let i = 0; i < args.length; i += 2) {
     const [name, value] = [args[i], args[i + 1]];
     if (value === undefined) throw new Error(`${name} needs a value`);
-    if (name === "--days" && /^[1-9]\d{0,2}$/.test(value)) days = Number(value);
+    if (name === "--site" && (value === "test" || value === "production")) site = value;
+    else if (name === "--days" && /^[1-9]\d{0,2}$/.test(value)) days = Number(value);
     else if (name === "--out") out = value;
-    else throw new Error(`not an option: ${name} ${value} (--days 1 to 999, --out <file>)`);
+    else throw new Error(`not an option: ${name} ${value} (--site test|production, --days 1 to 999, --out <file>)`);
   }
-  return { days, out };
+  return { site, days, out: out ?? join(tmpdir(), SITES[site].out) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const { days, out } = optionsOf(process.argv.slice(2));
-    const snapshot = await gather({ totals: r2Store(keysIn()), data: (path) => fetch(new URL(path, DATA_ORIGIN)), run: (w) => lastRun(w) }, { days, now: new Date() });
+    const { site, days, out } = optionsOf(process.argv.slice(2));
+    const snapshot = await gather(sourcesOf(site, keysIn(SITES[site].keyFile)), { site, days, now: new Date() });
     writeFileSync(out, pageOf(snapshot), { mode: 0o600 });
-    console.log(`${out}: ${snapshot.days.length} days, ${snapshot.months.length} months. Open it in a browser.`);
+    console.log(`${SITES[site].name} ${out}: ${snapshot.days.length} days, ${snapshot.months.length} months. Open it in a browser.`);
   } catch (e) {
     console.error(e instanceof Error ? e.message : "failed");
     process.exitCode = 1;
