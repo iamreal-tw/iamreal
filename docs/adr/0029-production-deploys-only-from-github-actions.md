@@ -35,7 +35,7 @@ status: accepted
 
 兩個環境放在同一個 Cloudflare 帳號（ADR-0028），各自把 `Editor` 限定在自己的 Worker。`Editor` 能部署那個 Worker、改它的設定和密鑰。 [Workers 的角色與權限](https://developers.cloudflare.com/workers/authorization/workers/)
 
-推送 Container 映像要共用帳號的 `Containers Edit`。這份映像預設用來建清冊的樹，也是驗證證明的退路（ADR-0023）。兩件事都不再用它之後，部署就不需要這項權限（#2069、#1352）。這項帳號層級權限也能修改或刪除同帳號中其他 Container 應用程式和映像，包括正式環境的。正式環境第一次部署 Container 之前，維護者電腦上的測試權杖（`iamreal-test-local`）不帶這項權限：電腦上的東西碰不到正式網站，是這份決定的前提。GitHub 上的測試權杖（`iamreal-test-ci`）在過渡期保留這項權限，只交給 `test` environment 的上傳步驟，而那個 environment 只接受 `main`。之後搬到獨立帳號，或改由維護者用臨時權杖推送映像時，依 #1352 一併收回。正式 Worker 的部署仍需要它自己的 `Editor`。 [Cloudflare 的權杖權限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/#account-permissions)
+推送 Container 映像要共用帳號的 `Containers Edit`。正式網站用這份映像建清冊的樹，兩個網站都留著它當驗證證明的退路（ADR-0023）。兩件事都不再用它之後，部署就不需要這項權限（#2069、#1352）。這項帳號層級權限也能修改或刪除同帳號中其他 Container 應用程式和映像，包括正式環境的。正式環境第一次部署 Container 之前，維護者電腦上的測試權杖（`iamreal-test-local`）不帶這項權限：電腦上的東西碰不到正式網站，是這份決定的前提。GitHub 上的測試權杖（`iamreal-test-ci`）在過渡期保留這項權限，只交給 `test` environment 的上傳步驟，而那個 environment 只接受 `main`。之後搬到獨立帳號，或改由維護者用臨時權杖推送映像時，依 #1352 一併收回。正式 Worker 的部署仍需要它自己的 `Editor`。 [Cloudflare 的權杖權限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/#account-permissions)
 
 | 層 | 是什麼 | 放在哪裡 |
 |---|---|---|

@@ -41,7 +41,7 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 
 ## Consequences
 
-- **後端要能執行 Container。** 建樹預設經 Durable Object 呼叫 Container。改由 Worker 自己的 Durable Object 建樹後，Container 只剩退路。驗證的 Container 已經是退路（[Cloudflare Containers](https://developers.cloudflare.com/containers/)）。
+- **後端要能執行 Container。** 正式網站建樹時經 Durable Object 呼叫 Container，測試網站由 Worker 自己的 Durable Object 建。正式網站也改過去後，Container 只剩退路。驗證的 Container 已經是退路（[Cloudflare Containers](https://developers.cloudflare.com/containers/)）。
 - **驗證和清冊鏡像各放在換得掉的介面後面。** Container 和 Go 的獨立驗證使用同一支 Rust 驗證指令，Worker 裡的那條路是改過的另一份（ADR-0030）；清冊的樹由 Go 的獨立實作重建並核對（ADR-0030）。
 - **Worker 的排程負責抓清冊、存檔和驗章。** 先前在 Worker 裡用 Poseidon2 建樹時量到的排程限制和調整記在[第一次在 Cloudflare 上建樹](../../worker/docs/schedule.md#cloudflare-上第一次建樹)。
 - **驗證失敗或驗證程式沒有給出結論時，不寫入紀錄。** 金鑰核對不過、讀金鑰出錯、wasm 中止或物件被停掉，都算沒有結論，不算證明不成立。 Worker 呼叫前的檢查照 `spec/proof-verification.md`。
