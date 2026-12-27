@@ -486,7 +486,7 @@ export function pageOf(s: Snapshot): string {
 </head>
 <body>
 <h1>iamreal 維護者的數字：${name}</h1>
-<p class="made">這一頁只有${name}的數字。產生的時間 ${escape(s.made)}；加總：${escape(range)}。當天的數字隔天才有（台灣時間）：後端驗證證明在凌晨 1 點過後，其他的在早上 10 點過後。這一頁只在這台電腦上，打開時不送出任何東西，只有按了執行紀錄的連結才會連到 GitHub。</p>
+<p class="made">這一頁只有${name}的數字。產生的時間 ${escape(s.made)}；加總：${escape(range)}。當天的統計隔天才有（台灣時間）：後端驗證證明的在凌晨 1 點過後，其他的在早上 10 點過後。這一頁只在這台電腦上，打開時不送出任何東西，只有按了執行紀錄的連結才會連到 GitHub。</p>
 <nav>${nav}</nav>
 ${body}
 </body>
