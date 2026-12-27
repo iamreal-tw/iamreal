@@ -88,7 +88,7 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 
 **這把權杖讀得到 IP 位址**：它讀得到 31 天內每一筆被算過的送出（ADR-0022）的 IP、過卡裝置編號，和沒有成功的送出的內文。所以要當成敏感的東西保管：只放在維護者自己的電腦，不傳給別人，不放進 GitHub 的 secret，不在別的機器上建。
 
-**正式網站的**：連線紀錄在另一個儲存桶 `iamreal-logs`，要另建一把。照上面的步驟，第 1 步只勾 `iamreal-logs`，第 2 步和第 4 步的檔名換成 `~/.config/iamreal/connection-log-production.env`，兩把不要放在同一個檔。目前用它的是[維護者看數字的那一頁](count-totals.md#維護者看數字的那一頁)；查連線紀錄的指令還是只讀測試網站，要查正式網站時再改它的 `BUCKET`。
+**正式網站的**：連線紀錄在另一個儲存桶 `iamreal-logs`，要另建一把。照上面的步驟，第 1 步只勾 `iamreal-logs`，第 2 步和第 4 步的檔名換成 `~/.config/iamreal/connection-log-production.env`，兩把不要放在同一個檔。用它的是[維護者看數字的那一頁](count-totals.md#維護者看數字的那一頁)和[驗證容器的每日加總](count-totals.md#驗證容器的每日加總)；查連線紀錄的指令還是只讀測試網站，要查正式網站時再改它的 `BUCKET`。
 
 ### 收到查詢或刪除連線紀錄的請求時
 

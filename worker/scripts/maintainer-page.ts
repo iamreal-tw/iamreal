@@ -302,8 +302,8 @@ function verifier(days: readonly VerifierTotals[]): string {
   if (days.length === 0) return "";
   const missed = (d: VerifierTotals): number => sum(Object.values(d.unavailable ?? {}));
   const row = (name: string, ds: readonly VerifierTotals[]): string[] => {
-    const of = (pick: (d: VerifierTotals) => number): string => num(sum(ds.map(pick)));
-    return [name, of((d) => d.submissions), of((d) => d.submissions_g2), of((d) => d.submissions_g3), of((d) => d.submit_at_most_5s), of((d) => d.submit_over_5s_at_most_10s), of((d) => d.submit_over_10s), of(missed)];
+    const total = (pick: (d: VerifierTotals) => number): string => num(sum(ds.map(pick)));
+    return [name, total((d) => d.submissions), total((d) => d.submissions_g2), total((d) => d.submissions_g3), total((d) => d.submit_at_most_5s), total((d) => d.submit_over_5s_at_most_10s), total((d) => d.submit_over_10s), total(missed)];
   };
   const daily = table(
     ["日期（台灣）", "送出筆數", "其中 G2 卡片", "其中 G3 卡片", "5 秒以內", "超過 5 秒，10 秒以內", "超過 10 秒", "沒有驗出結果的次數"],
@@ -311,17 +311,17 @@ function verifier(days: readonly VerifierTotals[]): string {
     "每天",
   );
   // A key is "instance stage reason": the instances and the stages are added up.
-  const reasons = new Map<string, { times: number; last: string }>();
+  const byReason = new Map<string, { times: number; last: string }>();
   for (const d of days) {
     for (const [key, times] of Object.entries(d.unavailable ?? {})) {
       const reason = key.slice(key.lastIndexOf(" ") + 1);
-      reasons.set(reason, { times: (reasons.get(reason)?.times ?? 0) + times, last: d.date });
+      byReason.set(reason, { times: (byReason.get(reason)?.times ?? 0) + times, last: d.date });
     }
   }
   const isFault = (reason: string): boolean => VERIFIER_FAULTS.includes(reason);
-  const rows = [...reasons]
+  const rows = [...byReason]
     .sort(([a, x], [b, y]) => Number(isFault(b)) - Number(isFault(a)) || y.times - x.times || (a < b ? -1 : 1))
-    .map(([reason, { times, last }]) => [escape(Object.hasOwn(VERIFIER_REASONS, reason) ? VERIFIER_REASONS[reason]! : "其他"), `<code>${escape(reason)}</code>`, num(times), escape(last), isFault(reason) ? "<strong>不該出現，要查</strong>" : ""]);
+    .map(([reason, { times, last }]) => [escape(Object.hasOwn(VERIFIER_REASONS, reason) ? VERIFIER_REASONS[reason]! : "其他"), `<code>${escape(reason)}</code>`, num(times), escape(last), isFault(reason) ? "<strong>不該出現，請工程師照 worker/docs/proof-verification.md「送出失敗的原因」處理</strong>" : ""]);
   return `${daily}${table(["原因", "代碼", "次數", "最近一次", ""], rows, `沒有驗出結果的原因（這 ${days.length} 天加起來）`)}`;
 }
 
@@ -462,7 +462,7 @@ export function pageOf(s: Snapshot): string {
   const sections: readonly [string, string, string, string | null, string][] = [
     ["operations", "營運的狀況", "營運的狀況", "都來自公開的檔和公開的執行紀錄。", operations(s)],
     ["card-proofs", "過卡", "過卡", "照嘗試編號接起來之後的嘗試：算在它第一筆使用統計的那一天。", cardProofs(s.days)],
-    ["verifier", "驗證證明", "後端驗證證明", "持卡人的裝置送出證明，後端要驗過才收。成功和失敗的送出都算一筆；秒數從後端收到，算到準備好回覆。沒有驗出結果時，後端會再試，所以一筆送出可能算好幾次，也可能最後還是成功。沒有列出的日期就是沒有資料。", verifier(s.verifier)],
+    ["verifier", "驗證證明", "後端驗證證明", "持卡人的裝置送出證明，後端要驗過才收。開始驗證的送出，不論最後成功或失敗，都算一筆；秒數從後端收到，算到準備好回覆。沒有驗出結果時，後端會再試一次，所以「沒有驗出結果的次數」裡，同一筆送出可能算兩次，也可能最後還是成功。沒有列出的日期就是沒有資料。", verifier(s.verifier)],
     ["reasons", "原因", "停下來和重試的原因", `這 ${days} 天加起來，次數多的在前；沒有發生的不列。`, reasons(s.days)],
     ["actions", "動作", "動作", `這 ${days} 天加起來，次數多的在前；沒有發生的不列（spec/counts.md「Actions of a card proof」「Actions of a visitor」）。done_ 開頭的是過卡完成之後按的。`, actions(s.days)],
     ["durations", "花了多久", "花了多久", `這 ${days} 天加起來，每一級幾次（spec/counts.md「Durations」）。`, durations(s.days)],

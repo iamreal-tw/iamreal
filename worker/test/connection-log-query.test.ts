@@ -174,18 +174,18 @@ test("the key file: none, another user able to read it, a name missing; the erro
   const dir = mkdtempSync(join(tmpdir(), "connection-log-keys-"));
   try {
     const file = join(dir, "connection-log.env");
-    assert.throws(() => keysIn(file), (e: Error) => e.message === `no key file at ${file}: how to make the token and this file is in worker/README.md「查連線紀錄」`);
+    assert.throws(() => keysIn(file), (e: Error) => e.message === `no key file at ${file}: how to make the token and this file is in worker/docs/connection-log.md「讀儲存桶的權杖」`);
     const secret = "S3CRET-made-up-0123456789";
     writeFileSync(file, `R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef\nR2_ACCESS_KEY_ID=made-up-id\nR2_SECRET_ACCESS_KEY=${secret}\n`);
     chmodSync(file, 0o644);
     assert.throws(() => keysIn(file), (e: Error) => /can be read or written by other users of this computer: chmod 600 it/.test(e.message) && !e.message.includes(secret));
     chmodSync(dir, 0o700);
-    assert.throws(() => keysIn(dir), (e: Error) => e.message === `cannot read ${dir} (EISDIR): worker/README.md「查連線紀錄」`, "a directory where the file should be: said by its code");
+    assert.throws(() => keysIn(dir), (e: Error) => e.message === `cannot read ${dir} (EISDIR): worker/docs/connection-log.md「讀儲存桶的權杖」`, "a directory where the file should be: said by its code");
     chmodSync(file, 0o600);
     assert.deepEqual(keysIn(file), { accountId: "0123456789abcdef0123456789abcdef", accessKeyId: "made-up-id", secretAccessKey: secret });
     writeFileSync(file, `R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef\nR2_SECRET_ACCESS_KEY=${secret}\n`);
     chmodSync(file, 0o600);
-    assert.throws(() => keysIn(file), (e: Error) => e.message.endsWith("has no R2_ACCESS_KEY_ID (worker/README.md「查連線紀錄」)") && !e.message.includes(secret));
+    assert.throws(() => keysIn(file), (e: Error) => e.message.endsWith("has no R2_ACCESS_KEY_ID (worker/docs/connection-log.md「讀儲存桶的權杖」)") && !e.message.includes(secret));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

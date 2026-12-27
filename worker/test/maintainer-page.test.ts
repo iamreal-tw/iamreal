@@ -187,7 +187,7 @@ describe("the maintainer's page of a fixed set of files", () => {
 
   test("the verifier's reasons: added up over instances and stages, the ones that should never happen first and marked, a code with no words by itself", () => {
     assert.deepEqual(rowsOf(html, "沒有驗出結果的原因"), [
-      ["驗證程式中途停掉", "wasm_trap", "2", "2026-11-26", "不該出現，要查"],
+      ["驗證程式中途停掉", "wasm_trap", "2", "2026-11-26", "不該出現，請工程師照 worker/docs/proof-verification.md「送出失敗的原因」處理"],
       ["等太久，不再等它", "timeout", "15", "2026-11-26", ""],
       ["其他", "some_new_code", "3", "2026-11-26", ""],
     ]);

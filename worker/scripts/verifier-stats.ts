@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { emptyVerifierDay, VERIFIER_STATS_PREFIX, type VerifierDay } from "../src/verifier-stats-data.ts";
 import { keysIn, r2Store, type Store } from "./connection-log.ts";
+import { SITES } from "./maintainer-page.ts";
 
 const COLUMNS = Object.keys(emptyVerifierDay()) as (keyof ReturnType<typeof emptyVerifierDay>)[];
 
@@ -33,7 +34,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!bucket || !/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(bucket) || !from || !to || extra.length !== 0) {
       throw new Error("Usage: node --experimental-strip-types scripts/verifier-stats.ts BUCKET FROM TO");
     }
-    process.stdout.write(await verifierCsv(r2Store(keysIn(), bucket), from, to));
+    const site = Object.values(SITES).find((s) => s.bucket === bucket);
+    if (site === undefined) throw new Error(`BUCKET is ${Object.values(SITES).map((s) => s.bucket).join(" or ")}`);
+    process.stdout.write(await verifierCsv(r2Store(keysIn(site.keyFile), bucket), from, to));
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Could not read verifier totals");
     process.exitCode = 1;
