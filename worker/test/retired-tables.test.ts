@@ -1,5 +1,5 @@
 // The tables the proof log's object no longer has (src/retired-tables.ts;
-// #913, and #798 before it): an object that has them, with rows, drops them
+// #913, #2076, and #798 before them): an object that has them, with rows, drops them
 // when it next starts and goes on as before, and the interfaces that wrote
 // them are no endpoints. Against the whole Worker in the local workerd
 // (test/harness.ts), with the verifier that judges a proof by its first

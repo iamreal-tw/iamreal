@@ -487,10 +487,7 @@ async function indexFile(parts: MirrorParts, sha256: string): Promise<FileResult
   const reading = await readCrl(await fileBytes(parts.bucket, sha256), parts.issuers);
   const read = Date.now();
   let root: Uint8Array | undefined;
-  if (reading.keys !== undefined) {
-    if (reading.issuer === "-") throw new Error("usable CRL has no issuer");
-    root = await parts.buildTree(reading.keys);
-  }
+  if (reading.keys !== undefined) root = await parts.buildTree(reading.keys);
   return {
     result: "indexed",
     line: lineOf(sha256, reading, root),
