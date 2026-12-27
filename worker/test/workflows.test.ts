@@ -2405,6 +2405,9 @@ for (const [file, mode, kinds, proofTest, feedback] of [
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
   assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
   assert.equal(masks.if, undefined);
+  const quiet = steps.filter((step) => step.run?.includes("quiet-simulator.sh"));
+  assert.deepEqual(quiet, [{ name: "Boot the simulator without its background work", run: 'ios/quiet-simulator.sh "iPhone 17"' }]);
+  assert.ok(steps.indexOf(quiet[0]!) < steps.indexOf(masks), "the simulator is quiet before its first test (#2068)");
   assert.match(masks.run!, /^python3 ios\/test-runner-memory\.py "\$IAMREAL_IOS_PROOF_ARTIFACT\/mask-runner-memory\.jsonl" node ios\/test-proof-randomness\.mjs .* "\$RUNNER_TEMP"$/);
   const crash = steps.find((step) => step.name === "What Xcode and macOS wrote about the failure");
   assert.equal(crash?.if, "failure()");
