@@ -31,7 +31,6 @@ interface Parts {
   readonly catchUpMs: number;
   readonly issuers: ReturnType<typeof testIssuers>;
   readonly buildTree: (keys: { words: Uint32Array }) => Promise<Uint8Array>;
-  readonly beginTree: () => Promise<void>;
   readonly tell: () => Promise<void>;
 }
 const MIRROR: string = "../src/mirror.ts";
@@ -105,7 +104,6 @@ function mirrorOver(bucket: Bucket, served: Record<string, Uint8Array>, told: { 
     timeoutMs: 5000,
     catchUpMs: 60_000,
     issuers: testIssuers(),
-    beginTree: async () => {},
     buildTree: async ({ words }) => {
       const digest = new Uint8Array(createHash("sha256").update(words).digest());
       digest[0] = 0;

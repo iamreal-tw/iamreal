@@ -1,5 +1,5 @@
 // The tables the proof log's object no longer has (src/retired-tables.ts;
-// #913, and #798 before it): an object that has them, with rows, drops them
+// #913, #2076, and #798 before them): an object that has them, with rows, drops them
 // when it next starts and goes on as before, and the interfaces that wrote
 // them are no endpoints. Against the whole Worker in the local workerd
 // (test/harness.ts), with the verifier that judges a proof by its first
@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { checkProofLog, freshProofLog, mustSubmit, newCard, publishG3, sub, wantError } from "./records.ts";
 
-const RETIRED = ["ballot_counts", "ballots", "ballots_counted", "challenge_uses", "like_counts", "like_publication", "likes", "likes_waiting"];
+const RETIRED = ["ballot_counts", "ballots", "ballots_counted", "challenge_uses", "crl_tree_pending", "like_counts", "like_publication", "likes", "likes_waiting"];
 
 let worker: TestWorker;
 

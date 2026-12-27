@@ -428,7 +428,7 @@ describe("the proof log's object and the mirror", () => {
       assert.equal((await worker.fetch("/api/v1/challenges", { method: "POST" })).status, 200);
     }));
 
-  test("tables made by another version than the build's: the object is told nothing and tells nothing, the build waits for the proof log, and the run shows as failed", () =>
+  test("tables made by another version than the build's: the object is told nothing and tells nothing, and the run shows as failed; it is told in the next round after", () =>
     withWorker({}, async (worker) => {
       worker.moica.serve("G2", g2(81n));
       worker.moica.serve("G3", A);
@@ -438,7 +438,7 @@ describe("the proof log's object and the mirror", () => {
       worker.moica.serve("G3", B);
 
       assert.equal((await worker.runSchedule()).outcome, "exception");
-      assert.equal(await rootOf(worker, B), undefined, "the new file still needs its tree");
+      assert.match((await rootOf(worker, B)) ?? "", /^[0-9a-f]{64}$/, "the index lists the new CRL all the same");
       await assert.rejects(worker.newestCrls(), /HTTP 500/);
 
       // With the build's version again: what it knew is as it was, and the next round tells it.
@@ -459,7 +459,7 @@ describe("the proof log's object and the mirror", () => {
       worker.moica.serve("G3", B);
 
       assert.equal((await worker.runSchedule()).outcome, "exception");
-      assert.equal(await rootOf(worker, B), undefined, "the new file still needs its tree");
+      assert.match((await rootOf(worker, B)) ?? "", /^[0-9a-f]{64}$/, "the index lists the new CRL all the same");
 
       await worker.setSettings({});
       assert.deepEqual(await numbers(worker), ["81"]);

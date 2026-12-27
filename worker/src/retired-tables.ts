@@ -1,5 +1,6 @@
 // What the proof log's object once kept for interfaces the back end no
-// longer has (#913; the monthly vote on card faces before that, #798): the
+// longer has (#913; the monthly vote on card faces before that, #798), and
+// for the hold on card proofs while a CRL's tree was built (#2076): the
 // names are here and nowhere else, and nothing reads the tables.
 //
 // An object that has them drops them when it next starts, with the rows a
@@ -10,8 +11,8 @@
 // a Durable Object's storage can be put back to a moment of the last 30
 // days (docs/challenge-card-state-settings.md, "Durable Object 裡存的").
 
-/** The tables that are dropped: `challenge_uses`, which said what a challenge was first submitted as while a challenge could be something else than a record's, and those of what was submitted so. */
-const RETIRED_TABLES = ["likes", "like_counts", "like_publication", "likes_waiting", "ballots", "ballot_counts", "ballots_counted", "challenge_uses"];
+/** The tables that are dropped: `challenge_uses`, which said what a challenge was first submitted as while a challenge could be something else than a record's, those of what was submitted so, and `crl_tree_pending`, the CRLs whose trees were not built yet. */
+const RETIRED_TABLES = ["likes", "like_counts", "like_publication", "likes_waiting", "ballots", "ballot_counts", "ballots_counted", "challenge_uses", "crl_tree_pending"];
 
 /** The piece of timed work that published what the retired tables held (`retries`, `work`): a failure it left is nobody's to try again. */
 const RETIRED_WORK = "likes";
