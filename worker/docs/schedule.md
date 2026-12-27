@@ -22,7 +22,8 @@
 
 - **自己的 Durable Object**：一次呼叫的 CPU 時間上限是 300 秒，樹不和鏡像的一輪共用。
 - **分成 256 棵子樹，一棵一棵算，中間讓出。** 計算時同一個 isolate 不能做別的事。先試過整棵一次算，G3 的樹讓其他請求等了 23 秒。
-- **過了期限就停**：物件知道呼叫它的人等到什麼時候，不會在下一次嘗試時還在算上一次的。
+- **過了期限就停**：物件知道呼叫它的人等到什麼時候，過了就不再算，不會拖到下一輪。
+- **一棵樹只開一個 wasm 執行個體**：先試過每棵子樹各開一個，建 G3 時還沒回收的有 58 個，共 68 MiB。一個 isolate 只有 128 MB。
 - **換一條路**：改 `CRL_TREE_BUILDER` 再部署。樹根相同，已經有的索引不用重算。
 
 2026-12-27，Apple Silicon，本機的 workerd（1.20261201.1），整個 Worker，2026-12-27 公布的兩份清冊，跑一次排程。樹根都和公布的相同：
@@ -30,11 +31,11 @@
 | | G2 | G3 |
 |---|---|---|
 | 樹裡的鍵數 | 334,154 | 187,934 |
-| `tree_ms` | 44.6 秒 | 26.4 秒 |
+| `tree_ms` | 45.4 秒 | 25.6 秒 |
 
-建樹時每 100 ms 問一次 `/api/v1/config`，共 234 次，往返的中位數 237 ms，最久 808 ms。
+建樹時每 100 ms 問一次 `/api/v1/config`，共 221 次，往返的中位數 244 ms，最久 822 ms。wasm 的記憶體在 Node 裡建 G3 時是 1.2 MiB。
 
-**還沒量的**：Cloudflare 上要多久。照[以前在線上建樹](#cloudflare-上第一次建樹)約是本機的 2 倍推算，G2 約 90 秒。第一次就用掉 4 分鐘的一大半時，同一輪來不及再試，等下一輪。設成 `worker` 後看 `crl_index` 的 `tree_ms`。
+**還沒量的**：Cloudflare 上要多久、用多少記憶體。照[以前在線上建樹](#cloudflare-上第一次建樹)約是本機的 2 倍推算，G2 約 90 秒。第一次就用掉 4 分鐘的一大半時，同一輪來不及再試，等下一輪。設成 `worker` 後看 `crl_index` 的 `tree_ms`。
 
 重跑時先準備一個目錄：兩代各一份 `<SHA-256>.crl`，和有這兩行的 `index.jsonl`，都從公開的資料網域下載。`generated/verifier/` 由 [`scripts/verifier-modules.ts`](../scripts/verifier-modules.ts) 產生。
 
@@ -121,7 +122,7 @@ CI 不下載公布的清冊，只跑其餘三項：`crl/testdata/` 的樹根、�
 
 **部署之後要看的**（第一項有答案了，其餘還沒有）：
 
-- Cloudflare 上一次排程真的 CPU 時間：看儀表板的 Metrics。`wrangler tail` 的 `crl_index` 那幾行的 `tree_ms` 在線上不可靠（時鐘在計算時不前進，見「排程做什麼」），不能拿來當建樹的時間。第一次只知道超過 30 秒；`limits.cpu_ms` 設成 300,000 之後的第一輪約 157 秒，建了四棵樹（[Cloudflare 上第一次建樹](#cloudflare-上第一次建樹)）
+- Cloudflare 上一次排程真的 CPU 時間：看儀表板的 Metrics。`wrangler tail` 的 `crl_index` 那幾行的 `tree_ms` 在線上不可靠（時鐘在計算時不前進，見「排程做什麼」），不能拿來當建樹的時間。這說的是樹還在 Worker 裡直接建的時候，現在建樹要等 Container 或 Durable Object 回應，時鐘會前進。第一次只知道超過 30 秒；`limits.cpu_ms` 設成 300,000 之後的第一輪約 157 秒，建了四棵樹（[Cloudflare 上第一次建樹](#cloudflare-上第一次建樹)）
 - 18 MB（gzip 後 4 MB）的一包上傳得上去、啟動得了
 - 編好的 WASM 機器碼算不算進每個實例 128 MB 的記憶體上限。Cloudflare 的文件寫的是「Each isolate can consume up to 128 MB of memory, including the JavaScript heap and WebAssembly allocations」（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)，2026-11-20 讀的），沒有講機器碼
 - 第一次排程要補的檔：儲存桶裡從 2026-11-19 起每小時鏡像下來的清冊都還沒有行，有幾份沒有查過。一輪補不完時分幾輪補，補齊之前索引只列一部分

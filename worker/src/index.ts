@@ -24,7 +24,7 @@ import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
 import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
-import { crlTreeBuilderFor } from "./crl-tree-builder.ts";
+import { chosenTreeBuilder } from "./crl-tree-builder.ts";
 import { proofVerifierOf } from "./proof-container.ts";
 import { verifierOf, verifierPathOf } from "./proof-verifier.ts";
 import { checkVerifier } from "./verifier-check.ts";
@@ -196,7 +196,7 @@ async function mirrorRound(env: Env): Promise<void> {
     timeoutMs: CRL_TIMEOUT_MS,
     catchUpMs: CRL_CATCH_UP_MS,
     issuers: ISSUERS,
-    buildTree: crlTreeBuilderFor(env, CRL_TREE_TIMEOUT_MS),
+    buildTree: chosenTreeBuilder(env, CRL_TREE_TIMEOUT_MS),
     beginTree: async (issuer, candidate) => {
       proofLogSettingsOf(env);
       await proofLogOf(env).beginCrlTree(issuer, candidate);

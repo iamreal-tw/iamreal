@@ -15,8 +15,8 @@ registerHooks({
     return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(base) };
   },
 });
-const { crlTreeBuilderFor } = await import("../src/crl-tree-builder.ts" as string) as {
-  crlTreeBuilderFor(env: unknown, timeoutMs: number): (keys: TreeKeys) => Promise<Uint8Array>;
+const { chosenTreeBuilder } = await import("../src/crl-tree-builder.ts" as string) as {
+  chosenTreeBuilder(env: unknown, timeoutMs: number): (keys: TreeKeys) => Promise<Uint8Array>;
 };
 
 const TIMEOUT_MS = 1_000;
@@ -42,7 +42,7 @@ function site(builder: unknown, ...answers: Build[]) {
       },
     }) },
   };
-  return { asked, buildTree: crlTreeBuilderFor(env, TIMEOUT_MS) };
+  return { asked, buildTree: chosenTreeBuilder(env, TIMEOUT_MS) };
 }
 const fails = (message: string): Build => () => Promise.reject(new Error(message));
 const mockTime = (t: TestContext) => t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });

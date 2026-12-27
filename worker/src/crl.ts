@@ -49,7 +49,7 @@ export interface TreeKeys {
   readonly count: number;
 }
 
-/** One fixed-width, big-endian serial per key, for the Container. */
+/** One fixed-width, big-endian serial per key, for the tree builders of device-core. */
 export function packTreeKeys({ words, count }: TreeKeys): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(count * KEY_WORDS * 4);
   const view = new DataView(bytes.buffer);

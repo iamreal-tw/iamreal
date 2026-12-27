@@ -1,6 +1,6 @@
 //! One step of building a CRL's tree, which the backend runs in a Worker as
-//! wasm32-wasip1 (worker/src/worker-crl-tree.ts), a new instance each time,
-//! so that it can do other work between two steps. Reads one request from
+//! wasm32-wasip1 (worker/src/crl-tree-wasm.ts), which runs it again and
+//! again in one instance, so that it can do other work between two steps. Reads one request from
 //! stdin and writes a 32-byte Tom-256 root to stdout. The first byte says
 //! what the rest is:
 //!

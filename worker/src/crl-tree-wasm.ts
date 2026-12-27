@@ -3,18 +3,22 @@
 // build and the tests run it in Node too.
 import { KEY_WORDS, type TreeKeys, packTreeKeys, reversed } from "./crl.ts";
 
-/** 256 subtrees: with 334,154 keys, those of MOICA's G2 CRL of 2026-12, the longest
- * step was a third of a second in the local workerd (docs/schedule.md). */
+/** 256 subtrees: other requests then waited 0.8 seconds at most in the local workerd, with MOICA's CRLs of 2026-12 (docs/schedule.md). */
 const SPLIT_BITS = 8;
 const SUBTREES = 1 << SPLIT_BITS;
 const SUBTREE = 0;
 const JOIN = 1;
 
-/** Runs the wasm once, in an instance of its own: `request` is its stdin, and what it writes to stdout is returned. Throws if it did not succeed. */
-function step(module: WebAssembly.Module, request: Uint8Array): Uint8Array<ArrayBuffer> {
-  const output = new Uint8Array(32);
+/**
+ * Runs the wasm's program with `request` as its stdin, and returns the root it writes to stdout. Throws if it did not
+ * succeed. One instance serves a whole tree: with a new one for each step, those not yet collected were seen to hold 68 MiB.
+ */
+function openSteps(module: WebAssembly.Module): (request: Uint8Array) => Uint8Array {
+  let input = new Uint8Array();
   let read = 0;
+  let output = new Uint8Array(32);
   let written = 0;
+  let started = false;
   const memory = () => (instance.exports["memory"] as WebAssembly.Memory).buffer;
   /** Calls `each` with every buffer of a WASI vector until one is not used whole, and stores how many bytes were used. */
   const vector = (at: number, count: number, total: number, each: (buffer: Uint8Array) => number): number => {
@@ -32,7 +36,7 @@ function step(module: WebAssembly.Module, request: Uint8Array): Uint8Array<Array
   const instance = new WebAssembly.Instance(module, {
     wasi_snapshot_preview1: {
       fd_read: (_fd: number, at: number, count: number, total: number) => vector(at, count, total, (buffer) => {
-        const bytes = request.subarray(read, read + buffer.length);
+        const bytes = input.subarray(read, read + buffer.length);
         buffer.set(bytes);
         read += bytes.length;
         return bytes.length;
@@ -56,9 +60,17 @@ function step(module: WebAssembly.Module, request: Uint8Array): Uint8Array<Array
       proc_exit: (code: number) => { throw new Error(`the CRL tree's wasm exited with ${code}`); },
     },
   });
-  (instance.exports["_start"] as () => void)();
-  if (written !== output.length) throw new Error("the CRL tree's wasm wrote no root");
-  return output;
+  return (request) => {
+    input = request;
+    output = new Uint8Array(32);
+    read = written = 0;
+    // `_start` aborts if it is called again. `__main_void`, the program without the C library's start, does not, and returns the exit code.
+    const code = (instance.exports[started ? "__main_void" : "_start"] as () => number | undefined)();
+    started = true;
+    if (code) throw new Error(`the CRL tree's wasm exited with ${code}`);
+    if (written !== output.length) throw new Error("the CRL tree's wasm wrote no root");
+    return output;
+  };
 }
 
 /**
@@ -66,6 +78,7 @@ function step(module: WebAssembly.Module, request: Uint8Array): Uint8Array<Array
  * `words` are sorted by the keys' place in the tree (crl.ts), so a subtree's are one run.
  */
 export async function buildCrlTree(module: WebAssembly.Module, { words, count }: TreeKeys, pause: () => Promise<void>): Promise<Uint8Array> {
+  const step = openSteps(module);
   const join = new Uint8Array(2 + SUBTREES * 36);
   join.set([JOIN, SPLIT_BITS]);
   const counts = new DataView(join.buffer);
@@ -80,10 +93,10 @@ export async function buildCrlTree(module: WebAssembly.Module, { words, count }:
     request.set(keys, 2);
     // `words` begin with a key's lowest bits in reverse, and the wasm takes the subtrees by those bits as they are.
     const entry = 2 + (reversed(path) >>> (32 - SPLIT_BITS)) * 36;
-    join.set(step(module, request), entry);
+    join.set(step(request), entry);
     counts.setUint32(entry + 32, at - from, true);
     await pause();
   }
   if (at !== count) throw new Error("the CRL's keys are not in the tree's order");
-  return step(module, join);
+  return step(join);
 }

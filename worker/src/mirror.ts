@@ -7,8 +7,8 @@
 //    the file is the one it has, and MOICA says so without sending it
 //    (`lastAnswers`).
 // 2. Gives every file of the archive that the index does not list its line:
-//    reads it, checks the signature and, if it is a usable CRL, asks the Container to build its
-//    tree (src/crl.ts, src/container-tree.ts). Every file that was classified
+//    reads it, checks the signature and, if it is a usable CRL, has its tree built
+//    (src/crl.ts, src/crl-tree-builder.ts). Every file that was classified
 //    or built gets a line. `crl/index.jsonl` is written again after each file.
 // 3. After each time the index is written, and once at the start, tells the
 //    proof log's object which are the two newest usable CRLs of each issuer

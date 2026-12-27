@@ -409,7 +409,7 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
   assert.deepEqual(bindingsIn(wranglerOutput), kind === "test" ? { ...common, ...testOnly } : common, "the deploy build's bindings");
 }
 
-/** The files of the verifier in the Worker (verifier-modules.ts), as they are in generated/verifier/, and no other. The Container's tree builder is not among them. */
+/** The files of the verifier in the Worker and the wasm that builds the CRLs' trees (verifier-modules.ts), as they are in generated/verifier/, and no other. */
 export function checkBundleModules(b: BuildContents, verifierModules = true): void {
   const expected = verifierModules ? VERIFIER_FILES.map((name) => [name, createHash("sha256").update(readFileSync(join(GENERATED_VERIFIER, name))).digest("hex")]) : [];
   assert.deepEqual(b.files, Object.fromEntries(expected), "the deploy build bundles the verifier's files and no other module");
