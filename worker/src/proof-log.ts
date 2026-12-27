@@ -305,11 +305,6 @@ const TABLES: readonly string[] = [
      sha256     TEXT    NOT NULL DEFAULT '',
      PRIMARY KEY (issuer, place)
    ) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS crl_tree_pending (
-     sha256     TEXT PRIMARY KEY,
-     issuer     TEXT NOT NULL,
-     crl_number TEXT NOT NULL
-   ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS crl_file_arrivals (
      issuer     TEXT    NOT NULL,
      sha256     TEXT    NOT NULL,
@@ -1114,8 +1109,7 @@ export class ProofLog extends DurableObject<Env> {
   #crlDatesOf(issuer: IssuerName, smtRoot: string, issuedMs: number): Day[] | "crl_stale" | "root" {
     const known = this.newestCrls()[issuer];
     const newest = known.map((crl) => ({ root: crl.root, date: crlDay(crl.crlDate) }));
-    const pending = this.ctx.storage.sql.exec("SELECT 1 FROM crl_tree_pending WHERE issuer = ? LIMIT 1", issuer).toArray().length > 0;
-    if (pending || newest.length === 0 || taiwanDay(now().getTime()) > newest[0]!.date + CRL_MAX_AGE_DAYS) return "crl_stale";
+    if (newest.length === 0 || taiwanDay(now().getTime()) > newest[0]!.date + CRL_MAX_AGE_DAYS) return "crl_stale";
     const secondNewestUntilMs = this.#firstTold(issuer, known[0]!) + CRL_SWITCH_GRACE_MS;
     const acceptable = issuedMs <= secondNewestUntilMs ? newest : newest.slice(0, 1);
     if (!acceptable.some((crl) => crl.root === smtRoot)) return "root";
@@ -1401,15 +1395,6 @@ export class ProofLog extends DurableObject<Env> {
     return this.ctx.storage.kv.get<CrlOrder>(`crl-latest:${issuer}`);
   }
 
-  /** A newer unbuilt CRL closes intake until this CRL or a newer one is indexed. */
-  beginCrlTree(issuer: IssuerName, candidate: CrlOrder): void {
-    this.#checkTables();
-    const latest = this.#latestCrlOrder(issuer);
-    if (latest && compareCrls(candidate, latest) <= 0) return;
-    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO crl_tree_pending (sha256, issuer, crl_number) VALUES (?, ?, ?)",
-      candidate.sha256, issuer, candidate.crlNumber);
-  }
-
   #crlSync = Promise.resolve();
 
   /** Read and apply notifications in order while other proof log operations continue. */
@@ -1418,8 +1403,6 @@ export class ProofLog extends DurableObject<Env> {
     const sync = this.#crlSync.then(async () => {
       const index = await this.env.DATA.get(CRL_INDEX_KEY);
       const lines = index?.customMetadata?.tree === CRL_TREE_ID ? readIndex(await index.text()) : [];
-      const indexed = new Set(lines.map((line) => line.sha256));
-      const sql = this.ctx.storage.sql;
       this.ctx.storage.transactionSync(() => {
         const newest = newestOfEach((issuer) => {
           const candidates = newestCrlLines(lines, issuer);
@@ -1427,14 +1410,6 @@ export class ProofLog extends DurableObject<Env> {
           const saved = this.#latestCrlOrder(issuer);
           const latest = first && (!saved || compareCrls(first, saved) >= 0) ? first : undefined;
           if (latest) this.ctx.storage.kv.put(`crl-latest:${issuer}`, { crlNumber: latest.crlNumber, sha256: latest.sha256 });
-          const floor = latest ?? saved;
-          for (const { sha256, crl_number } of sql.exec<{ sha256: string; crl_number: string }>(
-            "SELECT sha256, crl_number FROM crl_tree_pending WHERE issuer = ?", issuer,
-          ).toArray()) {
-            if (indexed.has(sha256) || (floor && compareCrls({ sha256, crlNumber: crl_number }, floor) <= 0)) {
-              sql.exec("DELETE FROM crl_tree_pending WHERE sha256 = ?", sha256);
-            }
-          }
           return latest ? candidates : [];
         });
         this.#writeNewestCrls(newest);

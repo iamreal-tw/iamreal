@@ -880,6 +880,8 @@ export class ProofLog extends DeployedProofLog {
     sql.exec("INSERT INTO ballots VALUES ('iamreal-test:faces-2026-12:0___', 'x', 1, 'blue-magpie', '2026-12-01', 'a ballot')");
     sql.exec("INSERT INTO ballot_counts VALUES ('2026-12', 'blue-magpie', 1)");
     sql.exec("INSERT INTO ballots_counted VALUES (1, '2026-12-02')");
+    sql.exec("CREATE TABLE crl_tree_pending (sha256 TEXT PRIMARY KEY, issuer TEXT NOT NULL, crl_number TEXT NOT NULL) WITHOUT ROWID");
+    sql.exec("INSERT INTO crl_tree_pending VALUES (?, 'G3', '9')", "f".repeat(64));
   }
 
   /** Restores the layout of a build that did not keep CRL arrivals or file digests. */
