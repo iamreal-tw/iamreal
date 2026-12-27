@@ -145,6 +145,8 @@ describe("the maintainer's page of a fixed set of files", () => {
       ["firefox 133", "12", "4"],
       ["other", "3", "1"],
     ]);
+    // The reason most attempts stopped for, in words.
+    assert.equal(rowsOf(html, "2026-11　web　瀏覽器和版本")[0]![4], "連不上內政部的元件（component_unreachable），30 次");
     assert.deepEqual(rowsOf(html, "2026-11　android　app 版本")[0]!.slice(0, 3), ["1.0.0", "40", "28"]);
   });
 
