@@ -4,7 +4,7 @@
 
 它引用 `worker/` 的下列程式，都是不碰綁定的程式：上架時兩邊傳什麼的型別（`worker/src/studio-listing.ts`）、照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）和在伺服器上把 React 元件輸出成 HTML（`worker/src/pages/react.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、管理後台和審核頁共用的外框及樣式（`worker/src/admin/frame.tsx`、`worker/src/admin/style.ts`）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。引用了哪些檔由 [`test/imports.test.ts`](test/imports.test.ts) 和測試裡的清單逐一比對：多引用一個、少引用一個都不過。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
 
-設計師的頁面和審核頁用三站共用的元件（`design/ui/`）。設計師的頁面在伺服器上輸出，不送 React 到瀏覽器；試作頁、上傳表單和作品編輯頁的控制項（[`src/work-editor.tsx`](src/work-editor.tsx)）也是，由原本的同源程式 `/trial.js`、`/editor.js` 照 id 和 `data-` 屬性接手。單選和勾選框維持原生的，讓這兩支程式和不帶程式的表單都讀得到；審核頁的帳號申請和設計師兩份清單由 [`review-ui/decisions.tsx`](review-ui/decisions.tsx) 在瀏覽器上接手。這支程式和這裡用到的元件的 Tailwind class，由 `node --experimental-strip-types scripts/ui-assets.ts` 產生成 `src/review/review-assets.ts`、`src/ui-utilities.ts`，和來源一起提交；加上 `--check` 只比對，`test/style.test.ts` 也比對。`/studio.css` 和 `/admin/admin.css` 都接上 `src/ui-utilities.ts`。
+設計師的頁面和審核頁用三站共用的元件（`design/ui/`）。設計師的頁面在伺服器上輸出，不送 React 到瀏覽器；上傳表單和作品編輯頁的控制項（[`src/work-editor.tsx`](src/work-editor.tsx)）也是，由原本的同源程式 `/editor.js` 照 id 和 `data-` 屬性接手。單選和勾選框維持原生的，讓這支程式和不帶程式的表單都讀得到；審核頁的帳號申請和設計師兩份清單由 [`review-ui/decisions.tsx`](review-ui/decisions.tsx) 在瀏覽器上接手。這支程式和這裡用到的元件的 Tailwind class，由 `node --experimental-strip-types scripts/ui-assets.ts` 產生成 `src/review/review-assets.ts`、`src/ui-utilities.ts`，和來源一起提交；加上 `--check` 只比對，`test/style.test.ts` 也比對。`/studio.css` 和 `/admin/admin.css` 都接上 `src/ui-utilities.ts`。
 
 [文件索引](docs/README.md)
 
@@ -423,10 +423,6 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 作品管理、帳號設定、排序與登入後的規範頁用 `script-src 'self'` 載入 `/desk.js`，在瀏覽器內切換內容並還原閱讀位置。作品管理頁另載入同源的 `/editor.js`，還原同一分頁的篩選與作品位置。有上傳表單時，`img-src` 也允許 `blob:`，並開放 `connect-src 'self'`，供本機轉檔預覽和批次上傳。等待確認頁及編輯頁的同源程式見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 
-只有 `/trial` 載入 `/trial.js`。這一頁允許同源程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。為了讓檢查對比時仍能操作預覽，`worker-src blob:` 只允許從本機產生的網址啟動背景程式。程式由 `scripts/ui-assets.ts` 打包進 `/trial.js`，選圖後不用另行下載。`connect-src` 和 `form-action` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
-
-2026-12-16 在 macOS 的無頭 Chrome 158 量測。用 Canvas 各輸出一張 2022 × 1276 的純色 PNG（灰階 0、148、149、255），把同一份位元組交給瀏覽器背景程式與 Node 的 `measureKept`。五種外觀、兩個帳號、六區共 240 筆原始數值完全相同。從建立背景程式到收到結果，每張 273–311 毫秒；主執行緒每 10 毫秒的計時器在這段期間各執行 27–30 次，最長間隔 12.6 毫秒。這是這台電腦的量測，不含選圖和轉檔。瀏覽器無法啟動背景程式或量測不完整時，只提供預覽。
-
 頁面的字逐字照 `design/copy/studio.md`（`test/copy.test.ts`）。樣式表（[`src/style.ts`](src/style.ts)）用 `design/tokens.json` 的數值、系統的字體，不帶字型檔（[`test/style.test.ts`](test/style.test.ts)）。
 
 ## 測試的工具
@@ -509,7 +505,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 1. 建立 `iamreal-studio`，關閉 workers.dev 和預覽網址，先不接自訂網域。首次部署由 `v1` 建立空的 `Accounts`，不匯入測試帳號、作品或紀錄。核對[寄信額度和已驗證地址](#每天-200-封怎麼分)，沿用已登記的寄件網域。
 2. 在 Access 建獨立的 self-hosted 應用程式，涵蓋 `studio.iamreal.tw/admin` 和所有子路徑。只允許維護者名單以一次性密碼登入，不開 service token 或 Bypass。用另一個 PR 在 `env.production.vars` 加入 `REVIEW`。填這個應用程式的 `aud`、正式管理後台的 `team_domain` 和與正式 `FEEDBACK_NOTICE.to` 相同的 `notify_to` 收件地址。建置缺任何一項就停止。部署前逐一核對 Access 的網域、路徑、名單和 AUD，建置只能查設定檔。應用程式 `iamreal-studio-review` 於 2026-12-18 建立，AUD 前 8 碼是 `b9444f5f`。
 3. 確認 GitHub 的 `production` environment 只接受 `v*` 標籤、要求維護者核准。把只授予 `iamreal-studio` 的 Individual Workers Editor 權杖存為這個 environment 的 `CLOUDFLARE_API_TOKEN_STUDIO`，核對 `CLOUDFLARE_ACCOUNT_ID`。不給後端、Container 或 R2 權限。等設定 PR 合併、完整驗證和兩個測試站同版部署都成功，再將 repository variable `DEPLOY_STUDIO` 設為 `true`。
-4. 依下節發版。核對兩個 Worker 後，接上自訂網域 `studio.iamreal.tw`。以未登入的瀏覽器 GET `/login`、`/trial` 應為 200，`/admin/`、`/admin/registrations`、`/admin/works` 應轉到 Access。用維護者身分登入核對兩張清單和管理後台連結。依[上架](#上架)核對投稿題材，另行驗收收件。
+4. 依下節發版。核對兩個 Worker 後，接上自訂網域 `studio.iamreal.tw`。以未登入的瀏覽器 GET `/login`、`/guidelines` 應為 200，`/admin/`、`/admin/registrations`、`/admin/works` 應轉到 Access。用維護者身分登入核對兩張清單和管理後台連結。依[上架](#上架)核對投稿題材，另行驗收收件。
 
 **每次發版。** 維護者依主站步驟推日期標籤。核對 `tested` 摘要的完整 SHA、完整驗證、兩站 `Pair` 和查證時間。啟用後，`build` 必須同時產出這次 SHA、run ID 和 attempt 的兩份 Worker 成品。兩份成品都核對過後，只需核准一次 `deploy`。主站上傳和公開金鑰複查都成功後，同一個工作才會接著上傳設計師後台。兩個上傳步驟各自只用自己的權杖。記下兩個上傳步驟各自的版本 ID，在 Cloudflare 的兩個 Worker 各查目前部署，確認該 ID 接到全部流量，並把兩個 ID 對回同一次執行的 SHA。兩個 ID 各自不同。
 

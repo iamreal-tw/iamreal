@@ -44,7 +44,7 @@ const saysEntryProblem = (page: string, problem: string): boolean => {
 /** The faces in the guidelines' thumbnail example, in order; the lily stands for the designer's own work. */
 const THUMBNAILS = ["p-turtle-2", "p-temple", "p-hsr", "p-magpie", "lily", "p-bear-face"];
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "POST /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/layers.svg", "GET /guidelines/mini-card.svg", "GET /studio.css", "GET /desk.js", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
+const ROUTES = ["GET /", "POST /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/layers.svg", "GET /guidelines/mini-card.svg", "GET /studio.css", "GET /desk.js", "GET /editor.js"];
 /** The routes that change something. */
 const CHANGING = ["POST /", "POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "POST /order"];
 
@@ -169,7 +169,7 @@ test("sign-up shows a Threads message and blocks work until confirmation", async
   const reading = await guidelines.text();
   assert.doesNotMatch(reading, /id="desk-nav"/);
   assert.match(reading, /id="template-downloads"/);
-  assert.match(reading, /href="\/trial#guidelines"/);
+  assert.doesNotMatch(reading, /href="\/trial/);
   for (const path of ["/works", `/works/${"a".repeat(32)}`, `/works/${"a".repeat(32)}/submit`]) {
     const blocked = await post(path, {}, { cookie });
     assert.equal(blocked.status, 303);
@@ -345,12 +345,12 @@ test("the guidelines outline links to keyboard-focusable headings for each topic
   assert.match(page, /<table[^>]*>[\s\S]*<th scope="row">建議的創作尺寸<\/th><td>2022 × 1276 像素<\/td>/);
 });
 
-test("quick start offers direct trial before the six optional template downloads", async () => {
+test("quick start offers the six optional template downloads", async () => {
   const page = await (await get("/guidelines")).text();
   const quickStart = page.match(/<h2 id="quick-start"[\s\S]*?<\/section>/)?.[0] ?? "";
   const downloads = [...quickStart.matchAll(/href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/([^"]+)"/g)]
     .map(([, file]) => file!);
-  assert.match(quickStart, /href="\/trial#guidelines"[\s\S]*id="template-downloads"/);
+  assert.match(quickStart, /id="template-downloads"/);
   assert.deepEqual(downloads, [
     "face-template.psd",
     "face-template.svg",
@@ -392,9 +392,9 @@ test("a confirmed designer can open the guidelines in the desk directly", async 
   const body = await response.text();
   assert.match(body, /<aside[^>]*id="desk-nav"/);
   assert.ok(tagWith(body, ['href="/guidelines"', 'aria-current="page"']));
-  assert.ok(tagWith(body, ['id="trial-entry"', 'tabindex="-1"']));
+  assert.match(body, /<h1 tabindex="-1">卡面設計規範/);
   assert.match(body, /id="text-contrast"/);
-  assert.match(body, /href="\/trial#guidelines"/);
+  assert.doesNotMatch(body, /href="\/trial/);
 });
 
 test("the guidelines can only be indexed with the production settings", async () => {
@@ -943,19 +943,12 @@ describe("a request another site sent", () => {
   });
 });
 
-test("the trial is public, with local pictures only, no forms or connections, and no session", async () => {
+test("the former trial URLs return 404 and public pages no longer link there", async () => {
   for (const path of ["/guidelines", "/login", "/signup"]) {
-    assert.match(await (await get(path)).text(), /href="\/trial#/, path);
+    assert.doesNotMatch(await (await get(path)).text(), /href="\/trial/, path);
   }
-  const response = await get("/trial");
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get("Set-Cookie"), null);
-  assert.equal(response.headers.get("Content-Security-Policy"),
-    "default-src 'none'; style-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'none'; worker-src blob:");
-  const html = await response.text();
-  assert.doesNotMatch(html, /<form|<style|\sstyle=|\son[a-z]+=|通過/);
-  assert.deepEqual([...html.matchAll(/<script[^>]*>/g)].map(m => m[0]), ['<script src="/trial.js" defer>']);
-  for (const path of ["/trial.js", "/trial.css"]) assert.equal((await get(path)).status, 200);
+  for (const path of ["/trial", "/trial.js", "/trial.css"]) {
+    assert.equal((await get(path)).status, 404, path);
+  }
   assert.equal((await post("/trial", {})).status, 404);
-  assert.deepEqual((await studio.stored()).accounts, []);
 });

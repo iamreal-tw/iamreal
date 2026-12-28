@@ -107,7 +107,7 @@ test("an empty production studio registers and logs in without a test account", 
   origin = "https://studio.iamreal.tw";
   await studio.setSettings(PRODUCTION);
   assert.equal((await studio.fetch(ORIGIN + "/login")).status, 404);
-  for (const path of ["/signup", "/login", "/trial"]) {
+  for (const path of ["/signup", "/login", "/guidelines"]) {
     const page = await get(path);
     assert.equal(page.status, 200);
     const html = await page.text();

@@ -30,8 +30,6 @@ export type Problem = keyof typeof PROBLEMS;
 
 const NOTHING = new Html("");
 
-type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
-
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
 /** The words of the bar's link to the studio's first page (design/copy/studio.md, "每一頁"). */
@@ -49,14 +47,14 @@ export const HOME_MARK = html`<a class="home-mark" href="/" aria-label="${HOME_W
 
 const deskGuidelines = (title: string, body: Html, workspace = false) => html`<div class="desk-guidelines">
 ${workspace ? html`<a data-resume href="">回到作品</a>` : NOTHING}
-<h1 id="trial-entry" tabindex="-1">${title}</h1>
+<h1 tabindex="-1">${title}</h1>
 ${body}
 </div>`;
 
 /** A whole page: the bar or the desk navigation, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
 export function page(setting: StudioSetting, title: string, body: Html, {
-  desk, reading = false, indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false, trial = false, trialFrom,
-}: { desk?: Html; reading?: boolean; indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean; trial?: boolean; trialFrom?: TrialOrigin } = {}): string {
+  desk, reading = false, indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false,
+}: { desk?: Html; reading?: boolean; indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean } = {}): string {
   const content = reading ? deskGuidelines(title, body)
     : desk ? html`<div class="${workspace ? "desk-content studio-workspace" : "desk-content"}">
 ${workspace ? NOTHING : html`<h1 tabindex="-1">${title}</h1>`}
@@ -73,13 +71,12 @@ ${body}`;
 ${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 <title>${title}｜島民證明設計師後台</title>
 <link rel="stylesheet" href="/studio.css">
-${trial ? html`<link rel="stylesheet" href="/trial.css"><script src="/trial.js" defer></script>` : NOTHING}
 ${desk ? html`<script src="/desk.js" defer></script>` : NOTHING}
 ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
 ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
 <body${workspace ? html` class="work-page"` : entry ? html` class="entry-page"` : NOTHING}>
-${desk ? NOTHING : html`<header class="bar"><div class="bar-in">${HOME_LINK} <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}${trialFrom ? html`　<a id="trial-entry" href="/trial#${trialFrom}">試作卡面</a>` : NOTHING}</nav></div></header>`}
+${desk ? NOTHING : html`<header class="bar"><div class="bar-in">${HOME_LINK} <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}</nav></div></header>`}
 <main${desk ? html` class="desk"` : workspace ? html` class="studio-workspace"` : entry ? html` class="studio-entry"` : NOTHING}>
 ${desk ?? NOTHING}
 ${content}
@@ -89,12 +86,12 @@ ${content}
 `.text;
 }
 
-function entryPage(setting: StudioSetting, title: string, introduction: Html, panel: Html, trialFrom?: TrialOrigin, copyRegistration = false): string {
+function entryPage(setting: StudioSetting, title: string, introduction: Html, panel: Html, copyRegistration = false): string {
   return page(setting, title, html`<div class="entry-intro">
 <h1>${title}</h1>
 ${introduction}
 </div>
-<div class="entry-panel">${panel}</div>`, { entry: true, trialFrom, copyRegistration });
+<div class="entry-panel">${panel}</div>`, { entry: true, copyRegistration });
 }
 
 /** What the sign-up form holds, to show again when something is wrong with it. */
@@ -117,7 +114,6 @@ export async function signupPage(setting: StudioSetting, fields: SignupFields = 
 <li>等我們核對帳號和代碼後，就能上傳作品。</li>
 </ol>`,
     await piece(createElement(SignupPanel, { site: setting.site, email: fields.email, threads: fields.threads, problem: wrong(problem) })),
-    "signup",
   );
 }
 
@@ -137,7 +133,6 @@ export async function loginPage(setting: StudioSetting, email = "", problem: Pro
     html`<p>第一次投稿？請先註冊設計師帳號。已有帳號可直接用 Email 登入。</p>
 <p><a href="/signup">註冊</a></p>`,
     await piece(createElement(LoginPanel, { email, problem: wrong(problem) })),
-    "login",
   );
 }
 
@@ -176,7 +171,7 @@ export async function registrationPage(setting: StudioSetting, threads: string, 
     ? html`<p>我們會核對私訊的傳訊帳號和代碼，避免別人冒用你的署名。確認後，我們會寄信通知你。你就可以開始上傳卡面。</p>`
     : html`<p>${notices[status].text}</p>`;
   return entryPage(setting, status === "waiting" ? "等待確認" : notices[status].title, introduction,
-    await piece(createElement(RegistrationPanel, { threads, code: registration.status === "waiting" ? registration.code : "", status })), "waiting", status === "waiting");
+    await piece(createElement(RegistrationPanel, { threads, code: registration.status === "waiting" ? registration.code : "", status })), status === "waiting");
 }
 
 export async function changeThreadsPage(setting: StudioSetting, account: Account, typed = "", problem: Problem | null = null): Promise<string> {

@@ -103,7 +103,7 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   await ctx.keyPress("Enter", 13);
   await page.waitForFocus(".desk-guidelines h1");
   assert.equal(await page.eval("location.pathname"), "/guidelines");
-  assert.ok(await visible('.desk-guidelines a[href="/trial#guidelines"][target="_blank"]'));
+  assert.ok(!await visible('a[href^="/trial"]'));
   await page.click('.guideline-outline a[href="#content"]');
   await page.waitForFocus("#content");
   await page.click("[data-resume]");
