@@ -70,7 +70,6 @@ function deskWords(listed: boolean) {
   return brand! + SETTING.host + shown(listed ? links : links.filter((_, i) => i !== 2));
 }
 
-
 test("the batch upload interface uses the copy file's words", async () => {
   const examples: Record<string, string> = { file: "夜色.png", drafts: "2", today: "30", saved: "2" };
   assert.deepEqual(Object.values(BATCH_UPLOAD_COPY).map(line => line.replace(/\{(\w+)\}/g, (_match, key) => examples[key]!)),
