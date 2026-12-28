@@ -15,7 +15,7 @@ import { DefaultFace, TopicSwitch } from "./arrangement-settings.tsx";
 import { QUIET, TOOL, WAITING } from "./controls.tsx";
 
 const endpoint = "/admin/face-settings/data";
-const rowName = "「你的島民證明」下方推薦列";
+const rowName = "「瀏覽卡面」最前面五張";
 const listName = (list: Arrangement["lists"][number]) => list.code ? list.name : rowName;
 /** What a field of the category's form is called, above it. */
 const LABEL = "font-normal leading-normal";

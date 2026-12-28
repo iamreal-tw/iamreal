@@ -894,9 +894,10 @@ try {
 
   // One local draft, even across categories and the independent row.
   const settingsUrl = ORIGIN + "/admin/face-settings";
-  const messages = block("admin.md", "卡面與推薦列排列草稿");
-  const placement = block("admin.md", "卡面與推薦列排列草稿", 1);
-  const decisions = block("admin.md", "卡面與推薦列排列草稿", 2);
+  const draftSection = "卡面排列草稿";
+  const messages = block("admin.md", draftSection);
+  const placement = block("admin.md", draftSection, 1);
+  const decisions = block("admin.md", draftSection, 2);
   const refreshed = decisions[1]!;
   const inSample = async (): Promise<readonly string[]> => (await worker.faces.now()).categories.find((c) => c.code === "sample")!.faces;
   // Tab changes restore the scroll position on the next frame. Let that finish
@@ -922,7 +923,7 @@ try {
   await page.goto(settingsUrl);
   await page.waitFor('!!document.querySelector("[data-place=more-5]")', "initial arrangement", 5000);
   check(await page.eval('document.querySelector(".placements input[type=search]").placeholder') === placement[3], "arrangement search label");
-  const moveLabels = block("admin.md", "卡面與推薦列排列草稿", 3);
+  const moveLabels = block("admin.md", draftSection, 3);
   const controls = await page.eval<string[]>('Array.from(document.querySelectorAll("[data-place=more-5] [data-slot=button]"), b => b.getAttribute("aria-label"))');
   const cardTitle = await page.text("[data-place=more-5] strong");
   check(controls.length === 2 && controls.every((text, i) => text === moveLabels[i]!.replace("{卡面名稱}", cardTitle)), "movement buttons identify their face");
@@ -998,6 +999,7 @@ try {
   await clickAndWaitForScroll("#discard");
   await clickAndWaitForScroll("[data-place=more-5] [data-slot=button]");
   await group("");
+  check(await page.text(".placements h2") === placement[0], "the gallery order uses the label in admin.md");
   await clickAndWaitForScroll(".tabs button:last-child");
   await page.type(".placements input[type=search]", "more-");
   await tick("more-5");
