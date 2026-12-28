@@ -92,7 +92,7 @@
 | 畫布比例 | {{cardWidthMm}} : {{cardHeightMm}} |
 | 建議的創作尺寸 | {{submissionWidthPx}} × {{submissionHeightPx}} 像素 |
 | 可以上傳的格式 | {{sourceFormats}}，原檔最大 {{sourceMaxMiB}} MiB |
-| 原檔的像素上限 | 任一邊最多 {{sourceMaxSidePx}} 像素，總像素最多 {{sourceMaxPixelsWan}} 萬 |
+| 原檔的像素上限 | 任一邊最多 {{sourceMaxSidePx}} 像素，總像素最多 {{sourceMaxPixels}} 像素 |
 | 裁切後的最小尺寸 | {{sourceMinWidthPx}} × {{sourceMinHeightPx}} 像素 |
 | 色彩空間 | 建議使用 sRGB |
 | 最低對比 | {{contrastMinimumRatio}}:1 |

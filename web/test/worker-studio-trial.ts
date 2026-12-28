@@ -192,6 +192,15 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   record("choose another file");
 
   const errors = block("studio.md", "瀏覽器轉檔");
+  for (const [width, height] of [[3024, 4032], [4080, 3072], [4096, 4096]] as const) {
+    await drop(width, height);
+    await page.waitFor('document.querySelector("dialog[open]") || document.querySelector("#error").textContent', "source dimensions");
+    assert.equal(await page.text("#error"), "", `${width}×${height} should reach cropping`);
+    await page.click("dialog [data-crop-cancel]");
+    await page.waitFor('!document.querySelector("dialog")', "cancel crop");
+  }
+  record("phone photos and the pixel limit");
+
   await drop(1024, 1024);
   await page.waitFor('document.querySelector("dialog[open]") || document.querySelector("#error").textContent', "square image");
   assert.equal(await page.text("#error"), "");
@@ -212,7 +221,7 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   // Break the compressed pixels while leaving the PNG dimensions intact.
   png.writeUInt32BE(0, png.indexOf("IDAT") + 4);
   await pick("damaged.png", png);
-  await page.waitFor('document.querySelector("#error").textContent === ' + JSON.stringify(errors[16]), "decoder error", 10000);
+  await page.waitFor('document.querySelector("#error").textContent === ' + JSON.stringify(errors[17]), "decoder error", 10000);
   await baseline("trial-damaged", { error: "#error" });
   record("decoding failed");
   // Headless Chrome has no native file dialog. Exercise its cancel event.
@@ -224,7 +233,7 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   record("cancel");
   await drop(1024, 1024);
   await page.waitFor('document.querySelector("dialog[open]")', "confirm square crop");
-  for (const line of errors.slice(18)) {
+  for (const line of errors.slice(19)) {
     assert.ok((await page.text("dialog")).includes(line.replace(/^\[ (.+) \]$/, "$1")), line);
   }
   await page.click("[data-crop-confirm]");

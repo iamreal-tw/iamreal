@@ -22,7 +22,7 @@ test("listing, Studio guidelines, and the downloadable template agree with the f
   assert.ok(page.includes(`<td>${widthPx} × ${heightPx} 像素</td>`));
   assert.ok(page.includes(`<td>${contrastMinimumRatio}:1</td>`));
   const { maxSidePx, maxPixels } = contract.sourceImage;
-  assert.ok(page.includes(`<td>任一邊最多 ${maxSidePx} 像素，總像素最多 ${maxPixels / 10_000} 萬</td>`));
+  assert.ok(page.includes(`<td>任一邊最多 ${maxSidePx} 像素，總像素最多 ${maxPixels.toLocaleString("zh-TW")} 像素</td>`));
 
   const solid = (rgb: readonly number[]) => Uint8Array.from({ length: widthPx * 4 }, (_, i) => i % 4 === 3 ? png.opaqueAlpha : rgb[i % 4]!);
   const dark = solid([24, 24, 24]);
