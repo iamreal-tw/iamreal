@@ -82,7 +82,7 @@ describe("choosing a face by pressing it", () => {
       c.preview("b");
       assert.equal(c.shown, "b");
       assert.equal(c.previewed, has === "b" ? null : "b");
-        assert.equal(asked.length, 0);
+      assert.equal(asked.length, 0);
       if (has === "b") continue;
       const settled = c.use();
       assert.deepEqual(asked.map((x) => x.code), ["b"]);
@@ -171,7 +171,7 @@ describe("choosing a face by pressing it", () => {
     assert.deepEqual([c.shown, c.version, told], ["b", "v-b", []]);
   });
 
-  test("the server does not say either: the card is the last one known", async () => {
+  test("the server does not say either: the card is the last one known, without a version", async () => {
     let up = true;
     const { c, asked, told } = setUp({ cardPage: async () => (up ? { face: face("a"), cardImageVersion: "v-a" } : Promise.reject(new Error("no answer"))) });
     await c.load();
@@ -181,7 +181,7 @@ describe("choosing a face by pressing it", () => {
     await asked[0]!.fail(new Error("no answer"));
     assert.equal(await settled, false);
     const why = { code: "network", requestId: null };
-    assert.deepEqual([c.shown, c.version, told], ["a", "v-first", [why]]);
+    assert.deepEqual([c.shown, c.version, told], ["a", null, [why]]);
     assert.equal(await c.use(), true);
     assert.equal(asked.length, 1);
   });

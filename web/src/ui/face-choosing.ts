@@ -146,10 +146,9 @@ export class FaceChoosing {
       }
       const page = await this.readPage();
       if (this.hidden) return false;
-      if (page !== null) {
-        this.current = page.face;
-        this.version = page.cardImageVersion;
-      }
+      if (page !== null) this.current = page.face;
+      // Without either answer, the old version may no longer describe the card.
+      this.version = page?.cardImageVersion ?? null;
       if (page?.face?.code !== code) return this.fail(why);
     }
     this.previewed = null;

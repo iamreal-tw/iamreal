@@ -384,7 +384,7 @@ export function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): vo
     check(y!.chooseRequests === 0 && d!.nextRequests === 0 && y!.drawn === d!.pageFace && y!.credit === want, `${o.label}: no face picked: the card's face as card-page gives it (${d!.pageFace || "the Worker's own"}), nothing sent to choose a face, not even by 下一步 (${y!.chooseRequests}, ${d!.nextRequests}, "${y!.drawn}", "${y!.credit}")`);
   }
   if (o.chosenOnConfirm) check(y!.chooseRequests + d!.nextRequests === 1, `${o.label}: the face previewed before confirmation was chosen, one request (${y!.chooseRequests}, ${d!.nextRequests})`);
-  else if (o.faces) check(d!.nextRequests === (o.label === "first" ? 1 : 0), `${o.label}: requests on confirmation (${d!.nextRequests})`);
+  else if (o.faces) check(d!.nextRequests === (y!.drawn === d!.pageFace ? 0 : 1), `${o.label}: requests on confirmation (${d!.nextRequests})`);
   // The page's own small card, where the server has no image of it: what the card declares after the record.
   const card = o.single ? o.card.map(([, account]) => ["", account]) : o.card;
   check(!y!.ownCard || (JSON.stringify(y!.ownRows) === JSON.stringify(card) && y!.ownMark), `${o.label}: the small card, with the mark's animation, lists ${JSON.stringify(y!.ownRows)}`);

@@ -267,8 +267,25 @@ await tryStep("Threads only: the confirmation for 停用 @yui.tw 的島民證明
     check(JSON.stringify(none.lead) === JSON.stringify([A.nothing_now, "填上你的 Threads 帳號。"]), `everything withdrawn: ${JSON.stringify(none.lead)}`);
     checkRows("one platform, withdrawn", none.rows, { [THREADS]: [THREADS_NAME, "", [fill(A.row_withdrawn, { last_declared: at("yui.tw") }), count(1)]] });
     await screenshot("single-4-accounts-nothing");
-    await page.clickButton(C.common.cancel);
-    await waitStep("before", "step 1, after 取消");
+    await typeRows({ [THREADS]: "yui.tw" });
+    await waitConfirm();
+    const undo = await rewrite("*/api/v1/faces", () => ({ faces: null }));
+    try {
+      const result = await finish({
+        label: "the list is unavailable after a withdrawal",
+        button: C.app_sign.button_publish_proof,
+        card: [[THREADS_NAME, at("yui.tw")]],
+        record: [[THREADS_NAME, at("yui.tw"), [K.again]]],
+        single: THREADS_NAME,
+        faces: async () => {
+          check(await page.text("[data-faces-unavailable]") === C.faces.unavailable, "the list could not be loaded");
+          check(await page.eval<boolean>('!document.querySelector(".actions button").disabled'), "the current face can still be used");
+        },
+      });
+      check(result?.pageFace === "glass-night" && result.yourCard?.chooseRequests === 0 && result.nextRequests === 0, "the existing face stays without a request");
+    } finally {
+      await undo();
+    }
   });
 });
 

@@ -1849,6 +1849,10 @@ export function startApp(o: AppOptions): void {
   /** Sharing is available only on the last screen, with the confirmed version. */
   function shareAndReturn(view: DoneView): ReactNode {
     const t = COPY.done;
+    const countShare = (platform: string): void => {
+      const count = SHARE_COUNTS[platform];
+      if (count !== undefined) pageCounts().action(count);
+    };
     return (
       <>
         <div className="share" hidden={view.shares.length === 0}>
@@ -1860,10 +1864,8 @@ export function startApp(o: AppOptions): void {
               rel="noopener noreferrer"
               className={wide(buttonVariants({ variant: "secondary", size: "xl" }))}
               data-share=""
-              onClick={() => {
-                const count = SHARE_COUNTS[sh.platform];
-                if (count !== undefined) pageCounts().action(count);
-              }}
+              onClick={() => countShare(sh.platform)}
+              onAuxClick={(e) => e.button === 1 && countShare(sh.platform)}
             >
               <Say {...sh.button} />
             </a>
@@ -1949,7 +1951,9 @@ export function startApp(o: AppOptions): void {
       });
     };
 
-    const next = (): void => {
+    const next = async (): Promise<void> => {
+      await st.cardPage;
+      if (st.choosing.stopped) return;
       if (view.hangs) hangScreen(viewOf(st));
       else toCardPage(st.done.shortId);
     };
@@ -1982,14 +1986,14 @@ export function startApp(o: AppOptions): void {
           <h1>{f.title}</h1>
           {card.view()}
           <div className="faces" data-faces="">
-            <Secondary onClick={() => facesPage(st)} disabled={st.list === null} data-faces-change="">{f.change}</Secondary>
+            <Secondary onClick={() => facesPage(st)} disabled={st.list === null || st.choosing.current === undefined} data-faces-change="">{f.change}</Secondary>
           </div>
           {view.hangs ? null : shareAndReturn(view)}
           {/* With no hang it after this one, the other cards that declare an account are said here. */}
           {view.hangs ? null : otherCards(view)}
           {record}
           <Actions end>
-            <Primary onClick={next}>{view.hangs ? COPY.common.next : COPY.common.done}</Primary>
+            <Primary onClick={() => void next()}>{view.hangs ? COPY.common.next : COPY.common.done}</Primary>
           </Actions>
         </section>,
       );
@@ -2029,21 +2033,23 @@ export function startApp(o: AppOptions): void {
     };
     const use = async (): Promise<void> => {
       if (working) return;
-      working = true;
-      root.inert = true;
-      draw();
-      const ok = await st.choosing.use();
-      root.inert = false;
-      working = false;
-      if (st.choosing.stopped) return;
-      if (ok) {
-        if (first) hangScreen(viewOf(st));
-        else yourCard(st);
-        return;
+      if (st.choosing.previewed !== null) {
+        working = true;
+        root.inert = true;
+        draw();
+        const ok = await st.choosing.use();
+        root.inert = false;
+        working = false;
+        if (st.choosing.stopped) return;
+        if (!ok) {
+          draw();
+          messageAt.current?.scrollIntoView({ block: "nearest" });
+          (first ? useAt : backAt).current?.focus({ preventScroll: true });
+          return;
+        }
       }
-      draw();
-      messageAt.current?.scrollIntoView({ block: "nearest" });
-      (first ? useAt : backAt).current?.focus({ preventScroll: true });
+      if (first) hangScreen(viewOf(st));
+      else yourCard(st);
     };
     const back = (): void => {
       st.choosing.preview(null);

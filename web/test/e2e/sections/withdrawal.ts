@@ -9,7 +9,6 @@ import { setDay } from "../tools/days.ts";
 import { messageText } from "../tools/screen.ts";
 import { openEdit, typeRows, waitConfirm } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { rewrite } from "../tools/intercept.ts";
 import { tryStep } from "../tools/try-step.ts";
 import { lastLanded, NO_ACCOUNT } from "../tools/done.ts";
 import { toAccounts, checkRows, checkConfirm, finish, checkAccountsNotes } from "../tools/proof.ts";
@@ -65,25 +64,19 @@ await tryStep("no account now: refuse empty list, then confirm both declarations
   await screenshot("again-5-confirm");
 });
 await tryStep("both accounts are recorded as declarations again", async () => {
-  const undo = await rewrite("*/api/v1/faces", () => ({ faces: null }));
-  try {
-    await finish({
-      label: "both again",
-      button: C.confirm.button_declare,
-      faces: async () => {
-        check(await page.text("[data-faces-unavailable]") === C.faces.unavailable, "the list could not be loaded");
-        check(await page.eval<boolean>('!document.querySelector(".actions button").disabled'), "the current face can still be used");
-      },
-      card: [
-        [EXAMPLE_NAME, "a-b"],
-        [THREADS_NAME, at("bob")],
-      ],
-      record: [
-        [EXAMPLE_NAME, "a-b", [K.again]],
-        [THREADS_NAME, at("bob"), [K.again]],
-      ],
-    });
-  } finally {
-    await undo();
-  }
+  await finish({
+    label: "both again",
+    button: C.confirm.button_declare,
+    faces: async () => {
+      check(await page.eval<boolean>('!!document.querySelector("[data-face-tabs] [aria-pressed=true]") && !!document.querySelector("[data-face-grid] [data-face]")'), "the categories and faces are available again");
+    },
+    card: [
+      [EXAMPLE_NAME, "a-b"],
+      [THREADS_NAME, at("bob")],
+    ],
+    record: [
+      [EXAMPLE_NAME, "a-b", [K.again]],
+      [THREADS_NAME, at("bob"), [K.again]],
+    ],
+  });
 });
