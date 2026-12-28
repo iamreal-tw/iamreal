@@ -12,7 +12,7 @@ const values = new Map<string, number | string>([
   ["sourceMinHeightPx", sourceImage.minHeightPx],
   ["sourceMaxMiB", sourceImage.maxBytes / (1024 * 1024)],
   ["sourceMaxSidePx", sourceImage.maxSidePx],
-  ["sourceMaxPixelsWan", sourceImage.maxPixels / 10_000],
+  ["sourceMaxPixels", sourceImage.maxPixels.toLocaleString("zh-TW")],
   ["contrastMinimumRatio", contract.contrastMinimumRatio],
   ["cardWidthMm", card.widthUnits / 10],
   ["cardHeightMm", card.heightUnits / 10],

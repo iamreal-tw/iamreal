@@ -143,7 +143,7 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await page.text(`${row(1)} [data-result]`), copy[7]);
   assert.equal(await page.text(`${row(2)} [data-result]`), conversion[3]!.replace("4044×2552", "1011×638") + " " + copy[8]);
   assert.equal(await page.text(`${row(3)} [data-result]`), conversion[9]);
-  assert.equal(await page.text(`${row(4)} [data-result]`), conversion[12]);
+  assert.equal(await page.text(`${row(4)} [data-result]`), conversion[13]);
   assert.equal(await page.text(`${row(5)} [data-result]`), conversion[8]);
   assert.deepEqual(await page.eval(`[...document.querySelectorAll(".upload-queue [data-size]")].map(note => note.textContent)`),
     ["2022×1276 px", "1011×638 px", "1010×638 px", "2022×1276 px", "", "2022×1276 px"]);

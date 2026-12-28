@@ -15,7 +15,7 @@
     "minWidthPx": 1011,
     "minHeightPx": 638,
     "maxBytes": 25165824,
-    "maxPixels": 12000000,
+    "maxPixels": 16777216,
     "maxSidePx": 8192
   },
   "card": {

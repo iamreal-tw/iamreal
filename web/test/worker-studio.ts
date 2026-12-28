@@ -855,8 +855,8 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   const pngBytes = readFileSync(darkPicture);
   const big = join(out, "source-too-many-pixels.png");
   const bigHeader = Buffer.from(pngBytes);
-  bigHeader.writeUInt32BE(FACE_WIDTH * 3, 16);
-  bigHeader.writeUInt32BE(FACE_HEIGHT * 3, 20);
+  bigHeader.writeUInt32BE(4097, 16);
+  bigHeader.writeUInt32BE(4096, 20);
   bigHeader.writeUInt32BE(crc32(bigHeader.subarray(12, 29)), 29);
   writeFileSync(big, bigHeader);
   const tooWide = join(out, "source-too-wide.png");
@@ -912,12 +912,12 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   for (const [file, problem] of [
     [short, dimensionsProblem.replace("1010×638", "1011×637")],
     [overBytes, conversionCopy[8]],
-    [big, conversionCopy[10]?.replace("9000×5680", "6066×3828")],
+    [big, conversionCopy[11]],
     [tooWide, conversionCopy[10]],
-    [animation, conversionCopy[11]],
-    [transparent, conversionCopy[12]],
-    [cmyk, conversionCopy[13]],
-    [highAlpha, conversionCopy[17]],
+    [animation, conversionCopy[12]],
+    [transparent, conversionCopy[13]],
+    [cmyk, conversionCopy[14]],
+    [highAlpha, conversionCopy[18]],
   ] as const) {
     await drag(dropZone, file);
     await waitForCopy("#picture-error", problem);
