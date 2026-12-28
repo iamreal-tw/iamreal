@@ -56,7 +56,7 @@ await withStudio("worker-studio-wall", async ctx => {
   const gradient = (path: string) => page.eval<string>(`getComputedStyle(document.querySelector('${link(path)} .shade')).backgroundImage`);
   assert.match(await gradient(first), /gradient/);
   assert.notEqual(await gradient(first), await gradient(third), "the deep and standard gradients differ");
-  assert.equal(await page.text(`${link(first)} .preview-mark`), block("studio.md", "預覽標記")[0]);
+  assert.doesNotMatch(await page.text(`${link(first)} .live-card`), /預覽/);
 
   async function menuFits(path: string) {
     await page.waitFor(`!!document.querySelector(${JSON.stringify(actions(path))})`, "the work actions open");

@@ -16,36 +16,10 @@ const linkCardWidth = (linkPreview.heightPx - 2 * linkPreview.verticalInsetPx) *
 // sends a form, and the links. The button that logs out is drawn in ink.
 // The pages have no inline style (headers.ts).
 
-/** Shared by the editor and the script-free review page. Keep the badge
- * between metadata and claim, and in view when panning a wide card. */
 export const PREVIEW_CSS = `
-.marked-preview { position: relative; container-type: inline-size; }
-.preview-band {
-  position: absolute;
-  inset: 36% 0 auto;
-  transform: translateY(-50%);
-  display: flex;
-  pointer-events: none;
-  user-select: none;
-}
-.preview-mark {
-  position: sticky;
-  left: 5.6cqw;
-  margin-left: 5.6cqw;
-  padding: 0.16em 0.42em;
-  border: 1px solid var(--bg);
-  border-radius: 0.3em;
-  background: var(--ink);
-  color: var(--bg);
-  font: 700 clamp(11px, 3.6cqw, 28px)/1.2 var(--font-body);
-  letter-spacing: 0.08em;
-}
 .review-comment { width: 60px; overflow: hidden; border-radius: 3px; }
 .review-comment img { display: block; width: 100%; }
-.review-comment .preview-band { top: auto; bottom: 3px; transform: none; }
 .preview-png { max-width: ${linkPreview.widthPx}px; }
-/* PNGs include the link preview's two side margins. */
-.preview-png .preview-mark { margin-left: ${50 - (50 - 5.6) * linkCardWidth / linkPreview.widthPx}%; }
 `;
 
 /** The studio's style sheet. */
@@ -834,7 +808,6 @@ ${PREVIEW_CSS}
   border-radius: 3px;
   position: relative;
 }
-.preview-comment-face .preview-band, .preview-thumbnail .preview-band { top: auto; bottom: 3px; transform: none; }
 .preview-comment-face img {
   position: absolute;
   width: ${100 * card.widthUnits / cropUnits.width}%;
@@ -875,6 +848,7 @@ ${PREVIEW_CSS}
 .workspace:has([name="preview"]:is([value="owner"], [value="long"]):checked) :is(.preview-short, .appearance-short) { display: none; }
 /* The same card rules as worker/site/pages.css, checked in test/style.test.ts. */
 .live-card {
+  position: relative;
 ${CARD_CSS}
   --shadow-card: ${tokens["--shadow-card"]};
   --mark-light-card: ${tokens["--mark-light-card"]};
@@ -1105,7 +1079,6 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   overflow: auto;
   display: flex;
 }
-.canvas [data-preview-part="standard"] .preview-band { top: clamp(var(--mark-top, 0px), 36%, var(--mark-bottom, 100%)); }
 .canvas [data-preview-part="standard"] .preview-card-stage { flex: none; width: var(--standard-width, 100%); margin: auto; }
 .canvas .preview-card-stage figure { margin: 0; }
 .canvas [data-preview-part]:not([data-preview-part="standard"]) { max-width: 100%; margin: auto; text-align: center; }
@@ -1115,8 +1088,6 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .canvas #work-appearance { margin: 0 0 20px; }
 .canvas .appearance-options { grid-template-columns: 1fr; }
 .canvas .appearance-option { display: grid; grid-template-columns: 100px 1fr; gap: 10px; align-items: center; padding: 5px; }
-.canvas .appearance-art .preview-band { top: 33%; }
-.canvas .appearance-art .preview-mark { padding-block: 0; }
 .canvas .appearance-option:has(:checked) { border-color: var(--you); box-shadow: inset 0 0 0 1px var(--you); }
 .canvas .appearance-name { display: inline; font-size: 14px; }
 .canvas .appearance-selected { position: absolute; top: 12px; right: 10px; color: var(--you); }

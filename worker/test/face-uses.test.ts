@@ -198,7 +198,7 @@ test("Studio sees only current, explicit choices with public accounts, and the p
   assert.deepEqual(await usage(), chosen);
   const page = await worker.fetch(`/faces/${face.code}`);
   assert.equal(page.status, 200);
-  assert.doesNotMatch(await page.text(), /7K2Q9FM4XD|proof-uses|preview-mark|\/works\//);
+  assert.doesNotMatch(await page.text(), /7K2Q9FM4XD|proof-uses|>預覽<|\/works\//);
   await worker.faces.choose(card, "blue-magpie");
   assert.deepEqual(await usage(), []);
   await worker.faces.choose(card, face.code);

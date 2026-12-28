@@ -20,7 +20,7 @@ import {
   AGREE_TO_TERMS, CONFIRM_RIGHTS, PHONE_NOTE, WORK_PROBLEMS, type WorkProblem, hasReturn, problemOf, returnedReason,
   submissionControls, submissionTitle,
 } from "./work-pages.ts";
-import { SaveStatus, markedPreview } from "./work-editor.tsx";
+import { SaveStatus } from "./work-editor.tsx";
 import { type Topics, type Work, type WorkFields, appearanceOf } from "./work.ts";
 
 // The heading labels and paragraph ranges only affect presentation.
@@ -127,7 +127,7 @@ export async function submitPage(setting: StudioSetting, work: Work, problem: Wo
         {returned && credit ? <p className="phone-only">{credit}</p> : null}
         <div className="work-details">
           <figure className="desktop-only">
-            {raw(markedPreview(card, "live-card"))}
+            <div className="live-card">{raw(card)}</div>
             <figcaption>{credit}</figcaption>
             <p className="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
           </figure>
