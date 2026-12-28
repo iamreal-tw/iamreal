@@ -186,8 +186,14 @@ const phoneNote = (): string => shown(block(COPY, "手機版作品清單"));
 
 test("browser conversion copy follows the designers' copy file", async () => {
   const copy = block(COPY, "瀏覽器轉檔");
-  for (const word of Object.values(SOURCE_IMAGE_COPY)) {
-    const example = word.replace("{before}", "4044×2552").replace("{after}", "2022×1276").replace("{size}", word.includes("8192") ? "9000×5680" : "1010×638");
+  const examples = {
+    ...SOURCE_IMAGE_COPY,
+    converted: SOURCE_IMAGE_COPY.converted.replace("{before}", "4044×2552").replace("{after}", "2022×1276"),
+    dimensions: SOURCE_IMAGE_COPY.dimensions.replace("{size}", "1010×638"),
+    side: SOURCE_IMAGE_COPY.side.replace("{size}", "9000×5680"),
+    pixels: SOURCE_IMAGE_COPY.pixels.replace("{size}", "4097×4096").replace("{pixels}", "16,781,312"),
+  };
+  for (const example of Object.values(examples)) {
     assert.ok(copy.some((line) => shown([line]) === example), example);
   }
 });

@@ -20,7 +20,8 @@ export const SOURCE_IMAGE_COPY = {
   type: "請選擇 PNG、JPEG 或 WebP 圖檔。",
   bytes: `原檔超過 ${sourceImage.maxBytes / 1048576} MiB，請縮小檔案後再試。`,
   dimensions: `圖的尺寸是 {size} 像素。請選擇寬度至少 ${sourceImage.minWidthPx} 像素、高度至少 ${sourceImage.minHeightPx} 像素的圖。`,
-  pixels: `圖的尺寸是 {size} 像素。任一邊最多 ${sourceImage.maxSidePx} 像素，總像素最多 ${sourceImage.maxPixels.toLocaleString("zh-TW")}。`,
+  side: `圖的尺寸是 {size} 像素。任一邊最多 ${sourceImage.maxSidePx} 像素，請縮小後再上傳。`,
+  pixels: `圖的尺寸是 {size} 像素，共 {pixels} 像素，超過上限 ${sourceImage.maxPixels.toLocaleString("zh-TW")} 像素。請縮小後再上傳。`,
   multiple: "圖檔含有動畫或多個畫面，請匯出成單張靜態圖。",
   transparent: "圖上有透明的地方。卡面要鋪滿整張卡，請填滿之後再輸出。",
   cmyk: "無法確認這張四通道 JPEG 的顏色。請先將圖檔轉成 sRGB 再上傳。",
@@ -41,17 +42,15 @@ const imageWords = ${JSON.stringify(words)};
 class SourceImageError extends Error {}
 
 const imageSize = (width, height) => width + "×" + height;
-const fitsSourceBudget = (width, height) => width > 0 && height > 0 &&
-  width <= sourceImage.maxSidePx && height <= sourceImage.maxSidePx && width * height <= sourceImage.maxPixels;
-
-function checkCardDimensions(width, height) {
+function checkSourceBudget(width, height) {
   if (!width || !height) throw new SourceImageError(imageWords.damaged);
   const size = imageSize(width, height);
-  if (!fitsSourceBudget(width, height)) {
-    throw new SourceImageError(imageWords.pixels.replace("{size}", size));
+  if (width > sourceImage.maxSidePx || height > sourceImage.maxSidePx) {
+    throw new SourceImageError(imageWords.side.replace("{size}", size));
   }
-  if (width < sourceImage.minWidthPx || height < sourceImage.minHeightPx) {
-    throw new SourceImageError(imageWords.dimensions.replace("{size}", size));
+  const pixels = width * height;
+  if (pixels > sourceImage.maxPixels) {
+    throw new SourceImageError(imageWords.pixels.replace("{size}", size).replace("{pixels}", pixels.toLocaleString("zh-TW")));
   }
 }
 
@@ -472,13 +471,11 @@ async function preparePicture(file, canConvert, { inspect, action, current, crop
   const crop = uprightWidth * submission.heightPx !== uprightHeight * submission.widthPx;
   // A file selection alone may open the dialog, but must never send a file.
   if (cropOnly && !crop) return { pending: true };
-  let dimensionsProblem;
-  try {
-    checkCardDimensions(uprightWidth, uprightHeight);
-  } catch (error) {
-    if (!inspect || !fitsSourceBudget(uprightWidth, uprightHeight)) throw error;
-    dimensionsProblem = error;
-  }
+  checkSourceBudget(uprightWidth, uprightHeight);
+  const dimensionsProblem = uprightWidth < sourceImage.minWidthPx || uprightHeight < sourceImage.minHeightPx
+    ? new SourceImageError(imageWords.dimensions.replace("{size}", imageSize(uprightWidth, uprightHeight)))
+    : null;
+  if (dimensionsProblem && !inspect) throw dimensionsProblem;
   // Browser decoders may round a nearly opaque 16-bit alpha sample to 255.
   if (highPrecisionAlpha) throw new SourceImageError(imageWords.alphaDepth);
   const unchanged = validPng && orientation === 1 && width === submission.widthPx && height === submission.heightPx &&
