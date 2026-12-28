@@ -116,7 +116,7 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await keyPress("Enter", 13);
   await ctx.previewLoaded("long");
   assert.ok(await ctx.visible('.preview-long .contrast-frames [data-block="signed"][stroke-width]'));
-  assert.ok(await ctx.visible(".preview-long .preview-mark"));
+  assert.ok(await ctx.visible(".preview-long .proof-card"));
   await page.waitForFocus(target + ":focus-visible");
   assert.equal(posts(), 1);
   const shots = async (name: string) => {

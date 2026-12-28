@@ -72,7 +72,7 @@ export function PreviewAccountField({ count = "" }: { count?: string }) {
   </div>;
 }
 
-/** Inert until a source needs framing. The card and mark never enter the bitmap. */
+/** Inert until a source needs framing. The card never enter the bitmap. */
 export function CropTemplate({ comment = false }: { comment?: boolean }) {
   const face = { name: "crop", ink: "light", art: html`` } as const;
   return <template data-crop={comment ? "comment" : ""}>
@@ -82,10 +82,10 @@ export function CropTemplate({ comment = false }: { comment?: boolean }) {
       <div className="crop-stage">
         <canvas tabIndex={0} aria-labelledby="crop-title" aria-describedby="crop-help" />
         <div className="crop-frame" aria-hidden="true">
-          {comment ? raw(markedPreview(html``, "live-card")) : raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), { face }), "live-card"))}
+          <div className="live-card">{comment ? null : raw(proofCard(checkWords(CHECK_ACCOUNTS[0]), { face }))}</div>
         </div>
       </div>
-      {comment && <Marked classes="preview-comment-face" content={html`<img alt="mini 卡面">`} />}
+      {comment && <div className="preview-comment-face"><img alt="mini 卡面" /></div>}
       <div className="tool-row">
         <label>縮放<input type="range" min="0" max="100" defaultValue="0" /></label>
         <Tool quiet data-crop-reset="">重設</Tool>
@@ -169,11 +169,6 @@ export function UploadForm({ full, batch = false, fullProblem }: { full: boolean
   </>;
 }
 
-/** The mark belongs to the displayed crop, outside the picture, card and contrast frames. */
-export function markedPreview(content: Html, classes: string): Html {
-  return html`<div class="marked-preview ${classes}">${content}<span class="preview-band"><span class="preview-mark">預覽</span></span></div>`;
-}
-
 const CANVAS_CONTEXTS = [
   ["standard", "完整卡"],
   ["small", "縮圖"],
@@ -191,15 +186,12 @@ const LISTED_CONTEXTS = [
 /** What a work is called while it has no name. */
 export const nameOf = (work: Pick<Work, "name">): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
 
-/** A piece written with `html`, with the preview mark (markedPreview). */
-const Marked = ({ content, classes }: { content: Html; classes: string }) => raw(markedPreview(content, classes));
-
 function SmallCardPreview({ work, at }: { work: Work; at: string }) {
   const thumb = (path: string, name: string, current = false) =>
-    <Marked key={path} classes="preview-thumbnail" content={html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`} />;
+    <div key={path} className="preview-thumbnail">{raw(html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`)}</div>;
   const comment = <>
     <p className="note">瀏覽器外掛可以在 Threads 留言旁顯示這樣的 mini 卡面，標示帳號有島民證明。</p>
-    <Marked classes="preview-comment-face" content={html`<img data-crop-value="${work.crop ?? ""}" src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`} />
+    <div className="preview-comment-face">{raw(html`<img data-crop-value="${work.crop ?? ""}" src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`)}</div>
   </>;
   return <>
     <div data-preview-part="small" hidden>
@@ -241,7 +233,7 @@ function AccountPreview({ work, at, choice: { which, account, label }, switchabl
 ${which === "owner" ? "" : html`<svg class="contrast-frames" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" aria-hidden="true">${previewFrames(work.contrasts, account)}</svg>`}`
     : html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${switchable ? html` loading="lazy"` : ""}>`;
   return <figure className={`preview-${which}`}>
-    <Marked content={card} classes={interactive ? "live-card" : "preview-png"} />
+    <div className={interactive ? "live-card" : "preview-png"}>{raw(card)}</div>
     {switchable ? null : <figcaption className="note">{which === "short" ? "短的帳號" : label}</figcaption>}
   </figure>;
 }
@@ -319,7 +311,7 @@ function Previews({ work, at, switchable, live, owner }: { work: Work; at: strin
         <SmallCardPreview work={work} at={at} />
       </> : <>{each}
         {!switchable && <figure>
-          <Marked classes="review-comment" content={html`<img src="${at}/small.png?v=${work.revision}" alt="">`} />
+          <div className="review-comment">{raw(html`<img src="${at}/small.png?v=${work.revision}" alt="">`)}</div>
           <figcaption className="note">mini 卡面</figcaption>
         </figure>}
       </>}
@@ -357,8 +349,9 @@ function AppearanceChoices({ work, owner, results }: { work: Work; owner: string
     <div className="appearance-options">
       {APPEARANCES.map((appearance) => <div key={appearance} className="appearance-option">
         <div className="appearance-art" aria-hidden="true">
-          {previewAccounts(owner).map(({ which, account }) => <Marked key={which} classes={`live-card appearance-${which}`}
-            content={proofCard(checkWords(account), { face: faceOf(wordsForAppearance(appearance)), picturePath, lazy: true })} />)}
+          {previewAccounts(owner).map(({ which, account }) => <div key={which} className={`live-card appearance-${which}`}>
+            {raw(proofCard(checkWords(account), { face: faceOf(wordsForAppearance(appearance)), picturePath, lazy: true }))}
+          </div>)}
         </div>
         <label>
           <input type="radio" name="appearance" value={appearance} form="work-editor" defaultChecked={appearance === appearanceOf(work)} required />

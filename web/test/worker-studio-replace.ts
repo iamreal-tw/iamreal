@@ -126,12 +126,12 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
       const part = side + ' [data-preview-part="' + view + '"]';
       if (view !== "standard") {
         const crop = view === "small" ? ".preview-thumbnail:has(.current-face)" : ".preview-comment-face";
-        assert.ok(await visible(part + " " + crop + " .preview-mark"), side + " " + crop);
+        assert.ok(await visible(part + " " + crop + " img"), side + " " + crop);
         const src = await page.eval(`document.querySelector('${part} ${crop} img').src`);
         if (side === "#picture-before") assert.equal(src, previous);
         else assert.match(src, /picture=2$/);
       } else {
-        assert.ok(await visible(part + " .preview-long .preview-mark"), side + " " + view);
+        assert.ok(await visible(part + " .preview-long .proof-card"), side + " " + view);
         assert.ok(await visible(part + " .preview-long .ink-dark"));
       }
     }
@@ -151,13 +151,8 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   await page.eval('document.querySelector("#picture-before .preview-card-window").scrollTo(750, 410)');
   await page.waitFor('document.querySelector("#picture-after .preview-card-window").scrollTop === 410', "scroll both cards", 3000);
   assert.deepEqual(await viewPosition(), [750, 410, 1500]);
-  assert.ok(await page.eval(`[...document.querySelectorAll("#picture-comparison .preview-card-window")].every(v => {
-    const mark = v.querySelector(".preview-long .preview-mark").getBoundingClientRect();
-    const rect = v.getBoundingClientRect();
-    return v.offsetWidth - v.clientWidth === 15 && v.scrollLeft === 750 && v.scrollTop === 410
-      && mark.left >= rect.left && mark.right <= rect.left + v.clientWidth
-      && mark.top >= rect.top && mark.bottom <= rect.top + v.clientHeight;
-  })`));
+  assert.ok(await page.eval(`[...document.querySelectorAll("#picture-comparison .preview-card-window")].every(v =>
+    v.offsetWidth - v.clientWidth === 15 && v.scrollLeft === 750 && v.scrollTop === 410)`));
   await page.click("#preview-fit");
   assert.ok(await page.eval(`[...document.querySelectorAll("#picture-comparison .preview-card-window")]
     .every(v => v.clientWidth === v.scrollWidth && v.clientHeight === v.scrollHeight)`));

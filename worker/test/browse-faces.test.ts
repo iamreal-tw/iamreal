@@ -53,7 +53,9 @@ test("any visitor can browse the recommended row and all other works, newest fir
   assert.match(page, /href="\/designers\/official">島民證明<\/a>/);
   const read = async (path: string) => (await worker.fetch(path)).text();
   const nature = await read("/faces?topic=nature");
-  assert.deepEqual(works(nature), ["cat", "hare"]);
+  assert.deepEqual(works(nature), ["hare", "cat"]);
+  assert.equal(await worker.faces.setCategory("nature", "自然風景", 2, ["cat", "hare"]), "done");
+  assert.deepEqual(works(await read("/faces?topic=nature")), ["cat", "hare"]);
   assert.ok(nature.includes(`href="/faces">${all}</a>`));
   assert.deepEqual(works(await read("/faces")), works(page));
   assert.equal(await worker.faces.setRow(["hare", "bear"]), "done");
@@ -62,7 +64,7 @@ test("any visitor can browse the recommended row and all other works, newest fir
   assert.equal(await worker.faces.ban("cat"), "done");
   assert.equal(await worker.faces.takedown("fish"), "done");
   assert.deepEqual(works(await read("/faces")), ["bear", "bee", "bird", "deer"]);
-  assert.deepEqual(works(await read("/faces?topic=animals")), ["bee", "bird", "deer", "bear"]);
+  assert.deepEqual(works(await read("/faces?topic=animals")), ["bear", "deer", "bird", "bee"]);
   const gone = await read("/faces?topic=nature");
   assert.ok(gone.includes(emptyTopic!));
   assert.deepEqual(works(gone), []);
@@ -115,6 +117,12 @@ test("the gallery skips repeated and unknown codes and has no recent-listings cu
   assert.equal(new Set(codes).size, 32);
   assert.deepEqual(codes.slice(0, 6), ["art-0", "art-1", "art-2", "art-3", "art-4", "art-31"]);
   assert.equal(codes.at(-1), "art-5");
+});
+
+test("limited works are shown newest first", async () => {
+  const limited = [faces[0]!, faces[2]!].map(face => ({ ...face, maxOrdinal: 100 }));
+  const doc = await browseFacesPage({ faces: [...limited, faces[1]!], row: [], categories: [] }, "local:limited", false);
+  assert.deepEqual(works(doc.content.text), ["art-2", "art-0"]);
 });
 
 test("the first work's picture is asked for before the others, which are thumbnails asked for when about to be seen", async () => {

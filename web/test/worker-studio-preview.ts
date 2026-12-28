@@ -10,7 +10,6 @@ import { confirmRegistration } from "../../studio/test/registration.ts";
 import { DARK, encodePng, lightPicture } from "../../worker/test/face-pictures.ts";
 import { readPng } from "../../worker/test/png.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
-import { block } from "../../worker/test/copy.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
 import { saveAppearance, waitForWorkEditor, waitForWorkSave, workRevision } from "./worker-studio-browser.ts";
 
@@ -32,6 +31,8 @@ async function resize(page: Page, width: number) {
 }
 
 async function shot(page: Page, width: number, view: string) {
+  // Scrolling an appearance option under the pointer temporarily restores the full card.
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
   await page.eval('document.querySelector(".work-preview")?.scrollTo(0, 0)');
   await page.waitFor('[...document.images].every(e => !e.getClientRects().length || e.naturalWidth > 0)', view + " images");
   await page.eval(`Promise.all([...document.images].filter(img => img.getClientRects().length).map(img => img.decode()))`);
@@ -41,22 +42,11 @@ async function shot(page: Page, width: number, view: string) {
   writeFileSync(join(out, file), await page.capturePng(file));
 }
 
-const [mark] = block("studio.md", "預覽標記");
-async function marked(page: Page, selector: string, count: number) {
-  const results = await page.eval(`[...document.querySelectorAll('${selector}')].filter(e => e.getClientRects().length).map(e => {
-    const badge = e.querySelector(".preview-mark");
-    if (!badge) return "missing";
-    const m = badge.getBoundingClientRect();
-    const bounds = e.getBoundingClientRect();
-    if (m.width < 20 || m.height < 10 || m.left < bounds.left || m.right > bounds.right ||
-        m.top < bounds.top || m.bottom > bounds.bottom || !badge.checkVisibility({visibilityProperty:true, opacityProperty:true})) return "clipped";
-    for (const text of e.querySelectorAll(".card-name, .card-meta, .card-claim, .contrast-frames rect")) {
-      const r = text.getBoundingClientRect();
-      if (m.top < r.bottom && m.bottom > r.top && m.left < r.right && m.right > r.left) return "overlaps " + text.tagName;
-    }
-    return badge.innerText;
-  })`);
-  assert.deepEqual(results, Array(count).fill(mark), selector);
+async function checkCards(page: Page, selector: string, count: number) {
+  const cards = await page.eval<string[]>(`[...document.querySelectorAll('${selector}')]
+    .filter(e => e.getClientRects().length).map(e => e.innerText)`);
+  assert.equal(cards.length, count, selector);
+  for (const text of cards) assert.doesNotMatch(text, /預覽/, selector);
 }
 
 try {
@@ -105,7 +95,7 @@ try {
   const work = await page.eval<string>("location.href");
   // Pin the appearance even if Studio recommends a different one on upload.
   await saveAppearance(page, "standard");
-  // Reference pixels before the overlay, independent of PNG compression.
+  // Reference pixels of the rendered cards, independent of PNG compression.
   const reference = {
     short: "b375c477739346ee53266956dced2bbf50d5984153c477ad972c307f2b7be815",
     long: "117b8223e9ced7b6a508540fc6524a0685eaa0e7bd3bd734e42884959c14bfd8",
@@ -162,7 +152,7 @@ try {
   assert.deepEqual(await shown(), Array(6).fill("@" + custom));
   await page.click("#work-submit button");
   await page.waitFor('!!document.querySelector("#name")', "work details");
-  await marked(page, ".work-details .live-card", 1);
+  await checkCards(page, ".work-details .live-card", 1);
   const beforeSettings = await workRevision(page);
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
@@ -180,11 +170,11 @@ try {
   assert.ok(sent.some(r => r.includes("subject=plants")), "observed the actual save body");
   assert.ok(!sent.some(r => r.includes(custom)), "no custom username in outbound requests");
   assert.deepEqual(await shown(), Array(6).fill("@" + owner));
-  await marked(page, ".canvas .live-card", 6);
+  await checkCards(page, ".canvas .live-card", 6);
   for (const [which, username] of [["short", "alice"], ["long", "the.longest_threads.username30"], ["owner", owner]] as const) {
     await account(which);
     assert.deepEqual(await shown(), Array(6).fill("@" + username));
-    await marked(page, ".canvas .live-card", 6);
+    await checkCards(page, ".canvas .live-card", 6);
   }
 
   const context = (which: string) => page.click(`input[name="preview-context"][value="${which}"]`);
@@ -195,23 +185,21 @@ try {
     await shot(page, width, "standard");
     await account("long");
     await shot(page, width, "contrast");
-    await marked(page, ".canvas .live-card", 6);
+    await checkCards(page, ".canvas .live-card", 6);
     await page.click("#preview-zoom");
     await page.eval('document.querySelector(".preview-card-window").scrollLeft = 1200');
     await shot(page, width, "zoom");
     assert.ok(await page.eval(`(() => {
-      const win = document.querySelector(".preview-card-window").getBoundingClientRect();
-      const m = document.querySelector(".preview-long .preview-mark").getBoundingClientRect();
-      return m.left >= win.left && m.right <= win.right;
-    })()`), "the mark stays in the viewport while panning");
+      const win = document.querySelector(".preview-card-window");
+      return win.scrollLeft === Math.min(1200, win.scrollWidth - win.clientWidth);
+    })()`));
     for (let count = 0; count < 5; count++) await page.click("#zoom-in");
     for (const top of [0, 3000]) {
       await page.eval(`document.querySelector(".preview-card-window").scrollTo(3000, ${top})`);
-      await page.waitFor(`(() => {
-        const win = document.querySelector(".preview-card-window").getBoundingClientRect();
-        const mark = document.querySelector(".preview-long .preview-mark").getBoundingClientRect();
-        return mark.top >= win.top && mark.bottom <= win.bottom && mark.left >= win.left && mark.right <= win.right;
-      })()`, "panning at maximum zoom keeps the preview mark visible");
+      assert.ok(await page.eval(`(() => {
+        const win = document.querySelector(".preview-card-window");
+        return win.scrollLeft > 0 && (${top} === 0 ? win.scrollTop === 0 : win.scrollTop > 0);
+      })()`));
     }
     await page.click("#preview-fit");
     await account("short");
@@ -221,9 +209,9 @@ try {
       assert.deepEqual(await page.eval(`[...document.querySelectorAll("[data-preview-part]")]
         .filter(part => part.getClientRects().length).map(part => part.dataset.previewPart)`), [view]);
       if (view === "small") {
-        await marked(page, ".preview-thumbnails > *", 5);
+        await checkCards(page, ".preview-thumbnails > *", 5);
       } else {
-        await marked(page, ".preview-comment-face", 1);
+        await checkCards(page, ".preview-comment-face", 1);
       }
     }
   }
@@ -232,7 +220,7 @@ try {
   await page.type("#preview-account", custom);
   await saveAppearance(page, "ink");
   await page.waitFor('!!document.querySelector("#work-contrast [data-guideline-rules]")', "ink passes the contrast check");
-  await marked(page, ".canvas .live-card", 6);
+  await checkCards(page, ".canvas .live-card", 6);
   // Load the replacement at the first comparison width.
   await resize(page, widths[0]);
   const replacement = join(out, "replacement.png");
@@ -243,22 +231,22 @@ try {
   await choose(page, "#replacement-picture", replacement);
   await page.click("#picture-form button");
   await page.waitFor('!document.querySelector("#picture-history").hidden', "replacement available");
-  await marked(page, ".canvas .live-card", 6);
+  await checkCards(page, ".canvas .live-card", 6);
   await page.click("#picture-compare");
   for (const width of widths) {
     await resize(page, width);
     await shot(page, width, "compare");
-    await marked(page, "#picture-comparison .live-card", 2);
+    await checkCards(page, "#picture-comparison .live-card", 2);
     assert.deepEqual(await shown(), Array(7).fill("@" + custom));
   }
   await account("owner");
   assert.deepEqual(await shown(), Array(7).fill("@" + owner));
   await page.click("#picture-compare");
   await page.click("#picture-compare");
-  await marked(page, "#picture-comparison .live-card", 2);
+  await checkCards(page, "#picture-comparison .live-card", 2);
   await page.click("#picture-restore");
   await page.waitFor('document.querySelector("#picture-form").dataset.picture === "3"', "restored");
-  await marked(page, ".canvas .live-card", 6);
+  await checkCards(page, ".canvas .live-card", 6);
   const restored = await hashes(3);
   for (const path of ["original", "copy", "thumbnail"]) assert.equal(restored[path], before[path]);
 
@@ -269,7 +257,7 @@ try {
   for (const width of widths) {
     await resize(page, width);
     await shot(page, width, "no-script");
-    await marked(page, ".canvas .live-card", 6);
+    await checkCards(page, ".canvas .live-card", 6);
   }
   await page.click("#work-submit button");
   await page.waitFor('document.readyState === "complete" && !!document.querySelector("input[name=rights]")', "submission form");
@@ -277,14 +265,15 @@ try {
   await page.click("input[name=agree]");
   assert.ok(await page.eval('document.querySelector("#work-confirm").checkValidity()'), "both consents checked");
   await page.clickButton("送審");
-  await page.waitFor(`document.readyState === "complete" && location.href === ${JSON.stringify(work)}`, "read-only work", 10000);
+  await page.waitFor('!!document.querySelector(".submission-result")', "submission confirmed on the wall", 10000);
+  await page.goto(work);
   assert.ok(await page.eval('!!document.querySelector(".preview-png")'), await page.text("body"));
-  await marked(page, ".previews .live-card", 1);
+  await checkCards(page, ".previews .live-card", 1);
   await account("short");
   for (const width of widths) {
     await resize(page, width);
     await shot(page, width, "submitted");
-    await marked(page, ".previews .preview-png", 1);
+    await checkCards(page, ".previews .preview-png", 1);
   }
   const admin = await browser.newPage();
   await admin.send("Network.setExtraHTTPHeaders", { headers: reviewer });
@@ -293,7 +282,7 @@ try {
     await resize(admin, width);
     await admin.eval('document.querySelector(".previews").scrollIntoView()');
     await shot(admin, width, "review");
-    await marked(admin, ".previews figure", 3);
+    await checkCards(admin, ".previews figure", 3);
   }
   assert.ok(!sent.some(r => r.includes(custom)), "no custom username during edits, replacement, submission or review");
   assert.ok(!studio.logLines().some(r => r.includes(custom)));

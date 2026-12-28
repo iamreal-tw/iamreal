@@ -20,7 +20,7 @@ import {
   FILTERS, type Filter, PHONE_NOTE, type WallStatus, type WorkProblem, filterOf, hasNewPictureForm, hasReturn, listingState,
   notYetListedCount, problemOf, shortReturnReason, wallQuery, wallState,
 } from "./work-pages.ts";
-import { UploadForm, markedPreview, nameOf } from "./work-editor.tsx";
+import { UploadForm, nameOf } from "./work-editor.tsx";
 import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { WORKS_MOST, type Work, mayDelete } from "./work.ts";
 
@@ -79,9 +79,9 @@ function WorkActions({ work, filter, href }: { work: Work; filter: Filter; href:
 }
 
 /** The same lettering and gradient as the canvas, without measurement guides. */
-const wallPreview = (work: Work, lazy: boolean) => raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), {
+const wallPreview = (work: Work, lazy: boolean) => <div className="live-card">{raw(proofCard(checkWords(CHECK_ACCOUNTS[0]), {
   face: faceOf(work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, lazy,
-}), "live-card"));
+}))}</div>;
 
 /** Each work's card, name, state and available action. */
 function Wall({ works, statuses, filter, submitted }: { works: readonly Work[]; statuses: ReadonlyMap<string, WallStatus>; filter: Filter; submitted?: Work }) {
