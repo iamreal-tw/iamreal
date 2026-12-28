@@ -5,7 +5,7 @@ import { facesLoaded } from "../faces.ts";
 import { check } from "./run.ts";
 import { C } from "./copy.ts";
 import { faceNamed, worker, CATEGORIES } from "./server.ts";
-import { page, browser, sharedTo } from "./browser.ts";
+import { page, browser, previews } from "./browser.ts";
 import { waitStep, stepLine, messageText } from "./screen.ts";
 import { screenshot } from "./screenshots.ts";
 import { intercept } from "./intercept.ts";
@@ -38,13 +38,15 @@ export const tabsOpen = async (): Promise<number> => ((await browser.send("Targe
 export async function shareChosenFace(): Promise<void> {
   const code = "glass-night";
   const label = "share after confirming";
-  const before = { shared: sharedTo.length, chosen: await chooseRequests() };
+  const before = { tabs: previews.length, chosen: await chooseRequests() };
   const sid = (await page.text("[data-link]")).split("/").at(-1)!;
+  // This test's DevTools hold a noopener tab before it loads (as the preview's, sections/first-proof.ts): what is
+  // checked is the link, and that pressing it opens a tab.
+  const { url, target, rel } = await page.eval<{ url: string; target: string; rel: string }>(`(({ href, target, rel }) => ({ url: href, target, rel }))(document.querySelector("a[data-share]"))`);
+  check(url.startsWith("https://www.threads.com/intent/") && target === "_blank" && rel === "noopener noreferrer", `${label}: ${code}, 分享到 Threads: a link to Threads in a new tab, with no Referer ${JSON.stringify([url, target, rel])}`);
   await page.click("a[data-share]");
-  for (let i = 0; i < 300 && sharedTo.length === before.shared; i++) await sleep(100);
-  if (!check(sharedTo.length === before.shared + 1, `${label}: ${code}, 分享到 Threads: a tab went to Threads`)) return;
-  const { url, referer, sessionId } = sharedTo.at(-1)!;
-  check(referer === "", `${label}: no Referer to Threads "${referer}"`);
+  for (let i = 0; i < 100 && previews.length === before.tabs; i++) await sleep(50);
+  if (!check(previews.length === before.tabs + 1, `${label}: ${code}, 分享到 Threads: a tab opened that cannot reach this page (${previews.length - before.tabs} tab)`)) return;
   check((await chooseRequests()) === before.chosen, `${label}: ${code} no extra request (${(await chooseRequests()) - before.chosen})`);
   const link = (new URL(url).searchParams.get("text") ?? "").split("\n")[1] ?? "";
   const version = new URL(link).searchParams.get("v") ?? "";
@@ -54,13 +56,10 @@ export async function shareChosenFace(): Promise<void> {
   const preview = Buffer.from(await (await worker.fetch(image)).arrayBuffer());
   const want = Buffer.from(await (await worker.fetch("/api/v1/face-preview", { method: "POST", body: JSON.stringify({ short_id: sid, face: code }) })).arrayBuffer());
   check(image.endsWith(`?v=${version}`) && preview.length > 10_000 && preview.equals(want), `${label}: the link's preview is the card with ${code} (${image}, ${preview.length} bytes)`);
-  const target = browser.sessions.get(sessionId)?.targetId;
   // Closed is answered before the tab is gone: whoever counts the tabs next would count it.
   const open = await tabsOpen();
-  if (target) {
-    await browser.send("Target.closeTarget", { targetId: target }).catch(() => undefined);
-    for (let i = 0; i < 50 && (await tabsOpen()) >= open; i++) await sleep(100);
-  }
+  await browser.send("Target.closeTarget", { targetId: previews.at(-1)!.targetId }).catch(() => undefined);
+  for (let i = 0; i < 50 && (await tabsOpen()) >= open; i++) await sleep(100);
   await page.send("Page.bringToFront");
 }
 
