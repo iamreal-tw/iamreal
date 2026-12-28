@@ -43,11 +43,8 @@ import { DESK_SCRIPT } from "./desk-script.ts";
 import { GUIDELINES_CONTENT, GUIDELINES_TITLE } from "./guidelines.ts";
 import { LAYERS, MINI_CARD } from "./guidelines-figures.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
-import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
-import { trialPage } from "./trial.tsx";
+import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { topicsPage } from "./listed-topics.ts";
-import { TRIAL_CSS } from "./trial-style.ts";
-import { TRIAL_SCRIPT } from "./trial-script.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { type PublicationResult, listingStatus, publishWork } from "./listing.ts";
@@ -890,7 +887,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       return deskResponse(200, renderPage(setting, GUIDELINES_TITLE, GUIDELINES_CONTENT, { desk, reading: true }));
     }
     const indexable = setting.host === "studio.iamreal.tw";
-    const body = renderPage(setting, GUIDELINES_TITLE, GUIDELINES_CONTENT, { indexable, trialFrom: "guidelines" });
+    const body = renderPage(setting, GUIDELINES_TITLE, GUIDELINES_CONTENT, { indexable });
     if (!indexable) return page(200, body);
     return new Response(body, { headers: { ...GUIDELINES_HEADERS, "Content-Type": "text/html; charset=utf-8" } });
   },
@@ -907,9 +904,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /guidelines/layers.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LAYERS),
   "GET /guidelines/mini-card.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, MINI_CARD),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS + STUDIO_UTILITIES),
-  "GET /trial": async ({ setting }) => answer(200, { ...TRIAL_HEADERS, "Content-Type": "text/html; charset=utf-8" }, await trialPage(setting)),
-  "GET /trial.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, TRIAL_SCRIPT),
-  "GET /trial.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, TRIAL_CSS),
   "GET /desk.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, DESK_SCRIPT),
   "GET /editor.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, EDITOR_SCRIPT),
 };
