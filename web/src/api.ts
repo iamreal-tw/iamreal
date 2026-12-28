@@ -558,11 +558,10 @@ export interface FaceItem {
 /** A face as `card-page` gives the one a card is drawn with. */
 export type CardFace = Omit<FaceItem, "thumbnail" | "designerSeesUse">;
 
-/** The list of faces as the screens show it: the faces, the categories in order, the row under 你的島民證明 in order. */
+/** The list of faces as the screens show it: the faces and the categories in order. */
 export interface FaceList {
   faces: FaceItem[];
   categories: { code: string; name: string; faces: string[] }[];
-  row: string[];
 }
 
 const FACE_CODE = /^[a-z0-9-]{1,40}$/;
@@ -598,7 +597,7 @@ function readFaceItem(x: unknown): FaceItem | null {
  */
 export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
   const b = await request(fetchFn, "/api/v1/faces", { method: "GET" }, 200);
-  if (!Array.isArray(b.faces) || !Array.isArray(b.categories) || !Array.isArray(b.row)) throw unreadable(b, 200);
+  if (!Array.isArray(b.faces) || !Array.isArray(b.categories)) throw unreadable(b, 200);
   const faces: FaceItem[] = [];
   for (const x of b.faces) {
     if (isObject(x) && "max_ordinal" in x) continue;
@@ -612,7 +611,7 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
     const list = codes(c.faces);
     return list.length > 0 ? [{ code: c.code, name: c.name, faces: list }] : [];
   });
-  return { faces, categories, row: codes(b.row) };
+  return { faces, categories };
 }
 
 type LimitedFace = FaceItem & { maxOrdinal: number };

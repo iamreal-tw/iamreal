@@ -90,7 +90,30 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   await screenshotConfirm("single-5-confirm");
 });
 
-await tryStep("Threads only: first declaration accepted and linked from the profile", async () => {
+/** Inspect the page while the browser is holding the display decision. */
+async function checkPendingDisplay(label: string): Promise<void> {
+  const blocked = await page.eval<boolean>(`new Promise(resolve => requestAnimationFrame(() => {
+    resolve(!document.querySelector('[data-share], [data-return], [data-face-grid], [data-step="hang"], [data-step="your-card"] .actions'));
+  }))`);
+  check(blocked, `${label}: no share, reminder, picker or way forward before card-page answers`);
+}
+
+async function whileCheckingDisplay(label: string, run: () => Promise<void>): Promise<void> {
+  const undo = await intercept("*/api/v1/card-page", async (p) => {
+    try {
+      await checkPendingDisplay(label);
+    } finally {
+      await page.send("Fetch.continueRequest", { requestId: p.requestId });
+    }
+  });
+  try {
+    await run();
+  } finally {
+    await undo();
+  }
+}
+
+await tryStep("Threads only: first declaration accepted and linked from the profile", () => whileCheckingDisplay("first proof", async () => {
   await finish({
     label: "one platform",
     button: C.app_sign.button_publish_proof,
@@ -108,7 +131,7 @@ await tryStep("Threads only: first declaration accepted and linked from the prof
       check((await page.eval<string>("document.title")) === "放到 Threads 個人檔案", "step 7: the page's title");
     },
   });
-});
+}));
 
 await tryStep("Threads only: an unused window closes when the challenge crosses midnight (#1031)", async () => {
   // The first signature is made 17 s before midnight; the wait for the second (IDLE_MS) ends as long after it.
@@ -198,9 +221,9 @@ await tryStep("Threads only, declared: 更新島民證明 (the list as it is), �
   await page.clickButton(A.refresh);
   checkConfirm("one platform, 更新島民證明 again", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
   check(componentCount("MakeSignature") === signs, "back and forth: nothing signed");
-  await tryStep("Threads only: refresh is recorded and the face changes", async () => {
+  await tryStep("Threads only: refresh is recorded and the face changes", () => whileCheckingDisplay("refresh", async () => {
     await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, screenshots: "single-refresh", faces: changeFace });
-  });
+  }));
 });
 
 await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit said only then; 上一步; an empty field; 上一步", async () => {
@@ -267,8 +290,25 @@ await tryStep("Threads only: the confirmation for 停用 @yui.tw 的島民證明
     check(JSON.stringify(none.lead) === JSON.stringify([A.nothing_now, "填上你的 Threads 帳號。"]), `everything withdrawn: ${JSON.stringify(none.lead)}`);
     checkRows("one platform, withdrawn", none.rows, { [THREADS]: [THREADS_NAME, "", [fill(A.row_withdrawn, { last_declared: at("yui.tw") }), count(1)]] });
     await screenshot("single-4-accounts-nothing");
-    await page.clickButton(C.common.cancel);
-    await waitStep("before", "step 1, after 取消");
+    await typeRows({ [THREADS]: "yui.tw" });
+    await waitConfirm();
+    const undo = await rewrite("*/api/v1/faces", () => ({ faces: null }));
+    try {
+      const result = await finish({
+        label: "the list is unavailable after a withdrawal",
+        button: C.app_sign.button_publish_proof,
+        card: [[THREADS_NAME, at("yui.tw")]],
+        record: [[THREADS_NAME, at("yui.tw"), [K.again]]],
+        single: THREADS_NAME,
+        faces: async () => {
+          check(await page.text("[data-faces-unavailable]") === C.faces.unavailable, "the list could not be loaded");
+          check(await page.eval<boolean>('!document.querySelector(".actions button").disabled'), "the current face can still be used");
+        },
+      });
+      check(result?.pageFace === "glass-night" && result.yourCard?.chooseRequests === 0 && result.nextRequests === 0, "the existing face stays without a request");
+    } finally {
+      await undo();
+    }
   });
 });
 
@@ -339,8 +379,13 @@ await tryStep("a new card can publish before the owner moves the display setting
     check((await page.text("[data-intro]")) === C.display_stop.record_intro, "confirmation says where the account is published");
     const cardAbsent = () => page.eval<boolean>(`!document.querySelector('[data-proof], [data-face-card], [data-faces], [data-card-account], [data-share]') &&
       !document.querySelector('[data-step="your-card"]').outerHTML.includes("alice")`);
-    const stopCardPage = await intercept("*/api/v1/card-page", (p) =>
-      page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" }));
+    const stopCardPage = await intercept("*/api/v1/card-page", async (p) => {
+      try {
+        await checkPendingDisplay("account owner hides the card");
+      } finally {
+        await page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" });
+      }
+    });
     try {
       await page.clickButton(C.app_sign.button_publish_proof);
       await waitStep("your-card", "the new island proof with a stopped account", 120_000);

@@ -91,6 +91,7 @@ await tryStep("first declaration accepted, faces and profile link", async () => 
     record: [[THREADS_NAME, at("alice"), [K.first]]],
     screenshots: "first",
     faces: chooseFaces,
+    chosenOnConfirm: "glass-night",
     last: hangActions,
   });
 });

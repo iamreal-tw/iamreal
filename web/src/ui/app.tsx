@@ -60,7 +60,7 @@ import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
-import { allFacesLabel, categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, limitedBadge, loadFaceChoices } from "./face-choosing.ts";
+import { categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, limitedBadge, loadFaceChoices } from "./face-choosing.ts";
 import { FaceTabs, OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { Logo } from "./logo.tsx";
@@ -1541,14 +1541,7 @@ export function startApp(o: AppOptions): void {
 
   // After the submission: your island proof and the faces; hang it; the card's page ------------
 
-  /**
-   * Where the submission leads (design/copy/card-proof.md, the section on your island proof and the faces
-   * and step 6). Everything withdrawn: straight to the card's page, which
-   * says it has no account; nothing to show, hang or share. Otherwise your
-   * island proof, with the page of faces first when there is a listed face
-   * in the entry link. With an account new or changed, hang it. The card
-   * proof is over: the engine holds nothing.
-   */
+  /** The proof is over. The first screen depends on the accounts before submission. */
   function doneScreen(d: Done, single: string | null): void {
     flow = null;
     const view = doneView(d, single);
@@ -1562,25 +1555,37 @@ export function startApp(o: AppOptions): void {
   }
 
   function showCardOrLinkedFace(st: Faces): void {
-    if (!linkedFace) return yourCard(st);
-    void st.listed.then(async () => {
-      const category = st.list === null || st.list === "unavailable" ? null : categoryOfFace(st.list, linkedFace);
+    const view = viewOf(st);
+    if (view.hadAccount && !linkedFace) return yourCard(st);
+    void Promise.all([st.cardPage, st.listed]).then(() => {
       if (st.choosing.stopped) return;
-      if (category === null) return yourCard(st);
-      await st.cardPage;
-      if (st.choosing.stopped) return;
-      if (needsDisplayCheck(st)) return yourCard(st);
-      st.choosing.preview(linkedFace);
-      facesPage(st, { linkedCategory: category });
+      const category = !linkedFace || st.list === null || st.list === "unavailable" ? null : categoryOfFace(st.list, linkedFace);
+      if (needsDisplayCheck(st) || (view.hadAccount && category === null)) return yourCard(st);
+      if (category !== null) st.choosing.preview(linkedFace);
+      if (!view.hadAccount && view.mismatch) return beforeFaces(st, category);
+      facesPage(st, category);
     });
   }
 
-  /** Follows a link that is on no screen: `href`, with no Referer; in a new tab when `newTab`. */
-  function follow(href: string, newTab = false): void {
+  function beforeFaces(st: Faces, category: number | null): void {
+    const view = viewOf(st);
+    const { note, record } = recordParts(view, true);
+    stepScreen(YOUR_CARD_STEP, view.steps).draw(
+      <section className="step" data-step="face-record">
+        {note}
+        {record}
+        <Actions end>
+          <Primary onClick={() => facesPage(st, category)}>{COPY.common.next}</Primary>
+        </Actions>
+      </section>,
+    );
+  }
+
+  /** Follow the card's link in this tab, with no Referer. */
+  function follow(href: string): void {
     const a = document.createElement("a");
     a.href = href;
-    a.rel = newTab ? "noopener noreferrer" : "noreferrer";
-    if (newTab) a.target = "_blank";
+    a.rel = "noreferrer";
     a.click();
   }
 
@@ -1653,7 +1658,6 @@ export function startApp(o: AppOptions): void {
       choose: (permit, code) => cardFaces.choose(d, permit, code),
       cardPage: () => cardFaces.cardPage(d.shortId, d.ordinal),
       onHidden: (page) => {
-        listeners.abort();
         choosing.changed = choosing.notChosen = () => {};
         for (const image of st.drawn.values()) image.close();
         st.drawn.clear();
@@ -1663,10 +1667,6 @@ export function startApp(o: AppOptions): void {
       faceOf: (code) => faceOf(st, code),
       failureOf,
     });
-    // Closed, reloaded, another tab or app in front: not waiting for more presses.
-    const listeners = new AbortController();
-    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && choosing.leaving(), { signal: listeners.signal });
-    window.addEventListener("pagehide", () => choosing.leaving(), { signal: listeners.signal });
     const st: Faces = {
       done: d, single, choosing,
       cardPage: Promise.resolve(),
@@ -1717,25 +1717,6 @@ export function startApp(o: AppOptions): void {
       st.images.set(code, p);
     }
     return p;
-  }
-
-  /**
-   * The images of the row's faces, one after the other, before any is
-   * pressed: pressed, the card is the server's at once (#880). Only the
-   * row's: with every face of the list, the images would be most of the 30 a
-   * minute the server draws (worker/wrangler.jsonc, RATE_FACE_PREVIEWS).
-   * One that does not come ends it: the server has enough to do.
-   */
-  async function drawRow(st: Faces): Promise<void> {
-    if (st.list === null || st.list === "unavailable") return;
-    for (const code of st.list.row) {
-      if (st.choosing.stopped) return;
-      try {
-        await imageOf(st, code);
-      } catch {
-        return;
-      }
-    }
   }
 
   const isHere = (img: HTMLImageElement | undefined): boolean => img !== undefined && img.complete && img.naturalWidth > 0;
@@ -1865,131 +1846,37 @@ export function startApp(o: AppOptions): void {
     );
   }
 
-  /** What a screen of faces says (under it, why a face is not the card's), and which of its buttons waits for the server (common.working on it). */
-  interface FacesScreen {
-    message: Message | null;
-    at: RefObject<HTMLParagraphElement | null>;
-    working: string | null;
-    draw: () => void;
-  }
-
-  /**
-   * What a thumbnail of the screen that is up does when pressed: `press`, after
-   * what was said is cleared. From now on
-   * the choosing tells this screen what changed, and why the face pressed is
-   * not the card's: brought into view, as it comes on its own.
-   */
-  function pressesOf(st: Faces, sc: FacesScreen, press: (code: string) => void): (code: string) => void {
-    st.choosing.changed = sc.draw;
-    st.choosing.notChosen = (why) => {
-      sc.message = why === "expired" ? facesExpired() : faceFailure(why.code, why.requestId);
-      sc.draw();
-      sc.at.current?.scrollIntoView({ block: "nearest" });
-    };
-    return (code) => {
-      sc.message = null;
-      press(code);
-      sc.draw();
-    };
-  }
-
-  /**
-   * Waits until the server has the face shown, when it does not yet
-   * (FaceChoosing.settle), with nothing on the page to press meanwhile, and
-   * common.working on what was pressed (`key`; on the page of faces, opened with
-   * one not sent yet, on its main button). False
-   * when the face did not become the card's: the screen says why, the card is
-   * as it was, and what was pressed goes on with it when pressed again.
-   */
-  async function waitUntilChosen(st: Faces, sc: FacesScreen, key: string, pressed: RefObject<HTMLElement | null>): Promise<boolean> {
-    sc.message = null;
-    root.inert = true;
-    sc.working = key;
-    sc.draw();
-    const ok = await st.choosing.settle();
-    sc.working = null;
-    sc.draw();
-    root.inert = false;
-    // Not scrolled to: the reason it was not chosen is in view.
-    pressed.current?.focus({ preventScroll: true });
-    return ok;
-  }
-
-  /**
-   * A new tab whose page is not known yet, opened now, in the click, which is
-   * when a browser lets a page open one: common.working until `go` sends it
-   * to its page, as a link of NewTab would (with no Referer, and no way back
-   * to this page). Null when the browser opened none.
-   */
-  function tabToCome(): { go: (href: string) => void; close: () => void } | null {
-    const w = window.open("about:blank", "_blank");
-    if (w === null) return null;
-    w.document.title = COPY.common.working;
-    w.document.body.textContent = COPY.common.working;
-    return {
-      go: (href) => {
-        if (w.closed) return;
-        const a = w.document.createElement("a");
-        a.href = href;
-        a.rel = "noreferrer";
-        w.document.body.append(a);
-        w.opener = null;
-        a.click();
-      },
-      close: () => w.close(),
-    };
-  }
-
-  /**
-   * done.share for each platform the card has an account on: a link to the
-   * platform's page to post from, with the card's link as it is drawn now.
-   * Pressed before the server has the face shown, it waits for it
-   * in the tab it opened, so that the preview the platform fetches is the
-   * card the cardholder sees; the face not chosen, that tab is closed.
-   * Threads' once card-page said the card is shown (lookupState).
-   */
-  function shareButtons(st: Faces, sc: FacesScreen): () => ReactNode {
-    const at = new Map(viewOf(st).shares.map((sh) => [sh.platform, createRef<HTMLAnchorElement>()]));
-    const hrefOf = (platform: string): string => viewOf(st).shares.find((sh) => sh.platform === platform)!.url;
-    const pressed = (platform: string, ev: ReactMouseEvent<HTMLAnchorElement>): void => {
-      // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
+  /** Sharing is available only on the last screen, with the confirmed version. */
+  function shareAndReturn(view: DoneView): ReactNode {
+    const t = COPY.done;
+    const countShare = (platform: string): void => {
       const count = SHARE_COUNTS[platform];
       if (count !== undefined) pageCounts().action(count);
-      if (st.choosing.settled) return;
-      ev.preventDefault();
-      const tab = tabToCome();
-      void waitUntilChosen(st, sc, `share:${platform}`, at.get(platform)!).then((ok) => {
-        if (!ok) return tab?.close();
-        if (tab !== null) return tab.go(hrefOf(platform));
-        // No tab could be opened before its page was known: a link pressed opens one, if the click is not too long ago.
-        // If it is, the link on the page is the right one now, to press again.
-        follow(hrefOf(platform), true);
-      });
     };
-    return () => {
-      const shares = viewOf(st).shares.filter((sh) => sh.platform !== "threads" || st.lookupState === null);
-      return (
-        <div className="share" hidden={shares.length === 0}>
-          {shares.map((sh) => (
-            // A secondary button: common.next is the screen's one main button (design/DESIGN.md, the buttons).
+    return (
+      <>
+        <div className="share" hidden={view.shares.length === 0}>
+          {view.shares.map((sh) => (
             <a
               key={sh.platform}
-              ref={at.get(sh.platform)}
               href={sh.url}
               target="_blank"
               rel="noopener noreferrer"
               className={wide(buttonVariants({ variant: "secondary", size: "xl" }))}
               data-share=""
-              onClick={(ev) => pressed(sh.platform, ev)}
-              // The middle button opens the link too, and is no click.
-              onAuxClick={(ev) => ev.button === 1 && pressed(sh.platform, ev)}
+              onClick={() => countShare(sh.platform)}
+              onAuxClick={(e) => e.button === 1 && countShare(sh.platform)}
             >
-              {sc.working === `share:${sh.platform}` ? COPY.common.working : <Say {...sh.button} />}
+              <Say {...sh.button} />
             </a>
           ))}
         </div>
-      );
-    };
+        <div className="return" data-return="">
+          <h3>{t.return_title}</h3>
+          <p>{t.return_note}</p>
+        </div>
+      </>
+    );
   }
 
   /** Replace the whole result, including the local card, its accessible name and any share URLs. */
@@ -2043,32 +1930,15 @@ export function startApp(o: AppOptions): void {
     draw();
   }
 
-  /**
-   * Your island proof (card-proof.md, the section on your island proof and the faces): the card as the
-   * server draws it, its face's name and credit, the row of faces and
-   * faces.all, done.share and when to come back. A face pressed is the one
-   * chosen (face-choosing.ts). For a card that had an account before, only
-   * faces.change in place of the row (#1002). common.next goes on, once the
-   * server has the face shown: to hang it, or, with no account new or changed,
-   * to the card's page, and is common.done then. It is the first screen
-   * after the submission, so what is rare about the record is said here, on
-   * top: that it differs from what step 5 said, that its kinds could not be
-   * read.
-   */
+  /** A card that already had an account, or the display lookup still to be resolved. */
   function yourCard(st: Faces): void {
     const f = COPY.faces;
     const t = COPY.done;
     const view = viewOf(st);
     const s = stepScreen(YOUR_CARD_STEP, view.steps);
     const card = bigCard(st);
-    const sc: FacesScreen = { message: null, at: createRef(), working: null, draw };
     const { note, record } = recordParts(view);
-    const shares = shareButtons(st, sc);
-    const nextAt = createRef<HTMLButtonElement>();
-    /** The list of faces as the screen shows it: as it was when the screen came, then once card-page and the list are in. */
-    let list = st.list;
     let retrying = false;
-    const pick = pressesOf(st, sc, (code) => st.choosing.pick(code));
 
     const retryDisplay = (): void => {
       retrying = true;
@@ -2083,32 +1953,9 @@ export function startApp(o: AppOptions): void {
 
     const next = async (): Promise<void> => {
       await st.cardPage;
-      if (st.choosing.pending && !(await waitUntilChosen(st, sc, "next", nextAt))) return;
       if (st.choosing.stopped) return;
       if (view.hangs) hangScreen(viewOf(st));
       else toCardPage(st.done.shortId);
-    };
-
-    const faces = (): ReactNode => {
-      // There from the start; pressed once the page it opens has its faces.
-      if (view.hadAccount) return <Secondary onClick={() => facesPage(st)} disabled={list === null} data-faces-change="">{f.change}</Secondary>;
-      if (list === null) return null;
-      if (list === "unavailable") return <p className="small" data-faces-unavailable="">{f.unavailable}</p>;
-      const all = list;
-      return (
-        <>
-          <h2>{f.pick}</h2>
-          <div className="face-row" data-face-row="">
-            {all.row.map((code) => all.faces.find((x) => x.code === code)!).map((x) =>
-              thumb(st, x, (code) => {
-                if (x.designerSeesUse || currentFaceWarning(all, st.choosing.current) !== null) facesPage(st, { preview: code });
-                else pick(code);
-              }),
-            )}
-          </div>
-          <Secondary onClick={() => facesPage(st)} data-faces-all="">{allFacesLabel(all)}</Secondary>
-        </>
-      );
     };
 
     function draw(): void {
@@ -2138,19 +1985,15 @@ export function startApp(o: AppOptions): void {
           {view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{t.kinds_unreadable}</p> : null}
           <h1>{f.title}</h1>
           {card.view()}
-          <div className="faces" data-faces="">{faces()}</div>
-          {shares()}
-          {/* The web has no reminder: when to come back, in words. */}
-          <div className="return" data-return="">
-            <h3>{t.return_title}</h3>
-            <p>{t.return_note}</p>
+          <div className="faces" data-faces="">
+            <Secondary onClick={() => facesPage(st)} disabled={st.list === null || st.choosing.current === undefined} data-faces-change="">{f.change}</Secondary>
           </div>
+          {view.hangs ? null : shareAndReturn(view)}
           {/* With no hang it after this one, the other cards that declare an account are said here. */}
           {view.hangs ? null : otherCards(view)}
           {record}
-          <MessageArea m={sc.message} at={sc.at} />
           <Actions end>
-            <Primary ref={nextAt} onClick={() => void next()}>{sc.working === "next" ? COPY.common.working : view.hangs ? COPY.common.next : COPY.common.done}</Primary>
+            <Primary onClick={() => void next()}>{view.hangs ? COPY.common.next : COPY.common.done}</Primary>
           </Actions>
         </section>,
       );
@@ -2159,41 +2002,54 @@ export function startApp(o: AppOptions): void {
 
     draw();
     void st.cardPage.then(draw);
-    Promise.all([st.cardPage, st.listed]).then(() => {
-      if (!s.current) return;
-      list = st.list;
-      draw();
-      if (!view.hadAccount && !needsDisplayCheck(st)) void drawRow(st);
-    });
+    void st.listed.then(draw);
   }
 
-  /**
-   * The page of faces (faces.all, faces.change): the card at the top, staying
-   * there; the categories, one shown at a time, as the server orders them; the
-   * faces of the one shown, the card's own tagged faces.in_use. A face pressed
-   * is only previewed (#1001): common.back goes back to your island proof with
-   * the card as it was; faces.use sends it, and goes back once the server has
-   * it. Not chosen, the page stays and says why. A face of the row not sent
-   * yet is sent first, as the page opens.
-   */
-  function facesPage(st: Faces, { linkedCategory, preview }: { linkedCategory?: number; preview?: string } = {}): void {
+  /** The same picker confirms a first choice or a change to an existing card. */
+  function facesPage(st: Faces, linkedCategory: number | null = null): void {
     const f = COPY.faces;
-    // Opened once the list came or could not be had.
-    const list = st.list === null || st.list === "unavailable" ? { faces: [], categories: [], row: [] } : st.list;
-    let category = linkedCategory ?? (preview === undefined ? null : categoryOfFace(list, preview)) ?? 0;
+    const list = st.list === null || st.list === "unavailable" ? { faces: [], categories: [] } : st.list;
+    let category = linkedCategory ?? 0;
     const view = viewOf(st);
     const s = stepScreen(YOUR_CARD_STEP, view.steps);
-    const { note, record } = linkedCategory === undefined ? { note: null, record: null } : recordParts(view);
+    const first = !view.hadAccount;
+    const { note, record } = !first && linkedCategory !== null ? recordParts(view) : { note: null, record: null };
     const card = bigCard(st);
-    const sc: FacesScreen = { message: null, at: createRef(), working: null, draw };
+    const messageAt = createRef<HTMLParagraphElement>();
     const useAt = createRef<HTMLButtonElement>();
     const backAt = createRef<HTMLButtonElement>();
-    const pick = pressesOf(st, sc, (code) => st.choosing.preview(code));
-
+    let working = false;
+    let message: Message | null = null;
+    let failed = false;
+    const pick = (code: string): void => {
+      message = null;
+      failed = false;
+      st.choosing.preview(code);
+    };
+    st.choosing.changed = draw;
+    st.choosing.notChosen = (why) => {
+      message = why === "expired" ? facesExpired() : faceFailure(why.code, why.requestId);
+      failed = first && why !== "expired";
+    };
     const use = async (): Promise<void> => {
-      if (st.choosing.use() && (await waitUntilChosen(st, sc, "use", useAt))) yourCard(st);
-      // Nothing is previewed any more, and the button cannot be pressed.
-      else backAt.current?.focus({ preventScroll: true });
+      if (working) return;
+      if (st.choosing.previewed !== null) {
+        working = true;
+        root.inert = true;
+        draw();
+        const ok = await st.choosing.use();
+        root.inert = false;
+        working = false;
+        if (st.choosing.stopped) return;
+        if (!ok) {
+          draw();
+          messageAt.current?.scrollIntoView({ block: "nearest" });
+          (first ? useAt : backAt).current?.focus({ preventScroll: true });
+          return;
+        }
+      }
+      if (first) hangScreen(viewOf(st));
+      else yourCard(st);
     };
     const back = (): void => {
       st.choosing.preview(null);
@@ -2205,12 +2061,12 @@ export function startApp(o: AppOptions): void {
       const shown = list.categories[category] ?? list.categories[0];
       s.draw(
         <FacePicker
-          title={f.page_title}
+          title={first ? COPY.app_sign.face_title : f.page_title}
           category={shown?.code}
           before={
             <>
               {note}
-              {linkedCategory !== undefined && view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{COPY.done.kinds_unreadable}</p> : null}
+              {(first || linkedCategory !== null) && view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{COPY.done.kinds_unreadable}</p> : null}
             </>
           }
           preview={card.view()}
@@ -2225,11 +2081,18 @@ export function startApp(o: AppOptions): void {
               }}
             />
           }
-          message={<MessageArea m={sc.message} at={sc.at} />}
+          message={
+            <>
+              {failed ? <p className="small">{COPY.app_faces.not_changed}</p> : null}
+              <MessageArea m={message} at={messageAt} />
+            </>
+          }
           actions={
-            <Actions>
-              <Secondary ref={backAt} onClick={back}>{COPY.common.back}</Secondary>
-              <Primary ref={useAt} onClick={() => void use()} disabled={st.choosing.previewed === null}>{sc.working === "use" ? COPY.common.working : f.use}</Primary>
+            <Actions end={first}>
+              {first ? null : <Secondary ref={backAt} onClick={back}>{COPY.common.back}</Secondary>}
+              <Primary ref={useAt} onClick={() => void use()} disabled={!first && st.choosing.previewed === null}>
+                {working ? COPY.common.working : first ? COPY.app_sign.face_use : f.use}
+              </Primary>
             </Actions>
           }
         >
@@ -2243,17 +2106,13 @@ export function startApp(o: AppOptions): void {
     }
 
     draw();
-    const ready = st.choosing.pending ? waitUntilChosen(st, sc, "use", useAt) : Promise.resolve(true);
-    if (preview !== undefined) void ready.then(() => {
-      if (s.current) st.choosing.preview(preview);
-    });
   }
 
   /** The accounts of the list that other cards declare too, one sentence each. */
   const otherCards = (view: DoneView): ReactNode => view.otherCards.map((oc, i) => <p key={i} className="small" data-other-cards=""><Say {...oc} /></p>);
 
   /** What the server recorded is not what step 5 said: the sentence first of all, and the record (only then). */
-  function recordParts(view: DoneView): { note: ReactNode; record: ReactNode } {
+  function recordParts(view: DoneView, standalone = false): { note: ReactNode; record: ReactNode } {
     const t = COPY.done;
     const note = view.mismatch ? <p className="stop" role="alert" data-mismatch-note=""><Say {...view.mismatch} /></p> : null;
     if (!view.showRecord) return { note, record: null };
@@ -2261,7 +2120,7 @@ export function startApp(o: AppOptions): void {
       note,
       record: (
         <>
-          <h2 className="record-title">{t.recorded}</h2>
+          {standalone ? <h1>{t.recorded}</h1> : <h2 className="record-title">{t.recorded}</h2>}
           <div className="rec6" data-record="">
             <p><time>{view.date}</time></p>
             {view.record ? <p><Say {...view.record} /></p> : null}
@@ -2351,6 +2210,7 @@ export function startApp(o: AppOptions): void {
           {/* The rare cases, under the two things: a withdrawn account's link, the other cards that declare an account. */}
           {view.withdrawnLink ? <p className="small" data-withdrawn-link="">{t.withdrawn_link}</p> : null}
           {otherCards(view)}
+          {shareAndReturn(view)}
           {/* Nothing checks that the link is on the profile (ADR-0003). */}
           <Actions end>
             <Primary onClick={() => toCardPage(view.shortId)}>{COPY.common.done}</Primary>

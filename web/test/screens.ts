@@ -54,7 +54,7 @@ export const CARD_PROOF: Readonly<Record<string, string>> = {
   "card-proof-web-5-progress-desktop.png": "single-switch-5-progress",
   "card-proof-web-5-submit-desktop.png": "single-switch-5-submit",
   "card-proof-web-5-busy-desktop.png": "busy-5-challenge",
-  "card-proof-web-6-your-card-desktop.png": "single-6-your-card",
+  "card-proof-web-6-your-card-desktop.png": "single-6-faces",
   "card-proof-web-6-your-card-picked-desktop.png": "single-refresh-6-your-card",
   "card-proof-web-6-faces-desktop.png": "first-6-faces",
   "card-proof-web-6-withdrawn-mismatch-desktop.png": "withdraw-mismatch-6-withdrawn",

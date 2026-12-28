@@ -3,7 +3,7 @@
 import { check, THREADS, THREADS_NAME, EXAMPLE, EXAMPLE_NAME } from "../tools/run.ts";
 import { C, at, K, A } from "../tools/copy.ts";
 import { makeCard, fresh } from "../tools/cards.ts";
-import { component } from "../tools/server.ts";
+import { component, PAGE } from "../tools/server.ts";
 import { page, browser } from "../tools/browser.ts";
 import { recordCount, cardStateCount, refused } from "../tools/counts.ts";
 import { waitStep, buttons } from "../tools/screen.ts";
@@ -12,7 +12,7 @@ import { typeRows, waitConfirm, waitDoneOrMessage } from "../tools/accounts.ts";
 import { rewrite, intercept } from "../tools/intercept.ts";
 import { tryStep } from "../tools/try-step.ts";
 import { tally, previewsInAll, checkDone, doneSeen } from "../tools/done.ts";
-import { permitExpired, pickForNext } from "../tools/faces.ts";
+import { permitExpired } from "../tools/faces.ts";
 import { toAccounts, finish } from "../tools/proof.ts";
 
 // Other cards: the same account declared by two cards; answers the page cannot read, or never got.
@@ -23,11 +23,27 @@ await tryStep("one card declares @zoe (account_cards 1): no sentence about other
   check(st.state === "never", `a new card: ${st.state}`);
   await typeRows({ [THREADS]: "zoe" });
   await waitConfirm();
-  await finish({ label: "@zoe, one card", button: C.confirm.button_declare, card: [[THREADS_NAME, at("zoe")]], record: [[THREADS_NAME, at("zoe"), [K.first]]], faces: permitExpired });
+  const undo = await rewrite("*/api/v1/records", (body) => {
+    body.kinds[0].kind = "refresh";
+  });
+  try {
+    await finish({
+      label: "@zoe, one card",
+      button: C.confirm.button_declare,
+      card: [[THREADS_NAME, at("zoe")]],
+      record: [[THREADS_NAME, at("zoe"), [K.again]]],
+      mismatch: [THREADS],
+      had: false,
+      faces: permitExpired,
+    });
+  } finally {
+    await undo();
+  }
 });
 await tryStep("a second card declares @zoe (account_cards 2): the sentence about other cards", async () => {
   component.card = other.spec();
-  await toAccounts();
+  await page.goto(`${PAGE}#face=glass-day`);
+  await toAccounts({ samePage: true });
   await typeRows({ [EXAMPLE]: "z-1", [THREADS]: "zoe" });
   await waitConfirm();
   await finish({
@@ -43,8 +59,8 @@ await tryStep("a second card declares @zoe (account_cards 2): the sentence about
     ],
     otherCards: [at("zoe")],
     screenshots: "other-cards",
-    faces: pickForNext,
-    chosenOnNext: "black-bear",
+    linkedDesignerFace: "glass-day",
+    chosenOnConfirm: "glass-day",
   });
 });
 await tryStep("the card refuses the PIN at the second signature: back to step 2 with the same sentences, nothing submitted", async () => {

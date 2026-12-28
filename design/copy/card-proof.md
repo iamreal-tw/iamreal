@@ -96,7 +96,7 @@
 
 ## 你的島民證明和卡面
 
-列出送出成功之後「你的島民證明」和「卡面」兩頁的字，包括分享到 Threads 的文字。見 [`card-proof/your-proof-and-faces.md`](card-proof/your-proof-and-faces.md)。
+列出送出成功之後「選一張卡面」、「你的島民證明」和「卡面」三頁的字，包括分享到 Threads 的文字。見 [`card-proof/your-proof-and-faces.md`](card-proof/your-proof-and-faces.md)。
 
 ## 6. 掛上去
 

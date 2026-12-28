@@ -47,7 +47,7 @@ export const site = await startWorkerSite({ proofFiles: dist, issuers, own: serv
 export const { worker } = site;
 /**
  * The list of faces the screens of faces show (docs/api/card-proof.md,
- * faces): three categories, five faces, a row of four; no default face, so a
+ * faces): three categories, five faces; no default face, so a
  * card that chose none is the one the Worker draws itself.
  */
 const FACES = [
@@ -62,7 +62,6 @@ export const CATEGORIES = [
   ["animals", "台灣的動物"],
   ["politics", "政治"],
 ] as const;
-export const ROW = ["black-bear", "glass-white", "glass-day", "glass-red"];
 {
   for (const [i, [code, name]] of CATEGORIES.entries()) if ((await worker.faces.setCategory(code, name, i + 1, [])) !== "done") throw new Error(`category ${code}`);
   for (const f of FACES) {
@@ -71,7 +70,6 @@ export const ROW = ["black-bear", "glass-white", "glass-day", "glass-red"];
     const listing = await worker.faces.list({ ...fields, licence: "repository" }, categories, await (isLight ? lightPicture() : darkPicture()));
     if (!listing.listed) throw new Error(`listing ${f.code}: ${JSON.stringify(listing)}`);
   }
-  if ((await worker.faces.setRow(ROW)) !== "done") throw new Error("the row");
 }
 export const faceNamed = (code: string) => FACES.find((f) => f.code === code)!;
 /** Has the Worker's schedule run once: its mirror fetches what the fake MOICA serves now. */

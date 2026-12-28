@@ -17,8 +17,8 @@
 //    it answers /crl/… from the Worker's bucket, read-only, and hands every
 //    other request to the Worker as it is.
 // 5. Clicks through the seven steps like a cardholder (real mouse events,
-//    cdp.ts), declaring @alice on Threads; presses 分享到 Threads on step 6
-//    (你的島民證明; its new tab not opened), 複製連結 and 完成 on step 7,
+//    cdp.ts), declaring @alice on Threads; presses 分享到 Threads on step 7
+//    (掛上去; its new tab not opened), 複製連結 and 完成 on step 7,
 //    which opens the card's page in the same tab.
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
@@ -258,17 +258,16 @@ try {
   check((await where()).includes(stepLine(5)), "step 5 (確認)");
   await page.waitFor(`!!document.querySelector('[data-confirm-sign]:enabled') || null`, "step 5: the account display lookup has completed");
   await page.clickButton(C.confirm.button_declare);
-  await waitStep("your-card", "step 6", 180_000);
-  check((await where()).includes(stepLine(6)), "step 6 (你的島民證明): the Worker verified the proof and wrote the record");
+  await waitStep("faces", "step 6", 180_000);
+  check((await where()).includes(stepLine(6)), "step 6 (選一張卡面): the Worker verified the proof and wrote the record");
   await facesLoaded(page, "step 6: the faces and the card");
-  await page.waitFor(`!!document.querySelector('[data-share]') || null`, "step 6: sharing is available");
+  await page.clickButton(C.app_sign.face_use);
+  await waitStep("hang", "step 7");
+  await page.waitFor(`!!document.querySelector('[data-share]') || null`, "step 7: sharing is available");
   // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
   // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
   await page.eval(`document.addEventListener("click", (e) => { if (e.target.closest("[data-share]")) e.preventDefault(); }, true)`);
   await page.click("main a[data-share]");
-  // No face pressed: 下一步 chooses nothing.
-  await page.clickButton(C.common.next);
-  await waitStep("hang", "step 7");
   check((await where()).includes(stepLine(7)), "step 7 (掛上去)");
   const hang = await page.text();
   const short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
@@ -710,7 +709,7 @@ try {
   check(
     JSON.stringify(afterDone.map((c) => c.action).sort()) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
       afterDone.every((c) => c.attempt_id === doneAttempt && c.client === "web" && Object.keys(c).every((k) => members.includes(k))),
-    `分享到 Threads on step 6 and 複製連結 on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
+    `分享到 Threads on step 7 and 複製連結 on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
   );
   const ofVisit = (id: string | null): Record<string, string>[] => all.filter((c) => c.visit_id === id);
   const first = ofVisit(before);

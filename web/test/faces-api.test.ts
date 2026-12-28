@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces, requestLimitedFaces } from "../src/api.ts";
 import { COPY } from "../src/ui/copy.ts";
-import { allFacesLabel, limitedBadge, loadFaceChoices } from "../src/ui/face-choosing.ts";
+import { limitedBadge, loadFaceChoices } from "../src/ui/face-choosing.ts";
 
 const SHORT = "7K2Q9FM4XD";
 
@@ -37,9 +37,6 @@ describe("limited faces in the chooser", () => {
       assert.deepEqual(catalog.asked, [{ path: "/api/v1/limited-faces", method: "GET", body: undefined }]);
       const codes = ordinal === 1_000 ? ["thousand-island", "bear"] : ["bear"];
       assert.deepEqual(choices.faces.map((f) => f.code), codes);
-      assert.deepEqual(choices.row, codes);
-      // The button says how many this card can choose (#2046).
-      assert.equal(allFacesLabel(choices), `看全部 ${codes.length} 張卡面`);
       assert.deepEqual(choices.categories, ordinal === 1_000
         ? [...regular.categories, { code: "local:limited", name: COPY.faces.limited, faces: ["thousand-island"] }]
         : regular.categories);
@@ -66,14 +63,11 @@ describe("limited faces in the chooser", () => {
   });
 
   test("a missing, failed or unreadable limited list leaves the regular chooser usable", async () => {
-    // An older server without the list (404) has no limited face to count; a list not read leaves the number out.
-    for (const [reply, all] of [[json(404, { error: "not_found" }), "看全部 1 張卡面"], [json(503, { error: "busy" }), "看全部卡面"], [json(200, { faces: null }), "看全部卡面"]] as const) {
+    for (const reply of [json(404, { error: "not_found" }), json(503, { error: "busy" }), json(200, { faces: null })]) {
       const fetch: Fetch = async (path) => path === "/api/v1/faces" ? json(200, regular) : reply;
       const choices = await load(fetch, 1);
       assert.deepEqual(choices.faces.map((f) => f.code), ["bear"]);
-      assert.deepEqual(choices.row, regular.row);
       assert.deepEqual(choices.categories, regular.categories);
-      assert.equal(allFacesLabel(choices), all);
     }
   });
 });
@@ -93,9 +87,11 @@ describe("the list of faces (GET /api/v1/faces)", () => {
     assert.deepEqual(faces.map((f) => f.designerSeesUse), [true, false, false, false]);
   });
 
-  test("the faces, the categories and the row, as given", async () => {
+  test("the faces and categories, with or without a recommendation row", async () => {
     const s = server(() => json(200, { faces: [face("black-bear"), face("glass-white", { credit_url: "https://example.org/a" })], categories: [{ code: "animals", name: "台灣的動物", faces: ["black-bear"] }, { code: "glass", name: "海棠花玻璃", faces: ["glass-white"] }], row: ["glass-white", "black-bear"] }));
     const list = await requestFaces(s.fetch);
+    const withoutRow = server(() => json(200, { faces: [face("black-bear"), face("glass-white", { credit_url: "https://example.org/a" })], categories: list.categories }));
+    assert.deepEqual(await requestFaces(withoutRow.fetch), list);
     assert.deepEqual(s.asked, [{ path: "/api/v1/faces", method: "GET", body: undefined }]);
     assert.deepEqual(
       list.faces.map((f) => [f.code, f.creditUrl]),
@@ -108,7 +104,6 @@ describe("the list of faces (GET /api/v1/faces)", () => {
       { code: "animals", name: "台灣的動物", faces: ["black-bear"] },
       { code: "glass", name: "海棠花玻璃", faces: ["glass-white"] },
     ]);
-    assert.deepEqual(list.row, ["glass-white", "black-bear"]);
   });
 
   test("a face that cannot be read is left out, and so is a code that is not one of the faces; a field not known is ignored", async () => {
@@ -126,7 +121,6 @@ describe("the list of faces (GET /api/v1/faces)", () => {
       ["ok"],
     );
     assert.deepEqual(list.categories, [{ code: "a", name: "A", faces: ["ok"] }]);
-    assert.deepEqual(list.row, ["ok"]);
   });
 
   test("a credit's link that is not https: is no link", async () => {

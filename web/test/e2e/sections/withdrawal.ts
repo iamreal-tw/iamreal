@@ -67,6 +67,9 @@ await tryStep("both accounts are recorded as declarations again", async () => {
   await finish({
     label: "both again",
     button: C.confirm.button_declare,
+    faces: async () => {
+      check(await page.eval<boolean>('!!document.querySelector("[data-face-tabs] [aria-pressed=true]") && !!document.querySelector("[data-face-grid] [data-face]")'), "the categories and faces are available again");
+    },
     card: [
       [EXAMPLE_NAME, "a-b"],
       [THREADS_NAME, at("bob")],

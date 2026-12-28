@@ -4,13 +4,13 @@ import { sleep } from "../cdp.ts";
 import { facesLoaded } from "../faces.ts";
 import { check } from "./run.ts";
 import { C } from "./copy.ts";
-import { faceNamed, worker, CATEGORIES, ROW } from "./server.ts";
-import { page, browser, sharedTo, windowCalls } from "./browser.ts";
+import { faceNamed, worker, CATEGORIES } from "./server.ts";
+import { page, browser, sharedTo } from "./browser.ts";
 import { waitStep, stepLine, messageText } from "./screen.ts";
 import { screenshot } from "./screenshots.ts";
 import { intercept } from "./intercept.ts";
 import { tooMany } from "./turned-away.ts";
-import { allFacesButton, cardFaceNow, chooseRequests, yourCardNow } from "./done.ts";
+import { chooseRequests, yourCardNow } from "./done.ts";
 
 const designerNotice = () => page.eval<string>(`document.querySelector('[data-face-designer-notice]:not([hidden])')?.innerText ?? ""`);
 const faceShown = () => page.eval<{ face: string; credit: string; creditLink: string; pressed: string[] }>(`({
@@ -28,39 +28,24 @@ async function pickFace(code: string, label: string): Promise<void> {
   check(f.credit === `${want.name}\u3000${want.credit}` && f.creditLink === want.creditUrl && JSON.stringify(f.pressed) === JSON.stringify([code]), `${label}: ${code} pressed: the card is its preview, its name and credit under it ${JSON.stringify(f)}`);
 }
 
-/** Waits until the server has `code`, and the page shares the link of its version. */
-async function chosenOnServer(sid: string, code: string, label: string): Promise<string> {
-  for (let i = 0; i < 300; i++) {
-    const now = await cardFaceNow(sid);
-    if (now.face === code && (await page.eval<string>(`document.querySelector('a[data-share]')?.href ?? ""`)).endsWith(encodeURIComponent(`?v=${now.version}`))) return now.version;
-    await sleep(100);
-  }
-  check(false, `${label}: the server has ${code}, and the link shared its version ${JSON.stringify(await cardFaceNow(sid))}`);
-  return "";
-}
-
 /** A face pressed, its preview not waited for. */
 const pressFace = (code: string) => page.click(`button[data-face="${code}"]`);
 
 /** The tabs of the browser now. */
 export const tabsOpen = async (): Promise<number> => ((await browser.send("Target.getTargets")).targetInfos as { type: string }[]).filter((t) => t.type === "page").length;
 
-/**
- * A face pressed and 分享到 Threads right after it, before the face was sent
- * (#879): the tab opens at the click, and goes to Threads once the server has
- * the face, with the link of its version. What that link says: its page's
- * preview is the card with that face.
- */
-async function shareFace(sid: string, code: string, label: string): Promise<string> {
-  const before = { shared: sharedTo.length, calls: windowCalls.length, chosen: await chooseRequests() };
-  await pressFace(code);
+/** The last screen shares the confirmed face, with its version. */
+export async function shareChosenFace(): Promise<void> {
+  const code = "glass-night";
+  const label = "share after confirming";
+  const before = { shared: sharedTo.length, chosen: await chooseRequests() };
+  const sid = (await page.text("[data-link]")).split("/").at(-1)!;
   await page.click("a[data-share]");
   for (let i = 0; i < 300 && sharedTo.length === before.shared; i++) await sleep(100);
-  if (!check(sharedTo.length === before.shared + 1, `${label}: ${code}, 分享到 Threads: a tab went to Threads`)) return "";
+  if (!check(sharedTo.length === before.shared + 1, `${label}: ${code}, 分享到 Threads: a tab went to Threads`)) return;
   const { url, referer, sessionId } = sharedTo.at(-1)!;
-  check(JSON.stringify(windowCalls.slice(before.calls)) === JSON.stringify([{ url: "about:blank", name: "_blank", features: "undefined", opened: true }]), `${label}: the tab was opened in the click ${JSON.stringify(windowCalls.slice(before.calls))}`);
   check(referer === "", `${label}: no Referer to Threads "${referer}"`);
-  check((await chooseRequests()) === before.chosen + 1, `${label}: ${code} was sent once (${(await chooseRequests()) - before.chosen})`);
+  check((await chooseRequests()) === before.chosen, `${label}: ${code} no extra request (${(await chooseRequests()) - before.chosen})`);
   const link = (new URL(url).searchParams.get("text") ?? "").split("\n")[1] ?? "";
   const version = new URL(link).searchParams.get("v") ?? "";
   // The link, read as Threads reads it.
@@ -69,7 +54,6 @@ async function shareFace(sid: string, code: string, label: string): Promise<stri
   const preview = Buffer.from(await (await worker.fetch(image)).arrayBuffer());
   const want = Buffer.from(await (await worker.fetch("/api/v1/face-preview", { method: "POST", body: JSON.stringify({ short_id: sid, face: code }) })).arrayBuffer());
   check(image.endsWith(`?v=${version}`) && preview.length > 10_000 && preview.equals(want), `${label}: the link's preview is the card with ${code} (${image}, ${preview.length} bytes)`);
-  check((await faceShown()).pressed.join() === code, `${label}: the page shows ${code} still`);
   const target = browser.sessions.get(sessionId)?.targetId;
   // Closed is answered before the tab is gone: whoever counts the tabs next would count it.
   const open = await tabsOpen();
@@ -78,7 +62,6 @@ async function shareFace(sid: string, code: string, label: string): Promise<stri
     for (let i = 0; i < 50 && (await tabsOpen()) >= open; i++) await sleep(100);
   }
   await page.send("Page.bringToFront");
-  return link;
 }
 
 /** How long the server takes to draw a preview in `faceAtOnce`: about what it takes on the maintainer's network (#880). */
@@ -149,81 +132,14 @@ async function faceAtOnce(code: string, others: string[], label: string): Promis
   }
 }
 
-/**
- * The first card proof's island proof: a face of the row pressed is chosen,
- * sent on its own; several pressed in a row, the last one only; 分享到 Threads
- * right after a press, twice, with another link each time; a face that was
- * not chosen. 看全部 N 張卡面 opens the page of faces (the card at the top, the
- * categories in the server's order; a face of the row not sent yet is sent
- * first). A face there is only previewed: 上一步 goes back without it,
- * 換成這一張 with it (#1001).
- */
+/** First proof: preview alone sends nothing. The caller confirms and checks the last screen. */
 export async function chooseFaces(): Promise<void> {
   const label = "choosing a face";
-  // The list as the page has it: read before the card chooses a face, since 熱門 is by the cards that chose each (#899), and the
-  // page keeps the list it read when it opened (the answer's `Cache-Control`).
   const listed = (await (await worker.fetch("/api/v1/faces")).json()) as { categories: { code: string; name: string; faces: string[] }[] };
   const y = await yourCardNow();
-  check(y.drawn === "" && y.ownCard && y.credit === "", `${label}: at first the card the Worker draws itself: the page's own small card in its place, no name or credit ${JSON.stringify([y.drawn, y.ownCard, y.credit])}`);
-  // The short ID is in no address: the card's own link preview is not asked for (#736, 定了的, 25).
-  const addressed = await page.eval<string[]>(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => p.startsWith("/p/"))`);
-  check(addressed.length === 0, `${label}: nothing asked with the short ID in its address ${JSON.stringify(addressed)}`);
-  const sid = /\/p\/([0-9A-Z]{10})/.exec(new URL(y.shares[0]![1]).searchParams.get("text") ?? "")?.[1] ?? "";
-  check(await designerNotice() === "", `${label}: the built-in face has no designer notice`);
-  const beforeDesigner = await chooseRequests();
-  await pickFace("glass-day", `${label}: designer face in the row`);
-  await waitStep("faces", `${label}: a designer face is previewed before it is chosen`);
-  check(await designerNotice() === C.faces.designer_notice, `${label}: notice before confirming the designer face`);
-  await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
-  check(await chooseRequests() === beforeDesigner, `${label}: leaving does not send a designer preview`);
-  await page.clickButton(C.common.back);
-  await waitStep("your-card", `${label}: back from the designer preview`);
-  check(await designerNotice() === "", `${label}: back without choosing clears the notice`);
-  const ms = await pressedToChanged("glass-red");
-  console.log(`   ${label}, the row: the card changed ${ms} ms after the press`);
-  check(ms < 100, `${label}, the row: the card changed within 100 ms (${ms} ms)`);
-  await waitStep("your-card", `${label}: a politics face with no designer notice stays on the quick row`);
-  check(!(await yourCardNow()).ownCard, `${label}: a face pressed: the server's preview in place of the small card`);
-  await chosenOnServer(sid, "glass-red", `${label}: a politics face is chosen directly from the row`);
-  check((await chooseRequests()) === 1, `${label}: a face pressed is chosen, one request (${await chooseRequests()})`);
-  // Several in a row: the one they stop at, once.
-  for (const code of ["glass-white", "black-bear", "glass-white"]) await pressFace(code);
-  await chosenOnServer(sid, "glass-white", `${label}: several in a row`);
-  check((await chooseRequests()) === 2, `${label}: several pressed in a row: only the last is sent (${await chooseRequests()})`);
-  // The page left right after a press: sent then, not once the presses stop (QUIET_MS).
-  for (const code of ["black-bear", "glass-white"]) {
-    const before = await chooseRequests();
-    await pressFace(code);
-    await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
-    const at = Date.now();
-    while ((await chooseRequests()) === before && Date.now() < at + 5_000) await sleep(20);
-    check(Date.now() - at < 1_000, `${label}: the page left right after ${code} was pressed: sent at once (${Date.now() - at} ms)`);
-    await chosenOnServer(sid, code, `${label}: the page left`);
-  }
-  // Shared, not posted, another face pressed, shared again (#879).
-  const first = await shareFace(sid, "black-bear", `${label}: sharing`);
-  const second = await shareFace(sid, "glass-white", `${label}: sharing again`);
-  check(first !== "" && second !== "" && first !== second, `${label}: the second link is another (${first}, ${second})`);
-  await faceNotChosen(sid, "glass-white", label);
-  const openPage = async (what: string): Promise<void> => {
-    await page.clickButton(await allFacesButton());
-    await waitStep("faces", `${label}: ${what}`);
-    await facesLoaded(page, `${label}: ${what}`);
-  };
-  const leavePage = async (button: string): Promise<void> => {
-    await page.clickButton(button);
-    await waitStep("your-card", `${label}: ${button}`);
-    await facesLoaded(page, `${label}: your island proof again`);
-  };
-  // A face of the row right before 看全部 N 張卡面: sent first, and the page has it as the card's.
-  await pressFace("black-bear");
-  await openPage("the page of faces, right after a press");
-  await page.waitFor(`document.querySelector('[data-face="black-bear"] [data-face-tag]')?.innerText || null`, `${label}: the face of the row is the card's`, 10_000);
-  check((await cardFaceNow(sid)).face === "black-bear" && (await inUse()).join() === "black-bear", `${label}: a face of the row pressed before the button to all the faces: the server has it, and it is the one ${C.faces.in_use}`);
-  await leavePage(C.common.back);
-  await pickFace("glass-white", `${label}, the row again`);
-  await chosenOnServer(sid, "glass-white", `${label}, the row again`);
-  await openPage("the page of faces");
+  check(!await page.eval<boolean>('!!document.querySelector("[data-face-row], [data-faces-all]")'), "no recommendation row or view-all button");
+  check(y.drawn === "" && y.ownCard && y.credit === "", `${label}: the small card before a face is picked`);
+  check(y.shares.length === 0 && !y.comeBack && !y.change, `${label}: no sharing or reminder on the picker`);
   await page.withViewportOverrides(async (resize) => {
     for (const height of [900, 700]) {
       await resize(1280, height);
@@ -235,7 +151,7 @@ export async function chooseFaces(): Promise<void> {
         return card.top >= 0 && card.bottom <= tabs.top && tabs.bottom <= row.top &&
           row.bottom <= actions.top && actions.bottom <= innerHeight;
       })()`);
-      check(visible, `${label}: the preview, categories, first row and both buttons fit at 1280 × ${height}`);
+      check(visible, `${label}: the preview, categories, first row and confirmation fit at 1280 × ${height}`);
     }
   });
   const page1 = await page.eval<{ title: string; where: string; tabs: [string, boolean][]; grid: string[]; fixed: boolean; buttons: string[] }>(`({
@@ -256,7 +172,7 @@ export async function chooseFaces(): Promise<void> {
     })(),
     buttons: [...document.querySelectorAll('main .actions button')].map((b) => b.textContent),
   })`);
-  check(page1.title === C.faces.page_title && page1.where.includes(stepLine(6)), `${label}: the page of faces "${page1.title}" "${page1.where}"`);
+  check(page1.title === C.app_sign.face_title && page1.where.includes(stepLine(6)), `${label}: the page of faces "${page1.title}" "${page1.where}"`);
   // The categories as the server gave them, in its order: the maintainer's, after the one the server makes itself (熱門).
   const tabs = listed.categories.map((c, i) => [c.name, i === 0]);
   const maintainers = listed.categories.filter((c) => CATEGORIES.some(([code]) => code === c.code));
@@ -264,12 +180,10 @@ export async function chooseFaces(): Promise<void> {
   check(JSON.stringify(page1.tabs) === JSON.stringify(tabs), `${label}: the categories in the server's order, the first shown ${JSON.stringify(page1.tabs)}`);
   check(JSON.stringify(page1.grid) === JSON.stringify(listed.categories[0]!.faces), `${label}: the first category's faces ${JSON.stringify(page1.grid)}`);
   check(page1.fixed, `${label}: the card, last face and buttons are visible together`);
-  check(JSON.stringify(page1.buttons) === JSON.stringify([C.common.back, C.faces.use]), `${label}: two buttons, ${C.common.back} and ${C.faces.use} ${JSON.stringify(page1.buttons)}`);
+  check(JSON.stringify(page1.buttons) === JSON.stringify([C.app_sign.face_use]), `${label}: one button, ${C.app_sign.face_use} ${JSON.stringify(page1.buttons)}`);
   const onPage = await faceShown();
-  check(onPage.face === "glass-white" && onPage.pressed.join() === "glass-white", `${label}: the page of faces shows the card's face, marked ${JSON.stringify(onPage)}`);
-  const named = await page.eval<string>(`document.querySelector('button[data-face="glass-white"]').getAttribute("aria-label")`);
-  check((await inUse()).join() === "glass-white" && named === `${faceNamed("glass-white").name} ${C.faces.in_use}`, `${label}: the card's face alone is ${C.faces.in_use}, told to a screen reader too "${named}"`);
-  check(!(await canUse()), `${label}: nothing previewed, ${C.faces.use} cannot be pressed`);
+  check(onPage.face === "" && onPage.pressed.length === 0 && (await inUse()).length === 0, `${label}: no face chosen`);
+  check(await page.eval<boolean>('!document.querySelector(".actions button").disabled'), `${label}: confirm without choosing a face`);
   // The faces of a category in the server's order.
   const facesOf = (code: string): string => listed.categories.find((c) => c.code === code)!.faces.join();
   await page.click(`button[data-category="${CATEGORIES[1][0]}"]`);
@@ -282,40 +196,20 @@ export async function chooseFaces(): Promise<void> {
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(listed.categories[0]!.faces.join())} || null`, `${label}: the first category again`, 5_000);
   await categoriesOnOneLine(label);
   await faceAtOnce("glass-night", ["black-bear", "glass-white"], `${label}, the page of faces`);
-  const sent = await chooseRequests();
-  // Three previewed, then longer than the row waits for another press (QUIET_MS), the page hidden too: nothing is sent.
-  for (const code of ["black-bear", "glass-white", "glass-night"]) await pickFace(code, `${label}, the page of faces`);
-  check((await inUse()).join() === "glass-white" && (await canUse()), `${label}: another face previewed: the card's is still the one ${C.faces.in_use}, and ${C.faces.use} can be pressed`);
+  await pickFace("glass-night", label);
   check(await designerNotice() === C.faces.designer_notice, `${label}: designer notice below the preview`);
-  await screenshot("first-6-faces");
   await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
-  await sleep(5_000);
-  await pickFace("glass-white", `${label}, the page of faces`);
-  check(await designerNotice() === "", `${label}: an official face has no notice`);
-  check(!(await canUse()), `${label}: the one ${C.faces.in_use} pressed: ${C.faces.use} cannot be pressed`);
-  await pickFace("glass-night", `${label}, the page of faces`);
-  await leavePage(C.common.back);
-  check((await faceShown()).face === "glass-white" && (await cardFaceNow(sid)).face === "glass-white" && (await chooseRequests()) === sent, `${label}: ${C.common.back}: the card is as it was, nothing sent (${(await chooseRequests()) - sent})`);
-  await openPage("the page of faces again");
-  // Not chosen (too many people): the page stays, the card is the one the server has, and why is written.
+  check(await chooseRequests() === 0, `${label}: preview alone sends nothing`);
   const undo = await intercept("*/api/v1/card-face", (p) => tooMany(p, 503, "busy"));
   try {
-    await pickFace("glass-night", `${label}, the page of faces`);
-    await page.clickButton(C.faces.use);
-    const said = await page.waitFor<string>(`document.querySelector('[data-step="faces"] [data-message]')?.innerText || null`, `${label}: not chosen on the page: the code`, 10_000).catch(() => "");
-    await page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === "glass-white" || null`, `${label}: not chosen on the page: the card as it is`, 10_000);
-    check(said === "busy" && (await cardFaceNow(sid)).face === "glass-white" && !(await canUse()), `${label}: not chosen on the page of faces: it stays, the card as it was, the code "${said}"`);
+    await page.clickButton(C.app_sign.face_use);
+    await page.waitFor(`document.querySelector('[data-message]')?.innerText === "busy"`, "the reason for the failure");
+    check((await page.text()).includes(C.app_faces.not_changed), `${label}: the reason and retry message`);
+    check((await faceShown()).face === "", `${label}: the card is back to its original face`);
   } finally {
     await undo();
   }
-  // Chosen: back once the server has it, sent once.
-  const tried = await chooseRequests();
-  await pickFace("glass-night", `${label}, the page of faces`);
-  await leavePage(C.faces.use);
-  check((await faceShown()).face === "glass-night" && (await cardFaceNow(sid)).face === "glass-night", `${label}: ${C.faces.use}: your island proof shows the face, and the server has it`);
-  await chosenOnServer(sid, "glass-night", `${label}: ${C.faces.use}`);
-  check(await designerNotice() === C.faces.designer_notice, `${label}: your island proof shows the notice for the chosen designer face`);
-  check((await chooseRequests()) === tried + 1, `${label}: it was sent once (${(await chooseRequests()) - tried})`);
+  await pickFace("glass-night", label);
 }
 
 /**
@@ -378,6 +272,13 @@ export async function changeFace(): Promise<void> {
   await page.clickButton(C.faces.change);
   await waitStep("faces", C.faces.change);
   await facesLoaded(page, `${C.faces.change}: the page of faces`);
+  check(!(await canUse()), "a change needs a different face");
+  await pickFace("glass-night", C.faces.change);
+  await page.clickButton(C.common.back);
+  await waitStep("your-card", "back without choosing");
+  check(await chooseRequests() === 0, "back sends nothing");
+  await page.clickButton(C.faces.change);
+  await waitStep("faces", C.faces.change);
   await pickFace("glass-night", C.faces.change);
   await page.clickButton(C.faces.use);
   await waitStep("your-card", `${C.faces.change}: ${C.faces.use}`);
@@ -386,37 +287,7 @@ export async function changeFace(): Promise<void> {
   check(await designerNotice() === C.faces.designer_notice, `${C.faces.change}: notice under the chosen face`);
 }
 
-/** The server does not take the face (too many people), at 分享到 Threads: no tab goes to Threads, the code is on the screen, and the card is the one the server has. */
-async function faceNotChosen(sid: string, has: string, label: string): Promise<void> {
-  const before = { shared: sharedTo.length, calls: windowCalls.length };
-  const open = await tabsOpen();
-  const undo = await intercept("*/api/v1/card-face", (p) =>
-    page.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "busy" })).toString("base64") }),
-  );
-  try {
-    await pressFace(ROW.find((code) => code !== has)!);
-    await page.click("a[data-share]");
-    const said = await page.waitFor<string>(`document.querySelector('[data-step="your-card"] [data-message]')?.innerText || null`, `${label}: not chosen: the code`, 10_000).catch(() => "");
-    check(said === "busy", `${label}: not chosen: the code on the screen "${said}"`);
-    await page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === ${JSON.stringify(has)} || null`, `${label}: not chosen: the card as it is`, 10_000);
-    const f = await faceShown();
-    check(f.pressed.join() === has && (await cardFaceNow(sid)).face === has, `${label}: not chosen: the card is the one the server has ${JSON.stringify(f)}`);
-    check(await page.eval<boolean>(`(() => { const r = document.querySelector('[data-message]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`), `${label}: not chosen: the code is in view`);
-    for (let i = 0; i < 50 && (await tabsOpen()) > open; i++) await sleep(100);
-    const left = await tabsOpen();
-    check(windowCalls.length === before.calls + 1 && left === open && sharedTo.length === before.shared, `${label}: not chosen: the tab opened was closed, and went nowhere (${windowCalls.length - before.calls} opened; ${open} tabs before, ${left} after; ${sharedTo.length - before.shared} to Threads)`);
-  } finally {
-    await undo();
-  }
-}
-
-/** A face of the row pressed right before 下一步, which waits for it (DoneExpected.chosenOnNext). */
-export async function pickForNext(): Promise<void> {
-  // One of the row (ROW), not the card's face now.
-  await pickFace("black-bear", "a face pressed before 下一步");
-}
-
-/** The permit is over (the server says permit_expired): faces.expired, the card as it is; 下一步 again goes on. */
+/** The permit is over (the server says permit_expired): faces.expired, the card as it is; confirmation again goes on. */
 export async function permitExpired(): Promise<void> {
   const label = "the permit expired";
   let refused = 0;
@@ -426,8 +297,8 @@ export async function permitExpired(): Promise<void> {
   });
   try {
     await pressFace("black-bear");
-    await page.clickButton(C.common.next);
-    await page.waitFor(`document.querySelector('[data-step="your-card"] [data-message]')?.innerText || null`, `${label}: the sentence`, 10_000);
+    await page.clickButton(C.app_sign.face_use);
+    await page.waitFor(`document.querySelector('[data-step="faces"] [data-message]')?.innerText || null`, `${label}: the sentence`, 10_000);
     check((await messageText()) === C.faces.expired, `${label}: "${await messageText()}"`);
     await page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === "" || null`, `${label}: the card as it is`, 10_000);
     const f = await faceShown();
