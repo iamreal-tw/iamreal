@@ -55,7 +55,7 @@ test("the finished work has its current credit, topics, first listing and latest
   assert.ok(page.includes(`<dt>${credit}</dt>`));
   assert.ok(page.replace(/<[^>]*>/g, "").includes(latest!));
   for (const text of [work.name, "植物", "2026-12-05 01:00",
-    'href="https://test.iamreal.tw/faces/d-7k2q9fm4"', 'id="preview-contexts"', 'id="preview-account"', 'class="preview-mark"']) {
+    'href="https://test.iamreal.tw/faces/d-7k2q9fm4"', 'id="preview-contexts"', 'id="preview-account"', 'class="live-card"']) {
     assert.ok(page.includes(text), text);
   }
   const credited = block("studio.md", "情境預覽", 1).at(-1)!;

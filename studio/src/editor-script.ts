@@ -326,13 +326,6 @@ if (document.querySelector("#work-editor")) {
       syncedLeft = viewport.scrollLeft;
       syncedTop = viewport.scrollTop;
       previousViewport?.scrollTo(syncedLeft, syncedTop);
-      keepMarkVisible();
-    }
-
-    // At high zoom the mark's normal position can scroll off either vertical edge.
-    function keepMarkVisible() {
-      dropTarget.style.setProperty("--mark-top", viewport.scrollTop + 26 + "px");
-      dropTarget.style.setProperty("--mark-bottom", viewport.scrollTop + viewport.clientHeight - 26 + "px");
     }
 
     function drawZoom() {
@@ -341,7 +334,6 @@ if (document.querySelector("#work-editor")) {
       if (!offsetWidth || !offsetHeight) return;
       const width = scale ? actual * scale : Math.min(offsetWidth, offsetHeight * ${contract.card.widthUnits / contract.card.heightUnits});
       dropTarget.style.setProperty("--standard-width", Math.floor(width) + "px");
-      keepMarkVisible();
       document.querySelector("#zoom-level").value = Math.round(width / actual * 100) + "%";
     }
 
