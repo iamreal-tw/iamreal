@@ -53,14 +53,10 @@
 //    read); a card's state it cannot read; a wrong PIN, a locked card, a PIN
 //    that is not sent; 確認卡片 pressed again while the card is confirmed;
 //    the preview of a profile (a new tab, nothing else); 複製連結; after the
-//    submission, your island proof with the server's list of faces: a face
-//    pressed is the one chosen (several pressed in a row: the last), 看全部 N 張卡面
-//    and the page of faces, where one is only previewed until 換成這一張
-//    (#1001), 換一張卡面 in place of the row for a card that had an account
-//    (#1002), 分享到 Threads and 下一步 pressed before it was
-//    sent, the link shared with the version of the face on the screen, a
-//    face not chosen, nothing sent when none is pressed, and a permit that
-//    is over; then hang it
+//    submission, the picker for a first proof, or your island proof with
+//    換一張卡面 for an existing account. Previewing sends nothing. Confirming
+//    a different face sends one request. Sharing on the last screen uses
+//    the confirmed version. The permit may be over; then hang it
 //    when an account is new or changed, and the card's page in the same
 //    tab, straight from step 5 when everything is withdrawn. The
 //    card's records fall on several days: the Worker's clock (its test

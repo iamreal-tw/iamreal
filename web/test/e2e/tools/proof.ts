@@ -435,9 +435,9 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     check(!(await submissionDetailVisible()), "the submission detail is hidden after submission");
   }
   await undoCapture?.();
-  if (o.chosenOnNext) {
+  if (o.chosenOnConfirm) {
     const now = await cardFaceNow(shown.at(-1) ?? "");
-    check(now.face === o.chosenOnNext, `${o.label}: the card's page has the face 下一步 chose ${JSON.stringify(now)}`);
+    check(now.face === o.chosenOnConfirm, `${o.label}: the card's page has the confirmed face ${JSON.stringify(now)}`);
   }
   check((await recordCount()) === before + 1, "one record appended");
   check(componentCount("MakeSignature") === signs + 1, "the second signature, once");

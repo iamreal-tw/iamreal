@@ -1169,32 +1169,15 @@ time {
   margin-top: 24px;
 }
 
-.faces h2 {
-  margin: 0;
-  font-size: var(--size-body);
-}
-
-/* The padding is the room of the focus ring, which the scrolling would cut off. */
-.face-row {
-  display: flex;
-  gap: 6px;
-  margin: 5px -5px 11px;
-  padding: 5px;
-  overflow-x: auto;
-}
-
-/* No scroll bar: the next one cut off at the edge says there are more. */
-.face-row,
 .face-tabs {
   scrollbar-width: none;
 }
 
-.face-row::-webkit-scrollbar,
 .face-tabs::-webkit-scrollbar {
   display: none;
 }
 
-.face-row .face-thumb {
+.face-thumb {
   flex: 0 0 116px;
 }
 
@@ -1381,7 +1364,8 @@ main:has(.face-picker) {
   gap: 6px;
 }
 
-[data-step="your-card"] .return {
+[data-step="your-card"] .return,
+[data-step="hang"] .return {
   margin-top: 28px;
 }
 

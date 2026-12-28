@@ -816,7 +816,7 @@ export interface DoneRecordRow {
 export interface DoneView {
   /** Hang it comes after your island proof: an account is new or changed, by what the server recorded. */
   hangs: boolean;
-  /** The card declared an account before this record: faces.change in place of the row of faces. */
+  /** The card declared an account before this record: faces.change opens the picker. */
   hadAccount: boolean;
   /**
    * How many steps this card proof has, by what the server recorded (confirmSteps is what step 5 said). Everything
@@ -879,7 +879,7 @@ function recordedHangs(d: Done): boolean {
 }
 
 /**
- * The card declared an account before this record (an update, another account): your island proof has no row of faces then (#1002). By the
+ * The card declared an account before this record (an update, another account): the first screen is your island proof. By the
  * card's state as step 5 had it: what the server recorded does not tell an update from the same account again after a withdrawal,
  * both `refresh` (spec/record-rules.md).
  */

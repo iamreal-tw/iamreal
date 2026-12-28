@@ -93,7 +93,6 @@ const EXAMPLES: Record<string, string> = {
 const OVERRIDES: Record<string, Record<string, string>> = {
   "stops.rejected": { code: "root" },
   "stops.challenge_used": { code: "challenge_used" },
-  "faces.all": { count: "128" },
   // The app writes the name masked, and only after a PIN the card refused.
   "app_before.whose_card": { name: "王○明" },
   "accounts.row_no_switches_yet": { switches_left: "5" },
@@ -139,7 +138,7 @@ const VALUES = new Set([
  * (the credit 島民證明). The credit is taken out with the full-width space
  * before it, as it follows a name: the words 島民證明 are in entries too.
  */
-const FACE_VALUES = ["海棠花玻璃・白", "　島民證明", "台灣藍鵲", "海棠花玻璃", "台灣的動物", "熱門"];
+const FACE_VALUES = ["海棠花玻璃・白", "　島民證明", "台灣藍鵲", "海棠花玻璃", "台灣的動物", "熱門", "新上架"];
 /** Entries that are not in card-proof.md on purpose. */
 const NOT_IN_MD = new Set<string>();
 
@@ -172,7 +171,7 @@ test("every entry of card-proof.json is in card-proof.md, word for word", () => 
 const SCREEN_COLUMNS = new Set(["畫面寫", "標題", "證明紀錄會公開記下", "按鈕"]);
 
 /** The tables that say which screens come, not what they say, by their first header. */
-const TABLES_OF_WAYS = new Set(["來意", "不同的地方"]);
+const TABLES_OF_WAYS = new Set(["來意", "不同的地方", "情況"]);
 
 /** The text the screens show: the lines of the code blocks, and the table cells of the screen's columns. */
 function screenText(): string[] {
@@ -213,9 +212,9 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
     .map(([key, text]) => example(key, text));
   for (const line of screenText()) {
     // Notes of the document, not text of the screen: where the QR code or the demonstration goes, a cell that points at another table,
-    // the pictures of the faces' screens (the card, the row of faces, the grid).
+    // the pictures of the faces' screens (the card and the grid).
     // The link first: the site's name in the header (common.site_name) is the start of it.
-    let rest = line.replace(/（QR code）|（示範）|第 2 步那張表裡同一種情況的句子|（卡(，固定在上面)?）|（一排卡面）|（格狀的清單）/g, "").split(SHARED_LINK).join(" ").split(LINK).join(" ");
+    let rest = line.replace(/（QR code）|（示範）|第 2 步那張表裡同一種情況的句子|（卡(，固定在上面)?）|（格狀的清單）/g, "").split(SHARED_LINK).join(" ").split(LINK).join(" ");
     // An entry that names a face ({face}) first: taking the face's name out would cut it apart.
     for (const r of namingFace) rest = rest.split(r).join(" ");
     for (const v of FACE_VALUES) rest = rest.split(v).join(" ");

@@ -735,7 +735,7 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
   }
   const k = (platform: string, kind: ConsequenceRow["kind"], username: string, accountCards: number | null = 1) => ({ platform, kind, username, accountCards });
 
-  test("the card had an account before, by its state when step 5 asked (#1002): a row of faces or not", () => {
+  test("the card had an account before, by its state when step 5 asked (#1002): the first screen after submission", () => {
     const rows: [ConsequenceRow, boolean][] = [
       [crow({ kind: "refresh", username: "alice", current: "alice" }), true],
       [crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice" }), true],
