@@ -1,10 +1,8 @@
 ## `GET /api/v1/faces`
 
-The faces offered without an ordinal limit (#687, #1904), as the screens of
-choosing one show them: the faces, the categories and the row under
-"你的島民證明" (#736, 定了的, 19 and 20). Which categories there are, in what order, and
-which faces the row has are data the server gives, so they change without a
-new app.
+The faces offered without an ordinal limit (#687, #1904), their categories
+and the order the maintainer sets for "瀏覽卡面". The server supplies the
+categories and their order, so they can change without a new app.
 
 Faces with `max_ordinal` appear in no part of the response, including the
 row and the `popular` and `new-listings` categories. Clients fetch them
@@ -64,7 +62,11 @@ through [`limited-faces`](limited-faces.md).
     the maintainer. Its faces can still appear in other maintainer categories
     and in the row. Removing a face from `politics` makes it eligible for
     both server categories again.
-  - `row`: the codes of the faces of the row under "你的島民證明", in order.
+  - `row`: face codes in the order set under "「瀏覽卡面」最前面五張" in
+    the admin. The server uses this order only for the first five faces in
+    "全部" on "瀏覽卡面". It takes the first five available faces, so the
+    list can be longer than five. If fewer than five are available, the
+    newest remaining faces fill the gaps.
   - A face that was unlisted is in none of them; the cards that chose it
     are drawn with the default face.
   - Until #913 each face had a key `likes` and so had the answer, beside
@@ -76,9 +78,10 @@ through [`limited-faces`](limited-faces.md).
   ("Rules for every endpoint").
 
 What the device does with it: shows the categories in the order they are
-given, with the thumbnails. The web also shows the row; the apps do not use
-`row` (#2045, #2046). A code in `categories` or `row` that is not in `faces`
-is left out. The server decides which face a card is drawn with.
+given, with the thumbnails. The response still includes `row` for older
+web clients. As of #2094 the web client no longer reads it. The apps do
+not use it (#2045, #2046). A code in `categories` or `row` that is not in
+`faces` is left out. The server decides which face a card is drawn with.
 
 - **A field it does not know**, in the response or in a face or a category:
   the device ignores it.
