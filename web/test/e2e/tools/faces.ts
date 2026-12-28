@@ -228,7 +228,7 @@ export async function chooseFaces(): Promise<void> {
     for (const height of [900, 700]) {
       await resize(1280, height);
       const visible = await page.eval<boolean>(`(() => {
-        const card = document.querySelector('.face-top').getBoundingClientRect();
+        const card = document.querySelector('.face-top > :not([hidden])').getBoundingClientRect();
         const tabs = document.querySelector('[data-face-tabs]').getBoundingClientRect();
         const row = document.querySelector('[data-face-grid] button:nth-child(3)').getBoundingClientRect();
         const actions = document.querySelector('.actions').getBoundingClientRect();
@@ -244,13 +244,15 @@ export async function chooseFaces(): Promise<void> {
     tabs: [...document.querySelectorAll('[data-category]')].map((b) => [b.innerText, b.getAttribute("aria-pressed") === "true"]),
     grid: [...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face),
     fixed: (() => {
-      const card = document.querySelector('.face-top').getBoundingClientRect();
+      const card = document.querySelector('.face-top > :not([hidden])').getBoundingClientRect();
       const actions = document.querySelector('.actions').getBoundingClientRect();
       const last = document.querySelector('[data-face-grid] button:last-child');
       last.focus();
+      const row = last.getBoundingClientRect();
+      const list = document.querySelector('.face-list').getBoundingClientRect();
       return card.top >= 0 && actions.bottom <= innerHeight &&
-        last.getBoundingClientRect().bottom <= actions.top &&
-        card.top === document.querySelector('.face-top').getBoundingClientRect().top;
+        row.top >= list.top && row.bottom <= list.bottom &&
+        card.top === document.querySelector('.face-top > :not([hidden])').getBoundingClientRect().top;
     })(),
     buttons: [...document.querySelectorAll('main .actions button')].map((b) => b.textContent),
   })`);
