@@ -96,6 +96,9 @@ async function pressedToChanged(code: string): Promise<number> {
 async function faceAtOnce(code: string, others: string[], label: string): Promise<void> {
   const drawn = (c: string) => page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === ${JSON.stringify(c)} || null`, `${label}: the server's image of ${c}`, 10_000);
   const before = others.at(-1)!;
+  // Drawn while the server still answers: the page keeps the image, so going back to it below asks for nothing.
+  await pressFace(before);
+  await drawn(before);
   let turnedAway = 0;
   const undoTooMany = await intercept("*/api/v1/face-preview", async (p) => {
     turnedAway++;
