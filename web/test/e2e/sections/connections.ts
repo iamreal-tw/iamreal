@@ -2,23 +2,19 @@
 
 import { check, HALF } from "../tools/run.ts";
 import { COMPONENT, PAGE_ORIGIN, worker, component } from "../tools/server.ts";
-import { browser, previews, sharedTo, PROFILE_ORIGIN, windowCalls, threadsUrl, windows } from "../tools/browser.ts";
+import { browser, previews, PROFILE_ORIGIN, windowCalls, threadsUrl, windows } from "../tools/browser.ts";
 import { unusedWindows } from "./after-the-pin.ts";
 
 {
   const componentOrigin = new URL(COMPONENT).origin;
   // The component's windows: the tabs that loaded its /popupForm. Chrome's own
   // targets (its UI, its built-in extensions' service workers) are not the page's.
-  // The preview's tabs are on the platform's site by design (and resolved nothing).
+  // The tabs of the preview and of 分享到 Threads are on the platform's site by design (and resolved nothing).
   const popups = new Set(browser.requests.filter((r) => r.url.startsWith(COMPONENT + "/popupForm")).map((r) => r.sessionId));
   const previewSessions = new Set([...browser.sessions.entries()].filter(([, s]) => previews.some((p) => p.targetId === s.targetId)).map(([id]) => id));
   // Nor is the card's page, a visitor's page the tab goes to when a card proof is done, with Threads' own page in its frame.
   const ofCardPage = (r: { documentUrl: string }): boolean => r.documentUrl.startsWith(`${PAGE_ORIGIN}/p/`) || /^https:\/\/www\.threads\.com\/@[a-z0-9._]+\/embed\/$/.test(r.documentUrl);
-  // Nor are the tabs 分享到 Threads opened: each asked for Threads' page to post from, and nothing else.
-  const shareSessions = new Set(sharedTo.map((r) => r.sessionId));
-  const shareRequests = browser.requests.filter((r) => shareSessions.has(r.sessionId) && !/^(about|data):/.test(r.url)); // data: the pictures of Chrome's own page of a site not found
-  check(shareRequests.length === sharedTo.length && sharedTo.length === (HALF === "1" ? 1 : 0), `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
-  const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !shareSessions.has(r.sessionId) && !ofCardPage(r));
+  const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !ofCardPage(r));
   const outside = ours.filter((r) => {
     // Not a connection: about:, and the pictures in Chrome's own page of a frame that did not load (Threads' on the card's page).
     if (r.url.startsWith("about:") || (r.url.startsWith("data:") && r.targetType === "iframe")) return false;
@@ -44,12 +40,12 @@ import { unusedWindows } from "./after-the-pin.ts";
   );
   const previewRequests = browser.requests.filter((r) => previewSessions.has(r.sessionId));
   check(
-    previews.length === (HALF === "1" ? 1 : 0) && previewRequests.every((r) => new URL(r.url).origin === PROFILE_ORIGIN),
-    `${previews.length === 1 ? "one preview tab" : "no preview tab"}, which asked for nothing but the platform's page: ${JSON.stringify(previewRequests.map((r) => r.url).slice(0, 3))}`,
+    previews.length === (HALF === "1" ? 2 : 0) && previewRequests.every((r) => new URL(r.url).origin === PROFILE_ORIGIN),
+    `${previews.length} tabs of the preview and of 分享到 Threads, which asked for nothing but the platform's site: ${JSON.stringify(previewRequests.map((r) => r.url).slice(0, 3))}`,
   );
   check(
     windowCalls.every((c) => c.url === COMPONENT + "/popupForm" || (c.url === threadsUrl("alice") && c.features === "noopener,noreferrer")),
-    `every window.open of the page: the component's window, the preview, or the tab to share from (${windowCalls.length} calls)`,
+    `every window.open of the page: the component's window or the preview (${windowCalls.length} calls)`,
   );
   check(browser.requests.some((r) => r.url.includes("tree-worker")), "the tree worker was loaded");
   const csp = browser.logs.filter((l) => /Content Security Policy/i.test(l.text));
