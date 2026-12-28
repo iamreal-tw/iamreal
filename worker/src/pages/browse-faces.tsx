@@ -26,20 +26,17 @@ function Gallery({ faces, featured = false }: { faces: readonly Face[]; featured
 
 /** The two ways to start for whoever wants to design a face, folded beside the title. */
 function DesignEntry({ testLog }: { testLog: boolean }) {
-  const { signUp, trial } = studioLinks(testLog);
+  const { signUp, guidelines } = studioLinks(testLog);
   return (
     <details className="design-entry">
       <summary>我也想設計卡面</summary>
       <div className="ways">
         <section>
-          <h2><a href={trial}>試作卡面</a></h2>
-          <p>不用登入，也不用先取得島民證明，就能用自己的圖預覽卡面。</p>
-          <p>圖檔只在你的瀏覽器中使用，不會傳送到伺服器。離開試作頁後不會留下草稿。</p>
-          <p>試作不是投稿。要投稿，請先註冊設計師帳號，再另行上傳圖檔。</p>
+          <h2><a href={guidelines}>卡面設計規範</a></h2>
         </section>
         <section>
           <h2><a href={signUp}>註冊設計師帳號</a></h2>
-          <p>準備好投稿時，可以直接註冊，不用先試作。不需要邀請，也不用提供作品集，但要有一個列在有效島民證明上的 Threads 帳號。</p>
+          <p>不需要邀請，也不用提供作品集，但要有一個列在有效島民證明上的 Threads 帳號。</p>
           <ol>
             <li>填寫 Email 和這個 Threads 帳號，再輸入寄到 Email 的驗證碼。</li>
             <li>登入後，頁面會顯示一次性代碼。請用這個 Threads 帳號，把代碼私訊給 @iamreal.tw。</li>

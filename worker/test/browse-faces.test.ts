@@ -74,13 +74,13 @@ test("any visitor can browse the recommended row and all other works, newest fir
   assert.deepEqual(works(await busy.text()), []);
 });
 
-test("a visitor who wants to design a face can open, on the same page, the ways to try one and to sign up, each on the site's own studio", async t => {
+test("the gallery links to production guidelines and to sign-up on the current studio", async t => {
   const worker = await startWorker();
   t.after(() => worker.close());
   const copy = block("browse-faces.md", "我也想設計卡面");
   const [summary, ...lines] = copyLines(copy).map(line => line.replace(/^\d\. /, ""));
   const written = [...copy.join("\n").matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map(m => [m[2], m[1]]);
-  const [testSignUp, testTrial] = block("test-site.md", "設計師後台的連結");
+  const [testSignUp] = block("test-site.md", "設計師後台的連結");
   const entry = async (path: string) => {
     const page = await (await worker.fetch(path)).text();
     const found = /<h1>[^<]*<\/h1><details class="design-entry"><summary>([^<]*)<\/summary>(.*?)<\/details>/s.exec(page);
@@ -93,7 +93,7 @@ test("a visitor who wants to design a face can open, on the same page, the ways 
     assert.equal(page.match(/studio\.iamreal\.tw/g)?.length, links.length);
     return links;
   };
-  const onTest = [[testTrial, "試作卡面"], [testSignUp, "註冊設計師帳號"]];
+  const onTest = [written[0], [testSignUp, "註冊設計師帳號"]];
   await pagesWorld(worker, "2026-11-18", []);
   assert.deepEqual(await entry("/faces"), onTest);
   assert.deepEqual(await entry("/faces?topic=animals"), onTest);

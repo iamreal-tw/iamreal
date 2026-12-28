@@ -56,7 +56,6 @@ describe("the studio's paths", () => {
       `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/original.png`, `${work}/thumbnail.png`, "/order",
       "/guidelines", "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
       "/guidelines/lily.png", "/guidelines/layers.svg", "/guidelines/mini-card.svg", "/studio.css", "/desk.js", "/editor.js",
-      "/trial", "/trial.js", "/trial.css",
     ]);
   });
 

@@ -35,11 +35,10 @@ test.iamreal.tw/p/7K2Q9FM4XD
 
 ## 設計師後台的連結
 
-常見問題「我想支持島民證明，可以做什麼？」（`faq.md`）的「設計卡面」，和瀏覽卡面「我也想設計卡面」（`browse-faces.md`）的兩個入口，測試網站上連到測試的設計師後台。第一行是註冊，第二行是試作：
+常見問題「我想支持島民證明，可以做什麼？」（`faq.md`）的「設計卡面」，和瀏覽卡面「我也想設計卡面」（`browse-faces.md`）的「註冊設計師帳號」，在測試網站上連到測試的設計師後台。卡面設計規範連到正式網站。
 
 ```
 https://test-studio.iamreal.tw/signup
-https://test-studio.iamreal.tw/trial
 ```
 
 ## 隱私權說明

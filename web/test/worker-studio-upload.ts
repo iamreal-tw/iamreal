@@ -270,7 +270,7 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await sideways(), 0, "the mobile guidelines, including tables and examples, fit");
   assert.ok(await visible(".guideline-outline a[href='#technical']"));
   assert.ok(await visible('.guideline-downloads a[href$="face-template.svg"]'));
-  assert.ok(await visible('a[href="/trial#guidelines"]'));
+  assert.ok(!await visible('a[href^="/trial"]'));
   const drawer = 'button[popovertarget="desk-nav"][popovertargetaction="show"]';
   const belowFold = await page.eval<number>("window.scrollBy(0, 240); window.scrollY");
   const button = await page.eval<{ x: number; y: number }>(`(() => {
