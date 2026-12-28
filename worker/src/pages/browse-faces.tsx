@@ -50,16 +50,16 @@ function DesignEntry({ testLog }: { testLog: boolean }) {
 
 export async function browseFacesPage({ faces, row, categories }: Pick<FacesNow, "faces" | "row" | "categories">, topic: string | null, testLog: boolean): Promise<Document> {
   const byCode = new Map(faces.map(face => [face.code, face]));
-  const limited = faces.filter(face => face.maxOrdinal !== undefined).map(face => face.code);
+  const newest = byNumber(faces, () => 0);
+  const limited = newest.filter(code => byCode.get(code)!.maxOrdinal !== undefined);
   const topics = [
     { code: "local:limited", name: "限定", faces: limited },
     ...categories.filter(category => mayOpenTopic(category.code)),
   ].filter(category => category.faces.some(code => byCode.has(code)));
-  const newest = byNumber(faces, () => 0);
   const selected = new Set(topics.find(category => category.code === topic)?.faces);
   const split = topic === null ? 5 : 0;
   const first = [...new Set(row)].filter(code => byCode.has(code)).slice(0, split);
-  const order = topic === null ? [...new Set([...first, ...newest])] : newest.filter(code => selected.has(code));
+  const order = topic === null ? [...new Set([...first, ...newest])] : [...selected].filter(code => byCode.has(code));
   const works = order.map(code => byCode.get(code)!);
   const title = "瀏覽卡面";
   const content = await fromReact(
