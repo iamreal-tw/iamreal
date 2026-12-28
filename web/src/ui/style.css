@@ -1249,13 +1249,79 @@ time {
   display: none;
 }
 
-/* The page of faces: the card stays at the top while the faces scroll under it. */
+/* The picker fills the window. At large text sizes the page can grow,
+   leaving at least one row's worth of room for the scrollable list. */
+main:has(.face-picker) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding-bottom: 0;
+}
+
+.col:has(.face-picker) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  padding-top: 8px;
+  padding-bottom: 16px;
+}
+
+.face-picker {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.face-picker h1 {
+  margin-top: 4px;
+  font-size: var(--size-h2-phone);
+}
+
 .face-top {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--bg);
-  padding-bottom: 8px;
+  width: 100%;
+  margin: 4px auto 0;
+  text-align: center;
+}
+
+/* The 1200px image includes the white margin around the 884px card. */
+.face-top .face-card-box {
+  max-width: 407px;
+  margin: 0 auto;
+}
+
+.face-top .cert {
+  max-width: 300px;
+  margin: 0 auto;
+  padding: 12px;
+}
+
+.face-top .cert-row,
+.face-top .cert-id,
+.face-top .face-credit {
+  margin-top: 4px;
+}
+
+.face-top .face-credit:empty {
+  display: none;
+}
+
+.face-picker .face-tabs {
+  margin-top: 8px;
+}
+
+.face-list {
+  flex: 1 0 132px;
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 10px 6px;
+  scroll-padding-block: 6px;
+}
+
+.face-picker .actions {
+  margin-top: 12px;
 }
 
 /* As the topics of /faces (worker/site/pages.css), but always one line. FaceTabs (react.tsx) may widen the gap. */
@@ -1298,15 +1364,13 @@ time {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  margin-top: 12px;
 }
 
 [data-step="your-card"] .return {
   margin-top: 28px;
 }
 
-[data-step="your-card"] .actions,
-[data-step="faces"] .actions {
+[data-step="your-card"] .actions {
   margin-top: 32px;
 }
 
@@ -1399,6 +1463,18 @@ time {
 
   .public {
     font-size: var(--size-lead-phone);
+  }
+
+  .face-picker .actions {
+    flex-direction: row;
+  }
+
+  .face-picker .actions button {
+    flex: 1 1 auto;
+    width: auto;
+    white-space: normal;
+    height: auto;
+    min-height: var(--button-height);
   }
 
   .actions {

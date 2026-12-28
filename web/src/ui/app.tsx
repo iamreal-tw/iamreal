@@ -2204,30 +2204,40 @@ export function startApp(o: AppOptions): void {
       if (!s.current) return;
       const shown = list.categories[category] ?? list.categories[0];
       s.draw(
-        <section className="step" data-step="faces">
-          {note}
-          {linkedCategory !== undefined && view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{COPY.done.kinds_unreadable}</p> : null}
-          <h1>{f.page_title}</h1>
-          <div className="face-top">{card.view()}</div>
-          {st.list === "unavailable" ? <p className="small" data-faces-unavailable="">{f.unavailable}</p> : faceOfferingNote(st)}
-          <FaceTabs
-            categories={list.categories}
-            shown={shown?.code}
-            onPick={(i) => {
-              category = i;
-              draw();
-            }}
-          />
+        <FacePicker
+          title={f.page_title}
+          category={shown?.code}
+          before={
+            <>
+              {note}
+              {linkedCategory !== undefined && view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{COPY.done.kinds_unreadable}</p> : null}
+            </>
+          }
+          preview={card.view()}
+          notice={st.list === "unavailable" ? <p className="small" data-faces-unavailable="">{f.unavailable}</p> : faceOfferingNote(st)}
+          tabs={
+            <FaceTabs
+              categories={list.categories}
+              shown={shown?.code}
+              onPick={(i) => {
+                category = i;
+                draw();
+              }}
+            />
+          }
+          message={<MessageArea m={sc.message} at={sc.at} />}
+          actions={
+            <Actions>
+              <Secondary ref={backAt} onClick={back}>{COPY.common.back}</Secondary>
+              <Primary ref={useAt} onClick={() => void use()} disabled={st.choosing.previewed === null}>{sc.working === "use" ? COPY.common.working : f.use}</Primary>
+            </Actions>
+          }
+        >
           <div className="face-grid" data-face-grid="">
             {(shown?.faces ?? []).map((code) => thumb(st, list.faces.find((x) => x.code === code)!, pick, code === st.choosing.current?.code))}
           </div>
           {record}
-          <MessageArea m={sc.message} at={sc.at} />
-          <Actions>
-            <Secondary ref={backAt} onClick={back}>{COPY.common.back}</Secondary>
-            <Primary ref={useAt} onClick={() => void use()} disabled={st.choosing.previewed === null}>{sc.working === "use" ? COPY.common.working : f.use}</Primary>
-          </Actions>
-        </section>,
+        </FacePicker>,
       );
       card.paint();
     }
@@ -2370,6 +2380,32 @@ export function startApp(o: AppOptions): void {
   }
   if (o.appLink === null) before();
   else chooseWay(o.appLink);
+}
+
+/** Keep the preview and the decision in view by scrolling only the choices. */
+function FacePicker({ title, category, before, preview, notice, tabs, children, message, actions }: {
+  title: string;
+  category: string | undefined;
+  before?: ReactNode;
+  preview: ReactNode;
+  notice: ReactNode;
+  tabs: ReactNode;
+  children: ReactNode;
+  message: ReactNode;
+  actions: ReactNode;
+}): ReactNode {
+  return (
+    <section className="step face-picker" data-step="faces">
+      {before}
+      <h1>{title}</h1>
+      <div className="face-top">{preview}</div>
+      {notice}
+      {tabs}
+      <div className="face-list" key={category}>{children}</div>
+      {message}
+      {actions}
+    </section>
+  );
 }
 
 /** The small card the page draws itself: the list after this record and the short ID. */

@@ -224,12 +224,34 @@ export async function chooseFaces(): Promise<void> {
   await pickFace("glass-white", `${label}, the row again`);
   await chosenOnServer(sid, "glass-white", `${label}, the row again`);
   await openPage("the page of faces");
-  const page1 = await page.eval<{ title: string; where: string; tabs: [string, boolean][]; grid: string[]; sticky: string; buttons: string[] }>(`({
+  await page.withViewportOverrides(async (resize) => {
+    for (const height of [900, 700]) {
+      await resize(1280, height);
+      const visible = await page.eval<boolean>(`(() => {
+        const card = document.querySelector('.face-top').getBoundingClientRect();
+        const tabs = document.querySelector('[data-face-tabs]').getBoundingClientRect();
+        const row = document.querySelector('[data-face-grid] button:nth-child(3)').getBoundingClientRect();
+        const actions = document.querySelector('.actions').getBoundingClientRect();
+        return card.top >= 0 && card.bottom <= tabs.top && tabs.bottom <= row.top &&
+          row.bottom <= actions.top && actions.bottom <= innerHeight;
+      })()`);
+      check(visible, `${label}: the preview, categories, first row and both buttons fit at 1280 × ${height}`);
+    }
+  });
+  const page1 = await page.eval<{ title: string; where: string; tabs: [string, boolean][]; grid: string[]; fixed: boolean; buttons: string[] }>(`({
     title: document.querySelector('[data-step="faces"] h1').innerText,
     where: document.querySelector('[data-where]').innerText,
     tabs: [...document.querySelectorAll('[data-category]')].map((b) => [b.innerText, b.getAttribute("aria-pressed") === "true"]),
     grid: [...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face),
-    sticky: getComputedStyle(document.querySelector('.face-top')).position,
+    fixed: (() => {
+      const card = document.querySelector('.face-top').getBoundingClientRect();
+      const actions = document.querySelector('.actions').getBoundingClientRect();
+      const last = document.querySelector('[data-face-grid] button:last-child');
+      last.focus();
+      return card.top >= 0 && actions.bottom <= innerHeight &&
+        last.getBoundingClientRect().bottom <= actions.top &&
+        card.top === document.querySelector('.face-top').getBoundingClientRect().top;
+    })(),
     buttons: [...document.querySelectorAll('main .actions button')].map((b) => b.textContent),
   })`);
   check(page1.title === C.faces.page_title && page1.where.includes(stepLine(6)), `${label}: the page of faces "${page1.title}" "${page1.where}"`);
@@ -239,7 +261,7 @@ export async function chooseFaces(): Promise<void> {
   check(JSON.stringify(maintainers.map((c) => [c.code, c.name])) === JSON.stringify(CATEGORIES), `${label}: the server's categories ${JSON.stringify(listed.categories)}`);
   check(JSON.stringify(page1.tabs) === JSON.stringify(tabs), `${label}: the categories in the server's order, the first shown ${JSON.stringify(page1.tabs)}`);
   check(JSON.stringify(page1.grid) === JSON.stringify(listed.categories[0]!.faces), `${label}: the first category's faces ${JSON.stringify(page1.grid)}`);
-  check(page1.sticky === "sticky", `${label}: the card stays at the top (${page1.sticky})`);
+  check(page1.fixed, `${label}: the card, last face and buttons are visible together`);
   check(JSON.stringify(page1.buttons) === JSON.stringify([C.common.back, C.faces.use]), `${label}: two buttons, ${C.common.back} and ${C.faces.use} ${JSON.stringify(page1.buttons)}`);
   const onPage = await faceShown();
   check(onPage.face === "glass-white" && onPage.pressed.join() === "glass-white", `${label}: the page of faces shows the card's face, marked ${JSON.stringify(onPage)}`);
