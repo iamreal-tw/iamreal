@@ -1,11 +1,10 @@
-// The controls of the trial, the upload form and a work's editor, drawn with
-// the three sites' shared components (design/ui) on the server. The pages'
-// own scripts (trial.js, editor.js) run them as before: they find each
-// control by its id or data attribute, so these keep every one. Radio
+// The controls of the upload form and a work's editor, drawn with
+// the three sites' shared components (design/ui) on the server. The
+// editor script finds each control by its id or data attribute. Radio
 // buttons and checkboxes stay native: the scripts and a form without script
 // read them (account-forms.tsx keeps a native checkbox for the same reason).
-// The words are design/copy/studio.md's and studio-trial.md's, line for line
-// (test/copy.test.ts, test/trial.test.ts).
+// The words are design/copy/studio.md's, line for line
+// (test/copy.test.ts).
 import { Alert, AlertDescription } from "iamreal-ui/alert.tsx";
 import { Button, buttonVariants } from "iamreal-ui/button.tsx";
 import { cn } from "iamreal-ui/cn.ts";
@@ -57,7 +56,7 @@ export function LiveProblem({ id, className, children, ...data }: { id: string; 
   </Alert>;
 }
 
-/** A Threads account to preview with, typed by the designer: never sent anywhere (trial.js, editor.js check it). */
+/** A Threads account to preview with, typed by the designer: never sent anywhere (editor.js checks it). */
 export function PreviewAccountField({ count = "" }: { count?: string }) {
   return <div id="preview-custom-field" hidden>
     <Label htmlFor="preview-account" className="mb-1.5 block text-[length:inherit] leading-[inherit] text-foreground">Threads 帳號</Label>
@@ -166,7 +165,7 @@ export function UploadForm({ full, batch = false, fullProblem }: { full: boolean
         </template>
       </div> : null}
     </form>}
-    <p data-upload-help={batch ? "" : undefined}>已有圖片？可以先<a href="/trial">試作卡面</a>。從頭創作時，可以<a href="/guidelines#template-downloads">依工具選用 PSD、SVG 或透明 PNG 疊圖</a>。</p>
+    <p data-upload-help={batch ? "" : undefined}>從頭創作時，可以<a href="/guidelines#template-downloads">依工具選用 PSD、SVG 或透明 PNG 疊圖</a>。</p>
   </>;
 }
 

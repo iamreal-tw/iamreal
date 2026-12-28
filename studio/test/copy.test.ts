@@ -70,8 +70,6 @@ function deskWords(listed: boolean) {
   return brand! + SETTING.host + shown(listed ? links : links.filter((_, i) => i !== 2));
 }
 
-const trialBar = () => bar() + shown(block("studio-trial.md", "入口"));
-
 test("the batch upload interface uses the copy file's words", async () => {
   const examples: Record<string, string> = { file: "夜色.png", drafts: "2", today: "30", saved: "2" };
   assert.deepEqual(Object.values(BATCH_UPLOAD_COPY).map(line => line.replace(/\{(\w+)\}/g, (_match, key) => examples[key]!)),
@@ -79,7 +77,7 @@ test("the batch upload interface uses the copy file's words", async () => {
 });
 
 test("the sign-up page is the copy file's", async () => {
-  assert.equal(textOf(await signupPage(SETTING)), trialBar() + shown(block(COPY, "註冊")));
+  assert.equal(textOf(await signupPage(SETTING)), bar() + shown(block(COPY, "註冊")));
 });
 
 test("the first login notice is the copy file's", async () => {
@@ -87,7 +85,7 @@ test("the first login notice is the copy file's", async () => {
 });
 
 test("the login page is the copy file's", async () => {
-  assert.equal(textOf(await loginPage(SETTING)), trialBar() + shown(block(COPY, "登入")));
+  assert.equal(textOf(await loginPage(SETTING)), bar() + shown(block(COPY, "登入")));
 });
 
 test("the page that takes a code is the copy file's", async () => {
@@ -107,12 +105,12 @@ test("the pending registration and its other states use the copy file", async ()
   assert.match(page, new RegExp(`<textarea(?=[^>]*\\sreadonly)[^>]*>${message}</textarea>`, "i"));
   const [copied, failed] = block(COPY, "等待確認", 1);
   assert.ok(page.includes(`data-copied="${copied}" data-failed="${failed}"`));
-  assert.equal(textOf(page), trialBar() + shown(waiting));
+  assert.equal(textOf(page), bar() + shown(waiting));
   for (const [status, copy] of [["expired", 2], ["taken", 3], ["rejected", 4], ["reserved", 5]] as const) {
     const lines = block(COPY, "等待確認", copy);
     const actions = ["[ 登出 ]", "[刪除帳號](網址)", "[卡面樣板](網址)"];
     const tail = status === "expired" ? ["[ 取得新代碼 ]", ...actions] : actions;
-    assert.equal(textOf(await registrationPage(SETTING, "alice", { status })), trialBar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
+    assert.equal(textOf(await registrationPage(SETTING, "alice", { status })), bar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
   }
 });
 

@@ -294,7 +294,7 @@ export function testSiteFaqAnswer(answer: readonly string[], limit: number): str
   assert.equal(lines[0]!.split(" 20 ").length, 2, "test-site.md's example has the number 20 once");
   const production = lines[0]!.replace(" 20 ", " 3 ");
   const links = block("test-site.md", "設計師後台的連結");
-  assert.equal(links.length, 2, "test-site.md has the sign-up page, then the trial");
+  assert.equal(links.length, 1, "test-site.md has the sign-up page");
   return answer.map((l) => (l === production ? lines[0]!.replace(" 20 ", ` ${limit} `) : l).replace("(https://studio.iamreal.tw/signup)", `(${links[0]!})`));
 }
 

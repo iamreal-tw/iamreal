@@ -5,9 +5,6 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 const { sourceImage, submission } = contract;
 export const CROP_INSET = 0.1;
 
-/** The types a source image may have, as a file field's `accept` takes them. */
-export const SOURCE_IMAGE_TYPES = Object.values(sourceImage.formats).join(",");
-
 // See design/copy/studio.md, "瀏覽器轉檔".
 export const SOURCE_IMAGE_COPY = {
   note: `PNG、JPEG 或 WebP，原檔最大 ${sourceImage.maxBytes / 1048576} MiB。圖檔不含卡上的字和 logo，也不切圓角。建議創作尺寸為 ${submission.widthPx}×${submission.heightPx} 像素。圖轉正後至少要有 ${sourceImage.minWidthPx}×${sourceImage.minHeightPx} 像素。長寬比不同時，可以調整取景。`,
@@ -33,7 +30,7 @@ export const SOURCE_IMAGE_COPY = {
 
 // The profile fingerprints below come from macOS ColorSync and the profiles
 // published at https://registry.color.org/rgb-registry/srgbprofiles.
-export function sourceImageScript(words: Record<keyof typeof SOURCE_IMAGE_COPY, string>): string {
+function sourceImageScript(words: Record<keyof typeof SOURCE_IMAGE_COPY, string>): string {
   return String.raw`
 const sourceImage = ${JSON.stringify(sourceImage)};
 const submission = ${JSON.stringify(submission)};
