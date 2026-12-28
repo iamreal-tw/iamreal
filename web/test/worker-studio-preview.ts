@@ -31,6 +31,8 @@ async function resize(page: Page, width: number) {
 }
 
 async function shot(page: Page, width: number, view: string) {
+  // Scrolling an appearance option under the pointer temporarily restores the full card.
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
   await page.eval('document.querySelector(".work-preview")?.scrollTo(0, 0)');
   await page.waitFor('[...document.images].every(e => !e.getClientRects().length || e.naturalWidth > 0)', view + " images");
   await page.eval(`Promise.all([...document.images].filter(img => img.getClientRects().length).map(img => img.decode()))`);
@@ -187,7 +189,10 @@ try {
     await page.click("#preview-zoom");
     await page.eval('document.querySelector(".preview-card-window").scrollLeft = 1200');
     await shot(page, width, "zoom");
-    assert.ok(await page.eval('document.querySelector(".preview-card-window").scrollLeft > 0'));
+    assert.ok(await page.eval(`(() => {
+      const win = document.querySelector(".preview-card-window");
+      return win.scrollLeft === Math.min(1200, win.scrollWidth - win.clientWidth);
+    })()`));
     for (let count = 0; count < 5; count++) await page.click("#zoom-in");
     for (const top of [0, 3000]) {
       await page.eval(`document.querySelector(".preview-card-window").scrollTo(3000, ${top})`);
@@ -260,7 +265,8 @@ try {
   await page.click("input[name=agree]");
   assert.ok(await page.eval('document.querySelector("#work-confirm").checkValidity()'), "both consents checked");
   await page.clickButton("送審");
-  await page.waitFor(`document.readyState === "complete" && location.href === ${JSON.stringify(work)}`, "read-only work", 10000);
+  await page.waitFor('!!document.querySelector(".submission-result")', "submission confirmed on the wall", 10000);
+  await page.goto(work);
   assert.ok(await page.eval('!!document.querySelector(".preview-png")'), await page.text("body"));
   await checkCards(page, ".previews .live-card", 1);
   await account("short");

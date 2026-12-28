@@ -246,7 +246,7 @@ test("the canvas opens work details even before the name and topics are chosen",
   assert.equal(/<button [^>]*type="submit"[^>]*>([^<]+)<\/button>/.exec(canvas.split('id="work-submit"')[1]!)?.[1], shown([next]));
   const details = await submitPage(SETTING, draft);
   assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
-  assert.ok(details.includes('class="proof-card"') && details.includes('disabled="">送審'));
+  assert.ok(details.includes('class="proof-card ') && details.includes('disabled="">送審'));
   assert.doesNotMatch(details, />預覽</);
   // Works are in no series (#1697): neither the editor nor the upload form asks for one.
   for (const page of [canvas, details, await deskPage(SETTING, ALICE, [])]) assert.doesNotMatch(page, /name="series(?:_name)?"/);
