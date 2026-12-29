@@ -310,8 +310,8 @@ describe("the page of a card", () => {
     const c12 = cardStarting(CARD_A);
     const c13 = cardStarting(CARD_B);
     await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c12, `threads:${"a".repeat(12)}`), r("2026-11-01", c13, `threads:${"a".repeat(13)}`)]);
-    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`<p class="card-account size-2" aria-hidden="true">@${"a".repeat(12)}</p>`));
-    assert.ok((await getPage(worker, `/p/${CARD_B}`)).page.includes(`<p class="card-account size-2" aria-hidden="true">@${"a".repeat(13)}</p>`));
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`<p class="card-account account-size-2" aria-hidden="true">@${"a".repeat(12)}</p>`));
+    assert.ok((await getPage(worker, `/p/${CARD_B}`)).page.includes(`<p class="card-account account-size-2" aria-hidden="true">@${"a".repeat(13)}</p>`));
     // The page of an account writes it at the same size (account-page.md).
     assert.ok((await getPage(worker, `/threads/@${"a".repeat(12)}`)).page.includes(`<span class="account">@${"a".repeat(12)}</span>`));
     assert.ok((await getPage(worker, `/threads/@${"a".repeat(13)}`)).page.includes(`<span class="account long">@${"a".repeat(13)}</span>`));

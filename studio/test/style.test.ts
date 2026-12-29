@@ -6,10 +6,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { ACCOUNT_SIZES } from "../../worker/src/pages/proof-card.ts";
 import { cardCssModule, guidelinesAssets } from "../scripts/guidelines-assets.ts";
 import { substituteFaceContract } from "../scripts/face-contract-copy.ts";
 import { CARD_CSS } from "../src/card-css.ts";
 import { STUDIO_CSS } from "../src/style.ts";
+import { STUDIO_UTILITIES } from "../src/ui-utilities.ts";
 import { STUDIO_DIR } from "./build.ts";
 
 const TOKENS = JSON.parse(readFileSync(join(STUDIO_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
@@ -53,6 +55,16 @@ test("the live preview uses the same card rules as the public card", () => {
   for (const rule of rules) assert.ok(site.includes(rule), rule);
 });
 
+test("the card's account sizes have no matching utility in the studio or admin", () => {
+  const admin = readFileSync(join(STUDIO_DIR, "..", "worker", "src", "admin", "utilities.ts"), "utf8");
+  for (const [site, css] of [["studio", STUDIO_UTILITIES], ["admin", admin]] as const) {
+    const classes = new Set([...css.matchAll(/\.([\w-]+)/g)].map((match) => match[1]));
+    for (const name of Object.keys(ACCOUNT_SIZES)) {
+      assert.ok(!classes.has(name), `${site}: .${name}`);
+    }
+  }
+});
+
 test("the Studio CSS and guideline assets are regenerated from the face contract", () => {
   for (const [name, generate] of [["card-css.ts", cardCssModule], ["guidelines-assets.ts", guidelinesAssets]] as const) {
     assert.ok(readFileSync(join(STUDIO_DIR, "src", name), "utf8") === generate(), name);
@@ -66,7 +78,6 @@ test("the studio's script and the shared components' utilities are built from th
 });
 
 test("every variable the shared components' utilities read is one both style sheets set", async () => {
-  const { STUDIO_UTILITIES } = await import("../src/ui-utilities.ts");
   const { ADMIN_CSS } = await import("../../worker/src/admin/style.ts");
   // The utilities set a few of their own (Tailwind's --spacing): those are not the sheets' to set.
   const own = new Set([...STUDIO_UTILITIES.matchAll(/(--[a-z0-9-]+):/g)].map((m) => m[1]!));
