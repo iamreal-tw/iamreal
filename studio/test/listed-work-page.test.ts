@@ -44,7 +44,7 @@ test("two accounts on one proof link to the same public page and count once", as
   }
 });
 
-test("the finished work has its current credit, topics, first listing and latest relisting, with no editing controls", async () => {
+test("the finished work shows its credit and listing dates without the original category or editing controls", async () => {
   const current = { ...listing.current, at: "2026-12-09T22:30:00Z" };
   const page = await workPage(setting, work, null, {
     listing: { ...listing, version: 3, current }, proofs: [alice], designer: "ds-7k2q9fm4", previewAccount: "alice",
@@ -54,7 +54,8 @@ test("the finished work has its current credit, topics, first listing and latest
   const [credit, latest] = block("studio.md", "已上架作品詳情");
   assert.ok(page.includes(`<dt>${credit}</dt>`));
   assert.ok(page.replace(/<[^>]*>/g, "").includes(latest!));
-  for (const text of [work.name, "植物", "2026-12-05 01:00",
+  assert.doesNotMatch(page, /<dt>分類<\/dt>|<dd>植物<\/dd>|這裡顯示的是作品首次上架時的分類。/);
+  for (const text of [work.name, "2026-12-05 01:00",
     'href="https://test.iamreal.tw/faces/d-7k2q9fm4"', 'id="preview-contexts"', 'id="preview-account"', 'class="live-card"']) {
     assert.ok(page.includes(text), text);
   }
@@ -150,7 +151,7 @@ test("the wall filter and selected thumbnail survive a status retry or a change 
   assert.ok(invalid.includes(`href="/#work-${work.id}"`));
 });
 
-test("the current topics replace only the listed view's submission snapshot, with no stale edit controls", async () => {
+test("the listed view shows current topics only when they can be edited", async () => {
   const section = "在架作品的題材";
   const [edit, label, none, note] = block("studio-topics.md", section);
   const choices = [{ code: "birds", name: "鳥類", description: "", position: 2 }];
@@ -159,11 +160,11 @@ test("the current topics replace only the listed view's submission snapshot, wit
     selfUnlist, listing: { ...listing, topics: { ...topics, version } },
   });
   const current = await detail(true, topics.version);
-  assert.ok((await detail(true, "bad")).includes(block("studio.md", "已上架作品詳情").at(-1)!));
   for (const line of [edit, label, none, note]) assert.ok(current.includes(line!), line);
   assert.ok(!current.includes("<dd>plants</dd>"));
   for (const body of [await detail(false, topics.version), await detail(true, "bad")]) {
-    assert.ok(!body.includes("/topics") && body.includes("<dd>plants</dd>"));
+    assert.doesNotMatch(body, /<dt>分類<\/dt>|<dd>plants<\/dd>|這裡顯示的是作品首次上架時的分類。/);
+    for (const line of [edit, label, note]) assert.ok(!body.includes(line!), line);
   }
   const form = topicsPage(setting, work, "", topics);
   for (const line of block("studio-topics.md", section, 1)) assert.ok(form.includes(line), line);

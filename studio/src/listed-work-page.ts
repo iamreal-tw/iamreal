@@ -2,7 +2,7 @@ import { ACCOUNT_LINE, ACCOUNT_SIZES } from "../../worker/src/pages/proof-card.t
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
 import { CONFIRM_BUTTON, CONFIRM_FORM, CONFIRM_POPOVER, QUIET_BUTTON } from "./controls.tsx";
-import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
+import type { FaceProof, ListedTopics, OfferingNow } from "../../worker/src/studio-listing.ts";
 import { page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { addressesOf, type StudioSetting } from "./setting.ts";
@@ -29,7 +29,7 @@ interface Details {
   proofs?: readonly FaceProof[] | null;
   /** Whether other card holders may choose the face, as the back end said; absent when it did not. */
   offering?: OfferingNow;
-  canEditTopics: boolean;
+  editableTopics: ListedTopics | null;
   designer?: string;
   owner: string | null;
   query: string;
@@ -40,7 +40,6 @@ interface Details {
   desk: Html;
   switcher: Html;
   preview: Html;
-  fields: Html;
 }
 
 const STOP_EFFECT = "停止提供後，只有目前使用這張卡面的持卡人可以繼續使用。持卡人換成其他卡面後，就無法再選回這張卡面。";
@@ -93,7 +92,7 @@ ${offering(work, details)}` : ""}
 
 /** The private detail of one work. Public links and uses require a current listing. */
 export function listedWorkPage(setting: StudioSetting, work: ListedWork, details: Details): string {
-  const { owner, designer, active, latest } = details;
+  const { owner, designer, active, latest, editableTopics } = details;
   return page(setting, work.name, html`<header class="work-toolbar listed-toolbar">
 <div class="work-identity">
 <a href="${details.returnAddress}#work-${work.id}">回到設計師後台</a>
@@ -115,9 +114,12 @@ ${details.problem}
 ${details.result}
 ${latest ? html`<p>最近一次上架：<time datetime="${latest}">${minuteOf(Date.parse(latest))}</time></p>` : ""}
 ${owner ? html`<dl><dt>設計師</dt><dd>${active && designer ? html`<a href="${new URL(`designers/${designer}`, `https://${setting.site}/`).href}">@${owner}</a>` : `@${owner}`}</dd></dl>` : ""}
-${details.fields}
-${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics${details.query}">調整題材</a></p>
-<p class="note">這裡只列出這件作品已選用且目前仍開放投稿的題材。</p>` : html`<p class="note">這裡顯示的是作品首次上架時的分類。</p>`}
+${editableTopics ? html`<dl>
+<dt>開放投稿的題材</dt>
+<dd>${editableTopics.choices.filter(t => editableTopics.selected.includes(t.code)).map(t => t.name).join("、") || "目前沒有符合的題材"}</dd>
+</dl>
+<p><a id="topics" href="/works/${work.id}/topics${details.query}">調整題材</a></p>
+<p class="note">這裡只列出這件作品已選用且目前仍開放投稿的題材。</p>` : ""}
 </section>
 ${active ? publicDetails(setting, work, details) : html`<p class="note">${details.state}</p>`}
 </div>
