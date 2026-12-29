@@ -177,6 +177,7 @@ export async function facesFromHome(shortId: string): Promise<void> {
     await check([FACES.dark, FACES.light].every((f) => listed.includes(f.categoryName)) && JSON.stringify(tabs) === JSON.stringify(listed), `the page of faces: the categories in the server's order: ${JSON.stringify(tabs)}`);
     await check(!(await useButton()).enabled, "the page of faces: nothing picked, the button cannot be pressed");
   }
+  await waitText(faceLine(FACES.dark.name), "the current face is shown when the permit is over", 20_000);
   await designPage("app-faces-update-phone.png");
   await check(pages() === before + 1, `the page of faces asked card-page once, for the day's records (${pages() - before})`);
   await emulator.tap(await find((n) => n.id === `faces-category-${FACES.light.category}`, "the second category"));
