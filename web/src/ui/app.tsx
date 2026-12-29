@@ -58,6 +58,7 @@ import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
+import { PROOF_LOG } from "../target.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
 import { categoryOfFace, currentFaceWarning, type FaceChoices, FaceChoosing, limitedBadge, loadFaceChoices } from "./face-choosing.ts";
@@ -2223,16 +2224,29 @@ export function startApp(o: AppOptions): void {
   if (o.mobile) {
     const c = COPY.choose;
     const link = o.appLink;
+    const showStores = link !== null && PROOF_LOG === "production";
     const { readerOnComputer, proofUrl } = chooseView();
     open(true).draw(
       <section className="step" data-step="mobile">
         <h1>{link === null ? c.mobile_reader_title : c.mobile_title}</h1>
         {link === null ? null : <ButtonLink href={link} data-app-link="">{c.use_app}</ButtonLink>}
+        {showStores && <>
+          <p className="lead">{c.download}</p>
+          <p className="store-badges">
+            <NewTab href="https://apps.apple.com/app/id6837606453">
+              <img src="/store-badges/app-store.svg" alt={c.app_store} />
+            </NewTab>
+            <NewTab href="https://play.google.com/store/apps/details?id=tw.iamreal.app">
+              <img src="/store-badges/google-play.svg" alt={c.google_play} />
+            </NewTab>
+          </p>
+        </>}
         <p className="lead">
           {parts(readerOnComputer.template, readerOnComputer.values).map((p, i) =>
             p.placeholder === null ? p.text : <a key={i} href={proofUrl} data-proof-link="">{p.text}</a>,
           )}
         </p>
+        {showStores && <p className="small">{c.trademarks}</p>}
       </section>,
     );
     return;
