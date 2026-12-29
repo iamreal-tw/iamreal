@@ -50,14 +50,14 @@ if answer is None:
     sys.exit(1)
 print(json.dumps(answer))
 `, { mode: 0o755 });
-  // The real entry of the script, with a clock that only sleep moves.
+  // The real entry of the script, with a clock that only its own sleep moves. subprocess is imported
+  // first, so it keeps the real one: on Linux it sleeps, too, while it waits for gh.
   const clock = `
-import runpy, sys, time
+import json, os, pathlib, re, runpy, subprocess, sys, types
 now = [0.0]
-time.monotonic = lambda: now[0]
 def sleep(seconds):
     now[0] += seconds
-time.sleep = sleep
+sys.modules["time"] = types.SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)
 runpy.run_path(sys.argv[1], run_name="__main__")
 print("slept", int(now[0]))
 `;
