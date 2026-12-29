@@ -26,8 +26,9 @@
 # targets it built. Readers build checks and prover from their checkout
 # and reuse the compiled dependencies (#1380).
 # With no restore-keys, the cache key has to match exactly. A key that
-# already has a cache is not saved again. A change to this file, a comment
-# too, is a new key.
+# already has a cache is not saved again, so a job skips its build when
+# every cache it saves is already there (#2128). A change to this file, a
+# comment too, is a new key.
 # ASCII only, comments included (worker/test/workflows.ts).
 name: cache
 
@@ -189,19 +190,29 @@ jobs:
         env:
           RESTORE: ${{ toJSON(steps.device-core-target) }}
           KEY: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
+      - name: Check whether any cache is missing
+        id: missing
+        env:
+          ALL_HIT: ${{ steps.device-core-cargo-registry.outputs.cache-hit == 'true' && steps.device-core-target.outputs.cache-hit == 'true' }}
+        run: if [ "$ALL_HIT" = true ]; then echo "Every cache of this job is already saved. Nothing to build."; echo "build=false" >> "$GITHUB_OUTPUT"; else echo "build=true" >> "$GITHUB_OUTPUT"; fi
       - name: Install m4 and zlib for the host witness and key loader
+        if: steps.missing.outputs.build == 'true'
         run: sh android/install-ci-host-deps.sh
       - name: Install the Rust of rust-toolchain.toml
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         run: rustup toolchain install
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.missing.outputs.build == 'true'
         with:
           node-version: 26.15.1
           package-manager-cache: false
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-circuit-pk
+        if: steps.missing.outputs.build == 'true'
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
+        if: steps.missing.outputs.build == 'true'
         timeout-minutes: 5
         continue-on-error: true
         with:
@@ -213,6 +224,7 @@ jobs:
           RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
+        if: steps.missing.outputs.build == 'true'
         timeout-minutes: 5
         continue-on-error: true
         with:
@@ -224,6 +236,7 @@ jobs:
           RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-witness
+        if: steps.missing.outputs.build == 'true'
         timeout-minutes: 5
         continue-on-error: true
         with:
@@ -235,33 +248,39 @@ jobs:
           RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
+        if: steps.missing.outputs.build == 'true'
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
       - name: Verify and install the cached circuit artifacts
         id: circuit-artifacts
-        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
+        if: steps.missing.outputs.build == 'true' && steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
         continue-on-error: true
         run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk vk witness
       - name: Rebuild and check the G2 and G3 circuit artifacts
-        if: steps.circuit-artifacts.outcome != 'success'
+        if: steps.missing.outputs.build == 'true' && steps.circuit-artifacts.outcome != 'success'
         run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: Build the native circom witness calculators
+        if: steps.missing.outputs.build == 'true'
         run: device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"
       - name: cargo clippy
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         env:
           IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
         run: cargo clippy --locked --release --all-targets -- -D warnings
       - name: cargo test, built and not run
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         env:
           IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
         run: cargo test --locked --release --no-run
       - name: cargo build, the library the test c_link links
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         env:
           IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
         run: cargo build --locked --package iamreal-device-core --lib --release
       - name: Clean workspace crates from the Rust target cache
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2
 
@@ -428,16 +447,22 @@ jobs:
         if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-witness) }}
+      - name: Check whether any cache is missing
+        id: missing
+        env:
+          ALL_HIT: ${{ steps.android-cargo-registry.outputs.cache-hit == 'true' && steps.android-target-host.outputs.cache-hit == 'true' && steps.android-target-aarch64-linux-android.outputs.cache-hit == 'true' && steps.android-target-x86_64-linux-android.outputs.cache-hit == 'true' && steps.gradle-caches.outputs.cache-hit == 'true' && steps.android-gradle-wrapper.outputs.cache-hit == 'true' && steps.native-gmp-arm64-v8a.outcome == 'success' && steps.native-gmp-arm64-v8a.outputs.cache-hit == 'true' && steps.native-witness-arm64-v8a.outcome == 'success' && steps.native-witness-arm64-v8a.outputs.cache-hit == 'true' && steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit == 'true' && steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit == 'true' }}
+        run: if [ "$ALL_HIT" = true ]; then echo "Every cache of this job is already saved. Nothing to build."; echo "build=false" >> "$GITHUB_OUTPUT"; else echo "build=true" >> "$GITHUB_OUTPUT"; fi
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
+        if: steps.missing.outputs.build == 'true'
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
       - name: Verify and install the cached circuit artifacts
         id: circuit-artifacts
-        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
+        if: steps.missing.outputs.build == 'true' && steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
         continue-on-error: true
         run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk witness
       - name: Rebuild and check the G2 and G3 circuit artifacts
-        if: steps.circuit-artifacts.outcome != 'success'
+        if: steps.missing.outputs.build == 'true' && steps.circuit-artifacts.outcome != 'success'
         run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: Verify and prepare cached Android native inputs
         id: native-inputs
@@ -450,6 +475,7 @@ jobs:
           HIT_WITNESS_X86_64: ${{ steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit == 'true' }}
         run: python3 android/native-cache.py prepare "$RUNNER_TEMP/android-native-restore" "$RUNNER_TEMP/card-proof"
       - name: gradlew build
+        if: steps.missing.outputs.build == 'true'
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
@@ -463,6 +489,7 @@ jobs:
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build
       - name: Publish staged native inputs at their restore paths
         id: native-archives
+        if: steps.missing.outputs.build == 'true'
         continue-on-error: true
         run: python3 android/native-cache.py publish "$RUNNER_TEMP/android-native-stage" "$RUNNER_TEMP/android-native-restore"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -494,8 +521,10 @@ jobs:
           path: ${{ runner.temp }}/android-native-restore/witness-x86_64
           key: ${{ steps.native-keys.outputs.witness-x86_64 }}
       - name: Leave Gradle's lock files and gc.properties out of the cache
+        if: steps.missing.outputs.build == 'true'
         run: find "$HOME/.gradle/caches" -type f \( -name "*.lock" -o -name gc.properties \) -delete
       - name: Clean workspace crates from the Rust target cache
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 --target aarch64-linux-android --target x86_64-linux-android
 
@@ -547,23 +576,33 @@ jobs:
         env:
           RESTORE: ${{ toJSON(steps.gmp-source) }}
           KEY: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - name: Check whether any cache is missing
+        id: missing
+        env:
+          ALL_HIT: ${{ steps.ios-cargo-registry.outputs.cache-hit == 'true' && steps.ios-target.outputs.cache-hit == 'true' && steps.gmp-source.outputs.cache-hit == 'true' }}
+        run: if [ "$ALL_HIT" = true ]; then echo "Every cache of this job is already saved. Nothing to build."; echo "build=false" >> "$GITHUB_OUTPUT"; else echo "build=true" >> "$GITHUB_OUTPUT"; fi
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
       - name: Build device-core/ for the simulator
+        if: steps.missing.outputs.build == 'true'
         working-directory: ios
         run: ./build-core.sh simulator
         env:
           GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Add the iPhone's target to the Rust of rust-toolchain.toml
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         run: rustup target add aarch64-apple-ios
       - name: Build device-core/ for the iPhone
+        if: steps.missing.outputs.build == 'true'
         working-directory: ios
         run: ./build-core.sh device
         env:
           GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
       - name: Clean workspace crates from the Rust target cache
+        if: steps.missing.outputs.build == 'true'
         working-directory: device-core
         run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 --target aarch64-apple-ios --target aarch64-apple-ios-sim && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 --target-dir target/test-issuers --target aarch64-apple-ios-sim
 
