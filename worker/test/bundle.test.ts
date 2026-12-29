@@ -62,6 +62,7 @@ test("the deploy build reaches MOICA, the private verifier and the pages' declar
   // links to, each over HTTPS. The admin links to exactly two public logs per environment: card proof pauses and redactions.
   // The link preview's image is in the site's own domain: the image of every page at the path
   // src/pages/og-image-path.ts holds, which the next test checks, or the image of a card at its path.
+  // /developers links to both summaries. The admin pages link to the four logs below.
   const publicFiles = [
     "https://data.iamreal.tw/summary/latest.jsonl",
     "https://test-data.iamreal.tw/summary/latest.jsonl",

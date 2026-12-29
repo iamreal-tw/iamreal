@@ -812,12 +812,20 @@ describe("for developers", () => {
     const uses = /<section class="uses">(.*?)<\/section>/s.exec(main);
     assert.equal(uses?.[1]?.match(/<h3>/g)?.length, 4);
     assert.ok(main.includes("<code>https://iamreal.tw/threads/@alice</code>"));
-    assert.ok(main.includes("<code>https://data.iamreal.tw/summary/latest.jsonl</code>"));
-    const summaryURL = "https://test-data.iamreal.tw/summary/latest.jsonl";
+    const summaries = [
+      "https://data.iamreal.tw/summary/latest.jsonl",
+      "https://test-data.iamreal.tw/summary/latest.jsonl",
+    ];
     assert.deepEqual([...main.matchAll(/<a href="([^"]+)">/g)].map((m) => m[1]), [
-      summaryURL, "/verify", "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
+      ...summaries, "/verify", "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
     ]);
-    assert.ok(main.includes(`<a href="${summaryURL}"><code>${summaryURL}</code></a>`));
+    await pagesWorld(worker, "2026-11-18", [], { kind: "production" });
+    const production = await (await worker.fetch("/developers")).text();
+    for (const url of summaries) {
+      const link = `<a href="${url}"><code>${url}</code></a>`;
+      assert.ok(main.includes(link));
+      assert.ok(production.includes(link));
+    }
     assert.ok(existsSync(join(REPO_DIR, "docs", "developers.md")));
     const button = block("developers.md", "4. ", 2);
     const prompt = /<pre class="prompt" id="prompt">(.*?)<\/pre>/s.exec(main);

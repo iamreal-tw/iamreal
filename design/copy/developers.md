@@ -41,10 +41,9 @@ https://iamreal.tw/threads/@alice
 
 下載宣告總覽
 本網站通常每天更新一次宣告總覽。你可以查到每張卡片曾經對應的帳號、各帳號的起訖日期，以及上次用自然人憑證簽署的日期。已遮蔽的帳號只列出起訖日期。
-開發時可以先下載測試資料。測試資料隨時可能清空。
-https://test-data.iamreal.tw/summary/latest.jsonl
-正式資料網址（公布後可下載）
 https://data.iamreal.tw/summary/latest.jsonl
+開發時可以用測試資料，但測試資料隨時可能清空。
+https://test-data.iamreal.tw/summary/latest.jsonl
 下載後就能在自己的程式裡查詢，不必為每個帳號向本網站發送請求。如果要顯示個別帳號的島民證明，請一併套用帳號擁有者的顯示設定。
 
 下載完整的證明紀錄
@@ -52,7 +51,7 @@ https://data.iamreal.tw/summary/latest.jsonl
 如何驗證證明紀錄
 ```
 
-- 查詢頁網址是例子，用等寬字。測試資料直接連到檔案，正式資料網址用純文字。資料格式和顯示設定見 `docs/developers.md`「公開了什麼」。
+- 查詢頁網址是例子，用等寬字。正式資料和測試資料的網址都直接連到檔案。資料格式和顯示設定見 `docs/developers.md`「公開了什麼」。
 - 「如何驗證證明紀錄」是連結，連到 `/verify`
 
 ## 4. 開始開發
