@@ -483,6 +483,8 @@ async function previews(ctx: Workspace) {
   check(!browser.requests.slice(previewRequests).some((request) => request.method === "POST" || request.url.includes(account)),
     "the browser sends no save or custom account request");
   await page.goto(workPath);
+  await waitForWorkEditor(page);
+  await previewLoaded("short");
   check(await showsAccount("alice") && !(await visible(customInput)), "reloading restores the short account and hides the custom field");
   await page.click('input[name="preview"][value="long"]');
   await both("work-faint");
