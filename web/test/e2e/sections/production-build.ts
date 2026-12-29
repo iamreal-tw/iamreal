@@ -27,6 +27,10 @@ export async function checkBuild(browser: Browser): Promise<void> {
   const site = createServer((req, res) => {
     // The page at /proof, its files under /proof/, as the server serves them.
     const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/store-badges/app-store.svg" || path === "/store-badges/google-play.svg") {
+      res.writeHead(200, { "Content-Type": types[".svg"]! }).end(readFileSync(join(web, "..", "design", path)));
+      return;
+    }
     const file = join(prodDist, path === "/proof" ? "index.html" : path.startsWith("/proof/") ? path.slice("/proof".length) : "/nothing");
     let body: Buffer;
     try {
@@ -52,6 +56,7 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await prod.send("Fetch.enable", { patterns: [{ urlPattern: "http://localhost:61161/*" }, { urlPattern: "http://127.0.0.1:61161/*" }] });
     await prod.goto(prodUrl);
     await prod.waitFor(step("choose"), "the production build's choice of a way");
+    check(!await prod.eval<boolean>('!!document.querySelector("main .store-badges")'), "desktop: no store badges");
     await prod.clickButton(C.choose.use_reader);
     await prod.waitFor(step("before"), "the production build's step 1");
     // One platform: what the proof says and that it is public is step 5's first sentence, not step 1's.
@@ -74,6 +79,17 @@ export async function checkBuild(browser: Browser): Promise<void> {
     check(await prod.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://app.iamreal.tw/" && (await prod.text("[data-app-link]")) === C.choose.use_app, "phone: the app button uses the production site's app origin");
     check(!(await prod.eval<boolean>(`!!document.querySelector("main button")`)), "phone: no reader path");
     await phonePageOn("the production build's phone screen", "iamreal.tw", prod);
+    const badges = await prod.eval<string[][]>(`Promise.all(Array.from(document.querySelectorAll(".store-badges img"), async img => {
+      await img.decode();
+      const link = img.parentElement;
+      return [link.href, img.getAttribute("src"), img.alt, link.target, link.rel];
+    }))`);
+    check(JSON.stringify(badges) === JSON.stringify([
+      ["https://apps.apple.com/app/id6837606453", "/store-badges/app-store.svg", C.choose.app_store, "_blank", "noopener noreferrer"],
+      ["https://play.google.com/store/apps/details?id=tw.iamreal.app", "/store-badges/google-play.svg", C.choose.google_play, "_blank", "noopener noreferrer"],
+    ]), "phone: both store badges load and link to the production app, App Store first");
+    const phone = await prod.text("main");
+    check(phone.includes(C.choose.download) && phone.includes(C.choose.trademarks), "phone: download prompt and trademarks");
     await screenshot("mobile-browser", prod);
     await prod.send("Emulation.setUserAgentOverride", {
       userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",

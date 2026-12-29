@@ -158,6 +158,7 @@ export async function checkBuild(browser: Browser): Promise<void> {
     check(await tab.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://test-app.iamreal.tw/" && (await tab.text("[data-app-link]")) === C.choose.use_app, "phone: the app button uses the test site's app origin");
     check(!(await tab.eval<boolean>(`!!document.querySelector("main button")`)), "phone with an app domain: no reader path");
     await phonePageOn("the test site's phone screen", "test.iamreal.tw", tab);
+    check(!await tab.eval<boolean>('!!document.querySelector("main .store-badges")'), "test site: no production store badges");
     await screenshot("testsite-mobile-browser", tab);
     await sleep(1000);
     check(browser.requests.slice(mobileRequests).every(r => !/\.wasm(?:$|\?)|\/popupForm/.test(r.url)), "phone: no WASM or component requests");

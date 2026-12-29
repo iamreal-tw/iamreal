@@ -1431,6 +1431,19 @@ main:has(.face-picker) {
   margin-top: 24px;
 }
 
+/* Keep at least a quarter of the badge height clear (design/store-badges/README.md). */
+.store-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0 24px;
+}
+
+.store-badges img {
+  display: block;
+  height: 40px;
+}
+
 /* Narrower than --breakpoint: the phone's layout. The card proof on the web is for a computer; on a phone the choice of a way shows the app's way alone (card-proof.md). A narrow window still reads. */
 @media (width < 760px) {
   body {

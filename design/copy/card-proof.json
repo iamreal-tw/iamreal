@@ -50,6 +50,10 @@
     "by_reader_what": "需要讀卡機，和電腦上安裝好的內政部元件（HiPKI 元件）。",
     "use_reader": "用讀卡機開始",
     "use_app": "打開「島民證明」app",
+    "download": "還沒安裝的話，先下載：",
+    "app_store": "在 App Store 下載",
+    "google_play": "在 Google Play 下載",
+    "trademarks": "Apple 和 Apple 標誌是 Apple Inc. 在美國及其他國家註冊的商標，App Store 是 Apple Inc. 的服務標誌。Google Play 和 Google Play 標誌是 Google LLC 的商標。",
     "no_app": "沒有 app 會先帶你去下載。",
     "reader_on_computer": "有讀卡機的話，請用電腦打開 {proof_address}。"
   },
