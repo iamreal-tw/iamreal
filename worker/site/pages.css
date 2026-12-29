@@ -5963,11 +5963,8 @@ p.store-badges a,
   margin-bottom: 12px;
 }
 
-.design-entry .ways {
+.design-entry section {
   clear: both;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 var(--column-gap);
   padding: 18px 0 24px;
   border-block: 1px solid var(--line);
 }
@@ -6135,11 +6132,6 @@ p.store-badges a,
 
   .design-entry h2 {
     font-size: var(--size-lead-phone);
-  }
-
-  .design-entry .ways {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 14px;
   }
 
   .browse-faces main nav {
