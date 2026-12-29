@@ -975,28 +975,28 @@ ${CARD_CSS}
   white-space: nowrap;
 }
 
-.proof-card .card-account.size-1 {
+.proof-card .card-account.account-size-1 {
   font-size: 10.6cqw;
 }
 
-.proof-card .card-account.size-2 {
+.proof-card .card-account.account-size-2 {
   font-size: 8cqw;
 }
 
-.proof-card .card-account.size-3 {
+.proof-card .card-account.account-size-3 {
   font-size: 6.1cqw;
 }
 
-.proof-card .card-account.size-4 {
+.proof-card .card-account.account-size-4 {
   font-size: 4.5cqw;
 }
 
 /* Only an account of the widest letters (thirty of m) comes to these two. */
-.proof-card .card-account.size-5 {
+.proof-card .card-account.account-size-5 {
   font-size: 3.6cqw;
 }
 
-.proof-card .card-account.size-6 {
+.proof-card .card-account.account-size-6 {
   font-size: 2.8cqw;
 }
 

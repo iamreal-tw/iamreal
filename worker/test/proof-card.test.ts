@@ -67,7 +67,7 @@ describe("the island proof card", () => {
   test("with a heading, the whole sentence is the heading a screen reader reads, and the card's split sentence and account are not read again", () => {
     const card = proofCard(words, { heading: "h1" }).text;
     assert.ok(card.includes(`<h1 class="sr">${block("proof-page.md", "1. ", 1)[0]}</h1>`), "proof-page.md section 1's heading");
-    assert.ok(card.includes('<p class="card-say" aria-hidden="true">') && card.includes('<p class="card-account size-1" aria-hidden="true">@alice</p>'));
+    assert.ok(card.includes('<p class="card-say" aria-hidden="true">') && card.includes('<p class="card-account account-size-1" aria-hidden="true">@alice</p>'));
     assert.ok(proofCard(words, { heading: "h2" }).text.includes('<h2 class="sr">'));
     assert.ok(!proofCard(words).text.includes('class="sr"'), "no heading unless asked");
   });
@@ -77,9 +77,9 @@ describe("the island proof card", () => {
   });
 
   test("the longer the account, the smaller its size, in four sizes", () => {
-    const size = (n: number): string => /card-account (size-\d)/.exec(proofCard({ ...words, account: "a".repeat(n) }).text)![1]!;
+    const size = (n: number): string => /card-account (account-size-\d)/.exec(proofCard({ ...words, account: "a".repeat(n) }).text)![1]!;
     // With the @: up to 10 characters, up to 16, up to 24, longer.
-    assert.deepEqual([1, 9, 10, 15, 16, 23, 24, 30].map(size), ["size-1", "size-1", "size-2", "size-2", "size-3", "size-3", "size-4", "size-4"]);
+    assert.deepEqual([1, 9, 10, 15, 16, 23, 24, 30].map(size), ["account-size-1", "account-size-1", "account-size-2", "account-size-2", "account-size-3", "account-size-3", "account-size-4", "account-size-4"]);
   });
 
   test("the longest account, 30 characters, is one line inside the card at its size: the widest letters too", () => {
@@ -92,7 +92,7 @@ describe("the island proof card", () => {
       assert.ok(width(`@${account}`) * size <= ACCOUNT_LINE, `@${account} at ${size}% of the card's width: ${(width(`@${account}`) * size).toFixed(1)}% of it, in a line of ${ACCOUNT_LINE}%`);
       assert.ok(accountWidth(account) >= width(`@${account}`), "accountWidth is no less than the advances");
     }
-    assert.equal(accountSize("very.long_threads.handle_30chr"), "size-4", "an account of 30 ordinary characters is in the fourth size");
+    assert.equal(accountSize("very.long_threads.handle_30chr"), "account-size-4", "an account of 30 ordinary characters is in the fourth size");
     // Every character an account can have, 30 times: none is too wide for the smallest size.
     for (const ch of "abcdefghijklmnopqrstuvwxyz0123456789._") {
       const account = ch.repeat(30);

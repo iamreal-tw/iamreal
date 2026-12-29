@@ -142,11 +142,11 @@ export interface CardWords {
 
 /**
  * The account's sizes, in hundredths of the card's width (pages.css,
- * .card-account.size-1 to size-6): the four an account is written in by its
+ * .card-account.account-size-1 to account-size-6): the four an account is written in by its
  * length, and two smaller ones that only an account of the widest letters
  * (thirty of m) comes to.
  */
-export const ACCOUNT_SIZES = { "size-1": 10.6, "size-2": 8, "size-3": 6.1, "size-4": 4.5, "size-5": 3.6, "size-6": 2.8 } as const;
+export const ACCOUNT_SIZES = { "account-size-1": 10.6, "account-size-2": 8, "account-size-3": 6.1, "account-size-4": 4.5, "account-size-5": 3.6, "account-size-6": 2.8 } as const;
 export type AccountSize = keyof typeof ACCOUNT_SIZES;
 
 /** The width of the account's line, in hundredths of the card's width: the card less its margin on both sides (pages.css, .card-claim). */
