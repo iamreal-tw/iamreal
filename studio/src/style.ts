@@ -223,7 +223,7 @@ input[type="email"]:where(:not([data-slot])), input[type="text"]:where(:not([dat
   font: inherit;
 }
 input + .note, [data-slot="input-group"] + .note { margin: 6px 0 0; }
-#code { font-family: var(--font-mono); letter-spacing: 0.3em; }
+#code { font-family: var(--font-mono); }
 
 button:where(:not([data-slot])) {
   display: block;
