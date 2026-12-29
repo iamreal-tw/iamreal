@@ -74,7 +74,7 @@ test("any visitor can browse the recommended row and all other works, newest fir
   assert.deepEqual(works(await busy.text()), []);
 });
 
-test("the gallery links to production guidelines and to sign-up on the current studio", async t => {
+test("the gallery links only to sign-up on the current studio", async t => {
   const worker = await startWorker();
   t.after(() => worker.close());
   const copy = block("browse-faces.md", "我也想設計卡面");
@@ -93,7 +93,7 @@ test("the gallery links to production guidelines and to sign-up on the current s
     assert.equal(page.match(/studio\.iamreal\.tw/g)?.length, links.length);
     return links;
   };
-  const onTest = [written[0], [testSignUp, "註冊設計師帳號"]];
+  const onTest = [[testSignUp, "註冊設計師帳號"]];
   await pagesWorld(worker, "2026-11-18", []);
   assert.deepEqual(await entry("/faces"), onTest);
   assert.deepEqual(await entry("/faces?topic=animals"), onTest);
