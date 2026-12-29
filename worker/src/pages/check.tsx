@@ -108,7 +108,7 @@ export async function checkPage(site: Site): Promise<Document> {
         <h2>島民證明看不出來的事</h2>
         <ul>
           <li>帳號擁有者是否持有自然人憑證。這張島民證明可能是別人替這個帳號取得的。</li>
-          <li>別的平台上同名的帳號。這張證明只算 Threads 上的這一個。</li>
+          <li>島民證明只證明 Threads 上的這個帳號，無法判斷其他平台的同名帳號是不是同一個人。</li>
         </ul>
       </section>
       <p className="verify-line">想驗證每一張島民證明都來自簽署時有效的自然人憑證，請見「<a href="/verify">如何驗證證明紀錄</a>」。</p>
