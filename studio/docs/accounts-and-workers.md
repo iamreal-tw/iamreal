@@ -21,7 +21,7 @@
 
 這是 [ADR-0043「另一個 Worker」](../../docs/adr/0043-designer-studio.md#另一個-worker)的五條線之一。開啟已上架的作品頁時，設計師後台確認登入者已確認 Threads 帳號、且作品屬於登入者後，以卡面代號呼叫 `ForStudio.proofsUsingFace`。後端只回目前仍選用這張卡面的公開 Threads 帳號和島民證明短編號。標記為 `official` 或缺少設計師編號的舊卡面都屬於專案提供，回空名單。證明現況暫時無法讀取時，作品頁顯示提示。設計師後台每次開啟作品頁時重新查詢，儲存裡沒有這份名單。
 
-從程式庫根目錄執行 `cd studio && node --experimental-strip-types --test --test-concurrency=1 test/listing.test.ts`。測試在同一個 workerd 裡接起兩個 Worker，用假卡片過卡和選卡面，核對換卡面、下架或停用島民證明後名單更新，以及非作品擁有者無法讀取名單。舊帳號補填前到補填頁，維護者確認後可讀原有作品的名單。上線須和三個客戶端的選卡面告知同步（[#773](https://github.com/iamreal-tw/iamreal/issues/773)）。
+從程式庫根目錄執行 `cd studio && node --experimental-strip-types --test --test-concurrency=1 test/listing.test.ts`。測試在同一個 workerd 裡接起兩個 Worker，用假卡片過卡和選卡面，核對換卡面、下架或停用島民證明後名單更新，以及非作品擁有者無法讀取名單。舊帳號補填前到補填頁，維護者確認後可讀原有作品的名單。
 
 ## 核對網域和部署
 

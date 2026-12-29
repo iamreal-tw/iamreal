@@ -7,7 +7,7 @@ The response is the same for every device on the site.
 - Response `200`, `Cache-Control: public, max-age=300`:
 
   ```json
-  {"faces":[{"code":"early-face","name":"千島醬","credit":"島民證明","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","designer_sees_use":false,"max_ordinal":1000}]}
+  {"faces":[{"code":"early-face","name":"千島醬","credit":"島民證明","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","max_ordinal":1000}]}
   ```
 
   Each entry has the same fields as a face in [`faces`](faces.md), plus

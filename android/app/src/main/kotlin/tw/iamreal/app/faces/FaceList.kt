@@ -14,7 +14,6 @@ data class Face(
     val name: String,
     val credit: String,
     val thumbnail: String,
-    val designerSeesUse: Boolean = false,
     val designer: String? = "official",
     val limit: Long? = null,
 )
@@ -93,7 +92,6 @@ class FaceList(val faces: List<Face>, val categories: List<Category>) {
             if (!CODE.matches(code) || !thumbnail.startsWith("/face-img/") || ".." in thumbnail) return null
             return Face(
                 code, entry.getString("name"), entry.getString("credit"), thumbnail,
-                designerSeesUse = entry.opt("designer_sees_use") == true,
                 designer = if (entry.isNull("designer")) "official" else (entry.opt("designer") as? String)?.takeIf(DESIGNER::matches),
             )
         }

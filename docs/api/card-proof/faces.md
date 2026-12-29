@@ -11,7 +11,7 @@ through [`limited-faces`](limited-faces.md).
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","designer_sees_use":false}],
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official"}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
                  {"code":"new-listings","name":"新上架","faces":["black-bear"]},
                  {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
@@ -34,11 +34,7 @@ through [`limited-faces`](limited-faces.md).
     the same image while any listed face uses the picture (`Cache-Control:
     public, max-age=86400, must-revalidate`). `designer`
     identifies the project (`official`) or a designer (`ds-` followed by
-    eight lowercase letters or digits). `designer_sees_use` is true for
-    submitted faces and false for official faces. When true, show the notice before a
-    cardholder applies the face. The designer can see the account names
-    and proof links for proofs whose cardholders chose the face and still
-    display it. Clients treat an absent field as false.
+    eight lowercase letters or digits).
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The
