@@ -1,8 +1,10 @@
 // What the browser tests say of a page whose process died, and of a Chrome that is gone (#2126): at once and by name,
 // where they used to wait out every limit and blame the steps that followed.
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { Browser, Page } from "./e2e/cdp.ts";
+
+mock.method(console, "error", () => {});
 
 /** A Chrome with two pages, which answers every command but those in `silent`. */
 function chrome(...silent: string[]) {
@@ -36,6 +38,12 @@ test("a crash of the page ends the command and the navigation that wait for it",
   const navigation = assert.rejects(loading.page.goto("http://localhost/"), /the page's process crashed.*Page\.loadEventFired/);
   setTimeout(() => loading.crash("tab"), 20);
   await navigation;
+
+  // While the page is asked why it did not answer.
+  const asked = chrome("Runtime.evaluate");
+  const silent = assert.rejects(asked.page.eval("1", 10), /the page's process crashed/);
+  setTimeout(() => asked.crash("tab"), 100);
+  await silent;
   assert.deepEqual(browser.crashes, ["page /proof: crashed, 132"]);
 });
 

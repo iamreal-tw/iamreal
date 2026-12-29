@@ -250,7 +250,7 @@ jobs:
         if: matrix.tests != 'test:worker:studio'
         run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       # The runner hands the memory of a crashed process to a crash collector. A page's is 1 GB with the proving key: for
-      # 3 minutes Chrome did not know its process was dead, and every step in them failed (#2126). Write no such file.
+      # 3 minutes Chrome did not know its process was dead, and every step in them failed (#2126). Do not collect it.
       - name: Let a crashed process end at once
         run: sudo sysctl -w 'kernel.core_pattern=|/bin/false'
       - name: The tests of this part, one after the other

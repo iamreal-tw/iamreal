@@ -9,23 +9,26 @@ function describeFailure(error: unknown): string {
   return error instanceof Error ? error.stack ?? error.message : String(error);
 }
 
+let crashesSeen = 0;
+/** Fails for a crash since the last look, which the next navigation may have covered up with a new process. */
+export function checkCrashes(label: string): void {
+  if (browser.crashes.length > crashesSeen) check(false, `${label}: a page's process crashed (${browser.crashes.slice(crashesSeen).join("; ")})`);
+  crashesSeen = browser.crashes.length;
+}
+
 export const tryStep = async (label: string, f: () => Promise<void>) => {
   if (!inThisHalf()) return;
   checkpoint(label);
   console.log(`\n== ${label}`);
-  const crashes = browser.crashes.length;
   try {
     await f();
-    // The next navigation gets a new process, so the step may have passed all the same.
-    if (browser.crashes.length > crashes) throw new Error("a page's process crashed during this step");
   } catch (e) {
     check(false, `${label}: ${describeFailure(e)}`);
-    // A crash is Chrome's own, or the system's: no assertion of this test. What made it crash may still be the page.
-    for (const crash of browser.crashes.slice(crashes)) console.log(`   (Chrome lost a page's process: ${crash})`);
     // What the screen showed and what the Worker last refused, to tell a stop of the page from a slow computer.
     const screen = await page.text("main", 1000).catch(() => "(the page does not answer)");
     console.log(`   (the screen: ${JSON.stringify(screen.slice(0, 600))}; the Worker's last refusals: ${JSON.stringify(site.refusals.slice(-3))})`);
   }
+  checkCrashes(label);
 };
 
 /** The short ID of the card's page each card proof done went to. */

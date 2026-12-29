@@ -81,10 +81,10 @@ export class Browser {
   readonly requests: RequestSeen[] = [];
   readonly responses: ResponseSeen[] = [];
   readonly logs: { level: string; source: string; text: string; url?: string }[] = [];
-  /** Every page whose process died. A new one may have loaded since, so a step has to look here (try-step.ts). */
+  /** Every page whose process died. A new one may have loaded since, so a test has to look here (try-step.ts). */
   readonly crashes: string[] = [];
   /** The pages with no process until they go somewhere: Chrome keeps what they are sent, and does not reply. */
-  private readonly crashed = new Map<string, string>();
+  private readonly deadPages = new Map<string, string>();
 
   static async launch(o: { dir: string; headless?: boolean; args?: string[] }): Promise<Browser> {
     const b = new Browser();
@@ -171,8 +171,8 @@ export class Browser {
 
   send(method: string, params: Json = {}, sessionId?: string, timeoutMs = 60_000): Promise<Json> {
     const target = sessionId && this.sessions.get(sessionId)?.targetId;
-    if (target && method === "Page.navigate") this.crashed.delete(target);
-    const gone = this.ws.readyState !== WebSocket.OPEN ? "Chrome is gone" : target && this.crashed.get(target);
+    if (target && method === "Page.navigate") this.deadPages.delete(target);
+    const gone = this.ws.readyState !== WebSocket.OPEN ? "Chrome is gone" : target && this.deadPages.get(target);
     if (gone) return Promise.reject(new Gone(`${gone}, waiting for ${method}`));
     const id = this.nextId++;
     const msg: Json = { id, method, params };
@@ -211,11 +211,14 @@ export class Browser {
       this.logs.push({ level: e.level, source: e.source, text: e.text, url: e.url });
     } else if (method === "Target.targetCrashed") {
       const seen = [...this.sessions.values()].find(({ targetId }) => targetId === params.targetId);
-      this.crashes.push(`${seen?.type ?? "?"} ${seen && URL.canParse(seen.url) ? new URL(seen.url).pathname : "?"}: ${params.status}, ${params.errorCode}`);
-      this.crashed.set(params.targetId, crashedPage(params));
+      const crash = `${seen?.type ?? "?"} ${seen && URL.canParse(seen.url) ? new URL(seen.url).pathname : "?"}: ${params.status}, ${params.errorCode}`;
+      this.crashes.push(crash);
+      // Said here too, for a caller that catches the error.
+      console.error(`   (infrastructure: Chrome lost a page's process, no assertion of the test; what made it crash may still be the page: ${crash})`);
+      this.deadPages.set(params.targetId, crashedPage(params));
       this.rejectPending(id => id !== undefined && this.sessions.get(id)?.targetId === params.targetId, crashedPage(params));
     } else if (method === "Inspector.targetReloadedAfterCrash" && sessionId) {
-      this.crashed.delete(this.sessions.get(sessionId)?.targetId ?? "");
+      this.deadPages.delete(this.sessions.get(sessionId)?.targetId ?? "");
     } else if (method === "Target.targetInfoChanged") {
       const info = params.targetInfo as Json;
       for (const v of this.sessions.values()) if (v.targetId === info.targetId) v.url = info.url;
@@ -296,7 +299,9 @@ export class Page {
       };
     })()`;
     const state = await this.browser.send("Runtime.evaluate", { expression, returnByValue: true }, this.sessionId, 1000)
-      .then(reply => reply.result.value).catch(() => undefined);
+      .then(reply => reply.result.value).catch(error => {
+        if (error instanceof Gone) throw error;
+      });
     return new PageTimeout(`timed out waiting for ${what}: ${state ? JSON.stringify(state) : await this.silence()}`, { cause });
   }
 
