@@ -174,7 +174,7 @@ export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAM
  *     domain. A card face page links to the same face on the app domain.
  *     Links only.
  *   - /developers and /llms.txt (design/copy/developers.md): the developer
- *     document on GitHub, example query, latest summary and prompt's
+ *     document on GitHub, example query, production and test summaries and prompt's
  *     index; and in /llms.txt, the same on every site, the
  *     production site's page for developers and the raw Markdown of the
  *     developer document and of spec/README.md. Links only.
@@ -242,6 +242,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
   // For developers (src/pages/developers.tsx).
   "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
   "https://iamreal.tw/threads/@alice",
+  // Both sites link to the latest production summary first, then the test summary.
   "https://data.iamreal.tw/summary/latest.jsonl",
   "https://test-data.iamreal.tw/summary/latest.jsonl",
   "https://iamreal.tw/llms.txt",

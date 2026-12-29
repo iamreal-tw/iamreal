@@ -5,6 +5,7 @@ import type { Document } from "./layout.ts";
 import { fromReact } from "./react.ts";
 
 const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md";
+const SUMMARY = "https://data.iamreal.tw/summary/latest.jsonl";
 const TEST_SUMMARY = "https://test-data.iamreal.tw/summary/latest.jsonl";
 
 const PROMPT = `請先閱讀 https://iamreal.tw/llms.txt 和其中的開發者文件，了解島民證明的公開資料、使用方式及注意事項。
@@ -46,10 +47,9 @@ export async function developersPage(): Promise<Document> {
         <p><code>https://iamreal.tw/threads/@alice</code></p>
         <h3>下載宣告總覽</h3>
         <p>本網站通常每天更新一次宣告總覽。你可以查到每張卡片曾經對應的帳號、各帳號的起訖日期，以及上次用自然人憑證簽署的日期。已遮蔽的帳號只列出起訖日期。</p>
-        <p>開發時可以先下載測試資料。測試資料隨時可能清空。</p>
+        <p><a href={SUMMARY}><code>{SUMMARY}</code></a></p>
+        <p>開發時可以用測試資料，但測試資料隨時可能清空。</p>
         <p><a href={TEST_SUMMARY}><code>{TEST_SUMMARY}</code></a></p>
-        <p>正式資料網址（公布後可下載）</p>
-        <p><code>https://data.iamreal.tw/summary/latest.jsonl</code></p>
         <p>下載後就能在自己的程式裡查詢，不必為每個帳號向本網站發送請求。如果要顯示個別帳號的島民證明，請一併套用帳號擁有者的顯示設定。</p>
         <h3>下載完整的證明紀錄</h3>
         <p>如果你想自行驗證島民證明，也可以下載完整的證明紀錄、零知識證明和自然人憑證廢止清冊的存檔。</p>
