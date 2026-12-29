@@ -2539,127 +2539,132 @@ test("a record accepted after 64,999 ms still finishes in one submission", async
 
 // The first submission's answer was lost (here: a 500, after which, in this
 // story, the server had appended the record); the resubmission is answered
-// challenge_used. The card's state, asked again, says whether the record is
-// this card proof's: the card's list is the list submitted, and its last card
-// proof is the record's date.
-describe("a resubmission answered challenge_used (a fake server)", () => {
-  async function lost(o: { before?: Record<string, unknown>; changes?: Record<string, string>; first?: { status: number; body: unknown } }): Promise<{ s: Setup; cq: Consequence }> {
-    let calls = 0;
-    const s = await setup({
-      echoPublicInputs: true,
-      backend: {
-        ...(o.before && { cardState: o.before }),
-        submit: () => (++calls === 1 ? (o.first ?? { status: 500, body: { error: "internal" } }) : { status: 400, body: { error: "challenge_used" } }),
-      },
-    });
-    const cq = await toChosen(s, o.changes);
-    return { s, cq };
-  }
-  const firstFails = async (s: Setup, cq: Consequence): Promise<void> => {
-    assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "internal", status: 500 });
-    assert.equal(s.flow.phase, "submit_failed");
-  };
-  const today = "2026-11-16";
-
-  test("after 65 seconds without the accepted response, a manual retry finds the written record", async t => {
-    const { s, cq } = await lost({ first: { status: 201, body: {} } });
-    const fetch = s.backend.fetch;
-    s.backend.fetch = async (path, init) => {
-      const response = await fetch(path, init);
-      if (response.status === 201) t.mock.timers.tick(65_000);
-      return response;
+// challenge_used or challenge_unknown. The card's list and last card proof
+// date must match the submission.
+for (const error of ["challenge_used", "challenge_unknown"]) {
+  describe(`a resubmission answered ${error} (a fake server)`, () => {
+    async function lost(o: { before?: Record<string, unknown>; changes?: Record<string, string>; first?: { status: number; body: unknown } }): Promise<{ s: Setup; cq: Consequence }> {
+      let calls = 0;
+      const s = await setup({
+        echoPublicInputs: true,
+        backend: {
+          ...(o.before && { cardState: o.before }),
+          submit: () => {
+            if (++calls === 1) return o.first ?? { status: 500, body: { error: "internal" } };
+            return { status: 400, body: { error } };
+          },
+        },
+      });
+      const cq = await toChosen(s, o.changes);
+      return { s, cq };
+    }
+    const firstFails = async (s: Setup, cq: Consequence): Promise<void> => {
+      assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "internal", status: 500 });
+      assert.equal(s.flow.phase, "submit_failed");
     };
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "network", status: 0 });
-    assert.equal(s.flow.phase, "submit_failed");
-    assert.equal(s.backend.submissions.length, 1);
-    s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: has("alice") } });
-    const done = await s.flow.resubmit();
-    assert.equal(done.seq, null);
-    assert.deepEqual(done.accounts, [{ platform: "threads", username: "alice" }]);
-    assert.equal(s.backend.submissions.length, 2);
-    assert.deepEqual(s.backend.submissions[1], s.backend.submissions[0]);
-    assert.equal(s.card.signed.length, 2);
-  });
+    const today = "2026-11-16";
 
-  test("a first declaration: the card's list is the one sent, its last card proof today: done, without seq and kinds", async () => {
-    const { s, cq } = await lost({});
-    await firstFails(s, cq);
-    s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: has("alice") } });
-    const done = await s.flow.resubmit();
-    assert.deepEqual([done.seq, done.recordHash, done.kinds, done.mismatches, done.date], [null, null, null, [], today]);
-    assert.deepEqual(done.accounts, [{ platform: "threads", username: "alice" }]);
-    assert.deepEqual(done.expected.map((r) => r.kind), ["first"]);
-    assert.equal(s.flow.phase, "done");
-    assert.equal(requestsOn(s, "/api/v1/card-state"), 2, "the card's state asked again");
-    assert.equal(requestsOn(s, "/api/v1/records"), 2);
-    assert.equal(s.card.signed.length, 2, "no new signature");
-  });
+    test("after 65 seconds without the accepted response, a manual retry finds the written record", async t => {
+      const { s, cq } = await lost({ first: { status: 201, body: {} } });
+      const fetch = s.backend.fetch;
+      s.backend.fetch = async (path, init) => {
+        const response = await fetch(path, init);
+        if (response.status === 201) t.mock.timers.tick(65_000);
+        return response;
+      };
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "network", status: 0 });
+      assert.equal(s.flow.phase, "submit_failed");
+      assert.equal(s.backend.submissions.length, 1);
+      s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: has("alice") } });
+      const done = await s.flow.resubmit();
+      assert.equal(done.seq, null);
+      assert.deepEqual(done.accounts, [{ platform: "threads", username: "alice" }]);
+      assert.equal(s.backend.submissions.length, 2);
+      assert.deepEqual(s.backend.submissions[1], s.backend.submissions[0]);
+      assert.equal(s.card.signed.length, 2);
+    });
 
-  test("two accounts, one on a platform the device does not know: both in the card's state", async () => {
-    const before = cardState({ last_card_proof: "2026-11-04", platforms: { threads: has("alice"), "x-new": { current: "zed" } } });
-    const { s, cq } = await lost({ before, changes: { "test-example": "a-b" } });
-    await firstFails(s, cq);
-    s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { "test-example": has("a-b"), threads: has("alice"), "x-new": { current: "zed" } } });
-    const done = await s.flow.resubmit();
-    assert.deepEqual(done.accounts.map((a) => a.platform), ["test-example", "threads", "x-new"]);
-    assert.equal(done.kinds, null);
-  });
-
-  test("everything withdrawn: no account, last card proof today: done", async () => {
-    const { s, cq } = await lost({ before: DECLARED, changes: { threads: "" } });
-    await firstFails(s, cq);
-    s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: slot({ last_declared: "alice", switch_count: 1 }) } });
-    const done = await s.flow.resubmit();
-    assert.deepEqual([done.seq, done.kinds, done.accounts], [null, null, []]);
-  });
-
-  const notFound: [string, Record<string, unknown>][] = [
-    ["nothing declared", cardState({})],
-    ["another account", cardState({ last_card_proof: today, platforms: { threads: has("bob") } })],
-    ["the account, an earlier day", cardState({ last_card_proof: "2026-11-15", platforms: { threads: has("alice") } })],
-    ["withdrawn instead", cardState({ last_card_proof: today, platforms: { threads: slot({ last_declared: "alice" }) } })],
-    ["an account more", cardState({ last_card_proof: today, platforms: { "test-example": has("a-b"), threads: has("alice") } })],
-    ["an account more on a platform the device does not know", cardState({ last_card_proof: today, platforms: { threads: has("alice"), "x-new": { current: "zed" } } })],
-    ["the platform without an entry", (() => {
-      const st = cardState({ last_card_proof: today });
-      delete (st.platforms as Record<string, unknown>).threads;
-      return st;
-    })()],
-  ];
-  for (const [label, state] of notFound) {
-    test(`a list not in the card's state (${label}): the server's challenge_used stops the flow`, async () => {
+    test("a first declaration: the card's list is the one sent, its last card proof today: done, without seq and kinds", async () => {
       const { s, cq } = await lost({});
       await firstFails(s, cq);
-      s.backend.opts.cardState = state;
-      assert.deepEqual(await stopOf(s.flow.resubmit()), { code: "server", server: "challenge_used", status: 400 });
-      assert.notEqual(s.flow.stop, null);
-      const n = s.backend.log.length;
-      await new Promise((r) => setTimeout(r, 50));
-      assert.equal(s.backend.log.length, n, "nothing after the stop");
+      s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: has("alice") } });
+      const done = await s.flow.resubmit();
+      assert.deepEqual([done.seq, done.recordHash, done.kinds, done.mismatches, done.date], [null, null, null, [], today]);
+      assert.deepEqual(done.accounts, [{ platform: "threads", username: "alice" }]);
+      assert.deepEqual(done.expected.map((r) => r.kind), ["first"]);
+      assert.equal(s.flow.phase, "done");
+      assert.equal(requestsOn(s, "/api/v1/card-state"), 2, "the card's state asked again");
+      assert.equal(requestsOn(s, "/api/v1/records"), 2);
+      assert.equal(s.card.signed.length, 2, "no new signature");
     });
-  }
 
-  test("a withdrawal not in the card's state (still declared): challenge_used", async () => {
-    const { s, cq } = await lost({ before: DECLARED, changes: { threads: "" } });
-    await firstFails(s, cq);
-    s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: has("alice", { switch_count: 1 }) } });
-    assert.deepEqual(await stopOf(s.flow.resubmit()), { code: "server", server: "challenge_used", status: 400 });
-  });
+    test("two accounts, one on a platform the device does not know: both in the card's state", async () => {
+      const before = cardState({ last_card_proof: "2026-11-04", platforms: { threads: has("alice"), "x-new": { current: "zed" } } });
+      const { s, cq } = await lost({ before, changes: { "test-example": "a-b" } });
+      await firstFails(s, cq);
+      s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { "test-example": has("a-b"), threads: has("alice"), "x-new": { current: "zed" } } });
+      const done = await s.flow.resubmit();
+      assert.deepEqual(done.accounts.map((a) => a.platform), ["test-example", "threads", "x-new"]);
+      assert.equal(done.kinds, null);
+    });
 
-  test("the card's state cannot be read then: that reason, not that nothing was recorded", async () => {
-    const { s, cq } = await lost({});
-    await firstFails(s, cq);
-    s.backend.opts.cardState = { current: "Alice!" };
-    assert.deepEqual(await stopOf(s.flow.resubmit()), MALFORMED);
-  });
+    test("everything withdrawn: no account, last card proof today: done", async () => {
+      const { s, cq } = await lost({ before: DECLARED, changes: { threads: "" } });
+      await firstFails(s, cq);
+      s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: slot({ last_declared: "alice", switch_count: 1 }) } });
+      const done = await s.flow.resubmit();
+      assert.deepEqual([done.seq, done.kinds, done.accounts], [null, null, []]);
+    });
 
-  test("challenge_used on the first submission (not a resubmission): stops; the card's state is not asked again", async () => {
-    const { s, cq } = await lost({ first: { status: 400, body: { error: "challenge_used" } } });
-    assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "challenge_used", status: 400 });
-    assert.equal(requestsOn(s, "/api/v1/card-state"), 1);
+    const notFound: [string, Record<string, unknown>][] = [
+      ["nothing declared", cardState({})],
+      ["another account", cardState({ last_card_proof: today, platforms: { threads: has("bob") } })],
+      ["the account, an earlier day", cardState({ last_card_proof: "2026-11-15", platforms: { threads: has("alice") } })],
+      ["withdrawn instead", cardState({ last_card_proof: today, platforms: { threads: slot({ last_declared: "alice" }) } })],
+      ["an account more", cardState({ last_card_proof: today, platforms: { "test-example": has("a-b"), threads: has("alice") } })],
+      ["an account more on a platform the device does not know", cardState({ last_card_proof: today, platforms: { threads: has("alice"), "x-new": { current: "zed" } } })],
+      ["the platform without an entry", (() => {
+        const st = cardState({ last_card_proof: today });
+        delete (st.platforms as Record<string, unknown>).threads;
+        return st;
+      })()],
+    ];
+    for (const [label, state] of notFound) {
+      test(`a list not in the card's state (${label}): the server's ${error} stops the flow`, async () => {
+        const { s, cq } = await lost({});
+        await firstFails(s, cq);
+        s.backend.opts.cardState = state;
+        assert.deepEqual(await stopOf(s.flow.resubmit()), { code: "server", server: error, status: 400 });
+        assert.equal(requestsOn(s, "/api/v1/card-state"), 2);
+        assert.notEqual(s.flow.stop, null);
+        const n = s.backend.log.length;
+        await new Promise((r) => setTimeout(r, 50));
+        assert.equal(s.backend.log.length, n, "nothing after the stop");
+      });
+    }
+
+    test(`a withdrawal not in the card's state (still declared): ${error}`, async () => {
+      const { s, cq } = await lost({ before: DECLARED, changes: { threads: "" } });
+      await firstFails(s, cq);
+      s.backend.opts.cardState = cardState({ last_card_proof: today, platforms: { threads: has("alice", { switch_count: 1 }) } });
+      assert.deepEqual(await stopOf(s.flow.resubmit()), { code: "server", server: error, status: 400 });
+    });
+
+    test("the card's state cannot be read then: that reason, not that nothing was recorded", async () => {
+      const { s, cq } = await lost({});
+      await firstFails(s, cq);
+      s.backend.opts.cardState = { current: "Alice!" };
+      assert.deepEqual(await stopOf(s.flow.resubmit()), MALFORMED);
+    });
+
+    test(`${error} on the first submission (not a resubmission): stops; the card's state is not asked again`, async () => {
+      const { s, cq } = await lost({ first: { status: 400, body: { error } } });
+      assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: error, status: 400 });
+      assert.equal(requestsOn(s, "/api/v1/card-state"), 1);
+    });
   });
-});
+}
 
 // The PIN is held until the second signature and no longer. Dropping it
 // before the submission (dropSecrets) would hide a flow that kept it through the proof.

@@ -376,7 +376,7 @@ export interface Done {
   /**
    * The record's `seq` and hash, as the server answered the submission;
    * null if the submission's answer was lost and the record was found in
-   * the card's state instead (resubmit(), `challenge_used`).
+   * the card's state instead (resubmit(), `challenge_used` or `challenge_unknown`).
    */
   seq: number | null;
   recordHash: string | null;
@@ -1320,7 +1320,9 @@ export class CardProofFlow {
         this.phaseValue = "submit_failed";
         this.again({ code: "server", server: e.code, status: e.status });
       }
-      if (this.resubmitted && e instanceof ServerError && e.code === "challenge_used") return this.foundInCardState(s, e);
+      if (this.resubmitted && e instanceof ServerError && (e.code === "challenge_used" || e.code === "challenge_unknown")) {
+        return this.foundInCardState(s, e);
+      }
       const stop = toStop(e);
       // The card was not at the limit when its state was asked, and is now: the screen says the limit the state had.
       if (stop.code === "server" && stop.server === "daily_limit" && this.state) stop.recordsPerDay = this.state.dailyLimit;
@@ -1355,21 +1357,13 @@ export class CardProofFlow {
   }
 
   /**
-   * A resubmission was answered `challenge_used`: a record was accepted for
-   * this challenge, which no other card proof has. The earlier submission
-   * whose answer was lost (no answer in time, a dropped connection) may have
-   * reached the server after all. The card's state, asked again, says
-   * whether this card proof's record is in the proof log: the card's list is
-   * the list submitted (every platform the device knows has the list's
-   * account as `current`, or none where the list has none; every account
-   * kept on a platform it does not know is the list's) and
-   * `last_card_proof` is the record's date. Then the card proof is done
-   * (without `seq`, and without `kinds`: what the server recorded on each
-   * platform is not known); otherwise the flow stops on the server's
-   * `challenge_used`. The request carries the scoped ID the submission
-   * carried already.
+   * The first submission may have reached the server even if its answer
+   * was lost. By the time it is sent again, the challenge may have been
+   * used or expired. Treat the proof as done if the card's full list
+   * (including accounts on unknown platforms) matches the submission and
+   * `last_card_proof` is the record's date. Otherwise report the refusal.
    */
-  private async foundInCardState(s: Submission, used: ServerError): Promise<Done> {
+  private async foundInCardState(s: Submission, refusal: ServerError): Promise<Done> {
     this.progress("checking_submission");
     let state: CardStateResponse;
     try {
@@ -1382,15 +1376,15 @@ export class CardProofFlow {
     if (state.redactedUnknown.length > 0) this.fail({ code: "server", server: "unknown_redacted_platform", status: 200 });
     const recordDay = parseDay(s.challenge.slice(0, 10));
     const now: Account[] = [...[...state.slots].flatMap(([platform, slot]) => (typeof slot.current !== "string" ? [] : [{ platform, username: slot.current }])), ...state.kept].sort(byPlatform);
-    if (state.lastCardProof !== recordDay || !sameList(now, s.accounts)) this.fail(toStop(used));
+    if (state.lastCardProof !== recordDay || !sameList(now, s.accounts)) this.fail(toStop(refusal));
     // Not the answer's: what the server recorded on each platform, the card's ordinal and its preview's version are not known here.
     return this.done(s, NOTHING_TOLD);
   }
 
   /**
    * Sends the same record again after a network failure. No new signature.
-   * If the server says a record was accepted for its challenge already, the
-   * card's state says whether it is this one (foundInCardState).
+   * If the challenge was used or expired, check the card's state before
+   * reporting the refusal (foundInCardState).
    */
   async resubmit(): Promise<Done> {
     this.expect("submit_failed");
