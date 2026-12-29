@@ -1139,7 +1139,7 @@ describe("submitting a work", () => {
     const last = await stored();
     assert.deepEqual([last.state, last.subjects, last.code], ["listed", '["plants","taiwan"]', "d-standin0"]);
     assert.ok((await (await get("/", alice)).text()).includes("已上架的作品"));
-    assert.ok((await (await get(path, alice)).text()).includes("<dd>植物、台灣</dd>"), "the subjects the maintainer chose");
+    assert.doesNotMatch(await (await get(path, alice)).text(), /<dt>分類<\/dt>|<dd>植物、台灣<\/dd>/);
   });
 
   test("not without both boxes, not of other terms than these, and not a work that lacks a name, a subject or words that can be read", async () => {

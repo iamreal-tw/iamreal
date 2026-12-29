@@ -11,7 +11,7 @@ import { BLOCKS, contrastSummary } from "./contrast.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { fromReact } from "../../worker/src/pages/react.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
-import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
+import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
 import { BANNED, banNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { deskNavigation } from "./desk.tsx";
@@ -368,11 +368,9 @@ export function savedPicture(work: Work, topics: Topics) {
   return savedPreview(work, topics);
 }
 
-/** Keep the submission snapshot intact even when displaying live memberships. */
-const submittedPart = (work: Work, topics: Topics, current?: ListedTopics | null): Html => html`<dl>
-<dt>${current ? "開放投稿的題材" : "分類"}</dt>
-<dd>${current ? current.choices.filter(t => current.selected.includes(t.code)).map(t => t.name).join("、") || "目前沒有符合的題材"
-  : work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
+const submittedPart = (work: Work, topics: Topics): Html => html`<dl>
+<dt>分類</dt>
+<dd>${work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
 </dl>`;
 
 const INCOMPLETE = {
@@ -467,8 +465,7 @@ export async function workPage(
       problem: mailFailed ? html`<p role="alert">${MAIL_FAILED}</p>` : problemOf(setting, problem),
       desk, switcher,
       preview: await previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
-      fields: submittedPart(work, topics, editableTopics),
-      canEditTopics: !!editableTopics,
+      editableTopics,
     });
   }
   const editable = mayChange(work);
