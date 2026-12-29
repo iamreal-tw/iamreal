@@ -469,8 +469,8 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）：
 
-1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是設定檔列出的十一個、沒有測試專用的程式、程式裡寫的網址只有自己、網站的首頁和隱私權說明、上架的圖檔和這個程式庫在 GitHub 上的樣板、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build-<完整 SHA>-<run ID>-<attempt>`
-2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、核對同一提交並拿回該次嘗試的成品，用 `--no-bundle` 原樣上傳。建置不拿權杖。上傳步驟使用 `CLOUDFLARE_API_TOKEN_STUDIO_TEST` 和 `CLOUDFLARE_ACCOUNT_ID`，有獨立的[上傳收據](../worker/docs/deploy-test.md#兩站的部署紀錄)。配對入口另在不取出程式碼的工作用同一站的權杖讀取生效版本。缺權杖、未上傳、收據不完整或生效版本對不上就停止。
+1. `build`：這個提交進 `main` 時已經建好的話，所有步驟都略過（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）。沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是設定檔列出的十一個、沒有測試專用的程式、程式裡寫的網址只有自己、網站的首頁和隱私權說明、上架的圖檔和這個程式庫在 GitHub 上的樣板、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build-<完整 SHA>-<run ID>-<attempt>`
+2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、核對同一提交並拿回那次建置的成品，用 `--no-bundle` 原樣上傳。建置不拿權杖。上傳步驟使用 `CLOUDFLARE_API_TOKEN_STUDIO_TEST` 和 `CLOUDFLARE_ACCOUNT_ID`，有獨立的[上傳收據](../worker/docs/deploy-test.md#兩站的部署紀錄)。配對入口另在不取出程式碼的工作用同一站的權杖讀取生效版本。缺權杖、未上傳、收據不完整或生效版本對不上就停止。
 
 兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）。
 

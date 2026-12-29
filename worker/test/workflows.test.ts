@@ -79,7 +79,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["test_deployment.py", "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, TEST_DEPLOY_SUCCEEDED_SCRIPT, PRODUCTION_EVIDENCE_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["test_deployment.py", "test_build.py", "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, TEST_DEPLOY_SUCCEEDED_SCRIPT, PRODUCTION_EVIDENCE_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -128,6 +128,8 @@ test("workflows and their scripts use current ADR numbers (#1146)", () => {
 
 const PAIR = "deploy-verified-test.yml";
 const D = "deploy-test.yml";
+/** The build of both test sites on every push to main (#2129). */
+const BUILD_ON_PUSH = "deploy-test-build.yml";
 /** The studio's deploy workflow (#767), and the token only its upload step has. */
 const S = "deploy-studio-test.yml";
 const STUDIO_SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}";
@@ -159,7 +161,7 @@ test("each deployment secret used by a called workflow is required and passed by
   }
 });
 
-test("both sites only download artifacts of this build and attempt", () => {
+test("both sites only download the artifacts of one build of the commit, at its first attempt", () => {
   for (const file of [D, S]) {
     const build = stepsOf(file, "build");
     const deploy = stepsOf(file, "deploy");
@@ -167,11 +169,40 @@ test("both sites only download artifacts of this build and attempt", () => {
       .map(s => (s.with as unknown as { name: string }).name).sort();
     const names = artifacts(build, "upload-artifact");
     assert.equal(names.length, file === D ? 4 : 1);
-    assert.deepEqual(artifacts(deploy, "download-artifact"), names);
     for (const name of names) assert.ok(name.endsWith("-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}"));
+    // The run is the one test_build.py checked, or this one, and the deploy job runs at attempt 1 only.
+    assert.equal((readYaml(realFiles()[file]!) as Record<string, Job>).env!.BUILD_RUN, "${{ inputs.build_run || github.run_id }}");
+    assert.match(jobsOf(file).deploy!.if as string, / && github\.run_attempt == 1$/);
+    assert.deepEqual(artifacts(deploy, "download-artifact"),
+      names.map(name => name.replace("${{ github.run_id }}-${{ github.run_attempt }}", "${{ env.BUILD_RUN }}-1")));
+    for (const s of deploy.filter(s => s.uses?.startsWith("actions/download-artifact@"))) {
+      assert.equal((s.with as unknown as Job)["run-id"], "${{ env.BUILD_RUN }}");
+    }
     assert.ok(!JSON.stringify([build, deploy]).includes("GITHUB_SHA"));
     assert.ok(!JSON.stringify(build).includes("secrets."));
   }
+});
+
+test("the build on the push to main is the deploy workflows' own, starts on nothing else and holds no credential (#2129)", () => {
+  const files = realFiles();
+  const doc = readYaml(files[BUILD_ON_PUSH]!) as Job;
+  // Not pull_request: neither a fork's pull request nor one of this repository starts it.
+  assert.deepEqual(doc.on, { push: { branches: ["main"] } });
+  assert.deepEqual(doc.permissions, { contents: "read" });
+  assert.equal(doc["cache-mode"], "none");
+  assert.doesNotMatch(files[BUILD_ON_PUSH]!, /secrets|github\.token|environment:/);
+  const jobs = jobsOf(BUILD_ON_PUSH);
+  assert.deepEqual(Object.keys(jobs), ["web", "studio"]);
+  for (const [job, file] of [["web", D], ["studio", S]] as const) {
+    const fallback = stepsOf(file, "build");
+    assert.ok(fallback.every((s) => s.if === "inputs.build_run == ''"), file);
+    assert.deepEqual(jobs[job]!.steps, fallback.map(({ if: _, ...rest }) => rest), file);
+  }
+  // test_build.py expects exactly the artifacts the two jobs hand on.
+  const handed = ["web", "studio"].flatMap((job) => stepsOf(BUILD_ON_PUSH, job)).filter((s) => s.uses?.startsWith("actions/upload-artifact@"))
+    .map((s) => (s.with as unknown as { name: string }).name.replace("-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}", "")).sort();
+  const expected = /^ARTIFACTS = \((.*)\)$/m.exec(readFileSync(join(WORKFLOWS_DIR, "test_build.py"), "utf8"))![1]!;
+  assert.deepEqual(handed, JSON.parse(`[${expected}]`));
 });
 
 test("the deploy checks this run's public proving keys without credentials before and after the Worker upload", () => {
@@ -286,6 +317,23 @@ const CHANGES: Record<string, Change[]> = {
   "pair approves a skipped site": [replace(PAIR, '.result == "success"', '.result == "skipped"')],
   "pair observes the back end only once": [replace(PAIR, "      - recheck-web\n", "")],
   "pair deploys on a timer": [replace(PAIR, "on:\n", "on:\n  schedule:\n    - cron: '0 0 * * *'\n")],
+  "the build on push also for pull requests": [replace(BUILD_ON_PUSH, "on:\n", "on:\n  pull_request:\n")],
+  "the build on push also for pull requests with main's credentials": [replace(BUILD_ON_PUSH, "on:\n", "on:\n  pull_request_target:\n")],
+  "the build on push of any branch": [replace(BUILD_ON_PUSH, "    branches:\n      - main\n", "")],
+  "the build on push also by hand": [replace(BUILD_ON_PUSH, "on:\n", "on:\n  workflow_dispatch:\n")],
+  "the build on push holds a credential": [replace(BUILD_ON_PUSH, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n        env:\n          T: ${SECRET}\n`)],
+  "the build on push can write": [replace(BUILD_ON_PUSH, "  contents: read\n", "  contents: write\n")],
+  "the build on push restores caches": [replace(BUILD_ON_PUSH, "cache-mode: none\n", "cache-mode: read\n")],
+  "a newer push cancels the build of the commit being verified": [replace(BUILD_ON_PUSH, "env:\n", "concurrency:\n  group: deploy-test-build\n  cancel-in-progress: true\n\nenv:\n")],
+  "the build on push of another commit": [replace(BUILD_ON_PUSH, "DEPLOY_SHA: ${{ github.sha }}", "DEPLOY_SHA: ${{ github.event.before }}")],
+  "the build on push differs from the deploy's": [replace(BUILD_ON_PUSH, "      - run: pnpm install --frozen-lockfile\n", "      - run: pnpm install\n")],
+  "pair does not check the build it hands on": [replace(PAIR, "test_build.py", "test_deployment.py")],
+  "pair hands on a run nobody checked": [replace(PAIR, "build_run: ${{ needs.plan.outputs.build_run }}", "build_run: ${{ github.event.workflow_run.id }}")],
+  "pair may write to Actions": [replace(PAIR, "      actions: read\n", "      actions: write\n")],
+  "site may write to Actions": [replace(D, "      actions: read\n", "      actions: write\n")],
+  "studio may write to Actions": [replace(S, "      actions: read\n", "      actions: write\n")],
+  "site builds nothing when no build is handed in": [replace(D, "        if: inputs.build_run == ''\n", "        if: inputs.build_run != ''\n")],
+  "site downloads another attempt's artifact": [replace(D, "-${{ env.BUILD_RUN }}-1\n", "-${{ env.BUILD_RUN }}-2\n")],
   "site accepts a direct push": [replace(D, "on:\n", "on:\n  push:\n")],
   "site accepts an empty receipt": [replace(S, '.upload == "uploaded"', 'true')],
   "01 a secret after ' #' inside a quoted run, in the build job": [replace(D, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n      - run: 'curl "https://example.invalid/ #${SECRET}"'\n`)],
@@ -321,11 +369,11 @@ const CHANGES: Record<string, Change[]> = {
   "23 the deploy job checks out another ref": [(f) => { f[D] = f[D]!.replaceAll("ref: ${{ env.DEPLOY_SHA }}", "ref: some-other-branch"); }],
   "23a the studio deploy accepts a different caller": [replace(S, "if: github.workflow_ref ==", "if: always() || github.workflow_ref ==")],
   "23b the main site uses the notification SHA for its image": [replace(D, "iamreal-proof-verifier:$DEPLOY_SHA", "iamreal-proof-verifier:$GITHUB_SHA")],
-  "23c an artifact from a previous attempt": [replace(S, "-${{ github.run_attempt }}", "")],
+  "23c an artifact from a previous attempt": [replace(S, "-${{ env.BUILD_RUN }}-1", "-${{ env.BUILD_RUN }}")],
   "24 the build job rewrites index.js before handing it on": [replace(D, "      - uses: actions/upload-artifact@", '      - run: node scripts/anything.js > "$RUNNER_TEMP/worker-build/index.js"\n      - uses: actions/upload-artifact@')],
-  "25 the artifact of another run, with github.token": [replace(D, "          path: ${{ runner.temp }}/worker-build\n      # The card proof page, to", "          path: ${{ runner.temp }}/worker-build\n          run-id: 123\n          github-token: ${{ github.token }}\n      # The card proof page, to")],
-  "25a the card proof page of another run": [replace(D, "          path: worker/site/proof\n      - uses: actions/download-artifact@", "          path: worker/site/proof\n          run-id: 123\n          github-token: ${{ github.token }}\n      - uses: actions/download-artifact@")],
-  "25b the deploy job uploads without the card proof page the build job checked": [replace(D, "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site/proof\n", "")],
+  "25 the artifact of another run, with github.token": [replace(D, "          path: ${{ runner.temp }}/worker-build\n          run-id: ${{ env.BUILD_RUN }}\n", "          path: ${{ runner.temp }}/worker-build\n          run-id: 123\n")],
+  "25a the card proof page of another run": [replace(D, "          path: worker/site/proof\n          run-id: ${{ env.BUILD_RUN }}\n", "          path: worker/site/proof\n          run-id: 123\n")],
+  "25b the deploy job uploads without the card proof page the build job checked": [replace(D, "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: proof-page-${{ env.DEPLOY_SHA }}-${{ env.BUILD_RUN }}-1\n          path: worker/site/proof\n          run-id: ${{ env.BUILD_RUN }}\n          github-token: ${{ github.token }}\n", "")],
   "25c the build job hands on a page from another directory": [replace(D, "          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site/proof\n          if-no-files-found: error\n", "          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: web/dist\n          if-no-files-found: error\n")],
 
   "26 an if: on the upload": [replace(D, "      - name: Upload to iamreal-test\n", "      - name: Upload to iamreal-test\n        if: github.actor == 'someone'\n")],

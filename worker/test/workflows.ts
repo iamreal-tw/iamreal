@@ -556,7 +556,24 @@ export const TEST_DEPLOY_SUCCEEDED_SCRIPT = "test-deploy-succeeded.sh";
 export const PRODUCTION_EVIDENCE_SCRIPT = "production_evidence.py";
 
 const pairedWorkflow = "deploy-verified-test.yml";
-const deployEnv = { DEPLOY_SHA: "${{ inputs.verified_sha }}" };
+const deployEnv = { DEPLOY_SHA: "${{ inputs.verified_sha }}", BUILD_RUN: "${{ inputs.build_run || github.run_id }}" };
+/** To download from another run, and to look for one: nothing more than reading. */
+const READ_ACTIONS: YamlMap = { actions: "read", contents: "read" };
+/**
+ * The deploy job's download of an artifact of the build, from the run that
+ * test_build.py checked or from this one (#2129). Both are first attempts:
+ * test_build.py requires it of the one, deployGate of the other.
+ */
+const downloadBuilt = (name: string, path: string): YamlMap => ({
+  uses: uses("actions/download-artifact"),
+  with: { name: name + "-${{ env.DEPLOY_SHA }}-${{ env.BUILD_RUN }}-1", path, "run-id": "${{ env.BUILD_RUN }}", "github-token": "${{ github.token }}" },
+});
+/** The same build steps, each skipped when a build is handed in. Not the job: a skipped job would skip all that need it. */
+const unlessBuilt = (steps: readonly YamlMap[]): YamlMap[] =>
+  steps.map((s) => {
+    const [[key, value], ...rest] = Object.entries(s) as [[string, Yaml], ...[string, Yaml][]];
+    return { [key]: value, if: "inputs.build_run == ''", ...Object.fromEntries(rest) };
+  });
 const deployGate = "github.workflow_ref == 'iamreal-tw/iamreal/.github/workflows/deploy-verified-test.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.run_attempt == 1";
 const deploySource: YamlMap = { name: "Check the deployment commit", id: "source", run: "test \"${#DEPLOY_SHA}\" = 40 && [[ \"$DEPLOY_SHA\" =~ ^[0-9a-f]+$ ]] && test \"$(git rev-parse HEAD)\" = \"$DEPLOY_SHA\"" };
 const deployCheckout: YamlMap[] = [
@@ -603,24 +620,28 @@ const CONTAINER_AND_ARTIFACT_STEPS: YamlMap[] = [
   { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
 ];
 
+/** How the test site is built: on the push to main, or in the deploy workflow when there is no such build. */
+const WEB_BUILD_STEPS: readonly YamlMap[] = [
+  ...deployCheckout,
+  step("actions/setup-node"),
+  { name: "Install pnpm", run: INSTALL_PNPM },
+  { run: "pnpm install --frozen-lockfile" },
+  ...VERIFIER_STEPS,
+  { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
+  ...CONTAINER_AND_ARTIFACT_STEPS,
+];
+
 /** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
-    steps: [
-      ...deployCheckout,
-      step("actions/setup-node"),
-      { name: "Install pnpm", run: INSTALL_PNPM },
-      { run: "pnpm install --frozen-lockfile" },
-      ...VERIFIER_STEPS,
-      { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
-      ...CONTAINER_AND_ARTIFACT_STEPS,
-    ],
+    steps: unlessBuilt(WEB_BUILD_STEPS),
   },
   deploy: {
     needs: "build",
     if: deployGate,
+    permissions: READ_ACTIONS,
     outputs: { version: "${{ steps.version.outputs.id }}" },
     environment: "test",
     "runs-on": "ubuntu-24.04",
@@ -633,11 +654,11 @@ export const DEPLOY_JOBS: YamlMap = {
         name: "Install wrangler",
         run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker",
       },
-      step("actions/download-artifact"),
-      { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
-      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}" } },
+      downloadBuilt("worker-build", "${{ runner.temp }}/worker-build"),
+      downloadBuilt("proof-page", "worker/site/proof"),
+      downloadBuilt("proof-container", "${{ runner.temp }}"),
       { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar" && docker image inspect "iamreal-proof-verifier:$DEPLOY_SHA" > /dev/null' },
-      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys" } },
+      downloadBuilt("proving-keys", "${{ runner.temp }}/proving-keys"),
       {
         name: "Publish the web proving keys",
         env: {
@@ -776,23 +797,27 @@ export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TES
  */
 export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "not_configured=true" >> "$GITHUB_OUTPUT"; echo "${STUDIO_NOT_DEPLOYED}"; else ${studioUpload("test")}; fi`;
 
+/** How the test studio is built, in the same two places as WEB_BUILD_STEPS. */
+const STUDIO_BUILD_STEPS: readonly YamlMap[] = [
+  ...deployCheckout,
+  step("actions/setup-node"),
+  { name: "Install pnpm", run: INSTALL_PNPM },
+  { run: "pnpm install --frozen-lockfile" },
+  { name: "Build the studio's Worker, and check the build", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" test' },
+  { uses: uses("actions/upload-artifact"), with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
+];
+
 /** The studio's deploy workflow's jobs, exactly. */
 export const STUDIO_DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
-    steps: [
-      ...deployCheckout,
-      step("actions/setup-node"),
-      { name: "Install pnpm", run: INSTALL_PNPM },
-      { run: "pnpm install --frozen-lockfile" },
-      { name: "Build the studio's Worker, and check the build", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" test' },
-      { uses: uses("actions/upload-artifact"), with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
-    ],
+    steps: unlessBuilt(STUDIO_BUILD_STEPS),
   },
   deploy: {
     needs: "build",
     if: deployGate,
+    permissions: READ_ACTIONS,
     outputs: { version: "${{ steps.version.outputs.id }}" },
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
@@ -804,7 +829,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
         name: "Install wrangler",
         run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
       },
-      { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
+      downloadBuilt("studio-build", "${{ runner.temp }}/studio-build"),
       {
         name: "Upload to iamreal-studio-test",
         id: "upload",
@@ -817,6 +842,17 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
   },
 };
 
+/**
+ * Both builds on every push to main, before the commit is verified (#2129):
+ * no deploy credential, a token that only reads the code, no cache. Only a
+ * push to main starts it: no pull request, of a fork or not, and nobody by hand.
+ */
+export const TEST_BUILD_WORKFLOW = "deploy-test-build.yml";
+export const TEST_BUILD_JOBS: YamlMap = {
+  web: { "runs-on": "ubuntu-24.04", "timeout-minutes": "45", steps: [...WEB_BUILD_STEPS] },
+  studio: { "runs-on": "ubuntu-24.04", "timeout-minutes": "15", steps: [...STUDIO_BUILD_STEPS] },
+};
+
 const siteSecrets = {
   web: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN_TEST", "R2_PROVING_KEYS_ACCESS_KEY_ID_TEST", "R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST"],
   studio: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN_STUDIO_TEST"],
@@ -824,7 +860,7 @@ const siteSecrets = {
 type TestSite = keyof typeof siteSecrets;
 const deployOn = (site: TestSite) => ({
   workflow_call: {
-    inputs: { verified_sha: { required: "true", type: "string" } },
+    inputs: { verified_sha: { required: "true", type: "string" }, build_run: { required: "false", type: "string" } },
     secrets: Object.fromEntries(siteSecrets[site].map(name => [name, { required: "true" }])),
     outputs: { version: { description: "Worker version from the upload receipt", value: "${{ jobs.deploy.outputs.version }}" } },
   },
@@ -832,8 +868,9 @@ const deployOn = (site: TestSite) => ({
 function deployCall(site: TestSite): YamlMap {
   return {
     needs: site === "web" ? "plan" : ["plan", "web"],
+    permissions: READ_ACTIONS,
     uses: "./.github/workflows/" + (site === "web" ? "deploy-test.yml" : STUDIO_DEPLOY_WORKFLOW),
-    with: { verified_sha: "${{ needs.plan.outputs.sha }}" },
+    with: { verified_sha: "${{ needs.plan.outputs.sha }}", build_run: "${{ needs.plan.outputs.build_run }}" },
     secrets: Object.fromEntries(siteSecrets[site].map(name => [name, "${{ secrets." + name + " }}"])),
   };
 }
@@ -861,12 +898,15 @@ const deployGroup = "${{ " + deployEligible + " && 'deploy-verified-test' || for
 const pairedJobs: YamlMap = {
   plan: {
     if: deployEligible,
-    "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
-    outputs: { sha: "${{ steps.plan.outputs.sha }}" },
+    permissions: READ_ACTIONS,
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "20",
+    outputs: { sha: "${{ steps.plan.outputs.sha }}", build_run: "${{ steps.build.outputs.build_run }}" },
     steps: [
       { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0", ref: "refs/heads/main" } },
       { name: "Select the latest verified commit", id: "plan", env: { GH_TOKEN: "${{ github.token }}" },
         run: "python3 -I -B .github/workflows/test_deployment.py" },
+      { name: "Find the build of that commit", id: "build", env: { GH_TOKEN: "${{ github.token }}", SHA: "${{ steps.plan.outputs.sha }}" },
+        run: "python3 -I -B .github/workflows/test_build.py" },
     ],
   },
   web: deployCall("web"), studio: deployCall("studio"),
@@ -1926,7 +1966,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * A file with a secret or a token that can write is turned away here, so it
  * can only be of level one.
  */
-export const LEVEL_ONE: readonly string[] = [pairedWorkflow, STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", PRODUCTION_DEPLOY_WORKFLOW, OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
+export const LEVEL_ONE: readonly string[] = [pairedWorkflow, TEST_BUILD_WORKFLOW, STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", PRODUCTION_DEPLOY_WORKFLOW, OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
 /**
  * The apps holders already have against the back end of this commit (#1771,
@@ -2021,6 +2061,13 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
         workflow_dispatch: null })) p("unexpected paired deployment triggers");
       if (!same(c, { group: deployGroup, "cancel-in-progress": "false" })) p("wrong deployment lock");
       if (doc.env !== undefined || !same(doc.jobs, pairedJobs)) p("unexpected paired deployment jobs or environment");
+      continue;
+    }
+    if (f === TEST_BUILD_WORKFLOW) {
+      if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
+      if (c !== undefined) p("a concurrency, which could cancel the build of the next verified commit");
+      if (!same(doc.env, { DEPLOY_SHA: "${{ github.sha }}" })) p("unexpected build commit source");
+      if (!same(doc.jobs, TEST_BUILD_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === "deploy-test.yml") {

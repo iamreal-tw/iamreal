@@ -3,7 +3,8 @@
 PR 的綠燈只回答能不能合併。兩個測試站只部署合併後通過完整驗證的提交。正式發布還要另行核准。
 
 ```text
-PR 的檢查 → 合併佇列 → main → Verify main → Deploy verified test sites
+PR 的檢查 → 合併佇列 → main ─┬→ Verify main ────────┬→ Deploy verified test sites
+                             └→ Build test sites ──┘
 ```
 
 ### 這張 PR 能不能合？
@@ -19,6 +20,7 @@ PR 的檢查 → 合併佇列 → main → Verify main → Deploy verified test 
 
 - **驗證已取消。** `main` 上有些提交還在等候就被新提交取代。被取代的提交沒有自己的驗證結果，下一輪會連同先前的變更一起驗。
 - **部署已略過。** 驗證結束就會送出通知。若驗證取消或失敗，部署流程會留下「略過」的紀錄，這一輪沒有更新兩站。
+- **測試站建置失敗。** `Build test sites` 失敗不影響驗證，部署時會重新建置一次。
 - **驗證失敗。** 依[失敗處理手冊](verified-recovery.md)查明原因，決定能否再驗一次，或要修復、退回變更。
 
 ### 依用途找工作流程
@@ -27,7 +29,7 @@ PR 的檢查 → 合併佇列 → main → Verify main → Deploy verified test 
 |---|---|
 | 合併前 | `pr-description.yml`、`checks.yml`、`checks-browser.yml`、`checks-ios.yml`、`checks-circuits.yml`、`android-flow.yml` |
 | 合併後驗證 | `checks-verified-main.yml` 同一輪呼叫上列五項檢查，票號除外 |
-| 部署測試站 | `deploy-verified-test.yml` 依序呼叫 `deploy-test.yml`、`deploy-studio-test.yml` |
+| 部署測試站 | `deploy-test-build.yml` 在合併時建置。驗證通過後，`deploy-verified-test.yml` 依序呼叫 `deploy-test.yml`、`deploy-studio-test.yml` |
 | 上傳 app | `upload-android-test.yml`、`upload-android.yml`、`upload-ios-test.yml`、`upload-ios.yml` |
 | 定時 | `ios-card-proof-nightly.yml`、`offsite-copy.yml`、`reverify.yml`、`watch-test.yml` |
 | 輔助 | `cache.yml`、`rerun-ios.yml` |
