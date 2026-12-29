@@ -24,6 +24,10 @@
 //    the button 查 keeps the 3px ink frame. A name that is not one keeps what
 //    was typed, marks the box and says why under it; typed again, a name
 //    goes to its page, and an account with no card says so.
+// 7. The bar's menu, the same on every page, open over a card: on a phone the
+//    page of a card, on a desktop too narrow for the links the home page.
+//    Nothing of the page shows beside it, from one side of the window to the
+//    other. The card's shadow did (#2119). Here for the Worker and the card.
 //
 //   node --experimental-strip-types test/worker-proof-log.ts   (part of pnpm test:worker)
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -337,6 +341,31 @@ try {
   await shot("lookup-focus-forced-colors");
   await page.send("Emulation.setEmulatedMedia", { features: [] });
   await page.send("Emulation.setScriptExecutionDisabled", { value: false });
+
+  // 7. The open menu covers the page ---------------------------------------------------------------------------------
+  for (const [w, path] of [[390, all[0]!], [800, "/"]] as const) {
+    await width(w);
+    await page.goto(at(path));
+    await page.click(".menu summary");
+    // The whole width of the window, and the menu's height without the line at its bottom and what rounding adds.
+    const clip = await page.eval(`(() => {
+      const r = document.querySelector(".menu nav").getBoundingClientRect();
+      return { x: 0, y: Math.ceil(r.top), width: document.documentElement.clientWidth, height: Math.floor(r.height) - 3, scale: 1 };
+    })()`);
+    check(clip.height > 200, `the menu is open at ${w}px`, JSON.stringify(clip));
+    const [link, bar] = await page.eval<[number[], number[]]>(`document.fonts.ready.then(() => [".menu nav a", ".top .bar"].map((s) => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return [r.left, r.right];
+    }))`);
+    check(link.join() === bar.join(), `the open menu at ${w}px: its links are as wide as the bar`, `${link} and ${bar}`);
+    await shot(`menu-${w}`);
+    await page.waitForPaint(`menu-${w}`);
+    const shown = await page.capturePng(`menu-${w}`, clip);
+    await page.eval(`document.querySelector("main").style.visibility = "hidden"`);
+    await page.waitForPaint(`menu-${w}`);
+    check(shown.equals(await page.capturePng(`menu-${w}`, clip)), `the open menu at ${w}px: nothing of the page under it shows beside it`);
+    check(await page.eval<boolean>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), `the open menu at ${w}px: the page is no wider for it`);
+  }
 } finally {
   await browser?.close();
   await worker.close();
