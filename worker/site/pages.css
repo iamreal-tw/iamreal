@@ -365,15 +365,16 @@ h2 {
   background: var(--soft);
 }
 
-/* Open, it hangs below the bar, over the page, as wide as the bar. */
+/* Open, it hangs below the bar, over the page, from one side of the window to the other: the shadow of a card
+   under it would show beside a narrower one. Its links are as wide as the bar. */
 .menu nav {
   position: absolute;
   z-index: 1;
   top: 100%;
-  left: 0;
-  right: 0;
+  left: calc(-1 * var(--gutter));
+  right: calc(-1 * var(--gutter));
   display: grid;
-  padding: 4px 0 20px;
+  padding: 4px var(--gutter) 20px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
@@ -5176,6 +5177,12 @@ body.account-not-a-name .title {
 
   .top .wide {
     display: none;
+  }
+
+  .menu nav {
+    left: calc(-1 * var(--gutter-phone));
+    right: calc(-1 * var(--gutter-phone));
+    padding-inline: var(--gutter-phone);
   }
 
   .menu .nav-button {
