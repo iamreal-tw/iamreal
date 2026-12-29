@@ -83,9 +83,6 @@ enum FacesView {
                             openCredit(url) { UIApplication.shared.presentOverApp(SFSafariViewController(url: $0)) }
                         })
                 }
-                if let notice = faces.designerNotice {
-                    Text(notice).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
-                }
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)

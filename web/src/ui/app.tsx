@@ -1794,7 +1794,6 @@ export function startApp(o: AppOptions): void {
             </p>
             {/* A limited face: its own limit, under its name (#1918). */}
             {badge === null ? null : <p className="face-credit" data-face-limited="">{badge}</p>}
-            <p className="face-credit" data-face-designer-notice="" hidden={listedFace(st, code)?.designerSeesUse !== true}>{COPY.faces.designer_notice}</p>
           </>
         );
       },

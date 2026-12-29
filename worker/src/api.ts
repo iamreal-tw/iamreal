@@ -620,7 +620,6 @@ function listedFaceJson(f: Face) {
     ...faceJson(f),
     thumbnail: faceThumbnailPath(f.sha256),
     designer: f.designer,
-    designer_sees_use: f.designer !== OFFICIAL,
     ...(f.maxOrdinal !== undefined && { max_ordinal: f.maxOrdinal }),
   };
 }

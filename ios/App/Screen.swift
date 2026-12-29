@@ -287,7 +287,6 @@ struct FacePicker: Equatable {
     var credit: String?
     var creditURL: URL?
     var creditOpensInApp = false
-    var designerNotice: String?
     /// In place of the grid: the list could not be had.
     var unavailable: String?
     /// Where `unavailable` would be: the card's face is no longer in the list (its offering stopped, #1690), so once the card
@@ -308,7 +307,7 @@ struct FacePicker: Equatable {
     /// (faces.expired), or the code of any other reason, and the request's ID under it.
     var failed: [String] = []
     var texts: [String] {
-        return [title] + [caption, designerNotice, unavailable, currentStopped].compactMap { $0 } + categories.map(\.label)
+        return [title] + [caption, unavailable, currentStopped].compactMap { $0 } + categories.map(\.label)
             + tiles.flatMap { [$0.name] + [$0.badge, $0.limit].compactMap { $0 } } + (above.map { [$0] } ?? [])
             + failed
     }

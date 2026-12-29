@@ -114,13 +114,7 @@ export async function facesFromHome(shortId: string): Promise<void> {
     await emulator.tap(await waitNode((n) => n.id === `faces-category-${f.category}`, `the category ${f.category}`));
     await emulator.tap(await waitNode((n) => n.id === `face-${f.code}`, `the face ${f.code}`));
     await waitText(faceLine(f.name), "the line of the face picked", 20_000);
-    if (f === FACES.dark) {
-      await waitText(say("faces.designer_notice"), "the designer notice before using the permit");
-      await shot("faces-page-designer-notice");
-      await designPage("app-faces-phone.png");
-    } else {
-      await check(!(await wholeScreen()).includes(say("faces.designer_notice")), "no designer notice for the official face");
-    }
+    if (f === FACES.dark) await designPage("app-faces-phone.png");
     await press(say("faces.use"));
     await atHome("the home screen, the server having the face", 20_000);
     await check(JSON.stringify(faceChoices.slice(sent)) === JSON.stringify([["face", "face_permit"]]), `換成這一張 chose the face once, with the permit and the face alone: ${JSON.stringify(faceChoices.slice(sent))}`);
@@ -183,8 +177,6 @@ export async function facesFromHome(shortId: string): Promise<void> {
     await check([FACES.dark, FACES.light].every((f) => listed.includes(f.categoryName)) && JSON.stringify(tabs) === JSON.stringify(listed), `the page of faces: the categories in the server's order: ${JSON.stringify(tabs)}`);
     await check(!(await useButton()).enabled, "the page of faces: nothing picked, the button cannot be pressed");
   }
-  await waitText(say("faces.designer_notice"), "the current designer face is shown when the permit is over");
-  await shot("faces-page-update-designer-notice");
   await designPage("app-faces-update-phone.png");
   await check(pages() === before + 1, `the page of faces asked card-page once, for the day's records (${pages() - before})`);
   await emulator.tap(await find((n) => n.id === `faces-category-${FACES.light.category}`, "the second category"));

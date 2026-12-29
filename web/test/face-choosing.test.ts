@@ -71,7 +71,7 @@ describe("choosing a face by pressing it", () => {
 
   test("a linked face opens in its category as a preview until explicitly used (#1045)", async () => {
     const list: FaceList = {
-      faces: ["a", "b"].map((code) => ({ ...face(code), thumbnail: `/face-img/${code}.png`, designerSeesUse: code === "b" })),
+      faces: ["a", "b"].map((code) => ({ ...face(code), thumbnail: `/face-img/${code}.png` })),
       categories: [{ code: "first", name: "熱門", faces: ["a"] }, { code: "second", name: "植物", faces: ["b"] }],
     };
     for (const code of ["unlisted", "unknown"]) assert.equal(categoryOfFace(list, code), null);
@@ -199,7 +199,7 @@ describe("choosing a face by pressing it", () => {
 });
 
 test("the card's face is called stopped only when the list it came with leaves it out (#1690)", () => {
-  const item = (code: string) => ({ ...face(code), thumbnail: `/faces/${code}.png`, designerSeesUse: true });
+  const item = (code: string) => ({ ...face(code), thumbnail: `/faces/${code}.png` });
   const list: FaceChoices = { faces: [item("bear"), item("glass")], categories: [{ code: "popular", name: "熱門", faces: ["bear", "glass"] }], offeredLimited: ["thousand-island"] };
   assert.equal(currentFaceWarning(list, face("fox")), "stopped", "the card has a face the lists leave out");
   assert.equal(currentFaceWarning(list, face("bear")), null, "a face still offered");

@@ -73,20 +73,6 @@ describe("limited faces in the chooser", () => {
 });
 
 describe("the list of faces (GET /api/v1/faces)", () => {
-  test("only the server's explicit flag calls for the designer notice", async () => {
-    const s = server(() => json(200, {
-      faces: [
-        face("bear", { designer_sees_use: true }),
-        face("glass", { designer_sees_use: false }),
-        face("legacy", { designer: "ds-7k2q9fm4" }),
-        face("other", { designer_sees_use: "true" }),
-      ],
-      categories: [], row: [],
-    }));
-    const { faces } = await requestFaces(s.fetch);
-    assert.deepEqual(faces.map((f) => f.designerSeesUse), [true, false, false, false]);
-  });
-
   test("the faces and categories, with or without a recommendation row", async () => {
     const s = server(() => json(200, { faces: [face("black-bear"), face("glass-white", { credit_url: "https://example.org/a" })], categories: [{ code: "animals", name: "台灣的動物", faces: ["black-bear"] }, { code: "glass", name: "海棠花玻璃", faces: ["glass-white"] }], row: ["glass-white", "black-bear"] }));
     const list = await requestFaces(s.fetch);

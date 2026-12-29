@@ -217,7 +217,6 @@ export async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
     const categories = (await (await worker.fetch("/api/v1/faces")).json()) as { categories: { code: string; faces: string[] }[] };
     check(first === categories.categories.find(c => c.faces.includes(shown))?.code, "the first category containing the linked face");
     check(shown === o.linkedDesignerFace, `the face from the entry link is previewed (${shown})`);
-    check(await page.text("[data-face-designer-notice]:not([hidden])") === C.faces.designer_notice, "the linked designer face shows the notice before confirmation");
     check(chosenInAll() === tally.choicesAtSubmission, "opening the linked designer preview does not choose it");
     if (await page.eval<boolean>('document.querySelectorAll(".actions button").length === 2')) {
       await page.clickButton(C.common.back);

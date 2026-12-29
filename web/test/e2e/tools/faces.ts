@@ -12,7 +12,6 @@ import { intercept } from "./intercept.ts";
 import { tooMany } from "./turned-away.ts";
 import { chooseRequests, yourCardNow } from "./done.ts";
 
-const designerNotice = () => page.eval<string>(`document.querySelector('[data-face-designer-notice]:not([hidden])')?.innerText ?? ""`);
 const faceShown = () => page.eval<{ face: string; credit: string; creditLink: string; pressed: string[] }>(`({
   face: document.querySelector('[data-face-card]').dataset.drawn ?? "(not drawn)",
   credit: document.querySelector('[data-face-credit]').innerText,
@@ -199,7 +198,6 @@ export async function chooseFaces(): Promise<void> {
   await categoriesOnOneLine(label);
   await faceAtOnce("glass-night", ["black-bear", "glass-white"], `${label}, the page of faces`);
   await pickFace("glass-night", label);
-  check(await designerNotice() === C.faces.designer_notice, `${label}: designer notice below the preview`);
   await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
   check(await chooseRequests() === 0, `${label}: preview alone sends nothing`);
   const undo = await intercept("*/api/v1/card-face", (p) => tooMany(p, 503, "busy"));
@@ -286,7 +284,6 @@ export async function changeFace(): Promise<void> {
   await waitStep("your-card", `${C.faces.change}: ${C.faces.use}`);
   await facesLoaded(page, `${C.faces.change}: your island proof again`);
   check((await chooseRequests()) === 1 && (await faceShown()).face === "glass-night", `${C.faces.change}: the card is the face chosen there, sent once (${await chooseRequests()})`);
-  check(await designerNotice() === C.faces.designer_notice, `${C.faces.change}: notice under the chosen face`);
 }
 
 /** The permit is over (the server says permit_expired): faces.expired, the card as it is; confirmation again goes on. */

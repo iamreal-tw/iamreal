@@ -550,13 +550,12 @@ export interface FaceItem {
   /** An https: address, or null for a credit with no link. */
   creditUrl: string | null;
   thumbnail: string;
-  designerSeesUse: boolean;
   /** Only a face of the limited list: the largest ordinal that can choose it. */
   maxOrdinal?: number;
 }
 
 /** A face as `card-page` gives the one a card is drawn with. */
-export type CardFace = Omit<FaceItem, "thumbnail" | "designerSeesUse">;
+export type CardFace = Omit<FaceItem, "thumbnail">;
 
 /** The list of faces as the screens show it: the faces and the categories in order. */
 export interface FaceList {
@@ -586,7 +585,7 @@ function readCardFace(x: unknown): CardFace | null {
 function readFaceItem(x: unknown): FaceItem | null {
   const face = readCardFace(x);
   if (face === null || !isObject(x) || typeof x.thumbnail !== "string" || !SITE_PATH.test(x.thumbnail)) return null;
-  return { ...face, thumbnail: x.thumbnail, designerSeesUse: x.designer_sees_use === true };
+  return { ...face, thumbnail: x.thumbnail };
 }
 
 /**

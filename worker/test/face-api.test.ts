@@ -66,7 +66,7 @@ describe("the list of faces", () => {
     assert.equal(response.headers.get("Cache-Control"), "public, max-age=300");
     assert.deepEqual(await response.json(), { faces: [{
       code: "early", name: "千島醬", credit: "以 AI 繪製", credit_url: null,
-      thumbnail: `/face-img/${sha256(dark)}.360.png`, designer: "official", designer_sees_use: false, max_ordinal: 2,
+      thumbnail: `/face-img/${sha256(dark)}.360.png`, designer: "official", max_ordinal: 2,
     }] });
     assert.equal(await worker.faces.changeOffering("early", "stop"), "done");
     assert.deepEqual(await (await worker.fetch("/api/v1/limited-faces")).json(), { faces: [] });
@@ -85,9 +85,9 @@ describe("the list of faces", () => {
     // Exactly these keys, of the answer and of each face: an app that was built while the answer had more reads it without them (#913).
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, designer_sees_use: true },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", designer_sees_use: false },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", designer_sees_use: false },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official" },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official" },
       ],
       categories: [
         { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
