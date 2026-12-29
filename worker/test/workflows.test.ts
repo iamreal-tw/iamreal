@@ -1689,7 +1689,8 @@ test("a job that fills caches builds unless every cache it saves is already ther
     }
     for (const step of steps.slice(decision + 1)) {
       if (step.run && /rebuild\.sh|build\.sh|cargo|gradlew|build-core/.test(step.run) && !step.run.startsWith(CIRCUIT_CACHE_SCRIPT)) {
-        assert.ok(step.if?.startsWith(BUILD_MISSING), `${job}: ${step.name}`);
+        const fallback = step.run.endsWith(CIRCUIT_CACHE_REBUILD) ? ` && ${CIRCUIT_CACHE_FALLBACK}` : "";
+        assert.equal(step.if, BUILD_MISSING + fallback, `${job}: ${step.name}`);
       }
     }
   }
