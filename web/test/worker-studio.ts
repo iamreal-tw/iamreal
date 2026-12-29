@@ -390,7 +390,7 @@ async function previews(ctx: Workspace) {
   check(await showsAccount("the.longest_threads.username30"), "an empty custom field keeps the last displayed account");
   await page.type(customInput, account);
   check(await showsAccount(account) && (await page.text("#preview-account-count")) === "30 / 30"
-    && await page.eval<boolean>('document.querySelector(".preview-short .card-account").classList.contains("size-6")'), "typing a wide 30-character account updates all six cards at the fitted size");
+    && await page.eval<boolean>('document.querySelector(".preview-short .card-account").classList.contains("account-size-6")'), "typing a wide 30-character account updates all six cards at the fitted size");
   await previewLoaded("short");
   await page.waitFor<boolean>('document.querySelector(".appearance-short img").naturalWidth > 0', "the comparison images load");
   await width(DESKTOP, 1050);
