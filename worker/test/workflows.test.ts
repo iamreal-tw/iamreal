@@ -1623,9 +1623,76 @@ test("cache.yml cleans the workspace crates and vendored Spartan2 from all cache
   for (const [job, targets] of Object.entries(cleanTargets)) {
     assert.deepEqual(stepsOf(K, job).at(-1), {
       name: cleanWorkspaceStep,
+      if: BUILD_MISSING,
       "working-directory": "device-core",
       run: targets.map((args) => clean + args).join(" && "),
     }, `${K}: ${job} must clean every cached target as its last step`);
+  }
+});
+
+/** The step of cache.yml that decides whether a job builds, and the condition of the steps after it (#2128). */
+const BUILD_MISSING = "steps.missing.outputs.build == 'true'";
+
+test("a job that fills caches builds unless every cache it saves is already there (#2128)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-cache-missing-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  type State = { outcome: string; outputs: Record<string, string> };
+  /** Runs a job's conditions in order, and the real command of the step that decides. Every other step that runs succeeds. */
+  const ran = (steps: readonly Step[], outputs: Readonly<Record<string, Record<string, string>>>, failed?: string): Step[] => {
+    const states: Record<string, State> = {};
+    const evaluate = (expression: string): unknown => {
+      const js = expression.replace(/steps\.([\w-]+)\.(?:outputs\.([\w-]+)|outcome)/g, (_, id: string, output?: string) =>
+        JSON.stringify((output === undefined ? states[id]?.outcome : states[id]?.outputs[output]) ?? ""));
+      assert.match(js, /^(?:"[^"]*"|'[^']*'|[\s()!=&|]|always\(\))*$/, expression);
+      return new Function("always", `return ${js}`)(() => true);
+    };
+    return steps.filter((step) => {
+      const runs = step.if === undefined || Boolean(evaluate(step.if));
+      if (step.id) states[step.id] = !runs ? { outcome: "skipped", outputs: {} }
+        : step.id === failed ? { outcome: "failure", outputs: {} }
+        : { outcome: "success", outputs: outputs[step.id] ?? {} };
+      if (runs && step.id === "missing") {
+        const output = join(dir, "output");
+        writeFileSync(output, "");
+        const env = Object.fromEntries(Object.entries(step.env as unknown as Record<string, string>)
+          .map(([name, value]) => [name, String(evaluate(/^\$\{\{ (.*) \}\}$/.exec(value)![1]!))]));
+        const result = spawnSync("bash", ["-e", "-c", step.run!], { env: { PATH: process.env.PATH ?? "", GITHUB_OUTPUT: output, ...env }, encoding: "utf8" });
+        assert.equal(result.status, 0, result.stderr);
+        states[step.id]!.outputs = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=")));
+      }
+      return runs;
+    });
+  };
+  const native = ["gmp-arm64-v8a", "witness-arm64-v8a", "gmp-x86_64", "witness-x86_64"];
+  for (const [job, count] of [["cache-device-core", 2], ["cache-android", 10], ["cache-ios", 3]] as const) {
+    const steps = stepsOf(K, job);
+    const decision = steps.findIndex((step) => step.id === "missing");
+    assert.ok(decision > 0, job);
+    const saves = steps.filter((step) => step.uses?.startsWith("actions/cache@") || step.id?.startsWith("native-") && step.uses?.startsWith("actions/cache/restore@")).map((step) => step.id!);
+    assert.equal(saves.length, count, `${job}: ${saves}`);
+    const keys = { "native-keys": Object.fromEntries(native.map((group) => [group, `key-${group}`])) };
+    const hits = (ids: readonly string[]) => ({ ...keys, ...Object.fromEntries(ids.map((id) => [id, { "cache-hit": "true" }])), "circuit-checkout": { clean: "true" } });
+    const after = (given: Step[]): Step[] => given.filter((step) => steps.indexOf(step) > decision);
+    const builds = (given: Step[]): boolean => after(given).some((step) => step.name === cleanWorkspaceStep);
+
+    // Only the lines of the summary are left when nothing is missing.
+    assert.deepEqual(after(ran(steps, hits(saves))).filter((step) => !step.run?.includes("cache-summary.py")), [], `${job}: every cache is there`);
+    const unconditional = steps.map((step) => step.id === "missing" ? { ...step, run: 'echo "build=true" >> "$GITHUB_OUTPUT"' } : step);
+    for (const missing of saves) {
+      const given = hits(saves.filter((id) => id !== missing));
+      const run = ran(steps, given);
+      assert.ok(builds(run), `${job}: builds without ${missing}`);
+      assert.equal(after(run).length, after(ran(unconditional, given)).length, `${job}: the whole build runs without ${missing}`);
+    }
+    if (job === "cache-android") {
+      for (const id of ["native-keys", "native-gmp-arm64-v8a"]) assert.ok(builds(ran(steps, hits(saves), id)), `${id} failed`);
+    }
+    for (const step of steps.slice(decision + 1)) {
+      if (step.run && /rebuild\.sh|build\.sh|cargo|gradlew|build-core/.test(step.run) && !step.run.startsWith(CIRCUIT_CACHE_SCRIPT)) {
+        const fallback = step.run.endsWith(CIRCUIT_CACHE_REBUILD) ? ` && ${CIRCUIT_CACHE_FALLBACK}` : "";
+        assert.equal(step.if, BUILD_MISSING + fallback, `${job}: ${step.name}`);
+      }
+    }
   }
 });
 
@@ -2126,7 +2193,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       const checkout = steps.find((step) => step.id === "circuit-checkout")!;
       assert.match(checkout.run!, /git status --porcelain --untracked-files=no/);
       assert.match(checkout.run!, /git restore --source=HEAD --staged --worktree/);
-      const selection = file === B ? BROWSER_PAGES : undefined;
+      const selection = file === B ? BROWSER_PAGES : file === K && !isWriter ? BUILD_MISSING : undefined;
       assert.equal(checkout.if, selection);
       const restores = archives.slice(0, readGroups.length);
       assert.ok(restores.every((step) => steps.indexOf(step) < steps.indexOf(checkout)));
