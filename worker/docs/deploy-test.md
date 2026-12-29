@@ -24,14 +24,14 @@ pnpm run deploy:test
 
 提交一進 `main`，[`deploy-test-build.yml`](../../.github/workflows/deploy-test-build.yml) 就建置兩個測試站，和完整驗證同時進行。它只由推到 `main` 觸發，沒有部署的權杖，也不上傳到 Cloudflare。每次推到 `main` 都建，不取消較舊的，因為下一個通過驗證的可能是其中任何一個。
 
-[兩站配對入口](#兩站的部署紀錄)等完整驗證通過才選出已驗提交 S，再由唯讀的 [`test_build.py`](../../.github/workflows/test_build.py) 找 S 的那次建置。來源、提交、第一次嘗試、整輪成功和五份成品都符合才採用，條件見程式和 [`test/test-build.test.ts`](../test/test-build.test.ts)。還在跑就等，最多 10 分鐘。其餘情況一律不採用，當場從 S 重新建置，執行紀錄會留一則警告和原因代碼。
+[兩站配對入口](#兩站的部署紀錄)等完整驗證通過才選出已驗提交 S，再由唯讀的 [`test_build.py`](../../.github/workflows/test_build.py) 找 S 的那次建置。採用的條件和等待的上限見程式和 [`test/test-build.test.ts`](../test/test-build.test.ts)。有任何疑問就不採用，當場從 S 重新建置，執行紀錄會留一則警告和原因代碼。
 
 入口把 S 和採用的那次建置（`build_run`）交給 [`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 的兩個工作。
 
 1. `build`：有 `build_run` 時所有步驟都略過。沒有時做的事和 `deploy-test-build.yml` 的 `web` 工作逐字相同。沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：從原始碼重建兩組金鑰，用它們建 Worker 裡的驗證程式，核對見證計算器的 SHA-256，建置並檢查過卡的頁面，打包 Worker 並用包好的那一份驗兩代的標準答案，再建 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
 2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、從 `build_run` 那次執行（沒有就是這次）拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，再檢查兩把金鑰，最後等部署的版本自己驗過標準答案（[部署後的檢查](proof-verification.md#部署後的檢查)）。
 
-下載別次執行的成品要 `actions: read`，所以入口的選版工作和兩站的 `deploy` 工作多這一項唯讀權限，只交給查詢和下載成品的步驟。
+下載別次執行的成品要 `actions: read`，所以入口的選版工作和兩站的 `deploy` 工作多這一項唯讀權限。只有查詢和下載成品的步驟用到它。
 
 Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和共用的 `CLOUDFLARE_ACCOUNT_ID`，交給 Wrangler 時的名稱是 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。只限測試金鑰桶的 R2 憑證來自 `test` environment，只交給發布證明金鑰的步驟。部署後的檢查只讀公開網址。
 
@@ -40,7 +40,7 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 - `awk` 是執行環境內建的，不是程式庫的腳本；設計師後台的部署（`deploy-studio-test.yml`）用同一段
 - 遮不到的地方：在自己的電腦上跑 `pnpm run deploy:test` 時，wrangler 照原樣印在終端機；這個修正之前的執行紀錄也不會回頭遮掉
 
-**上傳的那一步還信任的東西**（改到它們的 PR 要逐行看，`CONTRIBUTING.md`「部署會執行到的東西」）：
+**上傳的那一步還信任的東西**（改到它們的 PR 要逐行看，`CONTRIBUTING.md`「部署會執行到的東西」）。下面的 `build` 工作，沿用現成的建置時指 `deploy-test-build.yml` 的 `web` 工作：
 
 - 釘在 commit 上的五個 action（清單在 [`test/workflows.ts`](../test/workflows.ts) 的 `ACTIONS`）
 - npm 上的 pnpm 10.16.1：沒有核對雜湊

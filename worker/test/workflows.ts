@@ -7,7 +7,7 @@
 // the back end) and CONTRIBUTING.md ("部署會執行到的東西") require, in the two
 // levels of CONTRIBUTING.md (LEVEL_ONE and LEVEL_TWO, below).
 //
-// Level one, the workflows that deploy, upload, re-verify every day and
+// Level one, the workflows that build and deploy the sites, upload, re-verify every day and
 // re-run the iOS check: deploy credentials are scoped to their upload
 // steps and isolated traffic observations, and the deploy jobs do not run package install scripts. The
 // keys of the apps' uploads are only in the
@@ -1956,8 +1956,8 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * ("部署會執行到的東西"). A new file is in neither, and that is a problem: whoever
  * adds one says which level it is.
  *
- * Level one: what deploys, uploads, re-verifies every day, and re-runs the
- * iOS check. Their jobs are written out above and must be exactly those, and
+ * Level one: what builds and deploys the sites, uploads, re-verifies every
+ * day, and re-runs the iOS check. Their jobs are written out above and must be exactly those, and
  * the files hold printable ASCII only.
  *
  * Level two: workflows that only run checks. They are held to the common rules (no line with "secrets", the actions

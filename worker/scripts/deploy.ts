@@ -18,7 +18,7 @@
 //    hold (`checkProofPages`, `checkSiteFiles`).
 //
 // `pnpm run deploy:test` (deploy-test.ts) does all three on this computer.
-// The workflows (deploy-test.yml and deploy-production.yml) run build-deploy.ts
+// The workflows (deploy-test-build.yml, deploy-test.yml and deploy-production.yml) run build-deploy.ts
 // (steps 1 and 2) in one job and the upload in another: the Worker's build
 // and the page's build go from the first to the second as artifacts, the
 // page's into site/proof/ of the second's checkout. Production also hands

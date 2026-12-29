@@ -109,6 +109,7 @@ test("no build, two builds, an unreadable answer or an invalid commit reuse noth
   rebuilds(t, "no_single_build", [runsPage(run(), run({ id: 71 }))]);
   rebuilds(t, "api_error", [null]);
   rebuilds(t, "insufficient_evidence", [{}]);
+  rebuilds(t, "insufficient_evidence", [runsPage(run({ repository: null }))]);
   rebuilds(t, "invalid_commit", [runsPage(run())], undefined, "main");
 });
 
@@ -133,10 +134,11 @@ test("the artifacts must be exactly the five of this run, whole and not expired"
 
 test("a build still running is waited for, ten minutes at most", (t) => {
   const running = runsPage(run({ status: "in_progress", conclusion: null }));
-  const queued = runsPage(run({ status: "queued", conclusion: null }));
-  const got = find(t, [queued, running, runsPage(run())]);
-  assert.equal(got.output, `build_run=${id}\n`);
-  assert.equal(got.slept, 60);
+  for (const status of ["queued", "pending", "in_progress", "waiting", "requested"]) {
+    const got = find(t, [runsPage(run({ status, conclusion: null })), running, runsPage(run())]);
+    assert.equal(got.output, `build_run=${id}\n`, status);
+    assert.equal(got.slept, 60);
+  }
   rebuilds(t, "build_not_successful", [running, runsPage(run({ conclusion: "failure" }))]);
   assert.equal(rebuilds(t, "still_running", [running]).slept, 600);
 });

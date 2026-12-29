@@ -8,8 +8,11 @@
 # holds this file's two jobs, exactly, and worker/test/workflows.test.ts
 # checks this file against them.
 #
-# "build" does nothing when build_run names the build deploy-test-build.yml
-# already made of the commit (test_build.py checked it). It has no token. It runs the repository's code:
+# The commit is normally built already: deploy-test-build.yml built it when it
+# reached main, and build_run names that run (test_build.py checked it).
+# "build" then does nothing. Without build_run it builds the commit here.
+#
+# "build" has no token. It runs the repository's code:
 # studio/scripts/build-deploy.ts makes the deploy build of the Worker (a
 # wrangler dry run) and checks it (its bindings are the studio's own and no
 # other, it holds nothing of the test build), then hands it on as an
