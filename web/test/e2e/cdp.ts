@@ -16,6 +16,8 @@ type Resize = (width: number, height: number) => Promise<void>;
 // A missing event, a blocked command and a hung action must all have a deadline.
 class WaitTimeout extends Error {}
 class PageTimeout extends WaitTimeout {}
+/** The page's process or Chrome itself ended: no reply can come. */
+class Gone extends Error {}
 
 export async function bounded<T>(task: Promise<T>, what: string, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,12 +75,16 @@ export class Browser {
   private proc!: ChildProcess;
   private profile!: string;
   private nextId = 1;
-  private readonly pending = new Map<number, { resolve: (v: Json) => void; reject: (e: Error) => void; method: string }>();
+  private readonly pending = new Map<number, { resolve: (v: Json) => void; reject: (e: Error) => void; method: string; sessionId?: string }>();
   private readonly listeners: ((method: string, params: Json, sessionId?: string) => void)[] = [];
   readonly sessions = new Map<string, { type: string; url: string; targetId: string }>();
   readonly requests: RequestSeen[] = [];
   readonly responses: ResponseSeen[] = [];
   readonly logs: { level: string; source: string; text: string; url?: string }[] = [];
+  /** Every page whose process died. A new one may have loaded since, so a test has to look here (try-step.ts). */
+  readonly crashes: string[] = [];
+  /** The pages with no process until they go somewhere: Chrome keeps what they are sent, and does not reply. */
+  private readonly deadPages = new Map<string, string>();
 
   static async launch(o: { dir: string; headless?: boolean; args?: string[] }): Promise<Browser> {
     const b = new Browser();
@@ -117,22 +123,33 @@ export class Browser {
         await sleep(100);
       }
       const [port, path] = readFileSync(portFile, "utf8").split("\n");
-      b.ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+      const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
       await bounded(new Promise<void>((resolve, reject) => {
-        b.ws.onopen = () => resolve();
-        b.ws.onerror = () => reject(new Error("cannot connect to Chrome"));
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(new Error("cannot connect to Chrome"));
       }), "Chrome WebSocket", 10_000);
-      b.ws.onclose = () => {
-        for (const command of b.pending.values()) command.reject(new Error(`Chrome disconnected during ${command.method}`));
-        b.pending.clear();
-      };
-      b.ws.onmessage = (ev) => b.onMessage(JSON.parse(String(ev.data)));
-      b.on((method, params, sessionId) => b.record(method, params, sessionId));
+      b.listen(ws);
       await b.send("Target.setDiscoverTargets", { discover: true });
       await b.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
       ready = true;
     }, () => ready ? undefined : b.close());
     return b;
+  }
+
+  /** Takes the open connection to Chrome. */
+  listen(ws: WebSocket): void {
+    this.ws = ws;
+    ws.onclose = () => this.rejectPending(() => true, "Chrome is gone");
+    ws.onmessage = (ev) => this.onMessage(JSON.parse(String(ev.data)));
+    this.on((method, params, sessionId) => this.record(method, params, sessionId));
+  }
+
+  private rejectPending(of: (sessionId?: string) => boolean, why: string): void {
+    for (const [id, command] of this.pending) {
+      if (!of(command.sessionId)) continue;
+      this.pending.delete(id);
+      command.reject(new Gone(`${why}, waiting for ${command.method}`));
+    }
   }
 
   private onMessage(m: Json): void {
@@ -153,11 +170,15 @@ export class Browser {
   }
 
   send(method: string, params: Json = {}, sessionId?: string, timeoutMs = 60_000): Promise<Json> {
+    const target = sessionId && this.sessions.get(sessionId)?.targetId;
+    if (target && method === "Page.navigate") this.deadPages.delete(target);
+    const gone = this.ws.readyState !== WebSocket.OPEN ? "Chrome is gone" : target && this.deadPages.get(target);
+    if (gone) return Promise.reject(new Gone(`${gone}, waiting for ${method}`));
     const id = this.nextId++;
     const msg: Json = { id, method, params };
     if (sessionId) msg.sessionId = sessionId;
     const reply = new Promise<Json>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
+      this.pending.set(id, { resolve, reject, method, sessionId });
       this.ws.send(JSON.stringify(msg));
     });
     return bounded(reply, method, timeoutMs).finally(() => this.pending.delete(id));
@@ -188,6 +209,16 @@ export class Browser {
     } else if (method === "Log.entryAdded") {
       const e = params.entry as Json;
       this.logs.push({ level: e.level, source: e.source, text: e.text, url: e.url });
+    } else if (method === "Target.targetCrashed") {
+      const seen = [...this.sessions.values()].find(({ targetId }) => targetId === params.targetId);
+      const crash = `${seen?.type ?? "?"} ${seen && URL.canParse(seen.url) ? new URL(seen.url).pathname : "?"}: ${params.status}, ${params.errorCode}`;
+      this.crashes.push(crash);
+      // Said here too, for a caller that catches the error.
+      console.error(`   (infrastructure: Chrome lost a page's process, no assertion of the test; what made it crash may still be the page: ${crash})`);
+      this.deadPages.set(params.targetId, crashedPage(params));
+      this.rejectPending(id => id !== undefined && this.sessions.get(id)?.targetId === params.targetId, crashedPage(params));
+    } else if (method === "Inspector.targetReloadedAfterCrash" && sessionId) {
+      this.deadPages.delete(this.sessions.get(sessionId)?.targetId ?? "");
     } else if (method === "Target.targetInfoChanged") {
       const info = params.targetInfo as Json;
       for (const v of this.sessions.values()) if (v.targetId === info.targetId) v.url = info.url;
@@ -216,6 +247,8 @@ export class Browser {
     rmSync(this.profile, { recursive: true, force: true });
   }
 }
+
+const crashedPage = ({ status, errorCode }: Json) => `the page's process crashed (${status}, ${errorCode})`;
 
 export class Page {
   readonly browser: Browser;
@@ -266,16 +299,25 @@ export class Page {
       };
     })()`;
     const state = await this.browser.send("Runtime.evaluate", { expression, returnByValue: true }, this.sessionId, 1000)
-      .then(reply => reply.result.value).catch(() => undefined);
-    return new PageTimeout(`timed out waiting for ${what}: ${JSON.stringify(state ?? "renderer unavailable")}`, { cause });
+      .then(reply => reply.result.value).catch(error => {
+        if (error instanceof Gone) throw error;
+      });
+    return new PageTimeout(`timed out waiting for ${what}: ${state ? JSON.stringify(state) : await this.silence()}`, { cause });
+  }
+
+  /** Whose silence it is. The page's own endless loop looks the same as a stuck Chrome: this does not say which. */
+  private silence(): Promise<string> {
+    return this.browser.send("Browser.getVersion", {}, undefined, 1000)
+      .then(() => "the page does not answer, Chrome does", () => "neither the page nor Chrome answers");
   }
 
   /** Subscribe before the action, including when the event precedes its return. */
   async during(event: "Page.loadEventFired" | "Page.fileChooserOpened" | "Fetch.requestPaused", act: () => Promise<unknown>, timeoutMs = 15_000): Promise<Json> {
     let off: (() => void) | undefined;
-    const received = new Promise<Json>(resolve => {
+    const received = new Promise<Json>((resolve, reject) => {
       off = this.browser.on((method, params, session) => {
         if (method === event && session === this.sessionId) resolve(params);
+        if (method === "Target.targetCrashed" && params.targetId === this.targetId) reject(new Gone(`${crashedPage(params)}, waiting for ${event}`));
       });
     });
     try {
@@ -312,7 +354,7 @@ export class Page {
       const v = await this.eval<T>(expression, Math.max(1, until - Date.now())).catch(error => {
         // A navigation can destroy the execution context. A command timeout
         // already carries the bounded diagnostic, so do not discard it.
-        if (error instanceof WaitTimeout) throw error;
+        if (error instanceof WaitTimeout || error instanceof Gone) throw error;
         return undefined;
       });
       if (v) return v;

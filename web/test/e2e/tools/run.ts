@@ -32,7 +32,11 @@ export function checkpoint(phase: string): void {
 
 export const inThisHalf = (): boolean => run.half === "both" || run.half === HALF;
 export const out = join(web, "test-output", "ui", HALF);
-export const PIN = "834271";
+/**
+ * The fake card's PIN. Letters no hexadecimal has: digits alone can turn up by chance in what a page may keep, as the
+ * time in a visit's ID did (1799208342719 has 834271), and the PIN then looked kept (#2126).
+ */
+export const PIN = "7QZ4XK";
 /** The test log's scope string: the first signature signs it (protocol/src/scope.ts). */
 export const SCOPE = scopeOf("test");
 /** The test log's platform table, as the server's config sends it (spec/scope.md). */
