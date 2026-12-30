@@ -1,5 +1,6 @@
 // The production gate (#1607) against a GET-only fake GitHub and a real
-// repository with an activation merge: fake tags and receipts, no upload.
+// repository with an activation merge: fake tags and receipts, no upload. The
+// clock is fake too: only the script's own sleep moves it (#2135).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,6 +20,23 @@ const pairList = "workflows/deploy-verified-test.yml/runs?branch=main&created=20
 const web = "0f1e2d3c-4b5a-4968-8776-655443322110";
 const studio = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const done = { status: "completed", conclusion: "success" as string | null };
+const running = { status: "in_progress", conclusion: null };
+const python = execFileSync("python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim();
+/**
+ * Runs a script with a clock that its sleep moves by STEP, counting the sleeps in the file "waits".
+ * subprocess is imported first, so it keeps the real one: on Linux it sleeps, too, while it waits for gh.
+ */
+const CLOCK = `
+import json, os, pathlib, re, runpy, subprocess, sys, time, types
+start, now, waits = time.time(), [0], [0]
+def sleep(seconds):
+    assert seconds == 60
+    now[0] += int(os.environ["STEP"])
+    waits[0] += 1
+    pathlib.Path("waits").write_text(str(waits[0]))
+sys.modules["time"] = types.SimpleNamespace(**{**vars(time), "monotonic": lambda: now[0], "time": lambda: start + now[0], "sleep": sleep})
+runpy.run_path(sys.argv[1], run_name="__main__")
+`;
 
 function round(sha: string, id = 10, over: Record<string, unknown> = {}) {
   return {
@@ -73,13 +91,23 @@ function fixture(t: TestContext) {
   const S = commit("S");
   const T = commit("T");
   git("update-ref", "refs/remotes/origin/main", T);
+  // What the script fetches: this repository's own main.
+  git("remote", "add", "origin", ".");
+  write("clock.py", CLOCK);
+  // Only the script under test, run with -I -B, gets the clock; the fake gh does not.
+  write("python3", `#!/bin/sh
+if [ "$1" = -I ]; then exec "${python}" -I -B -c "$(cat clock.py)" "$3"; fi
+exec "${python}" "$@"
+`);
   write("gh", `#!/usr/bin/env python3
-import json,sys
+import json,os,sys
 assert sys.argv[1:6] == ["api","--hostname","github.com","--method","GET"]
 prefix = "repos/iamreal-tw/iamreal/actions/"
 assert len(sys.argv) == 7 and sys.argv[6].startswith(prefix)
+waits = int(open("waits").read())
 with open("pages.json") as f:
-    print(json.dumps(json.load(f)[sys.argv[6][len(prefix):]]))
+    polls = json.load(f)
+print(json.dumps(polls[min(waits, len(polls) - 1)][sys.argv[6][len(prefix):]]))
 `);
   const pages: Record<string, unknown> = {};
   /** One complete page, at the address verified_commit.pages() asks for. */
@@ -96,28 +124,34 @@ with open("pages.json") as f:
     one(pairList, runs.map(([r]) => r));
     for (const [r, jobs] of runs) one(`runs/${r.id}/attempts/1/jobs`, jobs);
   };
-  const check = (head = S, tag = "refs/tags/v2026.12.12.1") => {
+  /** What GitHub answers now, for one of the `polls`. */
+  const now = () => structuredClone(pages);
+  /** Each poll reads the next of `polls`, the last one again after that. By default the first wait reaches the limit. */
+  const check = (head = S, tag = "refs/tags/v2026.12.12.1", polls = [pages], step = 3600) => {
     git("checkout", "-q", "--detach", head);
-    write("pages.json", JSON.stringify(pages));
+    write("pages.json", JSON.stringify(polls));
+    write("waits", "0");
     write("summary", "");
     const out = spawnSync("bash", [folder + "/test-deploy-succeeded.sh"], {
       cwd, encoding: "utf8",
-      env: { ...env, GH_TOKEN: "fake-token", GITHUB_REF: tag, GITHUB_STEP_SUMMARY: join(cwd, "summary") },
+      env: { ...env, STEP: String(step), GH_TOKEN: "fake-token", GITHUB_REF: tag, GITHUB_STEP_SUMMARY: join(cwd, "summary") },
     });
     const last = out.stdout.trim().split("\n").find((l) => l.startsWith("{"));
-    return { status: out.status, text: out.stdout + out.stderr, result: last ? JSON.parse(last) : undefined, summary: readFileSync(join(cwd, "summary"), "utf8") };
+    return { status: out.status, text: out.stdout + out.stderr, result: last ? JSON.parse(last) : undefined, summary: readFileSync(join(cwd, "summary"), "utf8"), waits: Number(readFileSync(join(cwd, "waits"), "utf8")) };
   };
-  return { S, T, before, side, boundary, pages, one, verify, pair, check };
+  return { S, T, before, side, boundary, git, commit, pages, one, verify, pair, now, check };
 }
 
 const pairJobs = (r: Run, sha: string, over: Record<string, unknown> = {}) =>
   [job(r, 1, "plan"), job(r, 7, `Pair ${sha} ${web} ${studio}`, over)];
 
-function refused(f: ReturnType<typeof fixture>, reason: RegExp, head?: string) {
-  const out = f.check(head);
+function refused(f: ReturnType<typeof fixture>, reason: RegExp, head?: string, polls?: Record<string, unknown>[], waits?: number) {
+  const out = f.check(head, undefined, polls, polls && 60);
   assert.equal(out.status, 1, out.text);
   assert.equal(out.result?.state, "refused", out.text);
   assert.match(out.result.reason, reason, out.text);
+  // Only evidence that can still come is waited for; anything else is refused where it is seen.
+  assert.equal(out.waits, waits ?? (out.result.reason.startsWith("timed_out:") ? 1 : 0), out.text);
   assert.match(out.text, /::error::production evidence refused/);
 }
 
@@ -182,9 +216,9 @@ test("S without a valid full verification is refused, whatever the pairing shows
   const r = pairing(20, f.T);
   f.pair([[r, pairJobs(r, f.S)]]);
   const cases: [Run[], RegExp][] = [
-    [[], /verification_unverified:no_round/],
+    [[], /^timed_out:verification_unverified:no_round$/],
     [[round(f.S, 10, { conclusion: "failure" })], /verification_failure:round_failure/],
-    [[round(f.S, 10, { status: "in_progress", conclusion: null })], /verification_in_progress/],
+    [[round(f.S, 10, { status: "in_progress", conclusion: null })], /^timed_out:verification_in_progress:unfinished$/],
     [[round(f.S, 10, { conclusion: "cancelled" })], /verification_unverified:cancelled/],
     // A second round after success: the verification is in question.
     [[round(f.S), round(f.S, 12, { event: "workflow_dispatch", display_title: "Retry 10 flaky-test" })], /invalid_retry/],
@@ -212,14 +246,14 @@ test("only the reviewed pairing entry on main counts as evidence", (t) => {
   for (const over of sources) {
     const r = pairing(20, f.T, over);
     f.pair([[r, pairJobs(r, f.S)]]);
-    refused(f, /no_pair/);
+    refused(f, /^timed_out:no_pair$/);
   }
   // Only T's pairing: T's evidence never stands in for S.
   const r = pairing(20, f.T);
   f.pair([[r, pairJobs(r, f.T)]]);
-  refused(f, /no_pair/);
+  refused(f, /^timed_out:no_pair$/);
   f.pair([]);
-  refused(f, /no_pair/);
+  refused(f, /^timed_out:no_pair$/);
 });
 
 test("a Pair job without an upload and effective version of both sites is refused", (t) => {
@@ -276,11 +310,11 @@ test("a re-run or a still running pairing of S cannot hide its first attempt", (
   f.pair([[again, pairJobs(again, f.S)]]);
   refused(f, /latest_pair_not_success/);
   // A newer pairing of S still running.
-  const running = pairing(22, f.T, { status: "in_progress", conclusion: null });
-  f.pair([[ok, pairJobs(ok, f.S)], [running, pairJobs(running, f.S, { status: "in_progress", conclusion: null })]]);
-  refused(f, /latest_pair_not_success/);
+  const newer = pairing(22, f.T, running);
+  f.pair([[ok, pairJobs(ok, f.S)], [newer, pairJobs(newer, f.S, running)]]);
+  refused(f, /^timed_out:pair_in_progress$/);
   // A newer run still in its plan job has no Pair job yet: the success stands.
-  f.pair([[ok, pairJobs(ok, f.S)], [running, [job(running, 1, "plan", { status: "in_progress", conclusion: null })]]]);
+  f.pair([[ok, pairJobs(ok, f.S)], [newer, [job(newer, 1, "plan", running)]]]);
   assert.equal(f.check().status, 0);
 });
 
@@ -320,4 +354,122 @@ test("missing pages, duplicates and failed requests are refused", (t) => {
   // No listing at all.
   delete f.pages[pairList + "&per_page=100&page=1"];
   refused(f, /api_error/);
+});
+
+test("a tag pushed right after the merge waits for S's verification and pairing", (t) => {
+  const f = fixture(t);
+  const polls: Record<string, unknown>[] = [];
+  const poll = () => polls.push(f.now());
+  f.verify(f.S, []);
+  poll();
+  for (const status of ["queued", "pending", "in_progress"]) {
+    f.verify(f.S, [round(f.S, 10, { status, conclusion: null })]);
+    poll();
+  }
+  // Verified; the pairing has not started, then is in its plan job, then in its Pair job.
+  f.verify(f.S, [round(f.S)]);
+  f.pair([]);
+  poll();
+  for (const status of ["queued", "in_progress"]) {
+    const r = pairing(20, f.T, { status, conclusion: null });
+    f.pair([[r, [job(r, 1, "plan", { status, conclusion: null })]]]);
+    poll();
+  }
+  const r = pairing(20, f.T, running);
+  f.pair([[r, pairJobs(r, f.S, running)]]);
+  poll();
+  // The Pair job has passed; its run is not over yet.
+  f.pair([[r, pairJobs(r, f.S)]]);
+  poll();
+  const over = pairing(20, f.T);
+  f.pair([[over, pairJobs(over, f.S)]]);
+  poll();
+  const out = f.check(undefined, undefined, polls, 60);
+  assert.equal(out.status, 0, out.text);
+  assert.equal(out.waits, polls.length - 1);
+  assert.equal(out.result.pair.run_id, 20);
+});
+
+test("what fails while waiting is refused at once, not waited out", (t) => {
+  const f = fixture(t);
+  f.verify(f.S, [round(f.S, 10, running)]);
+  const waiting = f.now();
+  for (const [over, reason] of [
+    [{ conclusion: "failure" }, /^verification_failure:round_failure$/],
+    [{ conclusion: "timed_out" }, /^verification_failure:round_failure$/],
+    [{ conclusion: "cancelled" }, /^verification_unverified:cancelled$/],
+    [{ conclusion: "skipped" }, /^unsuccessful_round$/],
+    [{ status: "other", conclusion: null }, /^unknown_status$/],
+  ] as const) {
+    f.verify(f.S, [round(f.S, 10, over)]);
+    refused(f, reason, undefined, [waiting, f.now()], 1);
+  }
+  f.verify(f.S, [round(f.S)]);
+  // The Pair job fails when either site's deployment did, before its run is over or after.
+  for (const run of [running, { conclusion: "failure" }, { conclusion: "cancelled" }]) {
+    for (const conclusion of ["failure", "cancelled", "timed_out", "skipped"]) {
+      const r = pairing(20, f.T, run);
+      f.pair([[r, [job(r, 7, `Pair ${f.S}  `, { conclusion })]]]);
+      refused(f, /^latest_pair_not_success$/, undefined, [waiting, f.now()], 1);
+    }
+  }
+  // A status not known to be unfinished, and an answer that cannot be read.
+  const r = pairing(20, f.T, running);
+  f.pair([[r, pairJobs(r, f.S, { status: "other", conclusion: null })]]);
+  refused(f, /^latest_pair_not_success$/, undefined, [waiting, f.now()], 1);
+  refused(f, /^api_error$/, undefined, [waiting, {}], 1);
+});
+
+test("the wait ends after an hour", (t) => {
+  const f = fixture(t);
+  f.verify(f.S, [round(f.S, 10, running)]);
+  const waiting = f.now();
+  f.verify(f.S, [round(f.S)]);
+  const r = pairing(20, f.T);
+  f.pair([[r, pairJobs(r, f.S)]]);
+  // Still waiting after 3597 seconds, and not after 3600.
+  assert.equal(f.check(undefined, undefined, [waiting, waiting, waiting, waiting, f.now()], 1199).status, 0);
+  const out = f.check(undefined, undefined, [waiting, waiting, waiting, waiting, f.now()], 1200);
+  assert.equal(out.status, 1);
+  assert.equal(out.waits, 3);
+  assert.equal(out.result.reason, "timed_out:verification_in_progress:unfinished");
+});
+
+test("a pairing run at a commit that reached main during the wait is found", (t) => {
+  const f = fixture(t);
+  f.verify(f.S, [round(f.S)]);
+  f.pair([]);
+  const waiting = f.now();
+  f.git("switch", "-q", "main");
+  const U = f.commit("U");
+  const r = pairing(20, U);
+  f.pair([[r, pairJobs(r, f.S)]]);
+  const out = f.check(undefined, undefined, [waiting, f.now()], 60);
+  assert.equal(out.status, 0, out.text);
+  assert.equal(out.result.main, U);
+  assert.equal(out.result.pair.head_sha, U);
+  // A main that was rewritten meanwhile is not followed.
+  f.git("update-ref", "refs/heads/main", f.before);
+  refused(f, /^insufficient_evidence$/, undefined, [waiting, f.now()], 1);
+});
+
+test("the jobs of a completed run without a pairing of S are read once", (t) => {
+  const f = fixture(t);
+  f.verify(f.S, [round(f.S)]);
+  const old = pairing(19, f.T);
+  const oldJobs = `runs/${old.id}/attempts/1/jobs?per_page=100&page=1`;
+  f.pair([[old, pairJobs(old, f.T)]]);
+  const waiting = f.now();
+  const r = pairing(20, f.T);
+  f.pair([[old, pairJobs(old, f.T)], [r, pairJobs(r, f.S)]]);
+  const later = f.now();
+  // Reading them again would be an api_error.
+  delete later[oldJobs];
+  assert.equal(f.check(undefined, undefined, [waiting, later], 60).status, 0);
+  // An unfinished run is read again: its Pair job comes last.
+  const open = pairing(19, f.T, running);
+  f.pair([[open, [job(open, 1, "plan", running)]]]);
+  const planning = f.now();
+  f.pair([[old, pairJobs(old, f.S)]]);
+  assert.equal(f.check(undefined, undefined, [planning, f.now()], 60).status, 0);
 });
