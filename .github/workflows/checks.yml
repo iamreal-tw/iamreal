@@ -805,6 +805,18 @@ jobs:
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-gradle-wrapper) }}
+      # cache-ios of cache.yml saves this on macOS (#1752). A cache is found
+      # only under the path it was saved with, so path is the runner.temp of
+      # macOS; the archive extracts to the runner.temp of this job (#2142).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gmp-source
+        with:
+          path: /Users/runner/work/_temp/gmp-source
+          key: gmp-source-${{ hashFiles('device-core/prover/native/build-gmp.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gmp-source
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gmp-source) }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.15.1
@@ -855,6 +867,7 @@ jobs:
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          GMP_SOURCE_CACHE: ${{ runner.temp }}/gmp-source
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test
 
