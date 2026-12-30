@@ -1914,7 +1914,7 @@ test("the Android parts share the writer's exact Gradle, registry and host targe
     ["android-apk", [...shared, ...targets]],
     ["android-jvm", shared],
   ] as const) {
-    const restored = cachesIn(stepsOf(C, job)).filter((cache) => !cache.path.startsWith("${{ runner.temp }}"));
+    const restored = cachesIn(stepsOf(C, job)).filter((cache) => !cache.path.startsWith("${{ runner.temp }}") && cache.key !== GMP_SOURCE.key);
     assert.deepEqual(restored, stored.filter((cache) => paths.includes(cache.path)), job);
   }
 });
@@ -2957,6 +2957,7 @@ read -r hash file
 
 const GMP_SCRIPT = "device-core/prover/native/build-gmp.sh";
 const GMP_SOURCE = { path: "${{ runner.temp }}/gmp-source", key: `gmp-source-\${{ hashFiles('${GMP_SCRIPT}') }}` };
+const gmpSources = (steps: readonly Step[]) => steps.filter((step) => (step.with as unknown as Cache | undefined)?.key === GMP_SOURCE.key);
 
 test("every iOS build of device-core/ restores the GMP source archive that cache-ios saves (#1752)", () => {
   const builders: Record<string, readonly string[]> = {
@@ -2966,8 +2967,9 @@ test("every iOS build of device-core/ restores the GMP source archive that cache
   };
   for (const [file, text] of Object.entries(realFiles())) {
     for (const [job, definition] of Object.entries(jobsIn(text))) {
+      if (file === C && job === "android-jvm") continue; // the next test
       const steps = (definition.steps ?? []) as Step[];
-      const sources = steps.filter((step) => (step.with as unknown as Cache | undefined)?.path === GMP_SOURCE.path);
+      const sources = gmpSources(steps);
       const builds = steps.filter((step) => /\.\/build-core\.sh /.test(step.run ?? ""));
       if (!builders[file]?.includes(job)) {
         assert.deepEqual(sources, [], `${file}: ${job} restores the GMP source`);
@@ -2987,6 +2989,20 @@ test("every iOS build of device-core/ restores the GMP source archive that cache
       }
     }
   }
+});
+
+test("android-jvm restores the GMP source archive that cache-ios saves on macOS, before Gradle builds the host library (#2142)", () => {
+  const steps = stepsOf(C, "android-jvm");
+  const sources = gmpSources(steps);
+  assert.equal(sources.length, 1);
+  const [source] = sources;
+  assert.equal(source!.uses, `actions/cache/restore@${ACTIONS["actions/cache/restore"]!.sha}`);
+  // The path is what GMP_SOURCE.path expands to in cache-ios, on macOS (.github/docs/caches.md).
+  assert.equal(jobsOf(K)["cache-ios"]!["runs-on"], "xcode-27");
+  assert.deepEqual(source!.with, { ...GMP_SOURCE, path: GMP_SOURCE.path.replace("${{ runner.temp }}", "/Users/runner/work/_temp") });
+  const build = steps.find((step) => step.name === "gradlew test")!;
+  assert.ok(steps.indexOf(source!) < steps.indexOf(build));
+  assert.equal((build.env as unknown as Record<string, string>).GMP_SOURCE_CACHE, GMP_SOURCE.path);
 });
 
 test("build-gmp.sh downloads GMP only on a cache miss, keeps the verified archive and stops on a different one (#1752)", (t) => {
