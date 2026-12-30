@@ -692,11 +692,11 @@ const studioUpload = (environment: "test" | "production"): string => hidingRemot
 );
 
 const PRODUCTION_HEADERS = { name: deployArtifact("production-headers"), path: "worker/site" };
-/** The production deploy workflow's jobs, exactly: the test deploy's build and upload for the production environment, after `tested`. */
+/** The production deploy workflow's jobs, exactly: the test deploy's build and upload for the production environment. The upload waits for both `tested` and `build`, which start together (#2135). */
 const PRODUCTION_DEPLOY_JOBS: YamlMap = {
   tested: {
     "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "5",
+    "timeout-minutes": "75",
     permissions: { actions: "read", contents: "read" },
     steps: [
       // Main's whole history, for S's place on main's first-parent chain.
@@ -706,7 +706,6 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
     ],
   },
   build: {
-    needs: "tested",
     outputs: { studio: "${{ steps.studio.outcome }}" },
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
@@ -724,7 +723,7 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
     ],
   },
   deploy: {
-    needs: "build",
+    needs: ["tested", "build"],
     environment: "production",
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",

@@ -252,12 +252,21 @@ test("the production deploy checks this run's public proving keys without creden
   }
 });
 
+test("the production check's job outlasts the time its script waits", () => {
+  const script = readFileSync(join(WORKFLOWS_DIR, PRODUCTION_EVIDENCE_SCRIPT), "utf8");
+  const wait = Number(/^WAIT = (\d+)$/m.exec(script)![1]);
+  assert.ok(Number(jobsOf(PRODUCTION_DEPLOY_WORKFLOW).tested!["timeout-minutes"]) * 60 >= wait + 600);
+});
+
 test("one production approval covers both uploads, each with its own token", () => {
   const file = PRODUCTION_DEPLOY_WORKFLOW;
   const jobs = jobsOf(file);
   assert.deepEqual(Object.keys(jobs).filter(name => jobs[name]!.environment === "production"), ["deploy"]);
-  assert.equal(jobs.build!.needs, "tested");
-  assert.equal(jobs.deploy!.needs, "build");
+  // The build starts with the check. The approval is asked for by the deploy job, which starts only
+  // after both succeeded: without an `if`, a job is skipped when one it needs did not.
+  assert.equal(jobs.build!.needs, undefined);
+  assert.deepEqual(jobs.deploy!.needs, ["tested", "build"]);
+  assert.equal(jobs.deploy!.if, undefined);
   const build = stepsOf(file, "build");
   assert.equal(build.find(s => s.id === "studio")?.if, "vars.DEPLOY_STUDIO == 'true'");
   assert.ok(!JSON.stringify(build).includes("secrets."));
@@ -385,7 +394,11 @@ const CHANGES: Record<string, Change[]> = {
   "production studio downloads a skipped build": [replace(PRODUCTION_DEPLOY_WORKFLOW, "        if: needs.build.outputs.studio == 'success'\n", "")],
   "production studio builds the test environment": [replace(PRODUCTION_DEPLOY_WORKFLOW, 'studio-build" production', 'studio-build" test')],
   "production deploy also runs on a branch push": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    tags:\n", "    branches:\n      - main\n    tags:\n")],
-  "production build bypasses the tested commit requirement": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    needs: tested\n", "")],
+  "production deploy bypasses the tested commit requirement": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    needs:\n      - tested\n      - build\n", "    needs: build\n")],
+  "production deploy does not wait for the build": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    needs:\n      - tested\n      - build\n", "    needs: tested\n")],
+  "production deploy runs although the tested commit requirement failed": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    environment: production\n", "    if: always()\n    environment: production\n")],
+  "production check may fail without stopping the deploy": [replace(PRODUCTION_DEPLOY_WORKFLOW, "  tested:\n", "  tested:\n    continue-on-error: true\n")],
+  "production check may write to Actions": [replace(PRODUCTION_DEPLOY_WORKFLOW, "      actions: read\n", "      actions: write\n")],
   "production deploy bypasses its environment": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    environment: production\n", "")],
   "production deploy uses the checkout's test headers": [replace(PRODUCTION_DEPLOY_WORKFLOW, DOWNLOAD + "        with:\n          name: production-headers-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site\n", "")],
   "production deploy verifies the test keys": [replace(PRODUCTION_DEPLOY_WORKFLOW, "proving-keys.ts check production", "proving-keys.ts check test")],

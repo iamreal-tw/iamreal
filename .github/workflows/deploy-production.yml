@@ -2,6 +2,8 @@
 # tagged commit's full verification is checked to be still valid, both test
 # sites ran it together, and a maintainer approves the production environment
 # (ADR-0029). See worker/docs/deploy-test.md.
+# The build starts with that check, which waits for evidence still to come
+# (#2135). The deploy job needs both, so nobody is asked to approve before.
 # The build has no deploy credentials. The deploy job publishes and
 # verifies the proving keys before uploading the Worker and checks them
 # again after the upload. Only then can it upload the optional studio.
@@ -31,7 +33,8 @@ env:
 jobs:
   tested:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Longer than the hour production_evidence.py waits.
+    timeout-minutes: 75
     permissions:
       actions: read
       contents: read
@@ -51,7 +54,6 @@ jobs:
         run: bash .github/workflows/test-deploy-succeeded.sh
 
   build:
-    needs: tested
     outputs:
       studio: ${{ steps.studio.outcome }}
     runs-on: ubuntu-24.04
@@ -123,7 +125,9 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    needs: build
+    needs:
+      - tested
+      - build
     # Before approving the first production Container deploy, the test token on the maintainer's
     # computer must not have Containers Edit (ADR-0029, #1352).
     environment: production
