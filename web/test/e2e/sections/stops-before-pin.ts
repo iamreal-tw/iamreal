@@ -34,13 +34,20 @@ const tests: [string, FakeCardSpec | null, string, string, Parameters<typeof sto
   [
     "the mirror's index has no usable CRL",
     main.spec(),
-    fill(C.stops.crl_unavailable, { code: "crl_unavailable" }),
+    fill(C.stops.web_crl_unavailable, { code: "crl_unavailable" }),
     "crl",
     {
       setup: () =>
         intercept("*/crl/index.jsonl", (p) => page.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/jsonl" }], body: "" })),
       screenshot: "stop-2-crl-unavailable",
     },
+  ],
+  [
+    "the request for the mirror's index is blocked",
+    main.spec(),
+    fill(C.stops.web_crl_download, { code: "crl_unavailable" }),
+    "crl",
+    { setup: () => intercept("*/crl/index.jsonl", (p) => page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" })), screenshot: "stop-2-crl-download" },
   ],
   [
     "a circuit file with other bytes",
