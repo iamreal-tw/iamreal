@@ -3,7 +3,7 @@
 用一張台灣自然人憑證，為 Threads 帳號簽署一張公開的島民證明。任何人都能驗證這次簽署的紀錄，卻無法從證明紀錄查出持卡人是誰。
 
 <p align="center">
-  <img src="design/readme/cards.webp" width="32%" alt="同一張島民證明換上五款卡面：刈包、海棠花玻璃、台灣黑熊、高鐵和台灣藍鵲。卡上寫著：有人用一張自然人憑證，表示這個 Threads 帳號是台灣人。">
+  <img src="design/readme/cards.webp" width="32%" alt="同一張島民證明換上五款卡面：刈包、海棠花玻璃、台灣黑熊、高鐵和藍鵲。卡上寫著：有人用一張自然人憑證，表示這個 Threads 帳號是台灣人。">
   <img src="design/readme/link.webp" width="32%" alt="Threads 個人檔案的示意：簡介下面有一個連結，打開後是這個帳號的島民證明頁。">
   <img src="design/readme/nfc.webp" width="32%" alt="手機 App 的「感應卡片」畫面：把自然人憑證平貼在手機背面的上方。圖中的卡片是樣卡。">
 </p>
