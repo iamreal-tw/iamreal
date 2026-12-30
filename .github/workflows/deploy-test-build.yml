@@ -1,0 +1,106 @@
+# Builds both test sites as soon as a commit reaches main, while Verify main is
+# still running (#2129). It deploys nothing: it holds no deploy credential, its
+# token can only read, and it touches no cache. deploy-verified-test.yml uploads these
+# artifacts only after the commit's full verification, and only from a run
+# test_build.py accepts (ADR-0029). If there is none, it builds the commit itself.
+#
+# No run is cancelled or held back for a newer one: any of them may be of the
+# commit that is verified next. The steps are those of the build jobs of
+# deploy-test.yml and deploy-studio-test.yml; worker/test/workflows.ts holds
+# all of them to the same text.
+name: Build test sites
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# No cache is restored or saved, by any step (GitHub's "Workflow syntax",
+# cache-mode; .github/docs/README.md).
+cache-mode: none
+
+env:
+  DEPLOY_SHA: ${{ github.sha }}
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.DEPLOY_SHA }}
+      - name: Check the deployment commit
+        id: source
+        run: test "${#DEPLOY_SHA}" = 40 && [[ "$DEPLOY_SHA" =~ ^[0-9a-f]+$ ]] && test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
+      - run: pnpm install --frozen-lockfile
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1
+      - name: Rebuild the public keys, and build the verifier in the Worker from them
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"
+      - name: Build the card proof page and the Worker, and check both builds
+        working-directory: worker
+        run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"
+      - name: Build the proof and CRL tree Container
+        run: node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" "iamreal-proof-verifier:$DEPLOY_SHA" && docker save "iamreal-proof-verifier:$DEPLOY_SHA" -o "$RUNNER_TEMP/proof-container.tar"
+      - name: Pack the rebuilt web proving keys
+        run: gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proving-keys-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proving-keys
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proof-container-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proof-container.tar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/worker-build
+          if-no-files-found: error
+      # The card proof page, built and checked in worker/site/proof/ (not in the repository).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: worker/site/proof
+          if-no-files-found: error
+
+  studio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.DEPLOY_SHA }}
+      - name: Check the deployment commit
+        id: source
+        run: test "${#DEPLOY_SHA}" = 40 && [[ "$DEPLOY_SHA" =~ ^[0-9a-f]+$ ]] && test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
+      - run: pnpm install --frozen-lockfile
+      - name: Build the studio's Worker, and check the build
+        working-directory: studio
+        run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/studio-build
+          if-no-files-found: error

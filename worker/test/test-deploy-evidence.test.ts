@@ -79,7 +79,7 @@ test("a notification at T hands the exact result S to both sites through the pai
       // Stand in for the runner's expression and checkout. Only the paired caller may supply S.
       const flow = readYaml(yaml) as Record<string, Yaml>;
       assert.deepEqual(Object.keys(flow.on!), ["workflow_call"]);
-      assert.deepEqual(flow.env, { DEPLOY_SHA: "${{ inputs.verified_sha }}" });
+      assert.deepEqual(flow.env, { DEPLOY_SHA: "${{ inputs.verified_sha }}", BUILD_RUN: "${{ inputs.build_run || github.run_id }}" });
       const selected = inputs.verified_sha;
       assert.equal(selected, sha);
       const jobs = jobsIn(yaml);

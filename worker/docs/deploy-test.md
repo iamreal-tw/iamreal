@@ -22,10 +22,16 @@ pnpm run deploy:test
 
 ### 從 GitHub Actions 部署
 
-[兩站配對入口](#兩站的部署紀錄)只將已驗提交交給 [`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 的兩個工作。
+提交一進 `main`，[`deploy-test-build.yml`](../../.github/workflows/deploy-test-build.yml) 就建置兩個測試站，和完整驗證同時進行。它只由推到 `main` 觸發，沒有部署的權杖，也不上傳到 Cloudflare。每次推到 `main` 都建，不取消較舊的，因為下一個通過驗證的可能是其中任何一個。
 
-1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：從原始碼重建兩組金鑰，用它們建 Worker 裡的驗證程式，核對見證計算器的 SHA-256，建置並檢查過卡的頁面，打包 Worker 並用包好的那一份驗兩代的標準答案，再建 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
-2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，再檢查兩把金鑰，最後等部署的版本自己驗過標準答案（[部署後的檢查](proof-verification.md#部署後的檢查)）。
+[兩站配對入口](#兩站的部署紀錄)等完整驗證通過才選出已驗提交 S，再由唯讀的 [`test_build.py`](../../.github/workflows/test_build.py) 找 S 的那次建置。採用的條件和等待的上限見程式和 [`test/test-build.test.ts`](../test/test-build.test.ts)。有任何疑問就不採用，當場從 S 重新建置，執行紀錄會留一則警告和原因代碼。
+
+入口把 S 和採用的那次建置（`build_run`）交給 [`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 的兩個工作。
+
+1. `build`：有 `build_run` 時所有步驟都略過。沒有時做的事和 `deploy-test-build.yml` 的 `web` 工作逐字相同。沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：從原始碼重建兩組金鑰，用它們建 Worker 裡的驗證程式，核對見證計算器的 SHA-256，建置並檢查過卡的頁面，打包 Worker 並用包好的那一份驗兩代的標準答案，再建 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
+2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、從 `build_run` 那次執行（沒有就是這次）拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，再檢查兩把金鑰，最後等部署的版本自己驗過標準答案（[部署後的檢查](proof-verification.md#部署後的檢查)）。
+
+下載別次執行的成品要 `actions: read`，所以入口的選版工作和兩站的 `deploy` 工作多這一項唯讀權限。只有查詢和下載成品的步驟用到它。
 
 Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和共用的 `CLOUDFLARE_ACCOUNT_ID`，交給 Wrangler 時的名稱是 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。只限測試金鑰桶的 R2 憑證來自 `test` environment，只交給發布證明金鑰的步驟。部署後的檢查只讀公開網址。
 
@@ -34,7 +40,7 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 - `awk` 是執行環境內建的，不是程式庫的腳本；設計師後台的部署（`deploy-studio-test.yml`）用同一段
 - 遮不到的地方：在自己的電腦上跑 `pnpm run deploy:test` 時，wrangler 照原樣印在終端機；這個修正之前的執行紀錄也不會回頭遮掉
 
-**上傳的那一步還信任的東西**（改到它們的 PR 要逐行看，`CONTRIBUTING.md`「部署會執行到的東西」）：
+**上傳的那一步還信任的東西**（改到它們的 PR 要逐行看，`CONTRIBUTING.md`「部署會執行到的東西」）。下面的 `build` 工作，沿用現成的建置時指 `deploy-test-build.yml` 的 `web` 工作：
 
 - 釘在 commit 上的五個 action（清單在 [`test/workflows.ts`](../test/workflows.ts) 的 `ACTIONS`）
 - npm 上的 pnpm 10.16.1：沒有核對雜湊
@@ -49,13 +55,13 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 
 ### 兩站的部署紀錄
 
-**查主線與實際部署版本。** 到[配對部署](https://github.com/iamreal-tw/iamreal/actions/workflows/deploy-verified-test.yml)看執行結果。收到 [Verify main 的成功通知](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)後，入口會核對通知來源及原輪，依當時主線的第一父系[回查最新已驗提交 S](../../.github/docs/verified-checklist.md#唯讀回查)。通知的預設 SHA 可能已是 T。只用 S 取出程式碼，核對 `HEAD`、重建金鑰、標記 Container 和傳送成品。配對和驗證各自序列執行，新通知不打斷已開始的部署。測試部署不代表正式核准。
+**查主線與實際部署版本。** 到[配對部署](https://github.com/iamreal-tw/iamreal/actions/workflows/deploy-verified-test.yml)看執行結果。收到 [Verify main 的成功通知](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)後，入口會核對通知來源及原輪，依當時主線的第一父系[回查最新已驗提交 S](../../.github/docs/verified-checklist.md#唯讀回查)。通知的預設 SHA 可能已是 T。取出程式碼、核對 `HEAD`、標記 Container 和傳送成品都只用 S，金鑰也是從 S 重建的。配對和驗證各自序列執行，新通知不打斷已開始的部署。測試部署不代表正式核准。
 
 1. **查是否確實上傳。** 先後端、再後台。每站查同一輪的 `receipt-<站名>-<完整 SHA>-<run ID>-<attempt>` 成品裡的 `receipt.json`。核對站名、環境 `test`、提交、流程、執行連結、首次嘗試、時間、`upload=uploaded` 和該站上傳回傳的 `version_id`。建置、推送映像、查到金鑰或未設定權杖均不能算上傳。收據只記上傳結果，當時的 `effective_version_id` 留空。
 2. **查上傳後的流量。** 等兩站成功，依序查後端、後台、後端。每次都從 [Cloudflare 部署紀錄](https://developers.cloudflare.com/api/workers/deployments/methods/list/)讀第一筆。每站僅接受單一版本承接 100% 流量，版本 ID 必須對應該站這一輪的收據。兩站的版本 ID 不必相同。各次觀測的執行摘要記下站名、版本 ID、部署 ID 及 UTC 時間。
 3. **查兩站生效時間是否重疊。** 後端兩次必須是同一筆部署，防止後端在讀取後台前被切走、之後又重新部署相同版本。只有整輪成功且 `Pair <S> <後端版本 ID> <後台版本 ID>` 工作成功，才留下同版紀錄。這是控制平面的紀錄，不能保證所有邊緣節點同時完成傳播。見 [ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md#兩站何時算部署過同一版)。
 
-**漏通知、單站失敗或被覆蓋。** 等下一個完整驗證成功的通知，或由有權限者執行 `gh workflow run deploy-verified-test.yml --ref main`。不接受指定 SHA，不重跑舊輪，不設排程。每次都重查最新有效版本，從頭建置和上傳兩站，即使同版也能修復單站失敗或人工覆蓋。任一步驟失敗或無法確認生效版本，當輪不得放行。查兩站的工作和收據定位失敗點，修正原因後再觸發。不自動回退資料。要暫停推進時先停用配對入口。
+**漏通知、單站失敗或被覆蓋。** 等下一個完整驗證成功的通知，或由有權限者執行 `gh workflow run deploy-verified-test.yml --ref main`。不接受指定 SHA，不重跑舊輪，不設排程。每次都重查最新有效版本，重新上傳兩站，即使同版也能修復單站失敗或人工覆蓋。任一步驟失敗或無法確認生效版本，當輪不得放行。查兩站的工作和收據定位失敗點，修正原因後再觸發。不自動回退資料。要暫停推進時先停用配對入口。
 
 **指定版本的驗證。** [正式網站部署前](#部署正式網站)，`tested` 工作再次確認指定 S 的正式資格與兩站部署證據。驗證首輪確定失敗時，才可依[人工再驗規則](../../.github/docs/verified-checklist.md#失敗後如何再驗)重新完整跑一次。若 S 的驗證證據缺失或相互矛盾，停止部署。
 
