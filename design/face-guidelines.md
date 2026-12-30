@@ -76,7 +76,6 @@
 ![龜山島](/guidelines/lily.png?artwork=p-turtle-2)
 ![廟的屋脊](/guidelines/lily.png?artwork=p-temple)
 ![高鐵](/guidelines/lily.png?artwork=p-hsr)
-![台灣藍鵲](/guidelines/lily.png?artwork=p-magpie)
 ![你的作品](/guidelines/lily.png?artwork=lily)
 ![台灣黑熊・近看](/guidelines/lily.png?artwork=p-bear-face)
 示意：你的作品上架後，在網頁選卡面的清單裡會和其他縮圖並排，最小大約這麼大。

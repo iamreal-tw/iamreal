@@ -9,7 +9,6 @@ const POSTERS = [
   ["p-turtle-2", "龜山島"],
   ["p-temple", "廟的屋脊"],
   ["p-hsr", "高鐵"],
-  ["p-magpie", "台灣藍鵲"],
   ["p-bear-face", "台灣黑熊・近看"],
 ] as const;
 
