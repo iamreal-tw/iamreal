@@ -1,6 +1,6 @@
 ## 快取（#203、#838、#1380）
 
-`device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。
+`device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。iOS 的建置工作和 `android-jvm` 另外還原 GMP 的原始碼封存，見「GMP 的原始碼封存」。
 
 每份快取的還原結果、秒數和鍵列在工作的摘要。看 `hit` 或 `miss` 判斷有沒有命中，步驟清單顯示 0 秒也可能已下載。秒數從還原前量到還原後，含 runner 切換步驟的時間。`skipped` 表示沒有嘗試還原。命中後，電路和原生產物仍須通過檢查才能用。寫入工作的還原結果也只代表讀取，寫入要看存檔步驟的紀錄。
 
@@ -163,7 +163,7 @@ GMP 的精確鍵含 ABI、runner 的系統和架構、NDK 釘住的版本、API 
 
 建置步驟用 `GMP_SOURCE_CACHE` 指到還原的目錄。`build-gmp.sh` 每次都先核對 SHA-256，命中時不連外站；不符就停止建置，不改下載。只有推到 `main` 的 `cache-ios` 寫得進這份快取，而且只存核對過的封存；真的遇到不符，維護者刪除該鍵，下一次推到 `main` 會重新下載並存下。沒命中時照原本的方式下載，核對過才放進目錄，同一個工作後面的建置（例如接著編 iPhone）直接用。上傳 app 的工作流程照舊不用快取，每次下載。
 
-`android-jvm` 也曾因為兩個站都逾時而失敗（[52350806864](https://github.com/iamreal-tw/iamreal/actions/runs/52350806864)）。它現在還原同一份封存，供測試用的 Host 函式庫編 GMP，核對和沒命中時的做法相同。`actions/cache` 把寫在 `path` 的字串算進快取的版本，macOS 存的只有用 macOS 的路徑才找得到，所以 `android-jvm` 的 `path` 寫 `/Users/runner/work/_temp/gmp-source`。封存裡的路徑相對於工作目錄，在 Linux 會解到該工作自己的 `runner.temp`，`GMP_SOURCE_CACHE` 指的是那裡。GitHub 改了 macOS runner 的目錄時，這裡會變成沒命中、照原本的方式下載，工作摘要的 `gmp-source` 會顯示 `miss`。
+`android-jvm` 也曾因為兩個站都逾時而失敗（[52350806864](https://github.com/iamreal-tw/iamreal/actions/runs/52350806864)）。它現在還原同一份封存，供測試用的 Host 函式庫編 GMP，核對和沒命中時的做法相同。`actions/cache` 把 `path` 展開後的字串算進快取的版本（[Cache Version](https://github.com/actions/cache/blob/v6.1.0/README.md#cache-version)），macOS 存的只有用 macOS 的路徑才找得到，所以 `android-jvm` 的 `path` 寫 `/Users/runner/work/_temp/gmp-source`。封存裡的路徑相對於工作目錄，在 Linux 會解到該工作自己的 `runner.temp`，`GMP_SOURCE_CACHE` 指的是那裡。GitHub 改了 macOS runner 的目錄時，這裡會變成沒命中、照原本的方式下載，工作摘要的 `gmp-source` 會顯示 `miss`。
 
 ## 瀏覽器截圖的中文字型（#998）
 
