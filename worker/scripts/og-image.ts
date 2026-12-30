@@ -46,10 +46,10 @@ body {margin:0}
 .proof-card:first-child {left:-98px; top:259px; rotate:8deg}
 </style>
 <body><div class="preview">
-${pictureFrame("data:image/png;base64," + embed("faces/p-bear-face.png"), "light")}
+${pictureFrame("data:image/png;base64," + embed("faces/p-turtle-2.png"), "light")}
 <div class="brand">${LOGO}${CARD_NAME}<span class="host">${host}</span></div>
 <div class="words">${first}<br>${second}</div>
-${pictureFrame("data:image/png;base64," + embed("faces/p-magpie.png"), "light")}
+${pictureFrame("data:image/png;base64," + embed("faces/p-bear-face.png"), "light")}
 </div></body></html>`;
 }
 

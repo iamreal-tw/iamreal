@@ -42,7 +42,7 @@ const saysEntryProblem = (page: string, problem: string): boolean => {
 
 
 /** The faces in the guidelines' thumbnail example, in order; the lily stands for the designer's own work. */
-const THUMBNAILS = ["p-turtle-2", "p-temple", "p-hsr", "p-magpie", "lily", "p-bear-face"];
+const THUMBNAILS = ["p-turtle-2", "p-temple", "p-hsr", "lily", "p-bear-face"];
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
 const ROUTES = ["GET /", "POST /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "POST /works/:work/offering", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /order", "POST /order", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/layers.svg", "GET /guidelines/mini-card.svg", "GET /studio.css", "GET /desk.js", "GET /editor.js"];
 /** The routes that change something. */

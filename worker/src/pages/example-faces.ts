@@ -14,15 +14,16 @@ import { type CardFace, ISLAND_FACE, pictureFaceOf } from "./proof-card.ts";
 export const FAN_FACES = { left: "lily-night", front: "p-bear-face", right: "island-gold" } as const;
 
 /** The deck of 現在有幾張 from the top card down: its first three are the fan's (front, right, left), and no two that follow each other are alike in colour. */
-export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "island-line", "p-magpie", "p-hsr", "p-cloudpeak"] as const;
+export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "island-line", "p-temple", "p-hsr", "p-cloudpeak"] as const;
 
 /**
  * The row at the end of the home page, from left to right: every face
- * listed at launch (#925, #1587), in the order the maintainer gave them.
+ * listed at launch (#925, #1587) but p-magpie, banned since (#2138), in
+ * the order the maintainer gave them.
  * The row begins at its middle.
  */
 export const ROW_FACES = [
-  "island-line", "p-bear-face", "lily-night", "p-hsr", "p-magpie", "glass-night", "p-cloudpeak",
+  "island-line", "p-bear-face", "lily-night", "p-hsr", "glass-night", "p-cloudpeak",
   "p-leopard", "island-gold", "p-alishan-2", "p-sika", "p-taroko", "lily", "p-pheasant",
   "p-turtle-2", "p-temple", "p-pangolin", "glass-white", "p-eastcoast", "p-bear", "p-tea",
   "p-salmon", "island-dark", "p-macaque", "p-paddy", "p-sambar", "p-cloudsea",
