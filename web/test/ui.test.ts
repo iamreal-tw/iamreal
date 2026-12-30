@@ -106,9 +106,10 @@ describe("stops", () => {
     // Also a platform table the device cannot read (config) and a card's state it cannot read (card-state).
     [{ code: "server", server: "malformed_response", status: 200 }, fill(COPY.stops.server_unreadable, { code: "malformed_response" }), "download"],
     [{ code: "revocation", problem: { code: "crl_stale", days: 5, maxDays: 3 } }, fill(COPY.stops.crl_stale, { crl_days: 5 }), "crl"],
-    [{ code: "revocation", problem: { code: "crl_unavailable", detail: "index" } }, fill(COPY.stops.crl_unavailable, { code: "crl_unavailable" }), "crl"],
-    [{ code: "revocation", problem: { code: "crl_hash" } }, fill(COPY.stops.crl_unavailable, { code: "crl_hash" }), "crl"],
-    [{ code: "revocation", problem: { code: "crl_unusable", reason: "partitioned" } }, fill(COPY.stops.crl_unavailable, { code: "crl_unusable" }), "crl"],
+    [{ code: "revocation", problem: { code: "crl_unavailable", detail: "index: network", network: true } }, fill(COPY.stops.web_crl_download, { code: "crl_unavailable" }), "crl"],
+    [{ code: "revocation", problem: { code: "crl_unavailable", detail: "index: http_503" } }, fill(COPY.stops.web_crl_unavailable, { code: "crl_unavailable" }), "crl"],
+    [{ code: "revocation", problem: { code: "crl_hash" } }, fill(COPY.stops.web_crl_unavailable, { code: "crl_hash" }), "crl"],
+    [{ code: "revocation", problem: { code: "crl_unusable", reason: "partitioned" } }, fill(COPY.stops.web_crl_unavailable, { code: "crl_unusable" }), "crl"],
     [{ code: "revocation", problem: { code: "crl_rollback", crlNumber: 1n, highest: 2n } }, COPY.stops.crl_rollback, "crl"],
     [{ code: "revoked" }, COPY.stops.revoked, "crl"],
     [{ code: "card_signature" }, fill(COPY.stops.card_error, { code: "card_signature" }), null],

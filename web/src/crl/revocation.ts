@@ -18,8 +18,11 @@ export function crlMaxAge(serverDays: number): number {
 }
 
 export type RevocationProblem =
-  /** No usable line for the issuer in the index, or the index or the file could not be fetched. */
-  | { code: "crl_unavailable"; detail: string }
+  /**
+   * No usable line for the issuer in the index, or the index or the file could not be fetched. `network`: the request got no whole answer
+   * (no connection, blocked by an extension, cut off, out of time); the browser does not tell these apart.
+   */
+  | { code: "crl_unavailable"; detail: string; network?: true }
   /** The file's SHA-256 is not the one its name (and the index) says. */
   | { code: "crl_hash" }
   /** The file is not a usable CRL under the issuer key (spec "Which CRLs"); `reason` is the archive reason code. */
@@ -80,6 +83,12 @@ export interface CheckedCrl extends UsableCrl {
   sha256: string;
 }
 
+/** The problem of a request for the index or the file that failed with `e`. */
+function notFetched(what: "index" | "file", e: unknown): RevocationProblem {
+  const code = e instanceof ServerError ? e.code : "unreadable";
+  return { code: "crl_unavailable", detail: `${what}: ${code}`, ...(code === "network" && { network: true }) };
+}
+
 /**
  * Downloads and checks the CRL the device will build its tree from. Throws
  * RevocationError. On success the CRL number is remembered for the issuer.
@@ -91,7 +100,7 @@ export async function loadCrl(opts: { fetch: Fetch; issuer: IssuerKey; today: Da
     indexText = new TextDecoder("utf-8", { fatal: true }).decode(await getBytes(fetchFn, "/crl/index.jsonl", signal));
   } catch (e) {
     signal?.throwIfAborted();
-    throw new RevocationError({ code: "crl_unavailable", detail: `index: ${e instanceof ServerError ? e.code : "unreadable"}` });
+    throw new RevocationError(notFetched("index", e));
   }
   const choice = chooseFromIndex(indexText, issuer.name);
   if ("code" in choice) throw new RevocationError(choice);
@@ -101,7 +110,7 @@ export async function loadCrl(opts: { fetch: Fetch; issuer: IssuerKey; today: Da
     der = await getBytes(fetchFn, `/crl/${choice.sha256}.crl`, signal);
   } catch (e) {
     signal?.throwIfAborted();
-    throw new RevocationError({ code: "crl_unavailable", detail: `file: ${e instanceof ServerError ? e.code : "unreadable"}` });
+    throw new RevocationError(notFetched("file", e));
   }
   signal?.throwIfAborted();
   const sha256 = await sha256Hex(der);

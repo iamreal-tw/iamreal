@@ -146,9 +146,10 @@ function messageOf(stop: Stop, submitFailed: boolean, slot?: SlotStatus): Messag
         case "crl_rollback":
           return say(s.crl_rollback);
         case "crl_unavailable":
+          return say(stop.problem.network ? s.web_crl_download : s.web_crl_unavailable, { code: stop.problem.code });
         case "crl_hash":
         case "crl_unusable":
-          return say(s.crl_unavailable, { code: stop.problem.code });
+          return say(s.web_crl_unavailable, { code: stop.problem.code });
       }
       break;
     case "revoked":

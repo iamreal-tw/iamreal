@@ -123,6 +123,8 @@ async function setup(o: {
   card?: { triesLeft?: number; silentTries?: boolean };
   /** Until it settles, the CRL's files are not answered. */
   crlHeld?: Promise<void>;
+  /** The request for the CRL's index, or for the CRL itself, gets no answer. */
+  crlUnreachable?: "index" | "file";
   treeBuilder?: TreeBuilder;
   onTreeSignal?: (signal: AbortSignal) => void;
   /** How long the flow's clock moves while each timed step runs, in milliseconds; not at all by default. */
@@ -206,6 +208,7 @@ async function setup(o: {
         dataRequests.push({ path, signal: init?.signal });
         beforeCrl ??= backend.log.map((r) => `${r.method} ${r.path}`);
         await o.crlHeld;
+        if (o.crlUnreachable === (path === "/crl/index.jsonl" ? "index" : "file")) throw new TypeError("Failed to fetch");
         const res = await data.fetch(path, init);
         // The CRL's first file: the clock moves once, while the CRL is fetched.
         if (!crlTaken) {
@@ -505,6 +508,9 @@ describe("the flow, with a server that gives values the device must not accept",
     { crls: [{ serials: randomSerials(10), crlNumber: 100n, thisUpdate: CRL_TIME, indexSha: "ab".repeat(32) }] },
     { code: "revocation", problem: { code: "crl_unavailable", detail: "file: http_404" } },
   );
+  for (const what of ["index", "file"] as const) {
+    await crlCase(`no answer to the request for the CRL's ${what}`, { crlUnreachable: what }, { code: "revocation", problem: { code: "crl_unavailable", detail: `${what}: network`, network: true } });
+  }
   await crlCase("a circuit file whose SHA-256 is not the one in the page", { tamperCircuit: true }, { code: "artifact", path: "/spartan/card_proof_rs4096.wasm" });
   await crlCase(
     "the card's serial number is on the CRL",
