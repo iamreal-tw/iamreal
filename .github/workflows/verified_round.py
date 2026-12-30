@@ -21,8 +21,10 @@ def current():
     workflow = api("workflows/" + FULL)
     require(number(workflow["id"]) and workflow["path"] == PATH and workflow["state"] == "active", "wrong_workflow")
     run, retry = round_for(runs(workflow["id"], sha))
-    require(str(run["id"]) == env["GITHUB_RUN_ID"] and run["event"] == env["GITHUB_EVENT_NAME"]
-            and run["status"] == "in_progress" and run["conclusion"] is None, "wrong_round")
+    wrong = [f"{field} is {json.dumps(actual)}, not {json.dumps(expected)}" for field, actual, expected in (
+        ("id", str(run["id"]), env["GITHUB_RUN_ID"]), ("event", run["event"], env["GITHUB_EVENT_NAME"]),
+        ("status", run["status"], "in_progress"), ("conclusion", run["conclusion"], None)) if actual != expected]
+    require(not wrong, "wrong_round: " + "; ".join(wrong))
     if retry:
         print(json.dumps(retry))
     return run
