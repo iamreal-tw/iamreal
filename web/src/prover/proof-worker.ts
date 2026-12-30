@@ -8,13 +8,23 @@ import { copyInto, type Reactor, startReactor } from "./wasm.ts";
 import type { Reply } from "./worker-call.ts";
 
 /**
- * How long the worker reads the key before it returns to its event loop.
- * Chunks that are ready are read one after another as microtasks, and
- * nothing else runs meanwhile, not even the worker's own shutdown. Chrome
- * gives a closed worker 2 seconds, then interrupts its script, and Chrome
- * 158 sometimes crashes the tab when it does (#2133).
+ * About how long the worker reads the key before it returns to its event
+ * loop. Chunks that are ready are read one after another as microtasks, and
+ * nothing else runs meanwhile, not even the worker's own shutdown. When the
+ * page is left or terminates the worker, Chrome waits 2 seconds, then
+ * interrupts the script, and Chrome 158 sometimes crashes the tab when it
+ * does (#2133).
  */
 const READ_SLICE_MS = 50;
+
+const turns = new MessageChannel();
+/** One turn of the event loop. A message, not a timer: Chrome holds a timer about 200 ms while the tab is in the background. */
+function eventLoopTurn(): Promise<void> {
+  return new Promise((resolve) => {
+    turns.port1.onmessage = () => resolve();
+    turns.port2.postMessage(null);
+  });
+}
 
 export type KeyCache = "default" | "reload";
 
@@ -59,7 +69,7 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string, 
       let sliceStart = performance.now();
       for (;;) {
         if (performance.now() - sliceStart > READ_SLICE_MS) {
-          await new Promise((resolve) => setTimeout(resolve));
+          await eventLoopTurn();
           sliceStart = performance.now();
         }
         const { value, done } = await reader.read();
