@@ -144,7 +144,7 @@ test("wrong_round names each field that differs and its actual value (#2141)", (
   const r = active(f.sha);
   f.add(r);
   assert.equal(f.invoke("plan", r).status, 0);
-  for (const [listed, env, message] of [
+  for (const [listed, invoked, message] of [
     [{ status: "queued" }, {}, 'status is "queued", not "in_progress"'],
     [{ status: "completed", conclusion: "failure" }, {}, 'status is "completed", not "in_progress"; conclusion is "failure", not null'],
     [{ conclusion: "cancelled" }, {}, 'conclusion is "cancelled", not null'],
@@ -152,7 +152,7 @@ test("wrong_round names each field that differs and its actual value (#2141)", (
     [{}, { event: "workflow_dispatch" }, 'event is "push", not "workflow_dispatch"'],
   ] as const) {
     f.runs[0] = { ...r, ...listed };
-    const result = f.invoke("plan", { ...r, ...env });
+    const result = f.invoke("plan", { ...r, ...invoked });
     assert.equal(result.status, 1, message);
     assert.equal(result.text.trimEnd().split("\n").at(-1), "verified_commit.Unknown: wrong_round: " + message);
     assert.equal(result.plan, "");
