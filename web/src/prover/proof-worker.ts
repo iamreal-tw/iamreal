@@ -7,6 +7,15 @@ import type { KeyDownloadProgress } from "./prover.ts";
 import { copyInto, type Reactor, startReactor } from "./wasm.ts";
 import type { Reply } from "./worker-call.ts";
 
+/**
+ * How long the worker reads the key before it returns to its event loop.
+ * Chunks that are ready are read one after another as microtasks, and
+ * nothing else runs meanwhile, not even the worker's own shutdown. Chrome
+ * gives a closed worker 2 seconds, then interrupts its script, and Chrome
+ * 158 sometimes crashes the tab when it does (#2133).
+ */
+const READ_SLICE_MS = 50;
+
 export type KeyCache = "default" | "reload";
 
 export type ProofRequest =
@@ -47,7 +56,12 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string, 
     try {
       const key = reactor.key_alloc(keyBytes) >>> 0;
       let received = 0;
+      let sliceStart = performance.now();
       for (;;) {
+        if (performance.now() - sliceStart > READ_SLICE_MS) {
+          await new Promise((resolve) => setTimeout(resolve));
+          sliceStart = performance.now();
+        }
         const { value, done } = await reader.read();
         if (done) break;
         if (value.length > keyBytes - received) throw new ArtifactError(path, "oversized key", true);
