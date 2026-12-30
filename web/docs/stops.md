@@ -20,8 +20,8 @@
 | `certificate` | `unknown_issuer` | 不是 G2、G3 簽發的 | 2.「憑證不是內政部簽發的」 |
 | `certificate` | `ambiguous_certificate` | 卡片上有兩張不同的憑證都通過（兩台讀卡機各插一張卡也是） | 2.「讀到兩張都通過檢查的憑證」 |
 | `revocation` | `crl_stale`（附天數、`L`） | 清冊比 `L` 天舊。和憑證的效期一樣，`proceed` 用當下的日期再檢查一次 | 2.「廢止清冊太舊」 |
-| `revocation` | `crl_unavailable`，帶 `network: true` | 索引或清冊的請求沒有得到完整的回應：連不上、被外掛擋下、中斷、超過 5 分鐘。瀏覽器對這幾種都只給同一種錯誤，頁面分不出來 | 2.「連不上清冊的下載網址」，代碼 `crl_unavailable` |
-| `revocation` | 其他的 `crl_unavailable`、`crl_hash`、`crl_unusable` | 索引或清冊回 `200` 以外的狀態；索引不是 UTF-8；索引沒有可用的行；編號最高的有兩個不同檔案；清冊的 SHA-256 不是檔名；清冊不可用 | 2.「下載網址有回應，但沒有可用的廢止清冊」，代碼是這三個之一 |
+| `revocation` | `crl_unavailable`，帶 `network: true` | 索引或清冊的請求沒有得到完整的回應：連不上、被外掛擋下、中斷、超過 5 分鐘。被轉址，或錯誤的回應沒有 CORS 標頭，也算這一種。`src/api.ts` 都當成 `network`；其中連不上和被擋下，瀏覽器給的是同一種錯誤，頁面分不出來 | 2.「清冊的下載沒有得到頁面讀得到的完整回應」，代碼 `crl_unavailable` |
+| `revocation` | 其他的 `crl_unavailable`、`crl_hash`、`crl_unusable` | 索引或清冊回 `200` 以外的狀態（頁面讀得到狀態時）；索引不是 UTF-8；索引沒有可用的行；編號最高的有兩個不同檔案；清冊的 SHA-256 不是檔名；清冊不可用 | 2.「下載有回應，但沒有可用的廢止清冊」，代碼是這三個之一 |
 | `revocation` | `crl_rollback` | 清冊編號比這台裝置用過的低 | 2.「拿到的廢止清冊比這台電腦上次用過的舊」 |
 | `revoked` | | 序號在清冊上（廢止或暫時停用） | 2.「在廢止清冊上」 |
 | `artifact` | 檔案路徑 | 電路檔、算證明的 WASM 程式或證明金鑰下載失敗，或 SHA-256 不符。金鑰核對長度與 SHA-256，重抓後仍不符才停下 | 2.「下載簽署島民證明需要的檔案」 |

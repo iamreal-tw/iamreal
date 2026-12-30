@@ -20,7 +20,7 @@ export function crlMaxAge(serverDays: number): number {
 export type RevocationProblem =
   /**
    * No usable line for the issuer in the index, or the index or the file could not be fetched. `network`: the request got no whole answer
-   * (no connection, blocked by an extension, cut off, out of time); the browser does not tell these apart.
+   * (api.ts's `network`: no connection, blocked by an extension, cut off, out of time).
    */
   | { code: "crl_unavailable"; detail: string; network?: true }
   /** The file's SHA-256 is not the one its name (and the index) says. */
