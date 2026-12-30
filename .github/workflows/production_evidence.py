@@ -1,13 +1,14 @@
 """Production gate (ADR-0029, #1607). Read-only; run from the tagged commit S.
 
 S must still have a valid full verification (verified_commit.py), and the
-newest completed run of the reviewed pairing entry that deployed S must have
+newest run of the reviewed pairing entry that deployed S must have
 uploaded S to both test sites and confirmed both effective versions. The
 evidence is printed and written to the step summary for the approver.
 
 The tag may be pushed before that evidence exists (#2135). While S's round or
-pairing has not started or is still running, this waits, up to WAIT. Everything
-else that is not a success, and any doubt, is refused at once.
+pairing has not started or is still running, this waits, up to WAIT. A pairing
+run that ended before it chose a commit names no S, so it counts as not started.
+Everything else that is not a success, and any doubt, is refused at once.
 """
 import datetime
 import json
@@ -61,7 +62,8 @@ def pair_jobs(run, sha):
 
 
 def evidence(sha, without_pair):
-    """without_pair: IDs of completed runs already read that have no pairing of S, not read again."""
+    """without_pair: IDs of completed runs already read that have no pairing of S. They are not read
+    again: an old S can have over 100, and the token has 1,000 requests an hour."""
     require(re.fullmatch(SHA, sha), "invalid_commit")
     tip = git("rev-parse", "--verify", "refs/remotes/origin/main^{commit}").decode().strip()
     verified = query("exact", dict(main=tip, sha=sha))
@@ -82,8 +84,8 @@ def evidence(sha, without_pair):
                 without_pair.add(run["id"])
     if not found:
         raise NotYet("no_pair")
-    # The newest pairing of S decides. A later failure, one still running or a
-    # re-run (whose listed result is not attempt 1's) is a fault to look into.
+    # The newest pairing of S decides: one still running is waited for. A later failure
+    # or a re-run (whose listed result is not attempt 1's) is a fault to look into.
     run, job = max(found, key=lambda p: (p[0]["created_at"], p[0]["id"]))
     require(run["run_attempt"] == 1, "latest_pair_not_success")
     if run["status"] in UNFINISHED and (job["status"] in UNFINISHED or passed(job)):

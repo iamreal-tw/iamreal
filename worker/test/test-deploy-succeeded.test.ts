@@ -362,7 +362,7 @@ test("a tag pushed right after the merge waits for S's verification and pairing"
   const poll = () => polls.push(f.now());
   f.verify(f.S, []);
   poll();
-  for (const status of ["queued", "pending", "in_progress"]) {
+  for (const status of ["requested", "waiting", "queued", "pending", "in_progress"]) {
     f.verify(f.S, [round(f.S, 10, { status, conclusion: null })]);
     poll();
   }
@@ -418,6 +418,16 @@ test("what fails while waiting is refused at once, not waited out", (t) => {
   f.pair([[r, pairJobs(r, f.S, { status: "other", conclusion: null })]]);
   refused(f, /^latest_pair_not_success$/, undefined, [waiting, f.now()], 1);
   refused(f, /^api_error$/, undefined, [waiting, {}], 1);
+});
+
+test("a pairing run that ended before it chose a commit is waited out, and refused", (t) => {
+  const f = fixture(t);
+  f.verify(f.S, [round(f.S)]);
+  for (const conclusion of ["failure", "cancelled"]) {
+    const r = pairing(20, f.S, { conclusion });
+    f.pair([[r, [job(r, 1, "plan", { conclusion }), job(r, 7, "Pair ${{ needs.plan.outputs.sha }}", { conclusion: "skipped" })]]]);
+    refused(f, /^timed_out:no_pair$/);
+  }
 });
 
 test("the wait ends after an hour", (t) => {
