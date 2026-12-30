@@ -55,7 +55,7 @@ describe("the FAQ", () => {
     // The six the most asked (#713, #1019).
     assert.deepEqual(mostAsked.questions.map((q) => q.question), ["我的個資會外流嗎？", "政府會知道我是哪個帳號嗎？", "這個服務要錢嗎？", "有島民證明，就代表不是網軍嗎？", "沒有島民證明，就代表不是台灣人嗎？", "我還沒有自然人憑證，怎麼辦？"]);
     const questions = faqQuestions();
-    assert.equal(questions.length, 28, "faq.md has the 28 questions the page writes");
+    assert.equal(questions.length, 29, "faq.md has the 29 questions the page writes");
     // The title, the categories' names (the list of them), then 最多人問的 and each category: its name, its questions and their
     // answers; after the last, the button (faq.md, 最後一題下面).
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
