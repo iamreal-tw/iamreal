@@ -139,6 +139,26 @@ function active(sha: string, id = 10, retry = false) {
   return { ...run(sha, id, retry), status: "in_progress", conclusion: null };
 }
 
+test("wrong_round names each field that differs and its actual value (#2141)", (t) => {
+  const f = fixture(t);
+  const r = active(f.sha);
+  f.add(r);
+  assert.equal(f.invoke("plan", r).status, 0);
+  for (const [listed, env, message] of [
+    [{ status: "queued" }, {}, 'status is "queued", not "in_progress"'],
+    [{ status: "completed", conclusion: "failure" }, {}, 'status is "completed", not "in_progress"; conclusion is "failure", not null'],
+    [{ conclusion: "cancelled" }, {}, 'conclusion is "cancelled", not null'],
+    [{}, { id: 11 }, 'id is "10", not "11"'],
+    [{}, { event: "workflow_dispatch" }, 'event is "push", not "workflow_dispatch"'],
+  ] as const) {
+    f.runs[0] = { ...r, ...listed };
+    const result = f.invoke("plan", { ...r, ...env });
+    assert.equal(result.status, 1, message);
+    assert.equal(result.text.trimEnd().split("\n").at(-1), "verified_commit.Unknown: wrong_round: " + message);
+    assert.equal(result.plan, "");
+  }
+});
+
 function needs(sha: string) {
   return {
     ...Object.fromEntries(children.map(c => [c.slice(0, -4), { result: "success", outputs: { passed: "true" } }])),
