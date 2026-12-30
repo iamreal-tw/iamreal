@@ -235,6 +235,14 @@ export const CATEGORIES: readonly Category[] = [
         </>,
       },
       {
+        id: "phone-cannot-read",
+        question: "手機感應不到自然人憑證，怎麼辦？",
+        answer: <>
+          <p><strong>請先確認自然人憑證沒有過期。</strong></p>
+          <p>2017 年 8 月之前發的卡片，以及 2020 年 12 月至 2021 年發的部分卡片，沒有 NFC 功能，無法用手機感應。如果卡片仍在有效期限內，可以改用電腦和讀卡機。</p>
+        </>,
+      },
+      {
         id: "change-or-remove",
         question: "帳號填錯、想改帳號、想停用島民證明怎麼辦？",
         answer: ({ dailyLimit }) => <>
