@@ -2405,9 +2405,9 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
       `${bits}/${name}_js/witness_calculator.js`, `${bits}/proving.key`, `${bits}/verifying.key`]) {
       write(join(output, file), fresh);
     }
-    // An earlier row of the same name comes first: the checkout's key is the last row's.
-    const vkRow = (key: string): string => `| \`${name}\` | ${bits === "2048" ? "`G2` | 23" : "`G3` | 40"} | 100 | \`${key}\` | \`${"0".repeat(40)}\` |`;
-    const vk = `${vkRow("1".repeat(64))}\n${vkRow(digest)}`;
+    // An earlier row of the same issuer comes first: the checkout's key is the last row's.
+    const vkRow = (key: string, row = name): string => `| \`${row}\` | ${bits === "2048" ? "`G2` | 23" : "`G3` | 40"} | 100 | \`${key}\` | \`${"0".repeat(40)}\` |`;
+    const vk = `${vkRow("1".repeat(64))}\n${vkRow(digest, `${name}_v2`)}`;
     return { cpp, vk, artifacts: ["dat", "wasm", "proving.key"].map((suffix) => `${name}.${suffix}`) };
   });
   const manifest = (paths: string[]) => paths.map((file) => `${digest}  ${file}`).join("\n") + "\n";

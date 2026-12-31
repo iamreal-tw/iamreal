@@ -28,8 +28,8 @@ let serial = 0;
 const fresh = (name) => join(temp, `${name}-${serial++}`);
 
 const digest = (text) => createHash("sha256").update(text).digest("hex");
-const row = (bits, circuit, commit) =>
-  `| \`card_proof_rs${bits}\` | ${bits === 2048 ? "`G2` | 23" : "`G3` | 40"} | 100 | \`${circuit}\` | \`${commit}\` |`;
+const row = (bits, circuit, commit, name = `card_proof_rs${bits}`) =>
+  `| \`${name}\` | ${bits === 2048 ? "`G2` | 23" : "`G3` | 40"} | 100 | \`${circuit}\` | \`${commit}\` |`;
 
 // A commit's stand-in build: writes the two keys the commit holds, and
 // records where it ran from and with which mode.
@@ -118,12 +118,12 @@ describe("the circuit table", () => {
 });
 
 describe("rebuild-keys.sh --from-commits", () => {
-  it("rebuilds a row whose commit is not the checkout's sources, and both rows of one name and issuer", () => {
+  it("rebuilds a row whose commit is not the checkout's sources, and both rows of one issuer", () => {
     const repo = repository();
     const old = repo.generation("old g2", "old g3");
     const current = repo.generation("new g2", "new g3");
     repo.table(row(2048, digest("old g2"), old), row(4096, digest("old g3"), old),
-      row(2048, digest("new g2"), current), row(4096, digest("new g3"), current));
+      row(2048, digest("new g2"), current, "card_proof_rs2048_v2"), row(4096, digest("new g3"), current, "card_proof_rs4096_v2"));
     // The checkout no longer builds any row: only the commits do.
     repo.generation("unreleased g2", "unreleased g3");
     const out = fresh("out");
@@ -184,7 +184,7 @@ describe("rebuild-keys.sh", () => {
     const old = repo.generation("old g2", "old g3");
     const current = repo.generation("new g2", "new g3");
     repo.table(row(2048, digest("old g2"), old), row(4096, digest("old g3"), old),
-      row(2048, digest("new g2"), current), row(4096, digest("new g3"), current));
+      row(2048, digest("new g2"), current, "card_proof_rs2048_v2"), row(4096, digest("new g3"), current, "card_proof_rs4096_v2"));
     const out = fresh("out");
     const result = repo.run(REBUILD_KEYS, out);
     assert.equal(result.status, 0, result.stderr);
@@ -234,7 +234,7 @@ describe("table-keys.py", () => {
 });
 
 describe("check-build.py", () => {
-  it("compares the checkout's key with the last row of its circuit name, not the first", () => {
+  it("compares the checkout's key with the last row of its issuer, not the first", () => {
     const checkout = fresh("checkout");
     const build = fresh("build");
     const name = "card_proof_rs2048";
@@ -253,7 +253,7 @@ describe("check-build.py", () => {
       return spawnSync("python3", [join(checkout, "circuits/card-proof/check-build.py"), "2048", build, "--artifacts-only"], { encoding: "utf8" });
     };
     const older = row(2048, digest("old g2"), "a".repeat(40));
-    const newer = row(2048, digest("new g2"), "b".repeat(40));
+    const newer = row(2048, digest("new g2"), "b".repeat(40), "card_proof_rs2048_v2");
     const passed = check(older, newer);
     assert.equal(passed.status, 0, passed.stderr);
     const failed = check(newer, older);

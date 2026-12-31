@@ -37,12 +37,12 @@
       ]
     },
     {
-      "name": "a second row with the same name and issuer is rebuilt from its own commit",
+      "name": "a second row of an issuer is rebuilt from its own commit",
       "lines": [
         "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
         "| `card_proof_rs4096` | `G3` | 40 | 4 | `2222222222222222222222222222222222222222222222222222222222222222` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
-        "| `card_proof_rs2048` | `G2` | 23 | 5 | `3333333333333333333333333333333333333333333333333333333333333333` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |",
-        "| `card_proof_rs4096` | `G3` | 40 | 6 | `4444444444444444444444444444444444444444444444444444444444444444` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |"
+        "| `card_proof_rs2048_v2` | `G2` | 23 | 5 | `3333333333333333333333333333333333333333333333333333333333333333` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |",
+        "| `card_proof_rs4096_v2` | `G3` | 40 | 6 | `4444444444444444444444444444444444444444444444444444444444444444` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |"
       ],
       "builds": [
         {
@@ -65,7 +65,7 @@
       "name": "rows of one commit need not be adjacent",
       "lines": [
         "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
-        "| `card_proof_rs2048` | `G2` | 23 | 5 | `3333333333333333333333333333333333333333333333333333333333333333` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |",
+        "| `card_proof_rs2048_v2` | `G2` | 23 | 5 | `3333333333333333333333333333333333333333333333333333333333333333` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |",
         "| `card_proof_rs4096` | `G3` | 40 | 4 | `2222222222222222222222222222222222222222222222222222222222222222` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |"
       ],
       "builds": [
@@ -85,10 +85,18 @@
       ]
     },
     {
+      "name": "the same circuit name in two rows",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
+        "| `card_proof_rs2048` | `G2` | 23 | 5 | `3333333333333333333333333333333333333333333333333333333333333333` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |"
+      ],
+      "error": true
+    },
+    {
       "name": "the same circuit digest in two rows",
       "lines": [
         "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
-        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |"
+        "| `card_proof_rs2048_v2` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |"
       ],
       "error": true
     },

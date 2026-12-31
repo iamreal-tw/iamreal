@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SPEC = ROOT / "spec/proof-verification.md"
 ROW = re.compile(
-    r"\| `card_proof_\w+` \| `G\d+` \| \d+ \| \d+ \| `([0-9a-f]{64})` \| `([0-9a-f]{40})` \|"
+    r"\| `(card_proof_\w+)` \| `G\d+` \| \d+ \| \d+ \| `([0-9a-f]{64})` \| `([0-9a-f]{40})` \|"
 )
 
 
@@ -27,10 +27,10 @@ def plan(text):
         row = ROW.fullmatch(line)
         if row is None:
             raise ValueError(f"malformed row: {line}")
-        circuit, commit = row.groups()
-        if circuit in seen:
-            raise ValueError(f"two rows list {circuit}")
-        seen.add(circuit)
+        name, circuit, commit = row.groups()
+        if name in seen or circuit in seen:
+            raise ValueError(f"two rows list {name if name in seen else circuit}")
+        seen.update((name, circuit))
         builds.setdefault(commit, []).append(circuit)
     if not builds:
         raise ValueError("no rows")
