@@ -19,8 +19,8 @@ enum BundledFile: String {
         // Limit gzip expansion to the pinned uncompressed size for this issuer.
         let (witness, key, uncompressedSize): (BundledFile, BundledFile, Int)
         switch issuer {
-        case "G2": (witness, key, uncompressedSize) = (.witnessRS2048, .provingKeyRS2048, 507_637_274)
-        case "G3": (witness, key, uncompressedSize) = (.witnessRS4096, .provingKeyRS4096, 618_502_234)
+        case "G2": (witness, key, uncompressedSize) = (.witnessRS2048, .provingKeyRS2048, 508_418_434)
+        case "G3": (witness, key, uncompressedSize) = (.witnessRS4096, .provingKeyRS4096, 619_283_394)
         default: throw Missing()
         }
         return DeviceCore.ProofFiles(

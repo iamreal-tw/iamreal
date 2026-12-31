@@ -5,13 +5,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { circuits, nativeProofFixture } from "../../web/test/fixtures/native-proof-randomness.mjs";
+import { circuitRow, circuits, nativeProofFixture } from "../../web/test/fixtures/native-proof-randomness.mjs";
 import { readCardProofInstance } from "../../web/test/fixtures/spartan-instance.mjs";
 
 const load = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const inputs = JSON.parse(load("../../spec/vectors/circuit-inputs.json")).cases;
 const spartanInputs = JSON.parse(load("../../spec/vectors/circuit-inputs-circom.json")).cases;
-const spec = load("../../spec/proof-verification.md");
 
 const { ANDROID_HOME, ANDROID_SERIAL, IAMREAL_CARD_PROOF_BUILD, IAMREAL_SPARTAN_VERIFY } = process.env;
 assert.ok(ANDROID_HOME && /^emulator-\d+$/.test(ANDROID_SERIAL ?? ""), "set ANDROID_HOME and ANDROID_SERIAL to the test emulator");
@@ -31,11 +30,9 @@ try {
     const card = inputs.find((c) => c.circuit === circuit && c.scope_string.startsWith("iamreal-test:"));
     assert.ok(card, `no test-log case for ${circuit}`);
     const { public_inputs: fields } = spartanInputs.find((c) => c.crl === card.crl);
-    const row = spec.split("\n").find((line) => line.startsWith(`| \`${circuit}\` |`));
-    assert.ok(row, `no verification specification for ${circuit}`);
-    const [, , , count, size, circuitId] = row.split("|").map((value) => value.trim().replaceAll("`", ""));
-    assert.equal(fields.length, Number(count));
     const fixture = nativeProofFixture(circuit);
+    const { publicInputCount: count, proofLength: size, verificationKeySha256: circuitId } = circuitRow(fixture.issuer);
+    assert.equal(fields.length, count);
     fixture.root = fields.at(-5).slice(2);
     fixture.circuit_id = circuitId;
     fixture.index = JSON.stringify({ ...JSON.parse(fixture.index), root: fixture.root }) + "\n";
@@ -51,7 +48,7 @@ try {
       assert.ok(pid, report);
       const proof = adb(["exec-out", "run-as", app, "cat", proofFile]);
       readCardProofInstance(proof);
-      assert.equal(proof.length, Number(size));
+      assert.equal(proof.length, size);
       return { pid, proof };
     };
     const first = make();
@@ -62,10 +59,10 @@ try {
 
     const publicInputs = Buffer.concat(fields.map((field) => Buffer.from(field.slice(2), "hex")));
     const header = Buffer.alloc(8);
-    header.writeUInt32BE(Number(size), 0);
-    header.writeUInt32BE(Number(count), 4);
+    header.writeUInt32BE(size, 0);
+    header.writeUInt32BE(count, 4);
     const verify = spawnSync(IAMREAL_SPARTAN_VERIFY, [
-      join(IAMREAL_CARD_PROOF_BUILD, circuit.slice(-4), "verifying.key"), circuitId, size, count,
+      join(IAMREAL_CARD_PROOF_BUILD, circuit.slice(-4), "verifying.key"), circuitId, String(size), String(count),
     ], {
       input: Buffer.concat([header, first.proof, publicInputs, header, second.proof, publicInputs]),
       encoding: "utf8",

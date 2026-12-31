@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { nativeProofFixture } from "../web/test/fixtures/native-proof-randomness.mjs";
+import { circuitRow, nativeProofFixture } from "../web/test/fixtures/native-proof-randomness.mjs";
 import { POINT_BYTES, readCardProofInstance } from "../web/test/fixtures/spartan-instance.mjs";
 
 const [destination, xctestrun, resultDirectory] = process.argv.slice(2);
@@ -15,7 +15,6 @@ const artifact = resolve(process.env.IAMREAL_IOS_PROOF_ARTIFACT ?? resolve(ios, 
 const build = xctestrun
   ? ["-xctestrun", resolve(xctestrun)]
   : ["-project", "IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-derivedDataPath", "build"];
-const spec = readFileSync(new URL("../spec/proof-verification.md", import.meta.url), "utf8");
 const out = new URL("../web/test-output/proof-randomness-ios/", import.meta.url);
 
 function assertMasksChanged(first, second) {
@@ -28,13 +27,11 @@ function assertMasksChanged(first, second) {
 
 const circuits = [["2048", "testG2"], ["4096", "testG3"]].map(([bits, test]) => {
   const circuit = `card_proof_rs${bits}`;
-  const row = spec.split("\n").find((line) => line.startsWith(`| \`${circuit}\` |`));
-  assert.ok(row, `no verifier specification for ${circuit}`);
-  const [, , , count, proofBytes, digest] = row.split("|").map((part) => part.trim().replaceAll("`", ""));
   const fixture = nativeProofFixture(circuit, { spartan: true });
-  assert.equal(fixture.publicInputs.length, Number(count));
+  const { name: row, publicInputCount, proofLength: proofBytes, verificationKeySha256: digest } = circuitRow(fixture.issuer);
+  assert.equal(fixture.publicInputs.length, publicInputCount);
   const inputs = Buffer.concat(fixture.publicInputs.map((hex) => Buffer.from(hex.slice(2), "hex")));
-  return { circuit, test, proofBytes, inputs, fixture: { ...fixture, verificationKeyHash: digest } };
+  return { circuit, row, test, proofBytes, inputs, fixture: { ...fixture, verificationKeyHash: digest } };
 });
 
 mkdirSync(new URL("../web/test-output/", import.meta.url), { recursive: true });
@@ -56,14 +53,15 @@ try {
     "test-without-building",
   ], { cwd: ios, stdio: "inherit" });
 
-  for (const { circuit, proofBytes, inputs } of circuits) {
+  for (const { circuit, row, proofBytes, inputs } of circuits) {
     const files = readdirSync(out).filter((name) => name.startsWith(`${circuit}-`) && name.endsWith(".proof"));
     assert.equal(files.length, 2, `${circuit}: expected proofs from two distinct app processes`);
     const proofs = files.map((file) => readFileSync(new URL(file, out)));
     assertMasksChanged(...proofs.map((proof) => readCardProofInstance(proof).rows));
     for (const proof of proofs) {
-      assert.equal(proof.length, Number(proofBytes));
-      frames.push({ circuit, body: Buffer.concat([proof, inputs]).toString("base64"), expected: "valid" });
+      assert.equal(proof.length, proofBytes);
+      // The verifier looks a frame up by its row of the circuit table; the files are named by key size.
+      frames.push({ circuit: row, body: Buffer.concat([proof, inputs]).toString("base64"), expected: "valid" });
     }
     console.log(`ok     ${circuit} iOS simulator: every Hyrax row commitment changed, two proofs saved for verification`);
   }
