@@ -276,6 +276,9 @@ certCase("a subjectAltName whose Extension length is one more", [await withAltNa
 certCase("a subjectAltName whose OCTET STRING length is one more", [await withAltName(altNameWith(8, ALT_NAME[8]! + 1))], notPrimary);
 certCase("a subjectAltName whose GeneralNames length is one more", [await withAltName(altNameWith(10, ALT_NAME[10]! + 1))], notPrimary);
 certCase("a subjectAltName whose rfc822Name length is one more", [await withAltName(altNameWith(12, ALT_NAME[12]! + 1))], notPrimary);
+for (const [layer, at] of [["Extension", 1], ["OCTET STRING", 8], ["GeneralNames", 10], ["rfc822Name", 12]] as const) {
+  certCase(`a subjectAltName whose ${layer} length is one less`, [await withAltName(altNameWith(at, ALT_NAME[at]! - 1))], notPrimary);
+}
 certCase("two subjectAltNames", [await cert({ holderExtensions: [CERT_POLICIES, ALT_NAME, ALT_NAME, SDA] })], notPrimary);
 certCase("a subjectAltName before the certificate policy", [await cert({ holderExtensions: [ALT_NAME, CERT_POLICIES, SDA] })], notPrimary);
 certCase("a subjectAltName after subjectDirectoryAttributes is not looked at", [await cert({ holderExtensions: [CERT_POLICIES, SDA, ALT_NAME] })], passes());

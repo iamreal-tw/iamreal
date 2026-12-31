@@ -141,6 +141,14 @@ Shor 演算法能解 Tom-256 的離散對數，也能分解 RSA-2048。兩者需
 | Hyrax 的列數 × 每列純量數 | 2,048 × 1,024 | 2,048 × 1,024 |
 | 序列化證明長度（位元組） | 112,459 | 113,003 |
 
+上表和兩份獨立審查核對的是電路表前兩列（`card_proof_rs2048`、`card_proof_rs4096`）的金鑰。後兩列（`card_proof_rs2048_v2`、`card_proof_rs4096_v2`，[#2156](https://github.com/iamreal-tw/iamreal/issues/2156)）的電路多了約束，形狀如下；兩份審查沒有讀這兩把金鑰。這些數字由 [`device-core/prover/tests/checked_key.rs`](../../device-core/prover/tests/checked_key.rs) 對重建出的證明金鑰和驗證金鑰核對：列數、欄數、遮罩的三列和基點。補零後的大小、Hyrax 的形狀、公開輸入數和證明長度和前兩列相同。
+
+| 金鑰中的形狀（後兩列） | G2 | G3 |
+|---|---:|---:|
+| 補零前的約束數（含新增三列） | 1,678,691 | 1,872,847 |
+| 新增的三列（從 0 起算） | 1,678,688–1,678,690 | 1,872,844–1,872,846 |
+| u₀、u₁、u₂、u₃ 的欄（從 0 起算） | 1,661,548–1,661,551 | 1,854,752–1,854,755 |
+
 | 假設或檢查 | 程式位置及核對結果 |
 |---|---|
 | **每份重新抽亂數** | `Scalar::random` 每次用 `OsRng`。分別抽四個見證遮罩、每列的盲因子、兩層逐輪遮罩、兩個遮罩承諾盲因子和三次 IPA 的亂數。純量由 64 位元組約減，距離界見第 3.1 節。[見證遮罩](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/bellpepper/zk_r1cs.rs#L405-L408) · [列盲因子](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/hyrax_pc.rs#L167-L175) · [逐輪遮罩](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L458-L475) · [外層遮罩承諾](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L528-L539) · [內層遮罩承諾](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L626-L637) · [IPA](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/ipa.rs#L159-L181) · [純量取樣](https://github.com/privacy-scaling-explorations/halo2curves/blob/4b7a69e6a3f1878b150c212d73ec82a3210c29f9/derive/src/field/mod.rs#L392-L396) |

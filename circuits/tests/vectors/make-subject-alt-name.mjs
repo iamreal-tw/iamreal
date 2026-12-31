@@ -56,6 +56,7 @@ reject("two rfc822Names", named(subjectAltName(null, { names: Buffer.concat([rfc
 reject("a dNSName", named(subjectAltName(null, { names: Buffer.concat([Buffer.from([0x82, 21]), Buffer.from(email(21))]) })), "the name must be an rfc822Name");
 for (const [layer, at] of [["Extension", 1], ["OCTET STRING", 8], ["GeneralNames", 10], ["rfc822Name", 12]]) {
   reject(`the ${layer} length one more than its content`, named(patched(at, good[at] + 1)), "the four lengths must agree");
+  reject(`the ${layer} length one less than its content`, named(patched(at, good[at] - 1)), "the four lengths must agree");
 }
 reject("an empty e-mail address", named(subjectAltName("")), "the e-mail address must be 1 to 116 bytes");
 reject("an e-mail address of 117 bytes", named(subjectAltName(email(117))), "the e-mail address must be 1 to 116 bytes");
