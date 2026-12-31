@@ -14,7 +14,7 @@ RSA、SHA-256、DER 效期、找出卡片公鑰及檢查金鑰用途的零件取
 2. 重新編出 G2、G3 的電路和金鑰，逐一核對雜湊。步驟見 [card-proof/README.md](card-proof/README.md)。
 3. 用見證產生器逐案核對接受或拒絕。輸入、預期結果和拒絕原因都在 circom 的標準答案裡。
 
-**這兩份電路都沒有經過人工稽核，上線前也不會有。** Noir 電路做過的 AI 輔助檢查見 [noir/REVIEW.md](noir/REVIEW.md)。
+**這兩份電路都沒有經過人工稽核，上線前也不會有。** circom 電路 2026-12-31 那次改動（接受帶電子郵件的憑證）的 AI 輔助檢查見 [REVIEW.md](REVIEW.md)，Noir 電路的見 [noir/REVIEW.md](noir/REVIEW.md)。
 
 ## 測試
 

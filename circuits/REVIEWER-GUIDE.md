@@ -15,8 +15,10 @@ written Noir circuit for a comparison on fixed and random inputs (ADR-0012).
 **The circuits have not been audited by a person, and will not be before
 launch** (ADR-0012). The Noir reference had two rounds of AI-assisted review
 and a check of the fixes that followed ([`noir/REVIEW.md`](noir/REVIEW.md), in
-Chinese). The circuit is the foundation of the project, and a second pair of
-eyes is welcome.
+Chinese). The change to the circom circuit that accepts a certificate holding
+an e-mail address had an AI-assisted review of its own, of that change only
+([`REVIEW.md`](REVIEW.md), in Chinese). The circuit is the foundation of the
+project, and a second pair of eyes is welcome.
 
 ## What the circuits are for
 
@@ -139,7 +141,7 @@ For the Noir reference, what [`noir/REVIEW.md`](noir/REVIEW.md) lists under
 - **RS4096** had less testing than RS2048 (byte flips and some hint tampering
   were done on RS2048 only). The two share the same code.
 - **Library lines.** Several guarantees rest on particular lines in the Noir
-  libraries (`REVIEW.md` item 4). Each but one has a test that fails if the
+  libraries (`noir/REVIEW.md` item 4). Each but one has a test that fails if the
   line disappears
   ([`tests/library-guarantees.test.mjs`](https://github.com/iamreal-tw/iamreal/blob/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/tests/library-guarantees.test.mjs));
   the exception is `noir_rsa`'s check that `sig^e` is canonical, for which no
