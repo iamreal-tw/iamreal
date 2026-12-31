@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
-import { startNativeContainer } from "../../worker/test/native-container.ts";
+import { startNativeVerifier } from "../../worker/test/native-verifier.ts";
 import type { IosProofLog, ProofFrame } from "../../worker/test/ios-proof-recording.ts";
 
 const [evidence, count, mode] = process.argv.slice(2);
@@ -58,7 +58,7 @@ const scratch = mkdtempSync(join(tmpdir(), "iamreal-ios-audit-"));
 try {
   const verify = join(scratch, "iamreal-verify");
   execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
-  const container = await startNativeContainer(scratch);
+  const nativeVerifier = await startNativeVerifier(scratch);
   let failures = 0;
   try {
     for (let trial = 1; trial <= trials; trial++) {
@@ -75,7 +75,7 @@ try {
           assert.equal(bytes.length, row.proofLength + 32 * row.publicInputCount);
           const started = performance.now();
           try {
-            const response = await fetch(`${container.origin}/verify/${row.verificationKeySha256}`, {
+            const response = await fetch(`${nativeVerifier.origin}/verify/${row.verificationKeySha256}`, {
               method: "POST", body: bytes, redirect: "error", signal: AbortSignal.timeout(35_000),
             });
             const verdict = await response.text();
@@ -88,7 +88,7 @@ try {
           }
         }
         assert.equal(wrong, 0, "every native verdict matched");
-        const go = spawnSync(verify, ["-spartan-verify", container.verifier, "-vk-dir", container.keys,
+        const go = spawnSync(verify, ["-spartan-verify", nativeVerifier.verifier, "-vk-dir", nativeVerifier.keys,
           "-proof-log", "test", "-json", "-test-issuers", join(dir, "issuers"), "-data", join(dir, "data")], { encoding: "utf8" });
         if (go.error) throw go.error;
         assert.equal(go.status, 0, go.stderr);
@@ -103,7 +103,7 @@ try {
       }
     }
   } finally {
-    await container.close();
+    await nativeVerifier.close();
   }
   assert.equal(failures, 0, "all simulator trials must pass Linux verification");
 } finally {

@@ -10,8 +10,8 @@
 //   the object are given. wrangler.jsonc is not touched: the deployed
 //   settings are the ones the deploy build reads.
 // - Which proof verifier `records` asks. A test worker starts with the one
-//   the deployed Worker has (src/proof-container.ts), and the tests about proofs
-//   keep it. A proof takes a real card's keys and seconds to make, so the
+//   the deployed Worker has (src/worker-verifier.ts), and the tests about proofs
+//   keep it, or have its objects replaced by a server on this computer. A proof takes a real card's keys and seconds to make, so the
 //   tests about everything else (the challenge, the CRLs, the record rules,
 //   the write) switch to a stand-in that judges a proof by its first byte
 //   (and on one value of it moves the clock, as a verification that took time),
@@ -58,24 +58,22 @@ import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
 import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
 import { BucketTimeout } from "../src/append-line.ts";
 import { FaceCatalog as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
+import { KEY_WORDS, packTreeKeys } from "../src/crl.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { Canvas } from "../src/raster.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
-import { ProofContainer as DeployedProofContainer } from "../src/proof-container.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
 import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogOf } from "../src/proof-log.ts";
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
-import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
-import { verifierOf } from "../src/proof-verifier.ts";
+import { VerifierStats as DeployedVerifierStats, verifierStatsOf } from "../src/verifier-stats.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
-import { KEEP_AWAKE_CRON, VerifiersBusy } from "../src/verify.ts";
+import { VERIFIER_CHECK_CRON, VerifiersBusy } from "../src/verify.ts";
 import { type KeyVerifier, openVerifier } from "../src/verifier-wasm.ts";
-import { WorkerVerifier as DeployedWorkerVerifier, type WorkerVerdict, loaded as loadedKeys } from "../src/worker-verifier.ts";
-import { verifierMinute } from "../src/verifier-stats-data.ts";
+import { WorkerVerifier as DeployedWorkerVerifier, type WorkerVerdict, loaded as loadedKeys, workerVerifierOf } from "../src/worker-verifier.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings, WorkerVerifierFault } from "./card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings, WorkerVerifierFault } from "./card-door.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
@@ -151,8 +149,8 @@ const feedbackMail = {
   },
 } as unknown as Env["FEEDBACK_MAIL"];
 
-declare const __IAMREAL_TEST_PROOF_CONTAINER__: TestContainerUrl;
-
+/** The origin of `nativeVerifierUrl` (test/build.ts), or "". */
+declare const __IAMREAL_TEST_NATIVE_VERIFIER__: string;
 declare const __IAMREAL_TEST_MOICA__: string;
 declare const __IAMREAL_TEST_REQUEST_TIMING__: boolean;
 
@@ -160,51 +158,52 @@ function requestTiming(phase: string, details: Record<string, unknown> = {}): vo
   console.log(`app-backend timing ${JSON.stringify({ phase, atMs: Date.now(), ...details })}`);
 }
 
-let containerRequest = 0;
+let nativeRequest = 0;
 
-const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
-  getByName(name: string) {
-    return {
-      async fetch(request: Request): Promise<Response> {
-        const path = new URL(request.url).pathname;
-        const tree = path === "/crl-tree";
-        const row = Object.values(CIRCUITS).find((c) => path === `/verify/${c.verificationKeySha256}` || path === `/warm/${c.verificationKeySha256}`);
-        const expected = tree ? "crl-tree" : row && `proof-${row.issuer.toLowerCase()}`;
-        const issuerInstance = tree ? name : name.replace(/-(primary|standby)$/, "");
-        if (issuerInstance !== expected) throw new Error(`Unexpected Container ${name} for ${path}`);
-        const local = __IAMREAL_TEST_PROOF_CONTAINER__;
-        // A single local process can hold only one key. Warming both would evict it.
-        if (typeof local === "string" && path.startsWith("/warm/")) return new Response(null, { status: 204 });
-        const origin = typeof local === "string" ? local || (tree ? __IAMREAL_TEST_MOICA__ : "")
-          : issuerInstance === "proof-g2" || issuerInstance === "proof-g3" ? local[issuerInstance] : __IAMREAL_TEST_MOICA__;
-        if (!origin) return binding.getByName(name).fetch(request);
-        const body = await request.arrayBuffer();
-        let headers = request.headers;
-        const id = __IAMREAL_TEST_REQUEST_TIMING__ ? String(++containerRequest) : undefined;
-        if (id !== undefined) {
-          headers = new Headers(headers);
-          headers.set("x-iamreal-test-container-id", id);
-          headers.set("x-iamreal-test-dispatched-ms", String(Date.now()));
-          requestTiming("container_dispatch", { containerId: id, operation: tree ? "tree" : "proof" });
-        }
-        try {
-          const response = await fetch(new URL(path, origin), {
-            method: request.method,
-            headers,
-            body,
-            redirect: "manual",
-            signal: request.signal,
-          });
-          if (id !== undefined) requestTiming("container_answer", { containerId: id, status: response.status });
-          return response;
-        } catch (error) {
-          if (id !== undefined) requestTiming("container_error", { containerId: id });
-          throw error;
-        }
-      },
-    };
-  },
-}) as unknown as Env["PROOF_CONTAINER"];
+/** Posts `body` to the server on this computer that stands in for an object of the Worker, and returns the bytes of its answer. */
+async function askNative(origin: string, path: string, operation: "tree" | "proof", body: Uint8Array<ArrayBuffer>, deadline: number): Promise<Uint8Array> {
+  const requestId = __IAMREAL_TEST_REQUEST_TIMING__ ? String(++nativeRequest) : undefined;
+  const headers = new Headers();
+  if (requestId !== undefined) {
+    headers.set("x-iamreal-test-request-id", requestId);
+    headers.set("x-iamreal-test-dispatched-ms", String(Date.now()));
+    requestTiming("native_dispatch", { requestId, operation });
+  }
+  try {
+    const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()) + 1_000);
+    const response = await fetch(new URL(path, origin), { method: "POST", headers, body, redirect: "manual", signal });
+    if (requestId !== undefined) requestTiming("native_answer", { requestId, status: response.status });
+    if (response.status !== 200) throw new Error("network connection lost");
+    return new Uint8Array(await response.arrayBuffer());
+  } catch (error) {
+    if (requestId !== undefined) requestTiming("native_error", { requestId });
+    throw error;
+  }
+}
+
+/** The objects of WORKER_VERIFIER, whose proofs the server verifies. */
+const nativeVerifiers = {
+  getByName: () => ({
+    async warm() { return null; },
+    async isolate() { return "00000000"; },
+    async verify(...[circuit, proof, publicInputs, deadline]: Parameters<DeployedWorkerVerifier["verify"]>): Promise<WorkerVerdict> {
+      const body = new Uint8Array(proof.length + publicInputs.length);
+      body.set(proof);
+      body.set(publicInputs, proof.length);
+      const answer = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await askNative(__IAMREAL_TEST_NATIVE_VERIFIER__, `/verify/${circuit}`, "proof", body, deadline));
+      if (answer !== "valid\n" && answer !== "invalid\n") throw new Error("the native verifier gave no verdict");
+      return { verdict: answer === "valid\n" ? "valid" : "invalid", cold: false, version: "native", isolate: "00000000" };
+    },
+  }),
+} as unknown as Env["WORKER_VERIFIER"];
+
+/** The object of WORKER_CRL_TREE in a build without its wasm: the native `iamreal-crl-root` of the same server, or of the fake MOICA's (test/harness.ts). */
+const nativeTreeBuilder = {
+  getByName: () => ({
+    build: (words: Uint32Array, deadline: number) =>
+      askNative(__IAMREAL_TEST_NATIVE_VERIFIER__ || __IAMREAL_TEST_MOICA__, "/crl-tree", "tree", packTreeKeys({ words, count: words.length / KEY_WORDS }), deadline),
+  }),
+} as unknown as Env["WORKER_CRL_TREE"];
 
 // Hold one CRL listing after its round has read the index.
 let crlListing: "armed" | "held" | "off" = "off";
@@ -231,11 +230,10 @@ function mirrorBucket(bucket: R2Bucket): R2Bucket {
 const testEnv = (env: Env): Env => ({
   ...env,
   SUBMIT_TIMING: "0",
-  PROOF_VERIFIER: "container",
-  CRL_TREE_BUILDER: "container",
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
-  PROOF_CONTAINER: testProofContainer(env.PROOF_CONTAINER),
+  ...(__IAMREAL_TEST_NATIVE_VERIFIER__ !== "" && { WORKER_VERIFIER: nativeVerifiers }),
+  ...(verifierModules.TREE_WASM === null && { WORKER_CRL_TREE: nativeTreeBuilder }),
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
   FEEDBACK_MAIL: feedbackMail,
@@ -246,7 +244,7 @@ const testEnv = (env: Env): Env => ({
 /**
  * The stand-in verifier: it looks at nothing but the proof's first byte. 0
  * is accepted, 1 is rejected, and on 2 it cannot run, as the Worker's
- * verifier when its Container does not start. 3 is accepted
+ * verifier when its key does not load. 3 is accepted
  * after the test clock is moved one millisecond on: a verification that
  * took time, for the challenge that expires during it. On 4 none is ready in time.
  */
@@ -291,25 +289,6 @@ export { ForStudio };
 export { Starts } from "../src/starts.ts";
 export { WorkerCrlTree } from "../src/worker-crl-tree.ts";
 
-/** Exercise the deployed forwarding logic against a local process without launching a VM. */
-export class ProofContainer extends DeployedProofContainer {
-  protected override get container(): DurableObjectState["container"] {
-    const origin = __IAMREAL_TEST_PROOF_CONTAINER__;
-    if (typeof origin !== "string" || !origin) return super.container;
-    return {
-      running: true,
-      async setInactivityTimeout() {},
-      getTcpPort: () => ({
-        fetch: (url: string, init: RequestInit) => {
-          const { pathname } = new URL(url);
-          if (pathname === "/health") return Promise.resolve(new Response(null));
-          return fetch(new URL(pathname, origin), init);
-        },
-      }),
-    } as unknown as NonNullable<DurableObjectState["container"]>;
-  }
-}
-
 /** What goes wrong next with the verifier in the Worker, one word each time (`PUT /__test/worker-verifier-fault`). */
 const verifierFaults: WorkerVerifierFault[] = [];
 /** Only in a build with the verifier's files (test-build/verifier-modules.ts). */
@@ -345,20 +324,10 @@ export class WorkerVerifier extends DeployedWorkerVerifier {
 }
 
 export class VerifierStats extends DeployedVerifierStats {
-  #time?: number;
   #failExport = false;
-
-  testObserve(at: number, issuer: "G2" | "G3", expires: number, woke: boolean): Promise<void> {
-    this.#time = at;
-    return this.observe(issuer, verifierMinute(expires), woke ? taiwanDay(at) : undefined);
-  }
 
   testFailExport(fail: boolean): void {
     this.#failExport = fail;
-  }
-
-  protected override clock(): number {
-    return this.#time ?? super.clock();
   }
 
   protected override get bucket(): R2Bucket {
@@ -1278,20 +1247,13 @@ export default {
       testSettings = (await request.json()) as TestSettings;
       return done();
     }
-    const containerDoor = "/__test/proof-container";
-    if (request.method === "POST" && pathname.startsWith(`${containerDoor}/`)) {
-      const forwarded = new Request(`http://container${pathname.slice(containerDoor.length)}`, request);
-      return deployedEnv.PROOF_CONTAINER.getByName("proof-g3-primary").fetch(forwarded);
+    if (route === "POST /__test/verifier-stats") {
+      await verifierStatsOf(deployedEnv).addSubmission(...(await request.json<Parameters<DeployedVerifierStats["addSubmission"]>>()));
+      return done();
     }
-    if (route === "POST /__test/verifier-stats" || route === "PUT /__test/verifier-stats") {
+    if (route === "PUT /__test/verifier-stats") {
       const stats = deployedEnv.VERIFIER_STATS.getByName("verifier-stats") as unknown as DurableObjectStub<VerifierStats>;
-      if (request.method === "PUT") await stats.testFailExport(await request.json<boolean>());
-      else {
-        const { at, issuer, expires, woke } = await request.json<{
-          at: number; issuer: "G2" | "G3"; expires: number; woke: boolean;
-        }>();
-        await stats.testObserve(at, issuer, expires, woke);
-      }
+      await stats.testFailExport(await request.json<boolean>());
       return done();
     }
     if (route === "PUT /__test/worker-verifier-fault") {
@@ -1302,11 +1264,11 @@ export default {
       const { circuit, proof, publicInputs } = await request.json<{ circuit: string; proof: string; publicInputs: string[] }>();
       const timing: VerificationTiming = {};
       const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-      const valid = await verifierOf(testEnv(deployedEnv)).verify(circuit, bytes(proof), publicInputs.map(bytes), timing).catch((e: unknown) => String(e));
+      const valid = await workerVerifierOf(testEnv(deployedEnv)).verify(circuit, bytes(proof), publicInputs.map(bytes), timing).catch((e: unknown) => String(e));
       return json({ valid, attempts: timing.attempts ?? [], cold: timing.cold ?? false });
     }
     if (route === "POST /__test/verifier-schedule") {
-      await worker.scheduled({ cron: KEEP_AWAKE_CRON, scheduledTime: Date.now(), noRetry() {} } as ScheduledController, testEnv(deployedEnv));
+      await worker.scheduled({ cron: VERIFIER_CHECK_CRON, scheduledTime: Date.now(), noRetry() {} } as ScheduledController, testEnv(deployedEnv));
       return done();
     }
     if (route === "PUT /__test/verifier") {

@@ -21,7 +21,7 @@ export class WorkerCrlTree extends DurableObject<Env> {
 }
 
 export function workerTreeBuilderOf(env: Env, timeoutMs: number) {
-  return triedTwice(({ words }, _signal, deadline) => {
+  return triedTwice(({ words }, deadline) => {
     // A view would be sent with all of its buffer.
     const sent = words.byteLength === words.buffer.byteLength ? words : words.slice();
     return env.WORKER_CRL_TREE.getByName("crl-tree").build(sent, deadline);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { build } from "vite";
 import { FakeComponent } from "../fake-component.ts";
 import { serveProvingKeys } from "../proving-key-files.ts";
-import { startNativeContainer } from "../../../../worker/test/native-container.ts";
+import { startNativeVerifier } from "../../../../worker/test/native-verifier.ts";
 import { startWorkerSite } from "../worker-site.ts";
 import { darkPicture, lightPicture } from "../../../../worker/test/face-pictures.ts";
 import { out, HALF, repo, web, IDLE_MS } from "./run.ts";
@@ -39,9 +39,9 @@ await build({
 });
 
 console.log("starting the Worker (test build) with that page");
-export const container = await startNativeContainer(out);
-export const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys, proofContainerUrl: container.origin }).catch(async (error: unknown) => {
-  await container.close();
+export const nativeVerifier = await startNativeVerifier(out);
+export const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys, nativeVerifierUrl: nativeVerifier.origin }).catch(async (error: unknown) => {
+  await nativeVerifier.close();
   throw error;
 });
 export const { worker } = site;

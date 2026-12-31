@@ -53,7 +53,7 @@ const isolate = async () => await import(`../src/worker-verifier.ts?isolate=${++
   WorkerVerifier: new (ctx: unknown, env: unknown) => Verifying;
   workerVerifierOf(env: unknown): WarmableVerifier;
 };
-const { verifierOf } = await import("../src/proof-verifier.ts" as string) as { verifierOf(env: unknown): WarmableVerifier };
+const { workerVerifierOf } = await isolate();
 Object.assign(globalThis, { scheduler: { wait: (ms: number) => ms === 0 ? turn() : new Promise((resolve) => setTimeout(resolve, ms)) } });
 
 const read = (name: string) => new Uint8Array(readFileSync(new URL(name, vectors)));
@@ -93,7 +93,6 @@ async function site(plan: Load[], perIssuer = "4") {
   const env = {
     CF_VERSION_METADATA: { id: "v1" },
     PROOF_LOG_KIND: "test",
-    PROOF_VERIFIER: "worker",
     WORKER_VERIFIERS_PER_ISSUER: perIssuer,
     WORKER_VERIFIER: {
       getByName(name: string, options: unknown) {
@@ -514,10 +513,10 @@ test("an object does not verify a proof whose caller has stopped waiting", async
 
 test("a setting that is not one of its values verifies nothing", async () => {
   const { env } = await site([loads(true)]);
-  assert.equal(await verifierOf(env).verify(...G2), true);
-  for (const wrong of [{ PROOF_VERIFIER: "" }, { PROOF_VERIFIER: undefined }, { WORKER_VERIFIERS_PER_ISSUER: "0" }, { WORKER_VERIFIERS_PER_ISSUER: "10" }]) {
-    await assert.rejects(verifierOf({ ...env, ...wrong }).verify(...G2), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
-    await assert.rejects(verifierOf({ ...env, ...wrong }).warm(challengeOf(0)), /PROOF_VERIFIER|WORKER_VERIFIERS_PER_ISSUER/);
+  assert.equal(await workerVerifierOf(env).verify(...G2), true);
+  for (const wrong of [{ WORKER_VERIFIERS_PER_ISSUER: "0" }, { WORKER_VERIFIERS_PER_ISSUER: "10" }]) {
+    await assert.rejects(workerVerifierOf({ ...env, ...wrong }).verify(...G2), /WORKER_VERIFIERS_PER_ISSUER/);
+    await assert.rejects(workerVerifierOf({ ...env, ...wrong }).warm(challengeOf(0)), /WORKER_VERIFIERS_PER_ISSUER/);
   }
 });
 
@@ -530,9 +529,26 @@ test("a deploy waits for its own version's check, and only a passed one ends the
 
 test("the settings the deploy checks are the ones the Worker takes", () => {
   checkVerifierSettings(configuredVerifiers());
-  const right = { path: "worker", perIssuer: "4", treeBuilder: "container" };
-  checkVerifierSettings({ test: right });
-  for (const wrong of [{ path: "Worker" }, { path: undefined }, { perIssuer: "0" }, { perIssuer: 4 }, { treeBuilder: "" }, { treeBuilder: undefined }]) {
-    assert.throws(() => checkVerifierSettings({ test: { ...right, ...wrong } }));
-  }
+  for (const wrong of ["0", "10", 4, undefined]) assert.throws(() => checkVerifierSettings({ test: "4", production: wrong }));
+});
+
+test("a proof of the wrong size, or with a public input that is not one, is invalid and no object is asked", async () => {
+  const { env } = await site([loads(true)]);
+  const verifier = workerVerifierOf({ ...env, WORKER_VERIFIER: { getByName: () => assert.fail("an object was asked") } });
+  const [circuit, valid, inputs] = G2;
+  assert.equal(await verifier.verify("toString", valid, inputs), false);
+  assert.equal(await verifier.verify(circuit, read("short.proof"), inputs), false);
+  assert.equal(await verifier.verify(circuit, valid, inputs.slice(1)), false);
+  assert.equal(await verifier.verify(circuit, valid, [new Uint8Array(31), ...inputs.slice(1)]), false);
+  assert.equal(await verifier.verify(circuit, valid, [new Uint8Array(32).fill(255), ...inputs.slice(1)]), false);
+});
+
+test("the circuit table agrees with the proof verification specification", () => {
+  const spec = readFileSync(new URL("../../spec/proof-verification.md", import.meta.url), "utf8");
+  const rows = [...spec.matchAll(/^\| `(card_proof_\w+)` \| `(G\d+)` \| (\d+) \| (\d+) \| `([a-f0-9]{64})` \|$/gm)]
+    .map(([, name, issuer, count, length, digest]) => [name!, {
+      issuer: issuer!, publicInputCount: Number(count), proofLength: Number(length), verificationKeySha256: digest!,
+    }] as const);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(CIRCUITS, Object.fromEntries(rows));
 });

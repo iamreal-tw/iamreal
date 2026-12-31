@@ -1,4 +1,7 @@
-"""Private HTTP transport for proof verification and revocation tree building."""
+"""spartan-verify and iamreal-crl-root over HTTP, for the tests on this computer.
+
+The deployed Worker verifies proofs and builds trees itself. In the test build
+(worker/test-build/index.ts) this server can stand in for its objects."""
 
 import argparse
 from contextlib import suppress
@@ -14,25 +17,17 @@ import sys
 from threading import Timer
 from time import monotonic, time_ns
 
-# spec/proof-verification.md. Each entry is (proof bytes, public input count).
-CIRCUITS = {
-    "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1": (112459, 23),
-    "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35": (113003, 40),
-}
-
-
-# After an idle stop, loading a key can take about a minute.
-# WARM_TIMEOUT_MS in worker/src/proof-container.ts must stay above this.
 KEY_LOAD_TIMEOUT_SECONDS = 120
 
 
 class Verifier:
-    def __init__(self, command, keys, verdict_timeout, threads, report_errors):
+    def __init__(self, command, circuits, keys, verdict_timeout, threads):
+        # Digest of the key: proof bytes, public input count (spec/proof-verification.md).
+        self.circuits = circuits
         self.command = command
         self.keys = keys
         self.verdict_timeout = verdict_timeout
         self.threads = str(threads)
-        self.report_errors = report_errors
         self.child = None
         self.digest = None
 
@@ -84,21 +79,17 @@ class Verifier:
             f"timer_sent_kill={timer_sent_kill} exit={child.poll()} elapsed={monotonic() - started:.3f}s"
         )
 
-    def warm(self, digest, timing):
-        proof_bytes, input_count = CIRCUITS[digest]
+    def load(self, digest):
+        proof_bytes, input_count = self.circuits[digest]
         key_state = "reused"
-        key_load_ms = 0
         try:
             if self.child is None or self.digest != digest or self.child.poll() is not None:
-                timing["cold"] = True
                 if self.digest is None:
                     key_state = "started"
                 else:
                     key_state = "restarted" if self.digest == digest else "switched"
-                # Two loaded keys can exceed the memory budget. Reap the old
-                # verifier before loading the requested key.
+                # One key at a time: each verifier holds over 1 GiB.
                 self.close()
-                load_started = monotonic() if timing["detailed"] else 0
                 self.child = subprocess.Popen(
                     [self.command, self.keys / (digest + ".vk"), digest,
                      str(proof_bytes), str(input_count)],
@@ -110,28 +101,19 @@ class Verifier:
                 began = monotonic()
                 self.exchange(KEY_LOAD_TIMEOUT_SECONDS, (b"ready\n",), key_state)
                 self.digest = digest
-                if timing["detailed"]:
-                    key_load_ms = round((monotonic() - load_started) * 1_000)
-                if self.report_errors:
-                    print(f"Local verifier: key load ready; key={key_state} digest={digest} "
-                          f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
-            if timing["detailed"]:
-                timing.update(key_loaded=key_state != "reused", key_load_ms=key_load_ms)
+                print(f"Local verifier: key load ready; key={key_state} digest={digest} "
+                      f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
             return key_state
         except OSError:
             self.close()
             raise
 
-    def verify(self, digest, body, timing):
-        key_state = self.warm(digest, timing)
-        proof_bytes, input_count = CIRCUITS[digest]
+    def verify(self, digest, body):
+        key_state = self.load(digest)
+        proof_bytes, input_count = self.circuits[digest]
         try:
             frame = struct.pack(">II", proof_bytes, input_count) + body
-            verify_started = monotonic() if timing["detailed"] else 0
-            verdict = self.exchange(self.verdict_timeout, (b"valid\n", b"invalid\n"), key_state, frame)
-            if timing["detailed"]:
-                timing["verify_ms"] = round((monotonic() - verify_started) * 1_000)
-            return verdict
+            return self.exchange(self.verdict_timeout, (b"valid\n", b"invalid\n"), key_state, frame)
         except OSError:
             self.close()
             raise
@@ -139,7 +121,6 @@ class Verifier:
 
 KEY_BYTES = 20
 MAX_TREE_BYTES = 32 * 1024 * 1024
-# G2's tree took up to 36 s on one vCPU.
 TREE_TIMEOUT_SECONDS = 100
 
 
@@ -184,12 +165,12 @@ class ProofHandler(BaseHTTPRequestHandler):
     def parse_request(self):
         parsed = super().parse_request()
         if parsed and self.server.report_request_timing:
-            identifier = self.headers.get("x-iamreal-test-container-id", "")
+            identifier = self.headers.get("x-iamreal-test-request-id", "")
             dispatched = self.headers.get("x-iamreal-test-dispatched-ms", "")
             # Only diagnostic numbers and an operation name are logged. The
             # difference includes loopback delivery and time in the accept queue.
             self.request_timing = dict(
-                containerId=identifier if identifier.isascii() and identifier.isdecimal() and len(identifier) <= 12 else None,
+                requestId=identifier if identifier.isascii() and identifier.isdecimal() and len(identifier) <= 12 else None,
                 operation="tree" if self.path == "/crl-tree" else "proof" if self.path.startswith("/verify/") else "other",
             )
             self.timing_started = monotonic()
@@ -198,47 +179,23 @@ class ProofHandler(BaseHTTPRequestHandler):
                        dispatchToAcceptMs=accepted - int(dispatched) if dispatched.isascii() and dispatched.isdecimal() and len(dispatched) <= 15 else None)
         return parsed
 
-    def reply(self, status, body=b"", timing=None):
+    def reply(self, status, body=b""):
         self.timing_status = status
         self.send_response(status)
-        if status != 204:
-            self.send_header("Content-Length", str(len(body)))
-        if timing and timing.get("cold"):
-            self.send_header("X-Iamreal-Verifier-Cold", "1")
-        if timing and "key_loaded" in timing:
-            value = f"{int(timing['key_loaded'])},{timing['key_load_ms']}"
-            if "verify_ms" in timing:
-                value += f",{timing['verify_ms']}"
-            self.send_header("X-Iamreal-Verifier-Timing", value)
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-
-    def do_GET(self):
-        self.reply(200 if self.path == "/health" else 404)
 
     def do_POST(self):
         if self.path == "/crl-tree":
             self.build_tree()
             return
         path = self.path.split("/")
-        if len(path) != 3 or path[1] not in ("verify", "warm") or path[2] not in CIRCUITS:
+        if len(path) != 3 or path[1] != "verify" or path[2] not in self.server.verifier.circuits:
             self.reply(404)
             return
         digest = path[2]
-        if path[1] == "warm":
-            if (self.headers.get_all("Content-Length") not in (None, ["0"])
-                    or self.headers.get("Transfer-Encoding") is not None):
-                self.reply(400)
-                return
-            timing = {"detailed": False}
-            try:
-                self.server.verifier.warm(digest, timing)
-            except OSError:
-                self.reply(503, timing=timing)
-                return
-            self.reply(204, timing=timing)
-            return
-        proof_bytes, input_count = CIRCUITS[digest]
+        proof_bytes, input_count = self.server.verifier.circuits[digest]
         expected = proof_bytes + 32 * input_count
         if (self.headers.get_all("Content-Length") != [str(expected)]
                 or self.headers.get("Transfer-Encoding") is not None):
@@ -249,16 +206,13 @@ class ProofHandler(BaseHTTPRequestHandler):
             self.reply(400)
             return
         self.trace("python_body")
-        timing = {"detailed": self.headers.get_all("X-Iamreal-Submit-Timing") == ["1"]}
         try:
-            verdict = self.server.verifier.verify(digest, body, timing)
+            verdict = self.server.verifier.verify(digest, body)
         except OSError as error:
-            if self.server.verifier.report_errors:
-                print(f"Local verifier: {error}", file=sys.stderr, flush=True)
-            self.reply(503, timing=timing)
+            print(f"Local verifier: {error}", file=sys.stderr, flush=True)
+            self.reply(503)
             return
-        self.reply(200, verdict, timing)
-
+        self.reply(200, verdict)
 
     def build_tree(self):
         lengths = self.headers.get_all("Content-Length")
@@ -297,25 +251,24 @@ def stop(_signal, _frame):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--listen", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--verifier", default="/usr/local/bin/spartan-verify")
-    parser.add_argument("--keys", type=Path, default=Path("/app/vk"))
-    parser.add_argument("--tree-builder", default="/usr/local/bin/iamreal-crl-root")
+    parser.add_argument("--verifier", required=True)
+    parser.add_argument("--circuit", action="append", required=True, help="DIGEST:PROOF_BYTES:PUBLIC_INPUTS")
+    parser.add_argument("--keys", type=Path, required=True)
+    parser.add_argument("--tree-builder", required=True)
     parser.add_argument("--verdict-timeout", type=int, default=10)
     parser.add_argument("--verifier-threads", type=int, default=1)
-    parser.add_argument("--report-verifier-errors", action="store_true")
     parser.add_argument("--report-request-timing", action="store_true")
     args = parser.parse_args()
     if args.verdict_timeout < 1:
         parser.error("--verdict-timeout must be positive")
     if args.verifier_threads < 1:
         parser.error("--verifier-threads must be positive")
+    circuits = {digest: (int(proof_bytes), int(inputs))
+                for digest, proof_bytes, inputs in (row.split(":") for row in args.circuit)}
     signal.signal(signal.SIGTERM, stop)
     # HTTPServer serializes warm-process requests, including key changes.
-    with ProofServer((args.listen, args.port), ProofHandler) as server:
-        server.verifier = Verifier(args.verifier, args.keys, args.verdict_timeout, args.verifier_threads,
-                                   args.report_verifier_errors)
+    with ProofServer(("127.0.0.1", 0), ProofHandler) as server:
+        server.verifier = Verifier(args.verifier, circuits, args.keys, args.verdict_timeout, args.verifier_threads)
         server.tree_builder = args.tree_builder
         server.report_request_timing = args.report_request_timing
         try:

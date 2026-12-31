@@ -49,11 +49,11 @@ node --experimental-strip-types scripts/maintainer-page.ts --site production   #
 
 - **要哪一種權限**：只要讀不公開的儲存桶裡的 `count-totals/`。用的是[查連線紀錄](connection-log.md#查連線紀錄)的同一種權杖：R2 的「Object Read only」，一個網站一把，各只限上表的那一個儲存桶，各存一個檔。測試網站的和查連線紀錄是同一把、同一個檔。除了這兩把，不要為這一頁建別的權杖，也不要用讀得到整個帳號的。照那一節的做法，要看的時候才建、看完刪。權杖也讀得到那個網站的連線紀錄（有 IP），一樣當敏感的東西保管；這支指令只列出、讀取 `count-totals/day/`、`count-totals/month/` 和 `count-totals/verifier/` 底下的檔
 - 營運的狀況讀公開的東西，不用權杖：公開資料網域的 `proof-log/fingerprints.jsonl`（最後 14 行）、`crl/index.jsonl`（兩把發證金鑰各自最新的一行），和 GitHub 公開的 API 上 `reverify.yml`、`watch-test.yml` 在 `main` 最近一次跑完的結果。`watch-test.yml` 只檢查測試網站，正式網站的頁面沒有這一列。`reverify.yml` 一次跑兩個網站，任何一個沒通過，結果都是失敗，要點進執行紀錄看是哪一個。這兩個請求不登入，帶一般的 `User-Agent`；GitHub 對沒登入的請求照 IP 算，「The primary rate limit for unauthenticated requests is 60 requests per hour」（[Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)，2026-11-27 讀的），一次最多用兩個
-- 沒有驗出結果的次數把同一種原因在各個實例、各個段落的加在一起。要看是哪一個實例，讀那一天的檔（[驗證容器的每日加總](#驗證容器的每日加總)）
+- 沒有驗出結果的次數把同一種原因在各個物件的加在一起。要看是哪一個物件，讀那一天的檔（[驗證的每日加總](#驗證的每日加總)）
 
 頁面上有什麼在指令裡，測試在 [`test/maintainer-page.test.ts`](../test/maintainer-page.test.ts)。[`test/maintainer-page-browser.ts`](../test/maintainer-page-browser.ts)（不在 `pnpm test` 裡，要 Chrome）用無頭的 Chrome 打開固定的那一頁，記下所有的請求，除了檔案本身有任何一個就失敗，再照桌機寬度截圖到 `design/screens/maintainer-page-desktop.png`（不在版控裡；`pnpm screens maintainer` 跑的就是它，`design/screens/README.md`）。
 
-### 驗證容器的每日加總
+### 驗證的每日加總
 
 維護者用本機指令從各環境的私有 R2 取出已結束的台灣日期。兩端日期都含在內。測試網站用 `iamreal-test-logs`，正式網站用 `iamreal-logs`，指令照儲存桶讀[上表](#維護者看數字的那一頁)的那一個金鑰檔。權杖和金鑰檔照[查連線紀錄的做法](connection-log.md#讀儲存桶的權杖要查的時候才建查完刪掉)，權杖限這次要查的那一個儲存桶。輸出的 CSV 只供維護者使用。
 
@@ -62,6 +62,6 @@ cd worker
 node --experimental-strip-types scripts/verifier-stats.ts iamreal-test-logs 2026-12-01 2026-12-31
 ```
 
-每小時的排程將每日加總寫到 `count-totals/verifier/YYYY-MM-DD.json`，永久保存。統計從啟用那天開始，首日可能只有部分時段；當天結束後至少留一分鐘給背景寫入。匯出失敗後的排程會接著寫，每次最多補 31 天。缺少日期表示該日尚未匯出或當時未啟用統計。每一列只有台灣日期、計數和下面說的代碼，由後端直接累加，和客戶端的 `count-events/` 明細是分開的。統計物件在內部覆寫各代的到期分鐘，只留最新的值和共用的計算進度。匯出檔只存日期、數字和固定的代碼。有實例（或 Worker 裡的物件，名稱像 `g2-1`）沒有給出判定的那一天多一個 `unavailable`，以「實例 段落 原因」為鍵累加次數，不含請求編號，CSV 不輸出它，要看就直接讀那一天的檔（[代碼的意思](proof-verification.md#送出失敗的原因)）。詳見[重新評估驗證用量](proof-verification.md#重新評估驗證用量)。
+每小時的排程將每日加總寫到 `count-totals/verifier/YYYY-MM-DD.json`，永久保存。統計從啟用那天開始，首日可能只有部分時段；當天結束後至少留一分鐘給背景寫入。匯出失敗後的排程會接著寫，每次最多補 31 天。缺少日期表示該日尚未匯出或當時未啟用統計。每一列只有台灣日期、計數和下面說的代碼，由後端直接累加，和客戶端的 `count-events/` 明細是分開的。匯出檔只存日期、數字和固定的代碼。拿掉容器（[#2069](https://github.com/iamreal-tw/iamreal/issues/2069)）的版本部署之前的檔多四個容器的欄位（`wakeups` 和 `awake_` 開頭的），指令不讀。有驗證的物件（名稱像 `g2-1`）沒有給出判定的那一天多一個 `unavailable`，以「物件 段落 原因」為鍵累加次數，不含請求編號，CSV 不輸出它，要看就直接讀那一天的檔（[代碼的意思](proof-verification.md#送出失敗的原因)）。詳見[重新評估驗證用量](proof-verification.md#重新評估驗證用量)。
 
 設定正式環境時，照測試環境加上 `VERIFIER_STATS`，綁到該環境自己的 `VerifierStats`，並保留每小時排程。使用該環境現有的私有 `CONNECTION_LOG` 儲存桶，確認永久加總的前綴不在到期規則內。

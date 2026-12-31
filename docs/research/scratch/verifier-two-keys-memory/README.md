@@ -2,7 +2,7 @@
 
 每輪在同一個新 cgroup 啟動兩個驗證子行程。量測程式直接收送管線封包，使用兩份已提交的[假卡向量](../../../../spec/vectors/spartan-verify/README.md)。
 
-從程式庫根目錄執行。將 `rebuilt` 設成[重建電路](../../../../circuits/card-proof/README.md)的輸出目錄，內有 `2048/verifying.key` 和 `4096/verifying.key`。建置腳本會核對兩把金鑰的摘要。本機的重型工作用 `heavy-lock` 排隊。
+映像用到的檔已經拿掉（#2069），先取出 `bb964c7f5`，再從程式庫根目錄執行。將 `rebuilt` 設成[重建電路](../../../../circuits/card-proof/README.md)的輸出目錄，內有 `2048/verifying.key` 和 `4096/verifying.key`。建置腳本會核對兩把金鑰的摘要。本機的重型工作用 `heavy-lock` 排隊。
 
 ```sh
 bench=docs/research/scratch/verifier-two-keys-memory

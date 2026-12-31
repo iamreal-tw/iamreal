@@ -8,7 +8,7 @@
 //    (`lastAnswers`).
 // 2. Gives every file of the archive that the index does not list its line:
 //    reads it, checks the signature and, if it is a usable CRL, has its tree built
-//    (src/crl.ts, src/crl-tree-builder.ts). Every file that was classified
+//    (src/crl.ts, src/worker-crl-tree.ts). Every file that was classified
 //    or built gets a line. `crl/index.jsonl` is written again after each file.
 // 3. After each time the index is written, and once at the start, tells the
 //    proof log's object which are the two newest usable CRLs of each issuer
@@ -477,7 +477,7 @@ async function fileBytes(bucket: R2Bucket, sha256: string): Promise<Uint8Array> 
 /**
  * Reads one file of the archive and gives its line of the index.
  *
- * The build time includes the Container request. On Cloudflare the read
+ * The build time includes the call to the object that builds the tree. On Cloudflare the read
  * time can undercount time spent reading and checking the CRL in the Worker.
  */
 async function indexFile(parts: MirrorParts, sha256: string): Promise<FileResult & { result: "indexed" }> {

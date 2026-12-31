@@ -68,7 +68,7 @@ export function wranglerSafeFlags(): string[] {
  * `.wrangler/deploy/config.json` to another one. `--env`: the site's environment, test or production.
  */
 export const buildArgs = (outDir: string, kind: ProofLogKind = "test"): string[] =>
-  ["deploy", "--config", "wrangler.jsonc", "--env", kind, ...wranglerSafeFlags(), "--dry-run", "--containers-rollout=none", "--outdir", outDir];
+  ["deploy", "--config", "wrangler.jsonc", "--env", kind, ...wranglerSafeFlags(), "--dry-run", "--outdir", outDir];
 
 /**
  * The arguments after `wrangler` that upload a build made by `buildDeploy`:
@@ -77,21 +77,12 @@ export const buildArgs = (outDir: string, kind: ProofLogKind = "test"): string[]
 export const uploadArgs = (entry: string, config = "wrangler.jsonc", kind: ProofLogKind = "test"): string[] =>
   ["deploy", entry, "--no-bundle", "--config", config, "--env", kind, ...wranglerSafeFlags()];
 
-/** Select the manifest digest Docker recorded for the registry we pushed to. */
-export function pushedContainerReference(repository: string, repoDigests: string): string {
-  const matches = repoDigests.trim().split(/\r?\n/).filter((line) => line.startsWith(`${repository}@`));
-  if (matches.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(matches[0]!.slice(repository.length + 1))) {
-    throw new Error("Expected one SHA-256 manifest digest for the pushed proof verifier image");
-  }
-  return matches[0]!;
-}
-
 /** wrangler under node_modules. */
 export const WRANGLER = join(WORKER_DIR, "node_modules", ".bin", "wrangler");
 
 /**
  * Makes a build of the Worker in `outDir` with `wrangler deploy --dry-run`,
- * without building the Container image. `entry` and `extraArgs` are the test build's
+ * without uploading it. `entry` and `extraArgs` are the test build's
  * (test/build.ts); the deploy build has neither. Without `verifierModules`,
  * for tests, generated/verifier/ (verifier-modules.ts) need not be there and
  * the verifier in the Worker verifies nothing. Runs wrangler with no token. Returns what wrangler printed (the bindings, among other things).

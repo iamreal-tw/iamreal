@@ -27,6 +27,15 @@
 
 ### 怎麼停止、更改停止原因和恢復
 
+以下寫測試網站的網址。正式網站做法相同，換成這些：
+
+| | 測試網站 | 正式網站 |
+|---|---|---|
+| 管理後台 | `test-admin.iamreal.tw` | `admin.iamreal.tw` |
+| 網站 | `test.iamreal.tw` | `iamreal.tw` |
+| 公開檔 | `test-data.iamreal.tw` | `data.iamreal.tw` |
+| 儀表板的 Worker | `iamreal-test` | `iamreal` |
+
 **從管理後台（平常用這個）：**
 
 1. 登入 `https://test-admin.iamreal.tw/admin/card-proofs`，核對環境、兩個開關和實際狀態。在「停止收過卡」選停止原因，填寫公開理由，按「核對停止收過卡」。讀過理由和變更後的實際狀態，再按「確認停止收過卡」。送出後回到過卡頁，重新讀取兩個開關
@@ -44,4 +53,4 @@
 2. 確認停了：同上面第 2 步的前兩個指令。打開 `https://test.iamreal.tw/proof`，第 1 步是停止的那一句
 3. 恢復：同一個地方改回 `false`，按 Deploy，再看一次 `config` 的 `paused` 是 `false`。管理後台的開關是停止時，仍然停止
 
-**部署會把值寫回設定檔的。** `wrangler deploy` 照 `wrangler.jsonc` 的 `vars` 寫整份設定，儀表板上改的值會被設定檔裡的 `false` 蓋掉（沒有用 `keep_vars`：設定值的來源只有這個檔）。測試網站每一次合併到 `main` 就部署一次（[從 GitHub Actions 部署](deploy-test.md#從-github-actions-部署)），所以用設定值停止的期間有 PR 合併，就會恢復收過卡。用設定值停得久、或停止期間要部署：開一個 PR 把 `wrangler.jsonc` 的 `CARD_PROOFS_PAUSED` 改成對應的停止原因，和要部署的東西一起合併；恢復時同樣開 PR 改回 `"false"`。正式網站從推版本標籤部署時（還沒有），同樣是設定檔的值算數。
+**部署會把值寫回設定檔的。** `wrangler deploy` 照 `wrangler.jsonc` 的 `vars` 寫整份設定，儀表板上改的值會被設定檔裡的 `false` 蓋掉（沒有用 `keep_vars`：設定值的來源只有這個檔）。測試網站每一次合併到 `main` 就部署一次（[從 GitHub Actions 部署](deploy-test.md#從-github-actions-部署)），所以用設定值停止的期間有 PR 合併，就會恢復收過卡。用設定值停得久、或停止期間要部署：開一個 PR 把 `wrangler.jsonc` 的 `CARD_PROOFS_PAUSED` 改成對應的停止原因，和要部署的東西一起合併；恢復時同樣開 PR 改回 `"false"`。正式網站從推版本標籤部署時，同樣是設定檔的值算數。

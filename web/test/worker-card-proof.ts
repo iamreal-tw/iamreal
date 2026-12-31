@@ -92,7 +92,7 @@ import { VISIT_ID_KEY, readCount } from "iamreal-protocol/counts.ts";
 import { familiesOf } from "iamreal-protocol/families.ts";
 import { versionsOf } from "iamreal-protocol/versions.ts";
 import { block, copySection } from "../../worker/test/copy.ts";
-import { startNativeContainer } from "../../worker/test/native-container.ts";
+import { startNativeVerifier } from "../../worker/test/native-verifier.ts";
 import { COPY } from "../src/ui/copy.ts";
 import { Browser, type Page, sleep } from "./e2e/cdp.ts";
 import { anchorOffset, taiwanDate } from "./e2e/clock.ts";
@@ -183,9 +183,9 @@ await build({
 });
 
 console.log("starting the Worker (test build) with that page");
-const container = await startNativeContainer(out);
-const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys, proofContainerUrl: container.origin }).catch(async (error: unknown) => {
-  await Promise.all([component.stop(), container.close()]);
+const nativeVerifier = await startNativeVerifier(out);
+const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys, nativeVerifierUrl: nativeVerifier.origin }).catch(async (error: unknown) => {
+  await Promise.all([component.stop(), nativeVerifier.close()]);
   throw error;
 });
 const { worker } = site;
@@ -968,7 +968,7 @@ try {
 } finally {
   await browser?.close().catch(() => undefined);
   await component.stop().catch(() => undefined);
-  await Promise.all([site.close(), container.close()]);
+  await Promise.all([site.close(), nativeVerifier.close()]);
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);

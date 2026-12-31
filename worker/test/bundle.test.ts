@@ -123,7 +123,7 @@ test("the test environment's only settings are the proof log's object, the data 
   const bindings = bindingsIn(deploy.output);
   checkBindings(deploy.output, "test", "test");
   // Not the files of Static Assets: with a binding to them the Worker could read and send them itself.
-  assert.deepEqual(Object.keys(bindings).sort(), ["ADMIN", "APP_DOMAIN", "CARD_PROOFS_PAUSED", "CARD_PROOFS_SWITCH", "CARD_PROOF_STARTS_PER_MINUTE", "CF_VERSION_METADATA", "CONNECTION_LOG", "COUNTS", "COUNT_EVENTS_PER_MINUTE", "CRL_TREE_BUILDER", "DATA", "DISPLAY_STOPS", "FACE_CATALOG", "FEEDBACK_MAIL", "FEEDBACK_NOTICE", "FEEDBACK_PER_DAY", "PROOF_CONTAINER", "PROOF_LOG", "PROOF_LOG_KIND", "PROOF_LOG_OBJECT_NAME", "PROOF_VERIFIER", "PUBLISH_FACE_MAP", "RATE_CARD_FACE", "RATE_CARD_PAGES", "RATE_CARD_STATE", "RATE_CHALLENGES", "RATE_COUNTS", "RATE_FACE_PREVIEWS", "RATE_FEEDBACK", "RATE_PAGES", "RATE_PUBLIC_READS", "RATE_RECORDS", "REBUILD_PROOF_LOG", "STARTS", "SUBMIT_TIMING", "TEST_DAILY_LIMIT", "TEST_PROOF_LOG_CLEARED_ON", "VERIFIERS_KEPT_AWAKE", "VERIFIER_STATS", "WORKER_CRL_TREE", "WORKER_VERIFIER", "WORKER_VERIFIERS_PER_ISSUER"]);
+  assert.deepEqual(Object.keys(bindings).sort(), ["ADMIN", "APP_DOMAIN", "CARD_PROOFS_PAUSED", "CARD_PROOFS_SWITCH", "CARD_PROOF_STARTS_PER_MINUTE", "CF_VERSION_METADATA", "CONNECTION_LOG", "COUNTS", "COUNT_EVENTS_PER_MINUTE", "DATA", "DISPLAY_STOPS", "FACE_CATALOG", "FEEDBACK_MAIL", "FEEDBACK_NOTICE", "FEEDBACK_PER_DAY", "PROOF_LOG", "PROOF_LOG_KIND", "PROOF_LOG_OBJECT_NAME", "PUBLISH_FACE_MAP", "RATE_CARD_FACE", "RATE_CARD_PAGES", "RATE_CARD_STATE", "RATE_CHALLENGES", "RATE_COUNTS", "RATE_FACE_PREVIEWS", "RATE_FEEDBACK", "RATE_PAGES", "RATE_PUBLIC_READS", "RATE_RECORDS", "REBUILD_PROOF_LOG", "STARTS", "SUBMIT_TIMING", "TEST_DAILY_LIMIT", "TEST_PROOF_LOG_CLEARED_ON", "VERIFIER_STATS", "WORKER_CRL_TREE", "WORKER_VERIFIER", "WORKER_VERIFIERS_PER_ISSUER"]);
   assert.throws(() => checkBindings(`${deploy.output}\nenv.ASSETS      Assets\n`, "test", "test"));
 });
 
@@ -198,7 +198,7 @@ test("the upload has no additional bundle modules", () => {
     const out = join(dir, "build");
     buildWorker("test", out, values);
     const sent = join(dir, "sent");
-    const r = spawnSync(WRANGLER, [...uploadArgs(join(out, "index.js")), "--dry-run", "--containers-rollout=none", "--outdir", sent], { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
+    const r = spawnSync(WRANGLER, [...uploadArgs(join(out, "index.js")), "--dry-run", "--outdir", sent], { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
     assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
     assert.deepEqual(readBuild(sent).files, {});
   } finally {
@@ -215,7 +215,7 @@ test("buildDeploy makes a build that passes the checks, and the upload sends tha
     checkDeployBuild(out, output, "test", false);
     // What the upload would send, as a dry run of its own arguments: the same JavaScript and bindings.
     const sent = join(dir, "sent");
-    const r = spawnSync(WRANGLER, [...uploadArgs(join(out, "index.js")), "--dry-run", "--containers-rollout=none", "--outdir", sent], { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
+    const r = spawnSync(WRANGLER, [...uploadArgs(join(out, "index.js")), "--dry-run", "--outdir", sent], { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
     assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
     assert.equal(readFileSync(join(sent, "index.js"), "utf8"), readFileSync(join(out, "index.js"), "utf8"));
     assert.deepEqual(readBuild(sent).files, readBuild(out).files);

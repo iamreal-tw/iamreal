@@ -15,7 +15,7 @@ const other = "b".repeat(40);
 const id = 70;
 const list = `workflows/deploy-test-build.yml/runs?branch=main&head_sha=${sha}&per_page=100&page=1`;
 const files = `runs/${id}/artifacts?per_page=100&page=1`;
-const NAMES = ["worker-build", "proof-page", "proof-container", "proving-keys", "studio-build"];
+const NAMES = ["worker-build", "proof-page", "proving-keys", "studio-build"];
 
 const run = (over: Record<string, unknown> = {}) => ({
   id, head_sha: sha, head_branch: "main", event: "push", path: ".github/workflows/deploy-test-build.yml",

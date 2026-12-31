@@ -9,7 +9,7 @@
 // level two (the ones that only run checks) the rules do not say what the
 // jobs run: the tests here that run a command of theirs read it from the
 // workflow file (jobsOf, commandOf).
-import { INSTANCE_ROLES, KEEP_AWAKE_CRON } from "../src/verify.ts";
+import { VERIFIER_CHECK_CRON } from "../src/verify.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -142,7 +142,7 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}";
 const UPLOAD_ENV = `        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n`;
 const INSTALL_WRANGLER = "        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker\n";
-const UPLOAD_RUN = "        run: set -e -o pipefail;";
+const UPLOAD_RUN = "        run: set -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
@@ -168,7 +168,7 @@ test("both sites only download the artifacts of one build of the commit, at its 
     const artifacts = (steps: Step[], action: string) => steps.filter(s => s.uses?.startsWith("actions/" + action + "@"))
       .map(s => (s.with as unknown as { name: string }).name).sort();
     const names = artifacts(build, "upload-artifact");
-    assert.equal(names.length, file === D ? 4 : 1);
+    assert.equal(names.length, file === D ? 3 : 1);
     for (const name of names) assert.ok(name.endsWith("-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}"));
     // The run is the one test_build.py checked, or this one, and the deploy job runs at attempt 1 only.
     assert.equal((readYaml(realFiles()[file]!) as Record<string, Job>).env!.BUILD_RUN, "${{ inputs.build_run || github.run_id }}");
@@ -377,7 +377,6 @@ const CHANGES: Record<string, Change[]> = {
   "22 an action that runs a script, pinned to a commit": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - uses: actions/github-script@${SHA} # v9.0.0\n        with:\n          script: require("./scripts/anything.cjs")\n`)],
   "23 the deploy job checks out another ref": [(f) => { f[D] = f[D]!.replaceAll("ref: ${{ env.DEPLOY_SHA }}", "ref: some-other-branch"); }],
   "23a the studio deploy accepts a different caller": [replace(S, "if: github.workflow_ref ==", "if: always() || github.workflow_ref ==")],
-  "23b the main site uses the notification SHA for its image": [replace(D, "iamreal-proof-verifier:$DEPLOY_SHA", "iamreal-proof-verifier:$GITHUB_SHA")],
   "23c an artifact from a previous attempt": [replace(S, "-${{ env.BUILD_RUN }}-1", "-${{ env.BUILD_RUN }}")],
   "24 the build job rewrites index.js before handing it on": [replace(D, "      - uses: actions/upload-artifact@", '      - run: node scripts/anything.js > "$RUNNER_TEMP/worker-build/index.js"\n      - uses: actions/upload-artifact@')],
   "25 the artifact of another run, with github.token": [replace(D, "          path: ${{ runner.temp }}/worker-build\n          run-id: ${{ env.BUILD_RUN }}\n", "          path: ${{ runner.temp }}/worker-build\n          run-id: 123\n")],
@@ -497,7 +496,7 @@ const CHANGES: Record<string, Change[]> = {
   "331 the studio's deploy sharing the back end's concurrency group": [replace(S, "  group: deploy-studio-test\n", "  group: deploy-test\n")],
   "332 the studio's deploy job without the build job": [replace(S, "  deploy:\n    needs: build\n", "  deploy:\n")],
   "334 the studio's upload going on when wrangler fails": [replace(S, "--env-file=/dev/null 2>&1", "--env-file=/dev/null || true 2>&1")],
-  "420 the upload without pipefail, so that a failed upload is a step that passed": [replace(D, "run: set -e -o pipefail; ", "run: set -e; ")],
+  "420 the upload without pipefail, so that a failed upload is a step that passed": [replace(D, "run: set -o pipefail; ", "run: set -e; ")],
   "421 the studio's upload without pipefail": [replace(S, "else set -o pipefail; ", "else ")],
   "422 the upload printing the values of the Worker's settings at Cloudflare": [(f) => void (f[D] = f[D]!.replace(/ 2>&1 \| awk '.*'\n/, "\n"))],
   "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n/, "; fi\n"))],
@@ -1067,16 +1066,16 @@ test("a workflow of level two may have characters outside ASCII where YAML takes
 const inJob = (text: string, job: string, change: (job: string) => string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), change);
 
 test("the required Go check passes only when both parts succeed (#1379)", () => {
-  assert.deepEqual(jobsOf(C).go!.needs, ["changes", "go-tests", "go-container"]);
+  assert.deepEqual(jobsOf(C).go!.needs, ["changes", "go-tests", "go-worker"]);
   const [guard] = stepsOf(C, "go");
   assert.ok(guard);
   assert.deepEqual(guard.env, {
     TESTS: "${{ needs.go-tests.result }}",
-    CONTAINER: "${{ needs.go-container.result }}",
+    WORKER: "${{ needs.go-worker.result }}",
   });
   const run = (env: Record<string, string>) =>
     spawnSync("bash", ["-e", "-c", guard.run!], { env: { PATH: process.env.PATH ?? "", ...env } }).status;
-  const success = { TESTS: "success", CONTAINER: "success" };
+  const success = { TESTS: "success", WORKER: "success" };
   assert.equal(run(success), 0);
   for (const part of Object.keys(success)) {
     for (const result of ["failure", "cancelled", "skipped", ""]) {
@@ -1086,8 +1085,8 @@ test("the required Go check passes only when both parts succeed (#1379)", () => 
 });
 
 for (const [description, original, replacement, problem] of [
-  ["Container part absent from needs", "      - go-container\n", "", "does not wait for both Go parts and changes"],
-  ["Container result ignored", ' && [ "$CONTAINER" = success ]', "", "does not require both Go parts to succeed"],
+  ["Worker part absent from needs", "      - go-worker\n", "", "does not wait for both Go parts and changes"],
+  ["Worker result ignored", ' && [ "$WORKER" = success ]', "", "does not require both Go parts to succeed"],
 ] as const) {
   test(`turned away: Go aggregation with ${description} (#1379)`, () => {
     const files = realFiles();
@@ -2191,7 +2190,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
   const groups = ["pk", "vk", "witness"];
   const consumers: Record<string, Record<string, string[]>> = {
     [C]: {
-      "go-tests": ["vk"], "go-container": groups,
+      "go-tests": ["vk"], "go-worker": groups,
       "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups,
     },
     [B]: { "browser-tests": groups },
@@ -2422,7 +2421,7 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
     assert.equal(rejected.status, 78);
     assert.equal(rejected.stdout, "");
   }
-  const step = commandOf(C, "go-container", "Generate and verify fresh proofs from the cached circuit artifacts");
+  const step = commandOf(C, "go-worker", "Generate and verify fresh proofs from the cached circuit artifacts");
   const runStep = () => spawnSync("bash", ["-e", "-c", step], {
     cwd: checkout, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir },
   });
@@ -3327,10 +3326,10 @@ test("the TypeScript check installs only the application workspaces and runs wit
     "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-ui --filter iamreal-web --filter iamreal-worker");
 });
 
-test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", () => {
+test("the Go parts retain the Go, Rust and Worker verifier checks (#1379)", () => {
   const tests = stepsOf(C, "go-tests");
-  const container = stepsOf(C, "go-container");
-  for (const job of ["go-tests", "go-container"]) {
+  const worker = stepsOf(C, "go-worker");
+  for (const job of ["go-tests", "go-worker"]) {
     const go = jobsOf(C)[job]!;
     assert.equal(go["continue-on-error"], undefined);
     assert.equal(go["timeout-minutes"], "30");
@@ -3381,26 +3380,22 @@ test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", 
       run: "go test -count=1 -tags iamrealtest ./...",
     },
   ]);
-  checkTail(container, {
+  checkTail(worker, {
     name: "Generate and verify fresh proofs from the cached circuit artifacts",
     run: `result=0; verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} --proofs-only || result=$?; case "$result" in 0) ;; 78) rm -rf -- ${CIRCUIT_BUILD} && verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} ;; *) exit "$result" ;; esac`,
   }, [
     {
-      name: "Build the host verifier for the Container tests",
-      env: verifierTarget,
-      run: "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
+      name: "Build the native verifier and tree builder the tests compare with",
+      run: 'cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify" && cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root',
     },
     {
       name: "Build the verifier in the Worker, and the one the tests make abort",
       run: 'node --experimental-strip-types worker/scripts/verifier-modules.ts --test-entries "$RUNNER_TEMP/card-proof/vk"',
     },
     {
-      name: "Test the Linux proof Container with one vCPU and 2 GiB",
-      run: 'node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" iamreal-proof-verifier:ci && worker/test/check-container.sh iamreal-proof-verifier:ci "$RUNNER_TEMP/card-proof/4096/empty"',
-    },
-    {
-      name: "Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL",
-      run: 'node --experimental-strip-types worker/test/container-capacity-fixture.ts "$RUNNER_TEMP/tree.bin" && python3 worker/test/container-capacity.py "$RUNNER_TEMP/card-proof" 4 --image iamreal-proof-verifier:ci --tree-keys "$RUNNER_TEMP/tree.bin"',
+      name: "Verify proofs and build trees in the Worker with the real keys",
+      env: { IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify" },
+      run: 'worker/test/check-worker-verifier.sh "$RUNNER_TEMP/card-proof/vk"',
     },
   ]);
 });
@@ -3415,21 +3410,11 @@ test("deploying runs no command of the repository: the wrangler configuration ha
   assert.equal(config.build.command, undefined);
 });
 
-test("the instances of G2 and G3 and the one of the CRL tree all have room in each environment's Container application", () => {
+test("neither environment has a container, and both run the schedule of the verifier's check", () => {
   for (const env of ["test", "production"]) {
     const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env });
-    const containers = config.containers ?? [];
-    assert.equal(containers.length, 1, env);
-    const [application] = containers;
-    assert.equal(application!.class_name, "ProofContainer", env);
-    // Both issuers' and the one for the tree. A start beyond the limit fails.
-    assert.ok(application!.max_instances! >= 2 * INSTANCE_ROLES.length + 1, env);
-    assert.deepEqual(application!.constraints, { regions: ["APAC"] }, env);
-    assert.deepEqual(config.triggers.crons, ["0 * * * *", KEEP_AWAKE_CRON], env);
-    assert.match(String(config.vars.VERIFIERS_KEPT_AWAKE), /^[012]$/, env);
-    // For when production goes back to the containers (docs/proof-verification.md, "退回容器").
-    if (env === "production") assert.notEqual(config.vars.VERIFIERS_KEPT_AWAKE, "0");
-    assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 }, env);
+    assert.deepEqual(config.containers ?? [], [], env);
+    assert.deepEqual(config.triggers.crons, ["0 * * * *", VERIFIER_CHECK_CRON], env);
   }
 });
 
@@ -4105,7 +4090,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.tsx", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.tsx", "design/copy/card-proof/1-before.md", "worker/test/native-verifier.ts"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -4148,8 +4133,8 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
     ["the workflow rules", ["worker/test/workflows.ts"], ["typescript", "device-core"]],
     ["the workflow tests", ["worker/test/workflows.test.ts"], ["typescript", "device-core"]],
-    ["both contracts and a Container input", ["worker/test/workflows.ts", "worker/test/workflows.test.ts", "worker/test/harness.ts"], ["go", "typescript", "device-core"]],
-    ["a Container input renamed to a contract", [move("worker/test/native-container.ts", "worker/test/workflows.ts")], ["go", "typescript", "device-core"]],
+    ["both contracts and a go-worker input", ["worker/test/workflows.ts", "worker/test/workflows.test.ts", "worker/test/harness.ts"], ["go", "typescript", "device-core"]],
+    ["a go-worker input renamed to a contract", [move("worker/test/native-verifier.ts", "worker/test/workflows.ts")], ["go", "typescript", "device-core"]],
     ["admin copy mixed with Worker code", ["design/copy/admin.md", "worker/src/x.ts"], ["go", "typescript"]],
     ["an unrelated API document", ["docs/api/card-proof/other.md"], ["typescript"]],
     ["an unrelated timeline", ["design/motion/other.json"], ["typescript"]],
@@ -4173,9 +4158,9 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["another workflow", [".github/workflows/checks-ios.yml"], ["typescript"]],
     ["the workflow that saves the caches the device-core and android jobs restore", [".github/workflows/cache.yml"], ["typescript", "device-core", "android"]],
     ["the Worker", ["worker/src/x.ts"], ["go", "typescript"]],
-    ["the proof helper imported by the Container CRL tests", ["worker/test/proofs.ts"], ["go", "typescript"]],
+    ["the proof helper of the Worker", ["worker/test/proofs.ts"], ["go", "typescript"]],
     ["the real Worker proof test", ["worker/test/records-real.test.ts"], ["go", "typescript"]],
-    ["the script that runs the Container integration tests", ["worker/test/check-container.sh"], ["go", "typescript"]],
+    ["the script that runs the Worker verifier tests", ["worker/test/check-worker-verifier.sh"], ["go", "typescript"]],
     ["the Worker test build", ["worker/test-build/index.ts"], ["go", "typescript"]],
     ["reading a card proof submission", ["worker/src/submission.ts"], ["go", "typescript"]],
     ["verifying the declaration in a card proof", ["worker/src/record-proof.ts"], ["go", "typescript"]],
@@ -4192,11 +4177,11 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
       "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts", "worker/src/headers.ts",
-      "worker/scripts/deploy-environment.ts", "worker/test/native-container.ts",
+      "worker/scripts/deploy-environment.ts", "worker/test/native-verifier.ts",
       "worker/scripts/deploy-build-checks.ts", "worker/scripts/face-css.ts",
       "worker/scripts/issuers-in-spec.ts", "worker/scripts/proof-page.ts",
       "worker/site/_headers", "worker/tsconfig.json",
-    ].map((file): [string, Op[], string[]] => [`a Container integration input at ${file}`, [file], ["go", "typescript"]]),
+    ].map((file): [string, Op[], string[]] => [`a go-worker input at ${file}`, [file], ["go", "typescript"]]),
     ["a font enumerated by the Worker build", ["design/fonts/web/font.woff2"], ["go", "typescript"]],
     ...[".npmrc", ".pnpmfile.cjs", ".pnpmfile.js", ".pnpmfile.mjs"].map((file): [string, Op[], string[]] => [
       `a package config outside the workspace at ${file}`, [`docs/review/${file}`], ["typescript"],
@@ -4574,19 +4559,18 @@ test("the go check runs when anything it uses changes: every directory with a Go
   );
 });
 
-test("the Go path list covers the Container build and tests' relative imports (#1398)", () => {
-  const scripts = stepsOf(C, "go-container").flatMap(step => step.run?.match(/\bworker\/[\w./-]+\.ts\b/g) ?? []);
-  const shell = readFileSync(join(WORKER_DIR, "test/check-container.sh"), "utf8");
+test("the Go path list covers the Worker verifier tests' relative imports (#1398)", () => {
+  const scripts = stepsOf(C, "go-worker").flatMap(step => step.run?.match(/\bworker\/[\w./-]+\.ts\b/g) ?? []);
+  const shell = readFileSync(join(WORKER_DIR, "test/check-worker-verifier.sh"), "utf8");
   const tests = shell.match(/^for test in ([\w -]+); do$/m);
-  assert.ok(tests, "read the test loop in check-container.sh");
+  assert.ok(tests, "read the test loop in check-worker-verifier.sh");
   checkRelativeImports(CHECK_PATHS.go!, [
     ...scripts,
     ...tests[1]!.split(/\s+/).map(name => `worker/test/${name}.test.ts`),
     // Wrangler bundles these entry points in test/build.ts.
     "worker/test-build/index.ts", "worker/test-build/target.ts",
   ], [
-    "worker/scripts/build-container.ts", "worker/test/container-capacity-fixture.ts",
-    "worker/test/harness.ts", "worker/src/headers.ts", "worker/test/native-container.ts",
+    "worker/scripts/verifier-modules.ts", "worker/test/harness.ts", "worker/src/headers.ts",
   ]);
 });
 

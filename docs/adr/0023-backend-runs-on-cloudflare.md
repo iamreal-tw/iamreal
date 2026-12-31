@@ -8,15 +8,15 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 
 後端整個放在 Cloudflare 上，沒有自己管的機器。`server/` 用 TypeScript 重寫成一個 Worker 專案；`verifier/`、`prooflog/`、`crl/`、`cmd/` 的 Go 程式留著，當獨立驗證的工具。
 
-先前的後端是一個 Go 程式加一個 SQLite 檔，是在電路還用 circom、驗證器的外層是 Go 的時候定的。後端改成 Worker 時，電路用 Noir。換成 circom 和 Spartan2 後，驗證證明和建樹交給 Cloudflare Containers（ADR-0012）。
+先前的後端是一個 Go 程式加一個 SQLite 檔，是在電路還用 circom、驗證器的外層是 Go 的時候定的。後端改成 Worker 時，電路用 Noir。換成 circom 和 Spartan2 後，驗證證明和建樹先交給 Cloudflare Containers（ADR-0012），2026-12 改在 Worker 裡做，Container 整個拿掉（#2069）。
 
 各部分放在哪裡：
 
 - **寫入**：一份證明紀錄一個 Durable Object，是這份證明紀錄唯一的寫入者。一個交易裡寫入整筆紀錄、給序號、更新這張卡片的狀態和頁面用的衍生表、把題目標成已接受，寫完才回應。
 - **紀錄的正本**：R2 上的紀錄目錄。Durable Object 只留還沒寫滿一檔的紀錄；寫滿 100 筆，把那一檔寫到 R2，讀回來核對後才刪掉自己的那 100 筆。檔名和內容都從紀錄算得出來，重做的結果相同。
-- **驗證證明**：Worker 先請 Durable Object 檢查題目並算一次送出，完成驗證前的檢查、重建公開輸入，再同步呼叫驗證程式。驗證程式拿這份證明、這組公開輸入和指定的驗證金鑰，只回答證明是否成立。驗證程式有兩條路，由一個設定選一條：Worker 自己的 Durable Object 執行 `verifier/spartan-verify-stream` 的 wasm，或經 Durable Object 呼叫 Container 裡的 `spartan-verify`。兩條路讀同一份標準答案。wasm 不會收下 `spartan-verify` 拒絕的證明；不正常的證明可能多拒絕或沒有結論，已知的情況列在 [`verifier/spartan-verify-stream/`](../../verifier/spartan-verify-stream/README.md#和-spartan-verify-不同的地方)。驗過後才請寫入紀錄的 Durable Object 檢查清冊樹根和紀錄規則並寫入（`docs/api/card-proof.md`）。
+- **驗證證明**：Worker 先請 Durable Object 檢查題目並算一次送出，完成驗證前的檢查、重建公開輸入，再同步呼叫驗證程式。驗證程式拿這份證明、這組公開輸入和指定的驗證金鑰，只回答證明是否成立。驗證程式是 Worker 自己的 Durable Object 執行的 `verifier/spartan-verify-stream` 的 wasm，和獨立驗證用的 `spartan-verify` 讀同一份標準答案。wasm 不會收下 `spartan-verify` 拒絕的證明；不正常的證明可能多拒絕或沒有結論，已知的情況列在 [`verifier/spartan-verify-stream/`](../../verifier/spartan-verify-stream/README.md#和-spartan-verify-不同的地方)。驗過後才請寫入紀錄的 Durable Object 檢查清冊樹根和紀錄規則並寫入（`docs/api/card-proof.md`）。
 - **訪客的頁面**：衍生表在同一個 Durable Object，和紀錄在同一個交易裡更新。Worker 在照 IP 的頁面限流之後，以 Cache API 快取公開且共用的 HTML，快取各資料中心一份，與瀏覽器共用 60 秒的期限（ADR-0026）。過卡的四個介面（題目、卡片現況、送出、設定）的回應不快取。
-- **清冊鏡像**：Cron Trigger 每小時抓內政部的清冊，原始檔存 R2；檔案和上一次相同就停，不同才由 Worker 驗章，再用 `device-core` 的 Rust 建樹、算樹根。建樹有兩條路，由一個設定選一條：同一個 Container，或 Worker 自己的 Durable Object 執行同一份 Rust 編成的 wasm。
+- **清冊鏡像**：Cron Trigger 每小時抓內政部的清冊，原始檔存 R2；檔案和上一次相同就停，不同才由 Worker 驗章，再由 Worker 自己的 Durable Object 執行 `device-core` 的 Rust 編成的 wasm，建樹、算樹根。
 - **指紋**：Durable Object 每寫入一筆就更新滾動的雜湊（ADR-0021），每天台灣時間換日時在指紋檔加一行。
 - **靜態檔**：過卡的頁面（`web/` 建置出來的檔案）用 Workers Static Assets。清冊、紀錄目錄、雜湊清單、指紋檔放在資料網域連接的 R2 桶。瀏覽器從另一個 R2 桶的證明金鑰網域下載金鑰，核對未壓縮長度和程式庫記的 SHA-256（ADR-0012、ADR-0027）。這些公開下載不經過後端的程式。
 - **部署**：一個 Worker 專案，過卡的頁面和後端同一個提交、同一次部署。
@@ -25,7 +25,7 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 
 - **維護者只有一個人，好管理排第一。** 自己管一台機器，作業系統更新、TLS、備份和還原演練、監控、機器壞掉時重建都是持續的工作，而且沒有自動切換。重寫是一次的代價。
 - **每件事都對得到元件。** 限制和出處整理在[整個後台放在 Cloudflare 上，有哪些元件可用、各有什麼限制](https://github.com/iamreal-tw/iamreal/issues/6)。
-- **`spartan-verify` 的原生量測峰值約 1.35 GiB，Worker 的記憶體上限是 128 MB。** 所以 Worker 裡的那條路用邊讀邊算的驗證程式和精簡格式的金鑰，一代的 wasm 記憶體約 47 到 56 MiB。測試網站的 Container 設為 1 vCPU、3 GiB，符合目前部署方式的 Cloudflare 最低規格。Linux CI 以 2 GiB 上限測兩代向量。 [驗證量測](../../worker/docs/proof-verification.md) · [Cloudflare 自訂 Container 規格](https://developers.cloudflare.com/changelog/post/2026-09-29-remove-disk-to-memory-ratio/)
+- **`spartan-verify` 的原生量測峰值約 1.35 GiB，Worker 的記憶體上限是 128 MB。** 所以 Worker 用邊讀邊算的驗證程式和精簡格式的金鑰，一代的 wasm 記憶體約 47 到 56 MiB。 [驗證量測](../../worker/docs/proof-verification.md)
 - **Durable Object 和 R2 之間沒有共同的交易，設計成不需要。** 紀錄先完整落在 Durable Object，才算接受；搬到 R2 是之後的事，失敗就重做。
 - **資料庫的大小跟卡片數走，不跟紀錄數走。** 一個 Durable Object 的 SQLite 上限 10 GB（[limits](https://developers.cloudflare.com/durable-objects/platform/limits/)），一筆紀錄光是 base64 的證明就約 15 萬個字元，帶證明的紀錄不能長期留在裡面。
 - **留著 Go 的獨立驗證工具，是要有兩份獨立的實作。** Go 可核對後端的紀錄格式、公開輸入、清冊的樹和紀錄規則。證明的密碼學驗證不獨立，共用的部分誤收證明，兩邊會一起誤收（ADR-0030）。這幾個目錄照的是協定規格，上線後很少改。重寫後端時，Go 版也是逐案比對的對照。
@@ -36,13 +36,13 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 - **代管的容器平台加代管的資料庫**：零件數和全部放 Cloudflare 差不多，還要維護容器映像檔，資料庫要改寫。
 - **在 Cloudflare Containers 跑現有的 Go 執行檔**：磁碟不保留、隨時可能被停掉，SQLite 檔不能放在上面（[Containers FAQ](https://developers.cloudflare.com/containers/faq/)）。
 - **獨立驗證工具也改成 TypeScript，程式庫只剩一種語言**：後端和獨立驗證工具會是同一份程式，錯會錯在一起。
-- **證明在寫入紀錄的 Durable Object 裡驗**：少一次呼叫，但驗證的運算會佔住唯一的寫入者。Worker 裡的那條路用的是另外的物件，每一代有自己的幾個，不儲存任何東西。
+- **證明在寫入紀錄的 Durable Object 裡驗**：少一次呼叫，但驗證的運算會佔住唯一的寫入者。所以用另外的物件，每一代有自己的幾個，不儲存任何東西。
 - **衍生表一開始就另外放一份到 D1，頁面只讀 D1**：頁面被大量請求打垮時不影響寫入。沒有先做，因為題目、卡片現況、送出本來就直接打到寫入者，限流無論如何要做；多一個儲存和一段同步，換到的保護有限。
 
 ## Consequences
 
-- **後端要能執行 Container。** 兩個網站的樹都由 Worker 自己的 Durable Object 建，驗證也在 Worker 裡。Container 只剩退路（[Cloudflare Containers](https://developers.cloudflare.com/containers/)）。
-- **驗證和清冊鏡像各放在換得掉的介面後面。** Container 和 Go 的獨立驗證使用同一支 Rust 驗證指令，Worker 裡的那條路是改過的另一份（ADR-0030）；清冊的樹由 Go 的獨立實作重建並核對（ADR-0030）。
+- **Worker 裡的驗證出問題時，沒有別條路可換。** 先停止收過卡，修好再部署（[驗證出問題時](../../worker/docs/proof-verification.md#驗證出問題時)）。
+- **驗證和清冊鏡像各放在換得掉的介面後面。** Go 的獨立驗證呼叫 Rust 的驗證指令，Worker 用的是改過的另一份（ADR-0030）；清冊的樹由 Go 的獨立實作重建並核對（ADR-0030）。
 - **Worker 的排程負責抓清冊、存檔和驗章。** 先前在 Worker 裡用 Poseidon2 建樹時量到的排程限制和調整記在[第一次在 Cloudflare 上建樹](../../worker/docs/schedule.md#cloudflare-上第一次建樹)。
 - **驗證失敗或驗證程式沒有給出結論時，不寫入紀錄。** 金鑰核對不過、讀金鑰出錯、wasm 中止或物件被停掉，都算沒有結論，不算證明不成立。 Worker 呼叫前的檢查照 `spec/proof-verification.md`。
 - **紀錄規則有兩份實作**，Go 的在 `prooflog/`，TypeScript 的給後端和裝置用，兩份讀 `spec/vectors/` 同一份標準答案。規則要改時兩邊一起改。

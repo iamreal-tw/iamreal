@@ -1,8 +1,7 @@
 // The CRLs' trees built in the Worker (src/worker-crl-tree.ts), with the wasm
 // of `scripts/verifier-modules.ts`: the roots are those of the CRLs in
-// crl/testdata/ and those the unmodified native `iamreal-crl-root` gives, the
-// Container's (test/check-container.sh) or the one built on this computer.
-// Runs only where IAMREAL_WORKER_VERIFIER is set.
+// crl/testdata/ and those the unmodified native `iamreal-crl-root` gives.
+// Runs only where IAMREAL_WORKER_VERIFIER is set (test/check-worker-verifier.sh).
 //
 // With IAMREAL_PUBLISHED_CRLS, a directory with files of the public archive
 // (`<sha256>.crl`) and its index.jsonl, their roots are compared with the
@@ -21,33 +20,26 @@ import { WORKER_DIR } from "./build.ts";
 import { CRL_TESTDATA, makeCrl, testIssuers, testdataIssuer } from "./crls.ts";
 import { CRL_ROOT_COMMAND, type TestWorker, startWorker } from "./harness.ts";
 
-const containerUrl = process.env.IAMREAL_PROOF_CONTAINER_URL;
 const published = process.env.IAMREAL_PUBLISHED_CRLS;
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
 interface Line { readonly sha256: string; readonly issuer: "G2" | "G3"; readonly root: string }
 const linesOf = (jsonl: string): Line[] => jsonl.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Line);
 
-/** A Worker that builds its trees itself: nothing listens where its Container should be. */
+/** A Worker that builds its trees itself: nothing listens where the native builder should be. */
 const start = (issuers: readonly IssuerKey[]): Promise<TestWorker> =>
-  startWorker({ verifierModules: true, issuers, crlTreeTimeoutMs: 240_000, proofContainerUrl: "http://127.0.0.1:9", settings: { CRL_TREE_BUILDER: "worker" } });
+  startWorker({ verifierModules: true, issuers, crlTreeTimeoutMs: 240_000, nativeVerifierUrl: "http://127.0.0.1:9" });
 const indexOf = async (worker: TestWorker): Promise<Map<string, string>> =>
   new Map(linesOf(new TextDecoder().decode((await worker.files("crl/index.jsonl"))[0]!.bytes)).map((line) => [line.sha256, line.root]));
 
 async function nativeRoot(keys: TreeKeys): Promise<string> {
-  const body = packTreeKeys(keys);
-  if (containerUrl) {
-    const response = await fetch(new URL("/crl-tree", containerUrl), { method: "POST", body });
-    assert.equal(response.status, 200);
-    return hex(new Uint8Array(await response.arrayBuffer()));
-  }
-  const run = spawnSync(CRL_ROOT_COMMAND, { input: body });
+  const run = spawnSync(CRL_ROOT_COMMAND, { input: packTreeKeys(keys) });
   assert.equal(run.status, 0, `${CRL_ROOT_COMMAND}: ${run.error?.message ?? run.stderr}`);
   return hex(run.stdout);
 }
 
 describe("the CRLs' trees built in the Worker", { skip: !process.env.IAMREAL_WORKER_VERIFIER && "requires generated/verifier/ (scripts/verifier-modules.ts)" }, () => {
-  test("the mirror publishes the roots of crl/testdata/, without the Container", async () => {
+  test("the mirror publishes the roots of crl/testdata/", async () => {
     const cases = (JSON.parse(readFileSync(join(CRL_TESTDATA, "expected.json"), "utf8")) as { name: string; usable: boolean; sha256: string; root: string }[]).filter((c) => c.usable);
     assert.ok(cases.length >= 10);
     const worker = await start([testdataIssuer(), testIssuers()[1]!]);

@@ -26,21 +26,16 @@ interface CardProof {
 }
 
 const cardProofs = JSON.parse(readFileSync(join(CARD_PROOF_TESTDATA, "card-proofs.json"), "utf8")) as CardProof[];
-const proofContainerUrl = process.env.IAMREAL_PROOF_CONTAINER_URL;
 const spartan = process.env.IAMREAL_SPARTAN_VERIFY;
 const keys = process.env.IAMREAL_SPARTAN_KEY_DIR;
 const crl = (name: string): Uint8Array => new Uint8Array(readFileSync(join(CARD_PROOF_TESTDATA, "crl", name)));
 
-describe("thirteen card proofs with real proofs, from the challenge to the proof log", { skip: !proofContainerUrl && "requires the proof Container (test/check-container.sh)" }, () => {
+describe("thirteen card proofs with real proofs, from the challenge to the proof log", { skip: !process.env.IAMREAL_WORKER_VERIFIER && "requires generated/verifier/ (test/check-worker-verifier.sh)" }, () => {
   let worker: TestWorker;
   before(async () => {
     assert.ok(spartan && keys, "set IAMREAL_SPARTAN_VERIFY and IAMREAL_SPARTAN_KEY_DIR");
-    const url = new URL(proofContainerUrl!);
-    assert.equal(url.protocol, "http:");
-    assert.equal(url.hostname, "127.0.0.1");
-    assert.notEqual(url.port, "61161");
     // card-proofs.json has a card proof refused with daily_limit: it was made with the limit of a day at 3, the production site's.
-    worker = await startWorker({ issuers: cardProofIssuers(), proofContainerUrl: url.origin, settings: { TEST_DAILY_LIMIT: "3" } });
+    worker = await startWorker({ issuers: cardProofIssuers(), verifierModules: true, settings: { TEST_DAILY_LIMIT: "3" } });
     // MOICA publishes A (G2) and B (G3) on 2026-11-20, C (G3) on 2026-11-21.
     worker.moica.serve("G2", crl("A-G2.crl"));
     worker.moica.serve("G3", crl("B-G3.crl"));

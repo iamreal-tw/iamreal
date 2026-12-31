@@ -6,4 +6,4 @@
 
 怎麼換：[`test/build.ts`](../test/build.ts) 經由 [`scripts/deploy.ts`](../scripts/deploy.ts) 的 `bundleWorker` 跑 `wrangler deploy --dry-run`，用 `--alias` 把 `#target` 指到 `test-build/target.ts`，進入點換成 `test-build/index.ts`，金鑰和網址用 `--define` 帶進去。wrangler 的設定檔和部署的指令裡沒有這些參數，所以部署的建置拿到的一定是 `src/target.ts`。
 
-測試建置也透過 Container 的 HTTP 介面驗證和建樹。測試可在 loopback 啟動同一個服務，單獨測紀錄規則時則可用 `PUT /__test/verifier` 換成替身。部署用的 Worker 只有 Durable Object 的綁定，替換的入口只在測試建置。 [測試工具](../test/harness.ts)
+測試建置沒有包進驗證金鑰和 wasm 時，改向 loopback 上的服務驗證和建樹；單獨測紀錄規則時可用 `PUT /__test/verifier` 換成替身。部署用的 Worker 只有 Durable Object 的綁定，替換的入口只在測試建置。 [測試工具](../test/harness.ts)
