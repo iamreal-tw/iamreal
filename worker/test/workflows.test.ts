@@ -3340,7 +3340,7 @@ test("the Go parts retain the Go, Rust and Worker verifier checks (#1379)", () =
   for (const job of ["go-tests", "go-worker"]) {
     const go = jobsOf(C)[job]!;
     assert.equal(go["continue-on-error"], undefined);
-    assert.equal(go["timeout-minutes"], "30");
+    assert.equal(go["timeout-minutes"], "45");
     assert.doesNotMatch(JSON.stringify(go), /\b(?:IAMREAL_BB|bb\.js|iamrealnoir)\b/);
     assert.equal(commandOf(C, job, "Install pnpm"), INSTALL_PNPM);
     assert.equal(commandOf(C, job, "Install the TypeScript workspace packages"),
