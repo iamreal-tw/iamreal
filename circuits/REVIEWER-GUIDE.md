@@ -15,7 +15,9 @@ written Noir circuit for a comparison on fixed and random inputs (ADR-0012).
 **The circuits have not been audited by a person, and will not be before
 launch** (ADR-0012). The Noir reference had two rounds of AI-assisted review
 and a check of the fixes that followed ([`noir/REVIEW.md`](noir/REVIEW.md), in
-Chinese). The circuit is the foundation of the project, and a second pair of
+Chinese). The change to the circom circuit that accepts a certificate holding
+an e-mail address had an AI-assisted review of its own, of that change only
+([`REVIEW.md`](REVIEW.md), in Chinese). The circuit is the foundation of the project, and a second pair of
 eyes is welcome.
 
 ## What the circuits are for
