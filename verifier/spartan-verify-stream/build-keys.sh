@@ -1,6 +1,6 @@
 #!/bin/sh
 # build-keys.sh <directory of <sha256>.vk> <output directory>
-# Writes <sha256>.irvk, the compact key, for both card circuits, and
+# Writes <sha256>.irvk, the compact key, for every card circuit, and
 # checks each one: the published key compacts to it again, it writes the
 # published bytes back, and the values pinned in src/pins.rs are theirs.
 # The published keys are those verifier/spartan-verify/rebuild-keys.sh

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
@@ -360,6 +361,50 @@ func TestVectorsIssuers(t *testing.T) {
 	}
 }
 
+// The compiled table is the table of spec/proof-verification.md, row for
+// row; a record goes with its row's issuer only, whichever row of that
+// issuer it names.
+func TestVectorsCircuitTable(t *testing.T) {
+	var v struct {
+		Table []struct {
+			Name         string `json:"name"`
+			Issuer       string `json:"issuer"`
+			PublicInputs int    `json:"public_inputs"`
+			ProofBytes   int    `json:"proof_bytes"`
+			Circuit      string `json:"circuit"`
+		} `json:"table"`
+	}
+	loadVectors(t, "circuits.json", &v)
+	compiled := verifier.AcceptedCircuits()
+	if len(compiled) != len(v.Table) {
+		t.Fatalf("%d circuits compiled in, %d in the vectors", len(compiled), len(v.Table))
+	}
+	longest := 0
+	for i, row := range v.Table {
+		c := compiled[i]
+		if c.Name != row.Name || c.Issuer != row.Issuer || c.PublicInputCount() != row.PublicInputs ||
+			c.ProofLength != row.ProofBytes || c.VKSHA256 != row.Circuit {
+			t.Errorf("row %d: compiled %+v, vector %+v", i+1, c, row)
+		}
+		longest = max(longest, row.ProofBytes)
+		r := testRecord()
+		r.Issuer, r.Circuit = row.Issuer, row.Circuit
+		if got, inputs, err := verifier.PublicInputs(r); err != nil || got != c || len(inputs) != row.PublicInputs {
+			t.Errorf("%s: circuit %+v, %d inputs, %v", row.Name, got, len(inputs), err)
+		}
+		for _, is := range verifier.Issuers() {
+			r.Issuer = is.Name
+			var rejection *verifier.Rejection
+			if _, _, err := verifier.PublicInputs(r); is.Name != row.Issuer && !errors.As(err, &rejection) {
+				t.Errorf("%s with issuer %s: %v, want a rejection", row.Name, is.Name, err)
+			}
+		}
+	}
+	if verifier.MaxProofLength != longest {
+		t.Errorf("MaxProofLength %d, the longest proof of the table is %d", verifier.MaxProofLength, longest)
+	}
+}
+
 // vectorRecord is a record as record-circom.json writes it.
 type vectorRecord struct {
 	Seq         uint64          `json:"seq"`
@@ -489,6 +534,16 @@ func TestVectorsRecord(t *testing.T) {
 			})
 		}
 	}
+	var table struct {
+		Table []struct {
+			Circuit string `json:"circuit"`
+		} `json:"table"`
+	}
+	loadVectors(t, "circuits.json", &table)
+	tableCircuits, seenCircuits := map[string]bool{}, map[string]bool{}
+	for _, row := range table.Table {
+		tableCircuits[row.Circuit] = true
+	}
 	for i, c := range v.WellFormedLines {
 		t.Run(fmt.Sprintf("well_formed/%d", i), func(t *testing.T) {
 			r, err := verifier.ParseLine([]byte(c.Line), proofLogOf(t, c.ProofLog))
@@ -498,7 +553,22 @@ func TestVectorsRecord(t *testing.T) {
 			if !bytes.Equal(r.Line(), []byte(c.Line)) {
 				t.Errorf("rewritten line differs")
 			}
+			// Check 1 of "Verifying a record": a record of any row of the
+			// circuit table goes on to the proof, of another circuit not.
+			_, _, err = verifier.PublicInputs(r)
+			if listed := tableCircuits[r.Circuit]; (err == nil) != listed {
+				t.Errorf("circuit %s: listed in the table %t, public inputs: %v", r.Circuit, listed, err)
+			}
+			seenCircuits[r.Circuit] = true
 		})
+	}
+	for circuit := range tableCircuits {
+		if !seenCircuits[circuit] {
+			t.Errorf("no well-formed line names the circuit %s", circuit)
+		}
+	}
+	if len(seenCircuits) == len(tableCircuits) {
+		t.Errorf("no well-formed line names a circuit outside the table")
 	}
 	for _, c := range v.MalformedLines {
 		t.Run("malformed/"+c.Reason, func(t *testing.T) {

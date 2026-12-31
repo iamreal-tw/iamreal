@@ -16,7 +16,7 @@
 
 ## 怎麼跑
 
-從程式庫根目錄。需要兩把重建的驗證金鑰，`verifier/spartan-verify/rebuild-keys.sh` 會放在 `card-proof-build/vk/<sha256>.vk`。
+從程式庫根目錄。需要電路表每一列的驗證金鑰，`verifier/spartan-verify/rebuild-keys.sh` 會放在 `card-proof-build/vk/<sha256>.vk`（前面幾列的金鑰照該列的提交重建，要完整的 Git 歷史）。
 
 ```sh
 verifier/spartan-verify-stream/patched-spartan2.sh          # 產生 spartan2-patched/；最後可以給一個含那個提交的本機 Git 庫
@@ -40,7 +40,7 @@ python3 verifier/spartan-verify-stream/compare.py \
 
 沒有設 `IAMREAL_SPARTAN_KEY_DIR` 時，`tests/keys.rs` 的測試會略過，只跑不需要金鑰的單元測試。
 
-`compare.py` 不加 `--vectors-only` 是大量比對：每份基準證明改位元（頭尾各 16 個位元組逐位元，加 `--flips` 個隨機位置）、截斷、補零、位移、延長、換公開輸入，再換另一代的金鑰、換一把改了一個係數的金鑰，並確認被改過的精簡金鑰載不進來。`--vectors-only` 只送[標準答案](../../spec/vectors/spartan-verify/README.md)和後端測試的假卡證明。`.github/workflows/checks-stream-verifier.yml` 在 PR 動到這個套件或它比對的對象時、每晚、手動時，跑上面全部。
+`compare.py` 不加 `--vectors-only` 是大量比對：每份基準證明改位元（頭尾各 16 個位元組逐位元，加 `--flips` 個隨機位置）、截斷、補零、位移、延長、換公開輸入，再換另一把發證金鑰的金鑰、同一把發證金鑰另一列的金鑰、換一把改了一個係數的金鑰，並確認被改過的精簡金鑰載不進來。`--vectors-only` 只送[標準答案](../../spec/vectors/spartan-verify/README.md)和後端測試的假卡證明。`.github/workflows/checks-stream-verifier.yml` 在 PR 動到這個套件或它比對的對象時、每晚、手動時，跑上面全部。
 
 原生指令：
 
@@ -84,7 +84,7 @@ spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 - 讀到的 (列, 欄, 係數) 就是上游反序列化後的那一組：精簡金鑰寫回去等於公布檔。係數用上游的反序列化讀，並要求寫回去相同
 - Spartan2 驗證時其餘用到金鑰的地方（摘要、大小、Hyrax 的生成元）都在公布檔開頭的那一段，不讀矩陣。這一段原樣接上三個空矩陣，用上游的反序列化讀進來
 
-測試：`src/eval.rs` 的 `each_index_bit_meets_its_own_challenge` 一次放一個項，逐個位元核對索引和挑戰的對應（照 eq 的定義算，不經過表）；`matrices_sum_as_over_the_full_tables` 對完整的兩張表；`tests/keys.rs` 的 `spartan2_with_the_whole_key_agrees` 用兩把真的金鑰，在隨機點比對上游的 `matrix_evals`。
+測試：`src/eval.rs` 的 `each_index_bit_meets_its_own_challenge` 一次放一個項，逐個位元核對索引和挑戰的對應（照 eq 的定義算，不經過表）；`matrices_sum_as_over_the_full_tables` 對完整的兩張表；`tests/keys.rs` 的 `spartan2_with_the_whole_key_agrees` 用電路表每一列真的金鑰，在隨機點比對上游的 `matrix_evals`。
 
 ## 精簡金鑰和釘住的值
 
@@ -92,8 +92,10 @@ spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 
 | | 公布的金鑰 | 精簡金鑰 |
 |---|---:|---:|
-| G2 | 507.6 MB | 38,783,893 位元組 |
-| G3 | 618.5 MB | 46,812,054 位元組 |
+| `card_proof_rs2048` | 507.6 MB | 38,783,893 位元組 |
+| `card_proof_rs4096` | 618.5 MB | 46,812,054 位元組 |
+| `card_proof_rs2048_v2` | 508.4 MB | 38,817,334 位元組 |
+| `card_proof_rs4096_v2` | 619.3 MB | 46,858,919 位元組 |
 
 每個電路釘四個值（`src/pins.rs`）：公布檔的 SHA-256（電路表的 `circuit`）、transcript 摘要、精簡金鑰的 SHA-256、精簡金鑰的長度。證明的長度和公開輸入的個數照電路表。
 
@@ -102,9 +104,9 @@ spartan-verify-stream serve COMPACT.irvk SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 - **執行時**：只核對精簡金鑰的長度、SHA-256 和檔頭的兩個雜湊。「這個 SHA-256 對應到電路表那一把金鑰」由建置時的核對建立，任何人拿公布的金鑰都能重做
 - 檔頭記的兩個雜湊不參與寫回公布檔，所以單看格式，改了它們寫回的結果不變；執行時拿它們和常數比對，放進 transcript 的是常數。一份精簡金鑰只寫回一份公布檔。反過來不是一對一：例如在係數表尾端多放一個沒被用到的係數，寫回的還是同一份公布檔。同一份公布檔的標準寫法只有一份，由 `check` 的逐位元組比對和釘住的 SHA-256 保證，所以不是標準寫法的那些都開不起來。測試裡改一個位元或截短的那些，寫回的都不是同一份公布檔（`src/compact.rs` 的 `a_changed_or_cut_compact_key_never_writes_the_same_published_bytes`）
 
-換更大的電路時重看 `src/eval.rs`：列和欄的挑戰各到 32 個以上時，桶數在 wasm32 上會超過 `usize`。現在兩把金鑰是 21 和 22 個，桶數 2^16。
+換更大的電路時重看 `src/eval.rs`：列和欄的挑戰各到 32 個以上時，桶數在 wasm32 上會超過 `usize`。現在四把金鑰都是 21 和 22 個，桶數 2^16。
 
-電路換了金鑰時：重建金鑰，`compact` 印出新的四個值，改 `src/pins.rs`，`build-keys.sh` 要通過。`compare.py` 和 `wasm/test.mjs` 另外各寫了一次兩個電路的 `circuit`、證明長度和公開輸入個數，一起改。
+電路表加列時：重建金鑰，`compact` 印出新的四個值，在 `src/pins.rs` 照表的順序加一筆（舊的留著），`build-keys.sh` 要通過。`compare.py`、`wasm/test.mjs` 和 `tests/keys.rs` 另外各寫了一次每一列的 `circuit` 和它的標準答案，一起加。
 
 ## wasm 的介面
 

@@ -26,9 +26,9 @@ B 和 C 廢止的序號相同，所以樹根相同（兩份清冊之間沒有新
 |---|---|---|---|---|---|---|
 | 1 | `card_proof_rs2048` | `G2` | `threads:alice` | 2026-11-16 | A | A |
 | 2 | `card_proof_rs4096` | `G3` | `test-example:a-b`、`threads:alice` | 2026-11-21 | B（= C） | B、C |
-| 3 | `card_proof_rs4096` | `G3` | `threads:alice` | 2026-11-24 | B（= C） | 只有 C（B 的日期加 3 天是 11-23） |
+| 3 | `card_proof_rs4096_v2` | `G3` | `threads:alice` | 2026-11-24 | B（= C） | 只有 C（B 的日期加 3 天是 11-23） |
 
-兩張卡片，每把發證金鑰一張，序號都不在清冊裡。三筆都有效：`threads first`；`test-example first, threads first`；`test-example withdraw, threads refresh`（第 3 筆拿掉 `test-example` 的帳號，保留 Threads 帳號）。拿掉 C 時第 3 筆變成 `root`，拿掉 A 時第 1 筆變成 `root`，拿掉 B 時三筆仍然有效。
+兩張卡片，每把發證金鑰一張，序號都不在清冊裡。第 2、3 筆是同一張卡片，先用 G3 的第一列電路、再用第二列，匿名編號相同。三筆都有效：`threads first`；`test-example first, threads first`；`test-example withdraw, threads refresh`（第 3 筆拿掉 `test-example` 的帳號，保留 Threads 帳號）。拿掉 C 時第 3 筆變成 `root`，拿掉 A 時第 1 筆變成 `root`，拿掉 B 時三筆仍然有效。
 
 ## 怎麼產生的
 
@@ -60,6 +60,8 @@ cp web/spartan/browser_proof.wasm "$materials/browser_proof.wasm"
 ### 離線重跑及比對
 
 沿用準備好的 checkout、`node_modules` 和 Go 模組快取。以下先核對產物。產生器也會在每代出證前核對見證 WASM 和證明金鑰。兩份產生器各用固定種子產生合成金鑰及題目，並在測試用 WASI 提供每筆紀錄自己的固定亂數。Go 再比對參考樹的樹根與宣告碼。
+
+產生器只用發證金鑰在電路表的最後一列出證。指定前面某一列的紀錄，證明金鑰已經不留，證明沿用這個目錄裡現有的那一份；其餘欄位照樣重算，要和現有的逐位元組相同。這些證明要重新產生時，從該列的提交重建電路，用當時的產生器。
 
 ```sh
 set -eu

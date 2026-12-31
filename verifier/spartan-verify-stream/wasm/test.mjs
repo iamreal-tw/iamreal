@@ -9,15 +9,18 @@ import { join } from "node:path";
 import test from "node:test";
 import { openForTests, openVerifier, VerifierFault } from "./verifier.mjs";
 
+// The rows of the circuit table: the first row of each issuer, then its second.
 const G2 = "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1";
 const G3 = "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35";
+const G2_V2 = "c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46";
+const G3_V2 = "dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a";
 const wasmDir = process.env.SPARTAN_VERIFY_STREAM_WASM;
 const keyDir = process.env.IAMREAL_SPARTAN_COMPACT_DIR;
 assert.ok(wasmDir && keyDir, "set SPARTAN_VERIFY_STREAM_WASM and IAMREAL_SPARTAN_COMPACT_DIR");
 
 const shipped = await WebAssembly.compile(readFileSync(join(wasmDir, "spartan_verify_stream.wasm")));
 const testBuild = await WebAssembly.compile(readFileSync(join(wasmDir, "spartan_verify_stream_test_entries.wasm")));
-const keys = { [G2]: readFileSync(join(keyDir, `${G2}.irvk`)), [G3]: readFileSync(join(keyDir, `${G3}.irvk`)) };
+const keys = Object.fromEntries([G2, G3, G2_V2, G3_V2].map((circuit) => [circuit, readFileSync(join(keyDir, `${circuit}.irvk`))]));
 const vector = (name) => readFileSync(new URL(`../../../spec/vectors/spartan-verify/${name}`, import.meta.url));
 
 test("the shipped module has only the entries and imports the README lists", () => {
@@ -47,6 +50,8 @@ test("the shared vectors have their verdicts", async () => {
     // An invalid proof leaves nothing behind for the next one.
     ["valid.proof", "public-inputs.bin", "valid"],
     ["independent.proof", "public-inputs.bin", "valid"],
+    // The same card and public inputs, proved for the issuer's second row.
+    ["v2-valid.proof", "public-inputs.bin", "invalid"],
   ]) {
     assert.equal(g2.verify(vector(proof), vector(inputs)), expected, `${proof} ${inputs}`);
   }
@@ -58,6 +63,16 @@ test("the shared vectors have their verdicts", async () => {
   assert.equal(g3.verify(vector("g3-valid.proof"), vector("g3-public-inputs.bin")), "valid");
   assert.equal(g3.verify(vector("valid.proof"), vector("public-inputs.bin")), "invalid");
   assert.equal(g3.verify(vector("g3-independent.proof"), vector("g3-public-inputs.bin")), "valid");
+  assert.equal(g3.verify(vector("g3-v2-valid.proof"), vector("g3-public-inputs.bin")), "invalid");
+  // The second row of each issuer: its own proof, and not the first row's.
+  for (const [circuit, valid, earlier, inputs] of [
+    [G2_V2, "v2-valid.proof", "valid.proof", "public-inputs.bin"],
+    [G3_V2, "g3-v2-valid.proof", "g3-valid.proof", "g3-public-inputs.bin"],
+  ]) {
+    const verifier = await openVerifier(shipped, circuit, keys[circuit]);
+    assert.equal(verifier.verify(vector(valid), vector(inputs)), "valid", valid);
+    assert.equal(verifier.verify(vector(earlier), vector(inputs)), "invalid", earlier);
+  }
 });
 
 test("there is no verifier unless the bytes are the pinned compact key", async () => {
@@ -78,6 +93,8 @@ test("there is no verifier unless the bytes are the pinned compact key", async (
     ["empty", G2, Buffer.alloc(0)],
     ["the other circuit's key", G2, keys[G3]],
     ["the other circuit's name", G3, key],
+    ["the key of the issuer's other row", G2, keys[G2_V2]],
+    ["the name of the issuer's other row", G2_V2, key],
     ["an unknown circuit", "00".repeat(32), key],
   ]) {
     await assert.rejects(openVerifier(shipped, circuit, bytes), undefined, label);

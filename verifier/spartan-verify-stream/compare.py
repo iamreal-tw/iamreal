@@ -11,7 +11,7 @@ usage: compare.py [--vectors-only] [--flips N] [--seed N]
 SPARTAN_VERIFY and STREAM are the two binaries, HELPER is
 spartan-verify-stream-compare (built with --features test-entries), WASM
 is the module build-wasm.sh wrote (the one it writes with --test-entries
-has to be beside it, for the keys that are not pinned), KEY_DIR holds <sha256>.vk for both circuits and
+has to be beside it, for the keys that are not pinned), KEY_DIR holds <sha256>.vk for every circuit and
 COMPACT_DIR the <sha256>.irvk that build-keys.sh made from them. OUT_DIR
 receives cases.tsv, each server's stderr and temporary keys. `node` is
 taken from PATH.
@@ -37,10 +37,13 @@ CARD_PROOFS = ROOT / "cmd/iamreal-verify/testdata/card-proofs/card-proofs.json"
 VALID, INVALID = b"valid\n", b"invalid\n"
 P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
 
-# issuer: (the published key's SHA-256, proof bytes, public inputs)
+# The rows of the circuit table, in its order:
+# label: (the published key's SHA-256, proof bytes, public inputs)
 CIRCUITS = {
     "G2": ("0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1", 112459, 23),
     "G3": ("fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35", 113003, 40),
+    "G2-v2": ("c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46", 112459, 23),
+    "G3-v2": ("dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a", 113003, 40),
 }
 
 
@@ -254,17 +257,20 @@ def main():
                ("spec-independent", read("independent.proof"), read("public-inputs.bin"))],
         "G3": [("spec-g3-valid", read("g3-valid.proof"), read("g3-public-inputs.bin")),
                ("spec-g3-independent", read("g3-independent.proof"), read("g3-public-inputs.bin"))],
+        "G2-v2": [("spec-v2-valid", read("v2-valid.proof"), read("public-inputs.bin"))],
+        "G3-v2": [("spec-g3-v2-valid", read("g3-v2-valid.proof"), read("g3-public-inputs.bin"))],
     }
+    rows = {sha256: row for row, (sha256, _, _) in CIRCUITS.items()}
     # The card proofs of the backend's end-to-end test. Their expected
     # inputs are the public values each proof carries under the whole key;
     # the three verifiers then have to agree that they are valid.
     for i, case in enumerate(json.loads(CARD_PROOFS.read_text()), 1):
-        issuer = case["body"]["issuer"]
+        row = rows[case["body"]["circuit"]]
         proof = base64.b64decode(case["body"]["proof"])
         proof_path, values_path = os.path.join(ARGS.out, f"card-{i}.proof"), os.path.join(ARGS.out, f"card-{i}.inputs")
         Path(proof_path).write_bytes(proof)
-        subprocess.run([ARGS.helper, "public-values", published(CIRCUITS[issuer][0]), proof_path, values_path], check=True)
-        proofs[issuer].append((f"card-proof-{i}", proof, Path(values_path).read_bytes()))
+        subprocess.run([ARGS.helper, "public-values", published(CIRCUITS[row][0]), proof_path, values_path], check=True)
+        proofs[row].append((f"card-proof-{i}", proof, Path(values_path).read_bytes()))
 
     totals = {VALID: 0, INVALID: 0}
 
@@ -272,34 +278,37 @@ def main():
         for verdict, n in run(tag, group, cases).items():
             totals[verdict] += n
 
-    for issuer, (sha256, proof_len, inputs_count) in CIRCUITS.items():
-        names = proofs[issuer]
+    for row, (sha256, proof_len, inputs_count) in CIRCUITS.items():
+        # The proofs of the specification, then at least one card proof.
+        names = proofs[row]
+        card = next(i for i, (name, _, _) in enumerate(names) if name.startswith("card-proof-"))
         cases = [(name, proof, inputs, VALID) for name, proof, inputs in names]
-        if issuer == "G2":
+        if row == "G2":
             cases += [("spec-changed-bit", read("changed-bit.proof"), names[0][2], INVALID),
                       ("spec-changed-input", names[0][1], read("changed-input.bin"), INVALID),
                       ("spec-short", read("short.proof"), names[0][2], INVALID)]
         # A proof with another proof's inputs (same circuit, another card or time).
-        for a, b in ((0, 2), (2, 3), (3, 0)):
-            if names[a][2] != names[b][2]:
+        for a, b in ((0, card), (card, card + 1), (card + 1, 0)):
+            if max(a, b) < len(names) and names[a][2] != names[b][2]:
                 cases.append((f"{names[a][0]}-with-inputs-of-{names[b][0]}", names[a][1], names[b][2], INVALID))
         cases += structure(*names[0])
         if not ARGS.vectors_only:
-            cases += structure(*names[2])
-            for name, proof, inputs in (names[0], names[2]):
+            cases += structure(*names[card])
+            for name, proof, inputs in (names[0], names[card]):
                 cases += mutations(name, proof, inputs, inputs_count, rng)
         cases.append((f"{names[0][0]}:at-the-end", names[0][1], names[0][2], VALID))
-        count(issuer, servers(issuer, sha256, proof_len, inputs_count), cases)
+        count(row, servers(row, sha256, proof_len, inputs_count), cases)
 
-    # The other circuit's key: each proof under the key of the other
-    # generation, told the lengths of the proof's own circuit so that the
-    # bytes reach Spartan2. The native build and the wasm build only open
-    # a key under its own circuit's name, so here both go through their
-    # entries for tests, which take the key at its word.
-    for issuer, other in (("G2", "G3"), ("G3", "G2")):
-        sha256, proof_len, inputs_count = CIRCUITS[issuer]
+    # Another circuit's key: each proof under the key of the other issuer,
+    # and under the key of its issuer's other row, told the lengths of the
+    # proof's own circuit so that the bytes reach Spartan2. The native build
+    # and the wasm build only open a key under its own circuit's name, so
+    # here both go through their entries for tests, which take the key at
+    # its word.
+    for row, other in (("G2", "G3"), ("G3", "G2"), ("G2", "G2-v2"), ("G2-v2", "G2"), ("G3", "G3-v2"), ("G3-v2", "G3")):
+        sha256, proof_len, inputs_count = CIRCUITS[row]
         other_sha = CIRCUITS[other][0]
-        tag = f"{issuer}-proofs-under-{other}-key"
+        tag = f"{row}-proofs-under-{other}-key"
         lengths = [str(proof_len), str(inputs_count)]
         group = [
             Server(f"{tag}-oracle", [ARGS.spartan_verify, published(other_sha), other_sha] + lengths),
@@ -307,7 +316,7 @@ def main():
             Server(f"{tag}-wasm", ["node", str(HERE / "wasm/serve-node.mjs"), ARGS.wasm_tests, compact(other_sha),
                                    sha256] + lengths + ["sv_test_key_open_unpinned"]),
         ]
-        cases = [(name, proof, inputs, INVALID) for name, proof, inputs in proofs[issuer][:4]]
+        cases = [(name, proof, inputs, INVALID) for name, proof, inputs in proofs[row][:4]]
         count(tag, group, cases)
 
     # Keys that are not the pinned one.
@@ -325,6 +334,7 @@ def main():
         "compact key, one byte fewer": data[:-1],
         "compact key, one byte more": data + b"\0",
         "compact key of G3 named as G2's": Path(compact(CIRCUITS["G3"][0])).read_bytes(),
+        "compact key of G2's second row named as its first's": Path(compact(CIRCUITS["G2-v2"][0])).read_bytes(),
     }
     path = os.path.join(ARGS.out, "changed.irvk")
     for label, content in changed.items():

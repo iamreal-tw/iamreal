@@ -66,13 +66,13 @@ for (const [i, record] of input.records.entries()) {
   }), { smt });
   const seed = createHash("sha256").update("iamreal/test-fixture-proof/v1\0")
     .update(JSON.stringify({ index: i + 1, signals, challenge: record.challenge })).digest();
-  const proof = await prove(ca.bits, signals, seed);
-  writeFileSync(join(work, `record-${i + 1}.proof`), proof);
+  // A record of an earlier row keeps its published proof: the generator has it.
+  if (record.prove) writeFileSync(join(work, `record-${i + 1}.proof`), await prove(ca.bits, signals, seed));
   records.push({
     smt_root: smt.root.toString(16).padStart(64, "0"),
     declaration_code: code.toString("ascii"),
     nullifier: BigInt(signals.nullifier).toString(16),
   });
-  console.error(`record ${i + 1}/${input.records.length}: proved`);
+  console.error(`record ${i + 1}/${input.records.length}: ${record.prove ? "proved" : "kept"}`);
 }
 writeFileSync(join(work, "output.json"), JSON.stringify({ records }) + "\n");

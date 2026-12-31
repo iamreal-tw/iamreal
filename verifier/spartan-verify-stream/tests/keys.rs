@@ -1,4 +1,4 @@
-//! Tests with the two rebuilt card verification keys. Set
+//! Tests with the rebuilt card verification keys of the circuit table. Set
 //! IAMREAL_SPARTAN_KEY_DIR to the directory of `<sha256>.vk` files that
 //! verifier/spartan-verify/rebuild-keys.sh writes.
 
@@ -18,8 +18,11 @@ use spartan2::{
 };
 use std::{env, fs, path::PathBuf, sync::OnceLock};
 
+// Indices into PINS: the first row of each issuer, then its second.
 const G2: usize = 0;
 const G3: usize = 1;
+const G2_V2: usize = 2;
+const G3_V2: usize = 3;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -40,11 +43,16 @@ fn published_path(pin: &Pin) -> Option<PathBuf> {
 }
 
 /// The compact keys, made once from the published ones.
-fn compact_keys() -> Option<&'static [Vec<u8>; 2]> {
-    static KEYS: OnceLock<Option<[Vec<u8>; 2]>> = OnceLock::new();
+fn compact_keys() -> Option<&'static [Vec<u8>; 4]> {
+    static KEYS: OnceLock<Option<[Vec<u8>; 4]>> = OnceLock::new();
     KEYS.get_or_init(|| {
         let made = |pin| Some(compact::from_published(&published_path(pin)?).unwrap());
-        Some([made(&PINS[G2])?, made(&PINS[G3])?])
+        Some([
+            made(&PINS[G2])?,
+            made(&PINS[G3])?,
+            made(&PINS[G2_V2])?,
+            made(&PINS[G3_V2])?,
+        ])
     })
     .as_ref()
 }
@@ -58,13 +66,16 @@ fn vector(name: &str) -> Vec<u8> {
     .unwrap()
 }
 
-/// A valid proof and its public inputs.
+/// A valid proof and its public inputs. The two rows of an issuer have the
+/// same public inputs.
 fn valid(generation: usize) -> (Vec<u8>, Vec<u8>) {
-    if generation == G2 {
-        (vector("valid.proof"), vector("public-inputs.bin"))
-    } else {
-        (vector("g3-valid.proof"), vector("g3-public-inputs.bin"))
-    }
+    let (proof, inputs) = [
+        ("valid.proof", "public-inputs.bin"),
+        ("g3-valid.proof", "g3-public-inputs.bin"),
+        ("v2-valid.proof", "public-inputs.bin"),
+        ("g3-v2-valid.proof", "g3-public-inputs.bin"),
+    ][generation];
+    (vector(proof), vector(inputs))
 }
 
 /// A pin for bytes that are not a card circuit's compact key: their own
@@ -136,6 +147,7 @@ fn the_shared_vectors_have_their_verdicts() {
         // An invalid proof leaves nothing behind for the next one.
         ("valid.proof", "public-inputs.bin", Verdict::Valid),
         ("independent.proof", "public-inputs.bin", Verdict::Valid),
+        ("v2-valid.proof", "public-inputs.bin", Verdict::Invalid),
     ] {
         assert_eq!(
             g2.verify(&vector(proof), &vector(inputs)),
@@ -152,6 +164,11 @@ fn the_shared_vectors_have_their_verdicts() {
             "g3-public-inputs.bin",
             Verdict::Valid,
         ),
+        (
+            "g3-v2-valid.proof",
+            "g3-public-inputs.bin",
+            Verdict::Invalid,
+        ),
     ] {
         assert_eq!(
             g3.verify(&vector(proof), &vector(inputs)),
@@ -159,14 +176,30 @@ fn the_shared_vectors_have_their_verdicts() {
             "{proof} {inputs}"
         );
     }
+    // The second row of each issuer: its own proof, and not the first row's.
+    for (row, earlier) in [(G2_V2, G2), (G3_V2, G3)] {
+        let verifier = Verifier::open(&PINS[row].published_sha256, keys[row].clone()).unwrap();
+        let (proof, inputs) = valid(row);
+        assert_eq!(verifier.verify(&proof, &inputs), Verdict::Valid, "{row}");
+        let (proof, inputs) = valid(earlier);
+        assert_eq!(verifier.verify(&proof, &inputs), Verdict::Invalid, "{row}");
+    }
 }
 
-/// The proof of one circuit under the other's key, with the lengths set
-/// so that the bytes reach Spartan2.
+/// The proof of one circuit under another's key (the other issuer's, and
+/// the other row's of its own issuer), with the lengths set so that the
+/// bytes reach Spartan2.
 #[test]
 fn a_proof_is_invalid_under_the_other_circuits_key() {
     let Some(keys) = compact_keys() else { return };
-    for (key, other) in [(G2, G3), (G3, G2)] {
+    for (key, other) in [
+        (G2, G3),
+        (G3, G2),
+        (G2, G2_V2),
+        (G2_V2, G2),
+        (G3, G3_V2),
+        (G3_V2, G3),
+    ] {
         let pin = Pin {
             proof_len: PINS[other].proof_len,
             input_count: PINS[other].input_count,
@@ -208,6 +241,7 @@ fn only_the_pinned_bytes_open() {
     refused("one byte more", [blob.as_slice(), &[0]].concat());
     refused("nothing", Vec::new());
     refused("the other circuit's key", keys[G3].clone());
+    refused("the key of the issuer's other row", keys[G2_V2].clone());
     assert!(Verifier::open(&[0; 32], blob.clone()).is_err());
     // The pin of one circuit with the other's lengths or hashes swapped in.
     for swapped in [
@@ -299,7 +333,7 @@ fn a_key_that_cannot_be_read_is_a_fault_from_then_on() {
 #[test]
 fn spartan2_with_the_whole_key_agrees() {
     let Some(keys) = compact_keys() else { return };
-    for generation in [G2, G3] {
+    for generation in [G2, G3, G2_V2, G3_V2] {
         let pin = &PINS[generation];
         let options = || bincode::DefaultOptions::new().with_fixint_encoding();
         let key: SpartanVerifierKey<E> = options()

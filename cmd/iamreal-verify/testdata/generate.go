@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -31,8 +32,8 @@ import (
 
 const scope = "iamreal-test:public:0__________"
 
-// The circuit of each issuer key (spec/record.md, "Accepted circuits").
-var circuits = map[string]string{"G2": "card_proof_rs2048", "G3": "card_proof_rs4096"}
+// published is where the fixtures are kept; -out writes elsewhere to compare.
+const published = "cmd/iamreal-verify/testdata/spartan"
 
 // crlSpec is one CRL of the archive.
 type crlSpec struct {
@@ -52,12 +53,15 @@ var crls = []crlSpec{
 }
 
 // recordSpec is one record of the proof log; crl is the index into crls of the
-// CRL whose root it uses.
+// CRL whose root it uses. circuit names an earlier row of the circuit table,
+// whose proof is kept from the published fixture; without it the record is
+// proved with the last row of its issuer (fixturegen.Circuit).
 type recordSpec struct {
 	issuer   string
 	accounts []verifier.Account
 	date     string
 	crl      int
+	circuit  string
 }
 
 var (
@@ -67,17 +71,18 @@ var (
 
 // Record 2 (2026-11-21) fits B (2026-11-20) and C (2026-11-21); record 3
 // (2026-11-24) only C. Record 3 leaves out the account of record 2 on
-// test-example, which withdraws it.
+// test-example, which withdraws it. Records 2 and 3 are the same card: it
+// proves with the first row of G3, then with the second.
 var records = []recordSpec{
-	{"G2", []verifier.Account{alice}, "2026-11-16", 0},
-	{"G3", []verifier.Account{ab, alice}, "2026-11-21", 1},
-	{"G3", []verifier.Account{alice}, "2026-11-24", 1},
+	{"G2", []verifier.Account{alice}, "2026-11-16", 0, "card_proof_rs2048"},
+	{"G3", []verifier.Account{ab, alice}, "2026-11-21", 1, "card_proof_rs4096"},
+	{"G3", []verifier.Account{alice}, "2026-11-24", 1, ""},
 }
 
 func main() {
 	build := flag.String("build", "", "directory from circuits/card-proof/rebuild.sh")
 	reactor := flag.String("reactor", "web/spartan/browser_proof.wasm", "project's browser proving reactor")
-	outDir := flag.String("out", "cmd/iamreal-verify/testdata/spartan", "output directory")
+	outDir := flag.String("out", published, "output directory")
 	flag.Parse()
 	if *build == "" {
 		flag.Usage()
@@ -155,6 +160,7 @@ func main() {
 	// The proofs, by make-proofs.mjs.
 	type inRecord struct {
 		Circuit   string      `json:"circuit"`
+		Prove     bool        `json:"prove"`
 		Issuer    string      `json:"issuer"`
 		Accounts  []inAccount `json:"accounts"`
 		Challenge string      `json:"challenge"`
@@ -182,13 +188,25 @@ func main() {
 		}
 		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name]), "key_pem": cardPEM}
 	}
-	for _, rec := range records {
+	rows := make([]verifier.Circuit, len(records))
+	for i, rec := range records {
 		var revoked []string
 		for _, s := range sets[crls[rec.crl].serials] {
 			revoked = append(revoked, hex.EncodeToString(s))
 		}
-		in.Records = append(in.Records, inRecord{circuits[rec.issuer], rec.issuer, inAccounts(rec.accounts), challenge(rec.date), revoked})
+		row, current, err := fixturegen.Circuit(rec.issuer, rec.circuit)
+		if err != nil {
+			fatal(err)
+		}
+		rows[i] = row
+		in.Records = append(in.Records, inRecord{row.Name, current, rec.issuer, inAccounts(rec.accounts), challenge(rec.date), revoked})
 	}
+	// The published lines, for the records whose proofs are kept.
+	kept, err := os.ReadFile(filepath.Join(published, "proof-log.jsonl"))
+	if err != nil {
+		fatal(err)
+	}
+	keptLines := bytes.SplitAfter(kept, []byte("\n"))
 	j, _ := json.Marshal(in)
 	write(filepath.Join(work, "input.json"), j)
 	cmd := exec.Command("node", "--experimental-strip-types", "cmd/iamreal-verify/testdata/make-proofs.mjs", *build, *reactor, work)
@@ -232,16 +250,21 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		proof, err := os.ReadFile(filepath.Join(work, fmt.Sprintf("record-%d.proof", i+1)))
-		if err != nil {
-			fatal(err)
-		}
-		vk := ""
-		for _, c := range verifier.AcceptedCircuits() {
-			if c.Name == circuits[rec.issuer] {
-				vk = c.VKSHA256
+		var proof []byte
+		if in.Records[i].Prove {
+			if proof, err = os.ReadFile(filepath.Join(work, fmt.Sprintf("record-%d.proof", i+1))); err != nil {
+				fatal(err)
+			}
+		} else {
+			old, err := verifier.ParseLine(keptLines[i], verifier.Test)
+			if err != nil {
+				fatalf("published record %d: %v", i+1, err)
+			}
+			if proof, err = old.ProofBytes(); err != nil {
+				fatal(err)
 			}
 		}
+		vk := rows[i].VKSHA256
 		scopedID, err := verifier.ScopedIDText(f)
 		if err != nil {
 			fatal(err)
@@ -253,6 +276,10 @@ func main() {
 		}
 		if _, err := verifier.ParseLine(rr.Line(), verifier.Test); err != nil {
 			fatalf("record %d is not well formed: %v", i+1, err)
+		}
+		// Everything but the kept proof was made again, and is as published.
+		if !in.Records[i].Prove && !bytes.Equal(rr.Line(), keptLines[i]) {
+			fatalf("record %d is no longer the published record of %s", i+1, rows[i].Name)
 		}
 		proofLog = append(proofLog, rr.Line()...)
 		hideThreads(rr)
