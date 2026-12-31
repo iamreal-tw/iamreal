@@ -279,6 +279,15 @@ certCase("a subjectAltName whose rfc822Name length is one more", [await withAltN
 for (const [layer, at] of [["Extension", 1], ["OCTET STRING", 8], ["GeneralNames", 10], ["rfc822Name", 12]] as const) {
   certCase(`a subjectAltName whose ${layer} length is one less`, [await withAltName(altNameWith(at, ALT_NAME[at]! - 1))], notPrimary);
 }
+// The OID's last byte makes it a subjectAltName for the walk; the bytes around it are pinned too.
+certCase("a subjectAltName with another OID ending in 11 (2.5.30.17)", [await withAltName(altNameWith(5, 0x1e))], notPrimary);
+certCase("a subjectAltName whose GeneralNames has a SET tag", [await withAltName(altNameWith(9, 0x31))], notPrimary);
+// DER cannot write these: a length of 128 or more takes two bytes. With every
+// length in one byte, as row 16 has them, only the range of m rejects them.
+for (const m of [117, 244, 245]) {
+  const head = [0x30, m + 11, 0x06, 0x03, 0x55, 0x1d, 0x11, 0x04, m + 4, 0x30, m + 2, 0x81, m].map((byte) => byte & 0xff);
+  certCase(`an e-mail address of ${m} bytes with every length in one byte`, [await withAltName(concatBytes(Uint8Array.from(head), Uint8Array.from(emailOf(m), (c) => c.charCodeAt(0))))], notPrimary);
+}
 certCase("two subjectAltNames", [await cert({ holderExtensions: [CERT_POLICIES, ALT_NAME, ALT_NAME, SDA] })], notPrimary);
 certCase("a subjectAltName before the certificate policy", [await cert({ holderExtensions: [ALT_NAME, CERT_POLICIES, SDA] })], notPrimary);
 certCase("a subjectAltName after subjectDirectoryAttributes is not looked at", [await cert({ holderExtensions: [CERT_POLICIES, SDA, ALT_NAME] })], passes());

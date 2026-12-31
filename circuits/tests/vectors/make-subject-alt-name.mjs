@@ -68,6 +68,16 @@ reject("an e-mail address of 117 bytes", named(subjectAltName(email(117))), "the
   // Minimal DER for 121 bytes: the extension's own length takes two bytes.
   reject("an e-mail address of 121 bytes", named(subjectAltName(email(121))), "the e-mail address must be 1 to 116 bytes");
 }
+// The OID's last byte makes it a subjectAltName for the walk; the bytes around it are pinned too.
+reject("another OID ending in 11 (2.5.30.17)", named(patched(5, 0x1e)), "the OID must be subjectAltName's");
+reject("GeneralNames with a SET tag", named(patched(9, 0x31)), "GeneralNames must be a SEQUENCE");
+// DER cannot write these: a length of 128 or more takes two bytes. Every
+// length in one byte, as the 13 pinned bytes have them, leaves only the range
+// of the e-mail address's length to reject them.
+for (const n of [117, 244, 245]) {
+  const head = [0x30, n + 11, 0x06, 0x03, 0x55, 0x1d, 0x11, 0x04, n + 4, 0x30, n + 2, 0x81, n].map((byte) => byte & 0xff);
+  reject(`an e-mail address of ${n} bytes with every length in one byte`, named(Buffer.concat([Buffer.from(head), Buffer.from(email(n))])), "the e-mail address must be 1 to 116 bytes");
+}
 reject("an alien-resident certificate", named(good, subjectDirectoryAttributes("1234", [], false, 0x09)), "subjectType must be citizen");
 reject("cardHolderRank = secondary", named(good, subjectDirectoryAttributes("1234", [cardHolderRank("secondary")])), "a primary card has no cardHolderRank");
 reject("cardHolderRank = mobile", named(good, subjectDirectoryAttributes("1234", [cardHolderRank("mobile")])), "a primary card has no cardHolderRank");

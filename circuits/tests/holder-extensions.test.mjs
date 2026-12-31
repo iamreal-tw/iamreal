@@ -255,6 +255,39 @@ describe("HolderExtensions: the subjectAltName is pinned", () => {
     }
   }
 
+  // Each of the 13 bytes before the address, with one bit changed and the rest
+  // of the extension as issued.
+  for (let at = 0; at < 13; at++) {
+    it(`byte ${at} of the 13 before the address changed: rejected`, () => {
+      const extension = Buffer.from(subjectAltName(email(21)));
+      extension[at] ^= 0x40;
+      rejected(extension);
+    });
+  }
+
+  // DER writes a length of 128 or more in two bytes, so the cases above with
+  // 117 bytes do not have the OID where a subjectAltName has it, and are
+  // compared with subjectDirectoryAttributes. Here every length takes one
+  // byte, as the circuit's 13 bytes do: 30 80 06 03 55 1d 11 04 79 30 77 81 75.
+  // The range check is the constraint an empty address breaks, and it alone.
+  const rangeCheck = () => {
+    const only = broken(prove(inputs([CERT_POLICIES, oneByteLengths(0), sda], 400)).witness);
+    assert.equal(only.length, 1);
+    return only[0];
+  };
+  it("an address of 116 bytes with every length in one byte passes, and one of 117 breaks the range check", () => {
+    assert.deepEqual(broken(prove(inputs([CERT_POLICIES, oneByteLengths(116), sda], 400)).witness), []);
+    // 117 bytes also push the last byte of subjectDirectoryAttributes out of the 200 read.
+    const at117 = broken(prove(inputs([CERT_POLICIES, oneByteLengths(117), sda], 400)).witness);
+    assert.ok(at117.includes(rangeCheck()));
+    assert.equal(at117.length, 2);
+  });
+  for (const n of [244, 245]) {
+    it(`an address of ${n} bytes with every length in one byte breaks the range check`, () => {
+      assert.ok(broken(prove(inputs([CERT_POLICIES, oneByteLengths(n), sda], 400)).witness).includes(rangeCheck()));
+    });
+  }
+
   it("the address itself is not constrained", () => {
     for (const fill of [0x00, 0x11, 0x30, 0xff]) {
       const extension = Buffer.from(subjectAltName(email(21)));
@@ -263,6 +296,12 @@ describe("HolderExtensions: the subjectAltName is pinned", () => {
     }
   });
 });
+
+/** A subjectAltName of an n-byte address with each of its four lengths in one byte, whatever n is: the low byte of each. */
+function oneByteLengths(n) {
+  const head = [0x30, n + 11, 0x06, 0x03, 0x55, 0x1d, 0x11, 0x04, n + 4, 0x30, n + 2, 0x81, n].map((byte) => byte & 0xff);
+  return Buffer.concat([Buffer.from(head), Buffer.from(email(n))]);
+}
 
 /** A subjectAltName whose Extension and OCTET STRING lengths take two bytes (`81 xx`). */
 function subjectAltNameLong(n) {
