@@ -1,6 +1,6 @@
 ## 怎麼單獨建置
 
-需要 JDK 17、Android SDK（`ANDROID_HOME` 指到它，裝好 NDK、build-tools、platform）、rustup，以及電路和原生見證程式的工具鏈。從程式庫根目錄執行。重建電路和金鑰須預留至少 8 GiB。已有重建輸出時，可用 `IAMREAL_CARD_PROOF_BUILD` 指到其絕對路徑。 [電路工具鏈](../../circuits/card-proof/README.md) · [原生見證程式](../../device-core/README.md#怎麼單獨建置和測試)
+需要 JDK 17、Android SDK（`ANDROID_HOME` 指到它，裝好 NDK、build-tools、platform）、rustup，以及電路和原生見證程式的工具鏈。從程式庫根目錄執行。重建電路和金鑰須預留至少 8 GiB。已有重建輸出時，可用 `IAMREAL_CARD_PROOF_BUILD` 指到其絕對路徑。換了電路之後，先移掉舊的 `android/build/card-proof` 再重建。 [電路工具鏈](../../circuits/card-proof/README.md) · [原生見證程式](../../device-core/README.md#怎麼單獨建置和測試)
 
 ```sh
 mkdir -p android/build
