@@ -160,19 +160,30 @@ export function classifyCircomError(message) {
  * generator again.
  */
 export async function runCardCircom(bits, inputs) {
-  if (!circomCalculators.has(bits)) {
-    const dir = dirOf(bits);
-    const builder = require(join(dir, "witness_calculator.js"));
-    circomCalculators.set(bits, await builder(readFileSync(join(dir, `card_proof_rs${bits}.wasm`))));
-  }
+  if (!circomCalculators.has(bits)) circomCalculators.set(bits, await loadCardCircom(dirOf(bits), bits));
   try {
-    await circomCalculators.get(bits).calculateWTNSBin(inputs, true);
+    return await verdictOf(circomCalculators.get(bits), inputs);
+  } catch (error) {
+    circomCalculators.delete(bits);
+    throw error;
+  }
+}
+
+/** The witness generator of `card_proof_rs<bits>` in `dir`, a `card_proof_rs<bits>_js` directory. */
+export async function loadCardCircom(dir, bits) {
+  const builder = require(join(dir, "witness_calculator.js"));
+  return builder(readFileSync(join(dir, `card_proof_rs${bits}.wasm`)));
+}
+
+/** The verdict of the witness generator `calculator` on `inputs`, as `runCardCircom` gives it. */
+export async function verdictOf(calculator, inputs) {
+  try {
+    await calculator.calculateWTNSBin(inputs, true);
     return { ok: true, verdict: "accept" };
   } catch (error) {
     const message = firstLine(error);
     const c = classifyCircomError(message);
     if (c.verdict === "reject") return { ok: false, ...c, error: message };
-    circomCalculators.delete(bits);
     throw new ExecutorError(`circom witness generator: ${message}`, { cause: error });
   }
 }

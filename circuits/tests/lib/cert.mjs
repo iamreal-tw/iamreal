@@ -105,6 +105,20 @@ export function subjectDirectoryAttributes(tail = "1234", extraAttributes = [], 
 
 export const SUBJECT_DIR_ATTRS = subjectDirectoryAttributes();
 
+/**
+ * subjectAltName (2.5.29.17) with the GeneralNames `names` (default: one
+ * rfc822Name holding `email`). `critical` adds the BOOLEAN.
+ */
+export function subjectAltName(email, { critical = false, names } = {}) {
+  return tlv(0x30, Buffer.concat([
+    hex("0603551d11"),
+    critical ? hex("0101ff") : Buffer.alloc(0),
+    tlv(0x04, tlv(0x30, names ?? rfc822Name(email))),
+  ]));
+}
+
+export const rfc822Name = (email) => tlv(0x81, Buffer.from(email, "ascii"));
+
 /** An extension with a private-arc OID wrapping `value` in its OCTET STRING. */
 export function opaqueExtension(value) {
   return tlv(0x30, Buffer.concat([hex("06092b06010401868d1f01"), tlv(0x04, value)]));
