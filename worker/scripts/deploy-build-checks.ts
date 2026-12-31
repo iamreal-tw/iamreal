@@ -40,7 +40,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, CIRCUIT_NAMES } from "iamreal-protocol/circuits.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import arrangement from "../src/admin/arrangement-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
@@ -57,7 +57,7 @@ import { openVerifier } from "../src/verifier-wasm.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { KEY_WORDS, type TreeKeys, reversed } from "../src/crl.ts";
 import { buildCrlTree } from "../src/crl-tree-wasm.ts";
-import { TREE_WASM, VERIFIER_VECTORS, VERIFIER_WASM, compactKeyName } from "./verifier-modules.ts";
+import { TREE_WASM, VECTOR_OF_CIRCUIT, VERIFIER_VECTORS, VERIFIER_WASM, compactKeyName } from "./verifier-modules.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
 import { type ProofLogKind, COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, MORE_FILE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
 
@@ -301,8 +301,8 @@ export function checkAddresses(b: BuildContents): void {
   }
   assert.deepEqual(
     urlsIn(withoutComments(code)),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
-    "the deploy build may contact the internal Container, MOICA, and the page destinations; and has React's literals",
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS].sort(),
+    "the deploy build may contact MOICA and the page destinations; and has React's literals",
   );
 }
 
@@ -361,7 +361,6 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
   if (publishFaceMap !== undefined) assert.equal(publishFaceMap, kind, "PUBLISH_FACE_MAP must match the proof log");
   const common = {
     PROOF_LOG: "Durable Object",
-    PROOF_CONTAINER: "Durable Object",
     VERIFIER_STATS: "Durable Object",
     DATA: "R2 Bucket",
     CONNECTION_LOG: "R2 Bucket",
@@ -382,12 +381,9 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     DISPLAY_STOPS: "Durable Object",
     FACE_CATALOG: "Durable Object",
     CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable",
-    VERIFIERS_KEPT_AWAKE: "Environment Variable",
     WORKER_VERIFIER: "Durable Object",
-    PROOF_VERIFIER: "Environment Variable",
     WORKER_VERIFIERS_PER_ISSUER: "Environment Variable",
     WORKER_CRL_TREE: "Durable Object",
-    CRL_TREE_BUILDER: "Environment Variable",
     CF_VERSION_METADATA: "Worker Version Metadata",
     FEEDBACK_PER_DAY: "Environment Variable",
     FEEDBACK_MAIL: "Send Email",
@@ -440,15 +436,15 @@ export async function checkVerifierModules(dir: string): Promise<void> {
   };
   const module = new WebAssembly.Module(read(VERIFIER_WASM));
   assert.ok(!WebAssembly.Module.exports(module).some(({ name }) => name.startsWith("sv_test_")), "the verifier's wasm is not the tests' one");
-  for (const { issuer, verificationKeySha256 } of Object.values(CIRCUITS)) {
+  for (const circuit of CIRCUIT_NAMES) {
+    const { verificationKeySha256 } = CIRCUITS[circuit];
     const key = new Blob([read(compactKeyName(verificationKeySha256))]).stream().pipeThrough(new DecompressionStream("gzip"));
     const verifier = await openVerifier(module, verificationKeySha256, key);
-    const generation = issuer === "G2" ? "g2" : "g3";
-    const publicInputs = read(`${generation}-public-inputs.bin`);
-    const proof = read(`${generation}-valid.proof.bin`);
-    assert.equal(verifier.verify(proof, publicInputs), true, `the build's verifier accepts the valid ${issuer} proof`);
+    const publicInputs = read(`${VECTOR_OF_CIRCUIT[circuit]}-public-inputs.bin`);
+    const proof = read(`${VECTOR_OF_CIRCUIT[circuit]}-valid.proof.bin`);
+    assert.equal(verifier.verify(proof, publicInputs), true, `the build's verifier accepts the valid proof of ${circuit}`);
     proof[proof.length - 1]! ^= 1;
-    assert.equal(verifier.verify(proof, publicInputs), false, `the build's verifier rejects the ${issuer} proof with one bit changed`);
+    assert.equal(verifier.verify(proof, publicInputs), false, `the build's verifier rejects the proof of ${circuit} with one bit changed`);
   }
   await checkTreeModule(new WebAssembly.Module(read(TREE_WASM)));
 }
@@ -473,22 +469,18 @@ async function checkTreeModule(module: WebAssembly.Module): Promise<void> {
   }
 }
 
-/** `PROOF_VERIFIER`, `WORKER_VERIFIERS_PER_ISSUER` and `CRL_TREE_BUILDER` of every environment are values the Worker takes: with another, no proof would verify or no tree be built, and that would only be seen after the deploy. */
-export function checkVerifierSettings(configured: Readonly<Record<string, { path: unknown; perIssuer: unknown; treeBuilder: unknown }>>): void {
-  assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
-  for (const [env, { path, perIssuer, treeBuilder }] of Object.entries(configured)) {
-    assert.ok(path === "container" || path === "worker", `PROOF_VERIFIER of the ${env} environment is container or worker`);
-    assert.ok(typeof perIssuer === "string" && /^[1-9]$/.test(perIssuer), `WORKER_VERIFIERS_PER_ISSUER of the ${env} environment is 1 to 9`);
-    assert.ok(treeBuilder === "container" || treeBuilder === "worker", `CRL_TREE_BUILDER of the ${env} environment is container or worker`);
+/** `WORKER_VERIFIERS_PER_ISSUER` of every environment is a value the Worker takes: with another, no proof would verify, and that would only be seen after the deploy. */
+export function checkVerifierSettings(perIssuer: Readonly<Record<string, unknown>>): void {
+  assert.ok(Object.keys(perIssuer).length > 0, "wrangler.jsonc has an environment");
+  for (const [env, count] of Object.entries(perIssuer)) {
+    assert.ok(typeof count === "string" && /^[1-9]$/.test(count), `WORKER_VERIFIERS_PER_ISSUER of the ${env} environment is 1 to 9`);
   }
 }
 
-export function configuredVerifiers(): Record<string, { path: unknown; perIssuer: unknown; treeBuilder: unknown }> {
+export function configuredVerifiers(): Record<string, unknown> {
   const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
-  return Object.fromEntries(Object.keys(rawConfig.env ?? {}).map((env) => {
-    const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
-    return [env, { path: vars.PROOF_VERIFIER, perIssuer: vars.WORKER_VERIFIERS_PER_ISSUER, treeBuilder: vars.CRL_TREE_BUILDER }];
-  }));
+  return Object.fromEntries(Object.keys(rawConfig.env ?? {}).map((env) =>
+    [env, unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true }).vars.WORKER_VERIFIERS_PER_ISSUER]));
 }
 
 const WRANGLER_CONFIG = join(REPO, "worker", "wrangler.jsonc");

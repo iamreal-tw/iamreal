@@ -5,20 +5,15 @@ import { startWorker } from "./harness.ts";
 import { type Submission, submit } from "./records.ts";
 
 const vectors = new URL("../../spec/vectors/spartan-verify/", import.meta.url);
-const origin = process.env.IAMREAL_PROOF_CONTAINER_URL;
 
-test("the Worker verifies a Spartan2 proof before giving it the first record number", { skip: !origin }, async (t) => {
-  const url = new URL(origin!);
-  assert.equal(url.protocol, "http:");
-  assert.equal(url.hostname, "127.0.0.1");
-  assert.notEqual(url.port, "61161");
+test("the Worker verifies a Spartan2 proof before giving it the first record number", { skip: !process.env.IAMREAL_WORKER_VERIFIER && "requires generated/verifier/ (scripts/verifier-modules.ts)" }, async (t) => {
   const { seq: _, ...fields } = JSON.parse(readFileSync(new URL("record.json", vectors), "utf8")) as Omit<Submission, "proof"> & { seq: number };
   const { issuers } = JSON.parse(readFileSync(new URL("../circuit-inputs.json", vectors), "utf8")) as {
     issuers: { issuer: "G2" | "G3"; modulus_bits: 2048 | 4096; modulus: string }[];
   };
   const worker = await startWorker({
     issuers: issuers.map(({ issuer, modulus_bits, modulus }) => ({ name: issuer, bits: modulus_bits, modulus: modulus.slice(2) })),
-    proofContainerUrl: url.origin,
+    verifierModules: true,
   });
   t.after(() => worker.close());
   await worker.setClock(new Date("2026-11-16T04:00:00Z"));

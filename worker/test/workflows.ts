@@ -543,12 +543,11 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
  * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
  * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
  */
-const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$DEPLOY_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$DEPLOY_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
-const deployUpload = (kind: "test" | "production"): string => CONTAINER_UPLOAD + hidingRemoteValues(
+const deployUpload = (kind: "test" | "production"): string => hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
-    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc", kind).join(" ")}`,
-).replace(/^set -o pipefail; /, "");
+    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler.jsonc", kind).join(" ")}`,
+);
 export const UPLOAD = deployUpload("test");
 export const PRODUCTION_DEPLOY_WORKFLOW = "deploy-production.yml";
 export const TEST_DEPLOY_SUCCEEDED_SCRIPT = "test-deploy-succeeded.sh";
@@ -610,12 +609,10 @@ const VERIFIER_STEPS: YamlMap[] = [
   { name: "Rebuild the public keys, and build the verifier in the Worker from them", run: 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"' },
 ];
 
-/** The build job's steps after the Worker build, the same for the test and the production deploy: the Container, the proving keys and the artifacts. */
-const CONTAINER_AND_ARTIFACT_STEPS: YamlMap[] = [
-  { name: "Build the proof and CRL tree Container", run: "node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$DEPLOY_SHA\" && docker save \"iamreal-proof-verifier:$DEPLOY_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+/** The build job's steps after the Worker build, the same for the test and the production deploy: the proving keys and the artifacts. */
+const ARTIFACT_STEPS: YamlMap[] = [
   { name: "Pack the rebuilt web proving keys", run: 'gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"' },
   { uses: uses("actions/upload-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
-  { uses: uses("actions/upload-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
   step("actions/upload-artifact"),
   { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
 ];
@@ -628,7 +625,7 @@ const WEB_BUILD_STEPS: readonly YamlMap[] = [
   { run: "pnpm install --frozen-lockfile" },
   ...VERIFIER_STEPS,
   { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
-  ...CONTAINER_AND_ARTIFACT_STEPS,
+  ...ARTIFACT_STEPS,
 ];
 
 /** The deploy workflow's jobs, exactly. */
@@ -656,8 +653,6 @@ export const DEPLOY_JOBS: YamlMap = {
       },
       downloadBuilt("worker-build", "${{ runner.temp }}/worker-build"),
       downloadBuilt("proof-page", "worker/site/proof"),
-      downloadBuilt("proof-container", "${{ runner.temp }}"),
-      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar" && docker image inspect "iamreal-proof-verifier:$DEPLOY_SHA" > /dev/null' },
       downloadBuilt("proving-keys", "${{ runner.temp }}/proving-keys"),
       {
         name: "Publish the web proving keys",
@@ -718,7 +713,7 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production' },
       { name: "Build the studio's Worker, and check the build", id: "studio", if: "vars.DEPLOY_STUDIO == 'true'", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" production' },
       { uses: uses("actions/upload-artifact"), if: "steps.studio.outcome == 'success'", with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
-      ...CONTAINER_AND_ARTIFACT_STEPS,
+      ...ARTIFACT_STEPS,
       { uses: uses("actions/upload-artifact"), with: { ...PRODUCTION_HEADERS, path: "worker/site/_headers", "if-no-files-found": "error" } },
     ],
   },
@@ -739,8 +734,6 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
       { uses: uses("actions/download-artifact"), if: "needs.build.outputs.studio == 'success'", with: STUDIO_BUILD_ARTIFACT },
       { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
       { uses: uses("actions/download-artifact"), with: PRODUCTION_HEADERS },
-      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}" } },
-      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar" && docker image inspect "iamreal-proof-verifier:$DEPLOY_SHA" > /dev/null' },
       { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys" } },
       {
         name: "Publish the web proving keys",
@@ -1460,11 +1453,11 @@ const ANDROID_AGGREGATE_STEP: YamlMap = {
   env: { APK: "${{ needs.android-apk.result }}", JVM: "${{ needs.android-jvm.result }}" },
   run: 'printf \'android-apk %s / android-jvm %s\\n\' "$APK" "$JVM" && [ "$APK" = success ] && [ "$JVM" = success ]',
 };
-const GO_PARTS = ["go-tests", "go-container"] as const;
+const GO_PARTS = ["go-tests", "go-worker"] as const;
 const GO_AGGREGATE_STEP: YamlMap = {
   name: "Both Go parts passed",
-  env: { TESTS: "${{ needs.go-tests.result }}", CONTAINER: "${{ needs.go-container.result }}" },
-  run: 'printf \'go-tests %s / go-container %s\\n\' "$TESTS" "$CONTAINER" && [ "$TESTS" = success ] && [ "$CONTAINER" = success ]',
+  env: { TESTS: "${{ needs.go-tests.result }}", WORKER: "${{ needs.go-worker.result }}" },
+  run: 'printf \'go-tests %s / go-worker %s\\n\' "$TESTS" "$WORKER" && [ "$TESTS" = success ] && [ "$WORKER" = success ]',
 };
 const SPLIT_CHECKS = {
   go: { parts: GO_PARTS, label: "Go", aggregate: GO_AGGREGATE_STEP },
@@ -1473,7 +1466,7 @@ const SPLIT_CHECKS = {
 
 /** Each required check and build part uses this output of the changes job. */
 export const GATED_JOBS: Readonly<Record<string, string>> = {
-  "go-tests": "go", "go-container": "go", go: "go",
+  "go-tests": "go", "go-worker": "go", go: "go",
   "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core",
   "android-apk": "android", "android-jvm": "android", android: "android",
 };
@@ -1527,7 +1520,7 @@ const TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS = [
  * The go job: all Go files, every directory with a Go package, what their tests read
  * (the vectors and the specifications they quote, the copy), and the package.json files
  * `pnpm install --frozen-lockfile` compares with the lockfile.
- * The Container step also exercises the Worker test build, record submission,
+ * The go-worker job also exercises the Worker test build, record submission,
  * publication and redaction through the shared protocol code.
  */
 export const GO_PATHS: readonly string[] = [
@@ -1545,16 +1538,11 @@ export const GO_PATHS: readonly string[] = [
   "design/copy/**",
   "design/face-contract.json",
   "design/fonts/web/**",
-  "worker/container-verify.py",
-  "worker/container.Dockerfile",
-  "worker/container.Dockerfile.dockerignore",
-  "worker/scripts/build-container.ts",
+  "worker/test/native-verifier.py",
   "worker/src/**",
   "worker/site/**",
   "worker/tsconfig.json",
   "device-core/**",
-  "worker/src/proof-container.ts",
-  "worker/src/container-tree.ts",
   "worker/src/mirror.ts",
   "worker/src/verify.ts",
   "protocol/src/**",
@@ -1594,16 +1582,12 @@ export const GO_PATHS: readonly string[] = [
   "worker/test/access.ts",
   "worker/test/build.ts",
   "worker/test/harness.ts",
-  "worker/test/native-container.ts",
+  "worker/test/native-verifier.ts",
   "worker/test/records-real.test.ts",
   "worker/test/records.ts",
   "worker/test/proofs.ts",
-  "worker/test/check-container.sh",
-  "worker/test/container-verifier.test.ts",
-  "worker/test/crl-testdata.test.ts",
+  "worker/test/check-worker-verifier.sh",
   "worker/test/crls.ts",
-  "worker/test/container-capacity.py",
-  "worker/test/container-capacity-fixture.ts",
   "worker/test/records-spartan.test.ts",
   "worker/test/worker-verifier-real.test.ts",
   "worker/test/worker-crl-tree-real.test.ts",
@@ -1617,7 +1601,7 @@ export const GO_PATHS: readonly string[] = [
   "studio/package.json",
   "web/package.json",
   "worker/package.json",
-  // The Container tests bundle the Worker, whose pages import the shared components.
+  // The go-worker tests bundle the Worker, whose pages import the shared components.
   "design/ui/**",
 ];
 /**
@@ -1922,7 +1906,7 @@ const OFFSITE_COPY_JOBS: YamlMap = {
  * every formal verification of main, regardless of paths.
  *
  * The paths are the android job's own (what the app is built from), and what
- * starts the flow: the test backend and its native Container harness, and the
+ * starts the flow: the test backend and its native verifier, and the
  * scripts of the workflow. Of design/copy/, the two files the app carries
  * and the flow reads, not the directory: the rest is the website's pages,
  * and what only the app's unit tests read (the android job's). Not the back end (worker/ and what it
@@ -1942,8 +1926,8 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
   "design/screens/proof-og-image.png", "docs/api/card-proof/**", ...ANDROID_BUILD_SCRIPTS,
   "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
-  "worker/container-verify.py",
-  "worker/test/native-container.ts",
+  "worker/test/native-verifier.py",
+  "worker/test/native-verifier.ts",
   "web/test/e2e/redacted-slot.ts",
   "worker/test/access.ts",
   "web/test/e2e/worker-site.ts",

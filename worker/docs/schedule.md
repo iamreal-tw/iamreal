@@ -1,31 +1,30 @@
 ## 排程做什麼
 
-每分鐘一次的排程只管驗證：[部署後的檢查](proof-verification.md#部署後的檢查)，用容器驗時另外叫醒[一直醒著的驗證實例](proof-verification.md#分代驗證與提早載入金鑰)。其餘每小時一次，現在做的事在 [`src/index.ts`](../src/index.ts) 的 `scheduled` 和 [`src/mirror.ts`](../src/mirror.ts)（照 [`spec/revocation-tree.md`](../../spec/revocation-tree.md)），測試在 [`test/mirror.test.ts`](../test/mirror.test.ts)。清冊鏡像排在使用統計的加總之前，是因為鏡像的一輪從自己開始時算時間（`src/round-budget.ts`）。
+每分鐘一次的排程只管驗證[部署後的檢查](proof-verification.md#部署後的檢查)。其餘每小時一次，現在做的事在 [`src/index.ts`](../src/index.ts) 的 `scheduled` 和 [`src/mirror.ts`](../src/mirror.ts)（照 [`spec/revocation-tree.md`](../../spec/revocation-tree.md)），測試在 [`test/mirror.test.ts`](../test/mirror.test.ts)。清冊鏡像排在使用統計的加總之前，是因為鏡像的一輪從自己開始時算時間（`src/round-budget.ts`）。
 
 - **抓清冊，每一份從送出請求到收完最多等 5 分鐘**：G2 的清冊約 17 MB，每秒 0.5 Mbit 也收得完；排程一次的牆上時間最多 15 分鐘（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)「Wall time limits by invocation type」），等回應的時間不算 CPU 時間（同一頁「CPU time」）。
 - **請求帶條件**（[#266](https://github.com/iamreal-tw/iamreal/issues/266)）。內政部一天簽 4 份清冊，鏡像一天問 24 次，大約 20 次是同一份。現在兩個網址都給 `ETag`。
 - **清冊原檔只建立一次。** 依 ADR-0033 設定的鎖涵蓋 `crl/<SHA-256>.crl`。兩輪同時抓到相同內容時，只有先到的那輪能建立原檔。同一份清冊後來收到不同的 `ETag` 或 `Last-Modified` 時，更新鎖範圍外的 `crl/source/G2` 或 `crl/source/G3`。原檔仍在儲存桶、索引也列為可用時，下次才會用這些值送條件請求。`crl/index.jsonl` 也在鎖範圍外，可以繼續發布新的索引。排查儲存桶拒絕寫入時，找 `crl_mirror` 的 `failed` 事件，原檔寫入失敗的訊息帶有原檔的鍵。
 - 補索引到 2.5 分鐘後，這一輪只會完成已經開始的工作，剩餘的舊檔和差異檔留到下一輪。這個門檻沿用第一次部署時保留的牆上時間。Worker 的 CPU 時間看儀表板的 Metrics，排程在每次判斷前做一次 R2 讀取，讓 `Date.now()` 取到 I/O 之後的時間。 [第一次在 Cloudflare 上建樹](#cloudflare-上第一次建樹)
-- **樹由誰建，由 [`wrangler.jsonc`](../wrangler.jsonc) 的 `CRL_TREE_BUILDER` 選**：`container` 是 Container，`worker` 是 [Worker 自己的 Durable Object](#在-worker-裡建樹)。兩個網站都用 `worker`。2026-12-28 06:00 那一輪，測試網站在 Cloudflare 上第一次這樣建樹：G2（333,538 把鍵）74.0 秒，G3（187,866 把鍵）42.1 秒，都是第一次就建成，樹根和正式網站的 Container 算的相同（[#2077](https://github.com/iamreal-tw/iamreal/issues/2077)）。Container 留著當退路。
-- **一棵樹最多等 4 分鐘，失敗時同一輪再試一次。** 兩條路都是這樣。建樹的容器平常睡著，啟動最多等 120 秒，建樹最多 100 秒。2026-12-26 在測試網站量到從叫醒到載入好金鑰最久約 67 秒（建樹不用載入金鑰）。2026-12-27 01:00 測試網站建 G2 的樹，含啟動 29.1 秒。限 1 vCPU 的 Linux Docker 上，建樹最久 36.1 秒。同一天 00:00 那一輪 G2 沒建成，沒有留下錯誤的文字。從整輪的 108 秒推算，比較像是啟動加建樹超過當時 60 秒的總期限（[#2064](https://github.com/iamreal-tw/iamreal/issues/2064)）。照這些數字，4 分鐘夠啟動和建樹各兩次；第一次把期限用滿時，來不及再試。兩份新清冊都用滿時，加上抓清冊的 5 分鐘是 13 分鐘，在排程的 15 分鐘之內。
+- **樹由 [Worker 自己的 Durable Object](#在-worker-裡建樹) 建。** 2026-12-28 06:00 那一輪，測試網站在 Cloudflare 上第一次這樣建樹：G2（333,538 把鍵）74.0 秒，G3（187,866 把鍵）42.1 秒，都是第一次就建成，樹根和正式網站當時用 Container 算的相同（[#2077](https://github.com/iamreal-tw/iamreal/issues/2077)）。Container 那條路 2026-12-31 拿掉（[#2069](https://github.com/iamreal-tw/iamreal/issues/2069)）。
+- **一棵樹最多等 4 分鐘，失敗時同一輪再試一次。** 期限含兩次。照上面的時間，G2 夠建兩次多；第一次把期限用滿時，來不及再試。兩份新清冊都用滿時，加上抓清冊的 5 分鐘是 13 分鐘，在排程的 15 分鐘之內。
 - 建樹失敗兩次時，依 `crl_index` 事件的 SHA-256 找原檔。原檔留在 R2，下一輪重試。切換樹算法時，排程從 R2 的原檔重建索引。舊索引的樹根未帶 `tree=poseidon7-tom256` 的 R2 物件中繼資料，鏡像會把那些樹根移出索引後重算。
 - **建樹不停收**（[#2076](https://github.com/iamreal-tw/iamreal/issues/2076)）。建樹期間和建樹失敗時都不停收：後端照常用已公布的最新清冊收件，新的樹根進索引、告訴證明紀錄的物件之後才換過去。一直建不成時，已公布的最新清冊超過 3 天後才回 `503 crl_stale`。失敗的那一輪排程以例外結束，在儀表板看得到；是哪一份清冊，看即時輸出裡 `failed` 的 `crl_index` 事件。一直建不成時，[外部檢查](../../.github/docs/outside-check.md)會在索引裡最新的清冊早於昨天時失敗，比停收早。
 - 兩輪同時跑時，用 ETag 條件式寫入保護索引。通知 Durable Object 時，由它依序重讀已公布的索引，並以發證金鑰、清冊編號和 SHA-256 記住收件根進到哪裡。延遲通知到達時仍讀到當時的索引。如果已用過的新清冊從索引消失，該代暫停收件，等索引再有同一份或更晚的可用清冊。同號衝突看 `crl_number_conflict` 事件。 [R2 的條件式操作](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#conditional-operations)
 
 **有一種截斷在抓的時候擋不住。** 回應沒有 `Content-Length`（chunked）、連線在最後一塊之前斷掉時，本機的 workerd（1.20261110.1）不回報錯誤，收到的那一段看起來就是完整的回應，會被存起來。它不是內政部簽的清冊，索引裡是不可用的一行。回應有 `Content-Length`、連線提早斷掉時，本機的 workerd 既不報錯也不結束，所以是等到逾時才算失敗。這兩件事在 Cloudflare 上是不是一樣，還沒有在部署的環境看過。
 
-排程寫的紀錄可在儀表板的即時輸出看，沒有開保存。`read_ms` 取決於 Worker 最後一次 I/O 時的時鐘，線上可能偏小。`tree_ms` 是從讀完清冊到拿到樹根的時間，含等候 Container 或 Durable Object。
+排程寫的紀錄可在儀表板的即時輸出看，沒有開保存。`read_ms` 取決於 Worker 最後一次 I/O 時的時鐘，線上可能偏小。`tree_ms` 是從讀完清冊到拿到樹根的時間，含等候 Durable Object。
 同一發證者有兩份同號的可用清冊時，在即時輸出找 `crl_number_conflict`，用事件中的清冊編號和 SHA-256 查索引與原檔，照[同一個清冊編號有兩份不同的清冊](../../docs/playbooks/crl-number-conflict.md)處理。
 
 ### 在 Worker 裡建樹
 
-`CRL_TREE_BUILDER` 設成 `worker` 時，樹由 [`src/worker-crl-tree.ts`](../src/worker-crl-tree.ts) 的物件建，程式是 `device-core` 編成的 wasm（[`crl-tree-step.rs`](../../device-core/checks/examples/crl-tree-step.rs)），和容器裡的 `iamreal-crl-root` 用同一份建樹的 Rust。
+樹由 [`src/worker-crl-tree.ts`](../src/worker-crl-tree.ts) 的物件建，程式是 `device-core` 編成的 wasm（[`crl-tree-step.rs`](../../device-core/checks/examples/crl-tree-step.rs)），和原生的 `iamreal-crl-root` 用同一份建樹的 Rust。
 
 - **自己的 Durable Object**：一次呼叫的 CPU 時間上限是 300 秒，樹不和鏡像的一輪共用。
 - **分成 256 棵子樹，一棵一棵算，中間讓出。** 計算時同一個 isolate 不能做別的事。先試過整棵一次算，G3 的樹讓其他請求等了 23 秒。
 - **過了期限就停**：物件知道呼叫它的人等到什麼時候，過了就不再算，不會拖到下一輪。
 - **一棵樹只開一個 wasm 執行個體**：先試過每棵子樹各開一個，建 G3 時還沒回收的有 58 個，共 68 MiB。一個 isolate 只有 128 MB。
-- **換一條路**：改 `CRL_TREE_BUILDER` 再部署。樹根相同，已經有的索引不用重算。
 
 2026-12-27，Apple Silicon，本機的 workerd（1.20261201.1），整個 Worker，2026-12-27 公布的兩份清冊，跑一次排程。樹根都和公布的相同：
 
@@ -36,7 +35,7 @@
 
 建樹時每 100 ms 問一次 `/api/v1/config`，共 221 次，往返的中位數 244 ms，最久 822 ms。wasm 的記憶體在 Node 裡建 G3 時是 1.2 MiB。
 
-**還沒量的**：Cloudflare 上要多久、用多少記憶體。照[以前在線上建樹](#cloudflare-上第一次建樹)約是本機的 2 倍推算，G2 約 90 秒。第一次就用掉 4 分鐘的一大半時，同一輪來不及再試，等下一輪。設成 `worker` 後看 `crl_index` 的 `tree_ms`。
+Cloudflare 上用多少記憶體還沒量。
 
 重跑時先準備一個目錄：兩代各一份 `<SHA-256>.crl`，和有這兩行的 `index.jsonl`，都從公開的資料網域下載。`generated/verifier/` 由 [`scripts/verifier-modules.ts`](../scripts/verifier-modules.ts) 產生。
 
@@ -45,7 +44,7 @@ IAMREAL_WORKER_VERIFIER=1 IAMREAL_PUBLISHED_CRLS=DIR \
   node --experimental-strip-types --test test/worker-crl-tree-real.test.ts
 ```
 
-CI 不下載公布的清冊，只跑其餘三項：`crl/testdata/` 的樹根、隨機的鍵和容器裡的 `iamreal-crl-root` 比、停下和順序不對的情況。
+CI 不下載公布的清冊，只跑其餘三項：`crl/testdata/` 的樹根、隨機的鍵和原生的 `iamreal-crl-root` 比、停下和順序不對的情況。
 
 ### 和 Go 的 `crl/` 逐案比對
 
@@ -55,7 +54,7 @@ CI 不下載公布的清冊，只跑其餘三項：`crl/testdata/` 的樹根、�
 
 ### 清冊鏡像量到的
 
-以下為切換到 Container 前的量測。2026-11-20，Apple Silicon。清冊是測試網站 2026-11-19 鏡像下來的兩份（[第一次部署量到的](first-deploy-measurements.md#第一次部署量到的)那兩個 SHA-256），從 `test-data.iamreal.tw` 下載，沒有對內政部送請求。**本機的 workerd 不限 CPU 和記憶體，這些數字只說明量級；Cloudflare 上量到的在 [Cloudflare 上第一次建樹](#cloudflare-上第一次建樹)：30 秒的 CPU 時間不夠建完 G2 的樹，設成 300,000 毫秒之後一輪建四棵樹約 157 秒。**
+以下為樹還在排程裡直接建時的量測。2026-11-20，Apple Silicon。清冊是測試網站 2026-11-19 鏡像下來的兩份（[第一次部署量到的](first-deploy-measurements.md#第一次部署量到的)那兩個 SHA-256），從 `test-data.iamreal.tw` 下載，沒有對內政部送請求。**本機的 workerd 不限 CPU 和記憶體，這些數字只說明量級；Cloudflare 上量到的在 [Cloudflare 上第一次建樹](#cloudflare-上第一次建樹)：30 秒的 CPU 時間不夠建完 G2 的樹，設成 300,000 毫秒之後一輪建四棵樹約 157 秒。**
 
 本機的 workerd（1.20261110.1），整個 Worker，發證金鑰換成內政部的兩把，假的內政部送出那兩份檔，跑一次排程：
 
@@ -123,7 +122,7 @@ CI 不下載公布的清冊，只跑其餘三項：`crl/testdata/` 的樹根、�
 
 **部署之後要看的**（第一項有答案了，其餘還沒有）：
 
-- Cloudflare 上一次排程真的 CPU 時間：看儀表板的 Metrics。`wrangler tail` 的 `crl_index` 那幾行的 `tree_ms` 在線上不可靠（時鐘在計算時不前進，見「排程做什麼」），不能拿來當建樹的時間。這說的是樹還在 Worker 裡直接建的時候，現在建樹要等 Container 或 Durable Object 回應，時鐘會前進。第一次只知道超過 30 秒；`limits.cpu_ms` 設成 300,000 之後的第一輪約 157 秒，建了四棵樹（[Cloudflare 上第一次建樹](#cloudflare-上第一次建樹)）
+- Cloudflare 上一次排程真的 CPU 時間：看儀表板的 Metrics。`wrangler tail` 的 `crl_index` 那幾行的 `tree_ms` 在線上不可靠（時鐘在計算時不前進，見「排程做什麼」），不能拿來當建樹的時間。這說的是樹還在 Worker 裡直接建的時候，現在建樹要等 Durable Object 回應，時鐘會前進。第一次只知道超過 30 秒；`limits.cpu_ms` 設成 300,000 之後的第一輪約 157 秒，建了四棵樹（[Cloudflare 上第一次建樹](#cloudflare-上第一次建樹)）
 - 18 MB（gzip 後 4 MB）的一包上傳得上去、啟動得了
 - 編好的 WASM 機器碼算不算進每個實例 128 MB 的記憶體上限。Cloudflare 的文件寫的是「Each isolate can consume up to 128 MB of memory, including the JavaScript heap and WebAssembly allocations」（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)，2026-11-20 讀的），沒有講機器碼
 - 第一次排程要補的檔：儲存桶裡從 2026-11-19 起每小時鏡像下來的清冊都還沒有行，有幾份沒有查過。一輪補不完時分幾輪補，補齊之前索引只列一部分

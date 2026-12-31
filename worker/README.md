@@ -1,12 +1,12 @@
 # worker/：後端
 
-**這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，證明由 Worker 裡的 `verifier/spartan-verify-stream` 或 Container 裡的 `verifier/spartan-verify` 驗證，清冊的樹由 Container 或 Worker 裡的 wasm 建，都是 `device-core/checks` 的程式。
+**這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，證明由 Worker 裡的 `verifier/spartan-verify-stream` 驗證，清冊的樹由 `device-core/checks` 編成的 wasm 建。
 
 這份說明只保留總覽、單獨執行的方式和索引；其餘各節的內容在 [`docs/`](docs) 底下，每一節各有一份檔案，只寫程式裡讀不出來的事：維護者照著做的步驟、量到的數字、為什麼這樣做。後端現在做了什麼，看 `src/` 各檔開頭的說明和 `test/`；介面在 [`docs/api/`](../docs/api)。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡附上連到那份檔案的連結；`test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
 ## 單獨執行
 
-需要 Node 26、pnpm、Python 3 和 Rust 1.99.1。瀏覽器測試的路徑清單、紀錄規則和 Go 的逐筆比對，以及用 Go 讀取 Worker 寫出的紀錄，都需要 Go。Container 的向量及假卡寫入測試需要 Docker 和重建的驗證金鑰。在程式庫根目錄安裝套件並建好本機測試用的建樹指令，再到這個目錄執行。 [驗證證明的重跑步驟](docs/proof-verification.md#重跑)
+需要 Node 26、pnpm、Python 3 和 Rust 1.99.1。瀏覽器測試的路徑清單、紀錄規則和 Go 的逐筆比對，以及用 Go 讀取 Worker 寫出的紀錄，都需要 Go。用真的金鑰驗證的測試需要重建的驗證金鑰。在程式庫根目錄安裝套件並建好本機測試用的建樹指令，再到這個目錄執行。 [驗證證明的重跑步驟](docs/proof-verification.md#重跑)
 
 ```sh
 cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
@@ -49,7 +49,7 @@ pnpm typecheck   # 型別檢查
 
 ## 驗證證明
 
-記錄 Container 載入金鑰、驗證與混合送出的量測結果，以及怎麼重跑。 [驗證證明](docs/proof-verification.md)
+記錄證明在 Worker 裡怎麼驗、量測的結果、驗證出問題時怎麼做，以及怎麼重跑。 [驗證證明](docs/proof-verification.md)
 
 ## 設定檔
 

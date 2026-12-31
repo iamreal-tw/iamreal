@@ -39,6 +39,7 @@ import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, withinLimit, withinStarts } from "./rate-limit.ts";
 import { isOverloaded } from "./overloaded.ts";
+import { takesCircuit } from "./record-circuits.ts";
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, VIEWS_BEHIND, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
@@ -249,16 +250,15 @@ async function postChallenge(_request: Request, env: Env, parts: ApiParts, notes
   if (reason !== null) return refusePaused(reason);
   const issued = await askProofLog(() => proofLogOf(env).issueChallenge());
   if (issued.challenge === null) return refuse("paused");
-  notes.later(warmVerifiers(env, parts.verifier, issued.challenge));
+  notes.later(warmVerifiers(parts.verifier, issued.challenge));
   return ok({ challenge: issued.challenge });
 }
 
-async function warmVerifiers(env: Env, verifier: WarmableVerifier, challenge: string): Promise<void> {
+async function warmVerifiers(verifier: WarmableVerifier, challenge: string): Promise<void> {
   try {
-    // In the Worker each challenge has an object of its own to make ready. The containers are the same for all: once a minute is enough.
-    if (env.PROOF_VERIFIER === "worker" || await env.STARTS.getByName("verifier-warmup").takeWarmup()) await verifier.warm(challenge);
+    await verifier.warm(challenge);
   } catch {
-    // If the limit is unavailable, skip warming. Verification can always start on demand.
+    // A verifier that is not warm loads its key when it is given the proof.
   }
 }
 
@@ -272,7 +272,8 @@ async function warmVerifiers(env: Env, verifier: WarmableVerifier, challenge: st
  *      not count, and the object is not asked;
  *   2. the object: the challenge (`challenge_unknown`, `challenge_used`,
  *      `challenge_attempts`); this submission is counted;
- *   3. here: the record verifies (`proof`), outside the object, so that a
+ *   3. here: new records may use the circuit (record-circuits.ts) and the
+ *      record verifies (both `proof`), outside the object, so that a
  *      proof being verified does not hold up the proof log;
  *   4. the object: the challenge again, the back end's rule on `smt_root`
  *      (`crl_stale`, `root`), the record rules; then the record is written.
@@ -309,13 +310,13 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
     timing.issuer = issuer;
     if (timing.verification.detailed) timing.beforeVerifyMs = elapsedMs(timing.started);
     // Asked now, and not waited for: if the verifier or the write fails, the object may be in a new isolate afterwards.
-    if (timing.verification.detailed && env.PROOF_VERIFIER === "worker") {
+    if (timing.verification.detailed) {
       void proofLog.isolate().then((name) => { timing.proofLogIsolate = name; }, () => {});
     }
   }
   let verifies: boolean;
   try {
-    verifies = await recordVerifies(fields, ISSUERS, parts.verifier, timing?.verification);
+    verifies = takesCircuit(kind, fields.circuit, fields.challenge) && await recordVerifies(fields, ISSUERS, parts.verifier, timing?.verification);
   } catch (e) {
     if (e instanceof VerifiersBusy) return { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
     throw new Internal("verifier", e);
@@ -903,7 +904,7 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
     const cold = verification.cold === true;
     later(Promise.resolve().then(() => verifierStatsOf(env).addSubmission(day, issuer, band, cold, verification.attempts ?? [])).catch(() => {}));
   }
-  // On both sites, in the live log: which instances gave this submission no verdict, and why.
+  // On both sites, in the live log: which objects gave this submission no verdict, and why.
   if (timing?.verification.attempts?.length) {
     console.error(JSON.stringify({ event: "verifier_unavailable", id, issuer: timing.issuer, status: reply.status, attempts: timing.verification.attempts }));
   }
@@ -917,10 +918,6 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       cold: verification.cold ?? false,
       waited_ms: verification.waitedMs ?? null,
       attempts: verification.attempts ?? [],
-      verifier_status: verification.status ?? null,
-      key_loaded: verification.keyLoaded ?? null,
-      key_load_ms: verification.keyLoadMs ?? null,
-      verify_ms: verification.verifyMs ?? null,
       verifier_rtt_ms: verification.roundTripMs ?? null,
       accept_ms: timing.acceptMs ?? null,
       verifier_isolate: verification.isolate ?? null,

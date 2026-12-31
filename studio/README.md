@@ -504,7 +504,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 1. 建立 `iamreal-studio`，關閉 workers.dev 和預覽網址，先不接自訂網域。首次部署由 `v1` 建立空的 `Accounts`，不匯入測試帳號、作品或紀錄。核對[寄信額度和已驗證地址](#每天-200-封怎麼分)，沿用已登記的寄件網域。
 2. 在 Access 建獨立的 self-hosted 應用程式，涵蓋 `studio.iamreal.tw/admin` 和所有子路徑。只允許維護者名單以一次性密碼登入，不開 service token 或 Bypass。用另一個 PR 在 `env.production.vars` 加入 `REVIEW`。填這個應用程式的 `aud`、正式管理後台的 `team_domain` 和與正式 `FEEDBACK_NOTICE.to` 相同的 `notify_to` 收件地址。建置缺任何一項就停止。部署前逐一核對 Access 的網域、路徑、名單和 AUD，建置只能查設定檔。應用程式 `iamreal-studio-review` 於 2026-12-18 建立，AUD 前 8 碼是 `b9444f5f`。
-3. 確認 GitHub 的 `production` environment 只接受 `v*` 標籤、要求維護者核准。把只授予 `iamreal-studio` 的 Individual Workers Editor 權杖存為這個 environment 的 `CLOUDFLARE_API_TOKEN_STUDIO`，核對 `CLOUDFLARE_ACCOUNT_ID`。不給後端、Container 或 R2 權限。等設定 PR 合併、完整驗證和兩個測試站同版部署都成功，再將 repository variable `DEPLOY_STUDIO` 設為 `true`。
+3. 確認 GitHub 的 `production` environment 只接受 `v*` 標籤、要求維護者核准。把只授予 `iamreal-studio` 的 Individual Workers Editor 權杖存為這個 environment 的 `CLOUDFLARE_API_TOKEN_STUDIO`，核對 `CLOUDFLARE_ACCOUNT_ID`。不給後端或 R2 權限。等設定 PR 合併、完整驗證和兩個測試站同版部署都成功，再將 repository variable `DEPLOY_STUDIO` 設為 `true`。
 4. 依下節發版。核對兩個 Worker 後，接上自訂網域 `studio.iamreal.tw`。以未登入的瀏覽器 GET `/login`、`/guidelines` 應為 200，`/admin/`、`/admin/registrations`、`/admin/works` 應轉到 Access。用維護者身分登入核對兩張清單和管理後台連結。依[上架](#上架)核對投稿題材，另行驗收收件。
 
 **每次發版。** 維護者依主站步驟推日期標籤。核對 `tested` 摘要的完整 SHA、完整驗證、兩站 `Pair` 和查證時間。啟用後，`build` 必須同時產出這次 SHA、run ID 和 attempt 的兩份 Worker 成品。兩份成品都核對過後，只需核准一次 `deploy`。主站上傳和公開金鑰複查都成功後，同一個工作才會接著上傳設計師後台。兩個上傳步驟各自只用自己的權杖。記下兩個上傳步驟各自的版本 ID，在 Cloudflare 的兩個 Worker 各查目前部署，確認該 ID 接到全部流量，並把兩個 ID 對回同一次執行的 SHA。兩個 ID 各自不同。

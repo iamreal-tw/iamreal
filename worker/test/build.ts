@@ -11,7 +11,7 @@
 //
 // test/bundle.test.ts checks that the deploy build holds nothing of the
 // test build.
-import type { TestContainerUrl } from "../test-build/card-door.ts";
+import type { TestCircuits } from "../test-build/card-door.ts";
 import { WORKER_DIR, bundleWorker } from "../scripts/deploy.ts";
 import type { IssuerKey } from "../src/issuers.ts";
 
@@ -20,11 +20,14 @@ export { WORKER_DIR };
 export interface TestBuildValues {
   /** The fake MOICA's origin. */
   readonly moica: string;
-  readonly proofContainerUrl?: TestContainerUrl;
+  /** The origin that verifies the proofs and builds the trees in place of the Worker's own objects (test/native-verifier.ts, or a test's server). */
+  readonly nativeVerifierUrl?: string;
   readonly requestTiming?: boolean;
-  /** With the files of the verifier in the Worker, which have to be in generated/verifier/. */
+  /** With the wasm and the keys of the deployed Worker, which have to be in generated/verifier/. Without them it verifies no proof, and the trees are built by `nativeVerifierUrl` or the fake MOICA's server. */
   readonly verifierModules?: boolean;
   readonly issuers: readonly IssuerKey[];
+  /** Circuits added to the table and dates they stop (test-build/circuits.ts). */
+  readonly circuits?: TestCircuits;
   /** How long the mirror waits for the fake MOICA, in milliseconds. */
   readonly crlTimeoutMs: number;
   readonly crlTreeTimeoutMs?: number;
@@ -43,7 +46,7 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
       "--alias",
       "#target:./test-build/target.ts",
       "--define",
-      `__IAMREAL_TEST_PROOF_CONTAINER__:${JSON.stringify(values!.proofContainerUrl ?? "")}`,
+      `__IAMREAL_TEST_NATIVE_VERIFIER__:${JSON.stringify(values!.nativeVerifierUrl ?? "")}`,
       "--define",
       `__IAMREAL_TEST_REQUEST_TIMING__:${values!.requestTiming === true}`,
       "--define",
@@ -55,6 +58,8 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
       `__IAMREAL_TEST_CRL_CATCH_UP_MS__:${JSON.stringify(values!.crlCatchUpMs)}`,
       "--define",
       `__IAMREAL_TEST_ISSUERS__:${JSON.stringify(values!.issuers)}`,
+      "--define",
+      `__IAMREAL_TEST_CIRCUITS__:${JSON.stringify(values!.circuits ?? { added: {}, stopped: {} })}`,
       ...(values!.verifierModules ? ["--alias", "#verifier-modules:./test-build/verifier-modules.ts"] : []),
     ],
   }, "test", values!.verifierModules === true);

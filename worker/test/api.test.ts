@@ -136,71 +136,27 @@ describe("every answer under /api/", () => {
 const NEVER_USED = { current: null, last_declared: null, switch_count: 0 };
 const PRODUCTION_SCOPE = "iamreal:public:0_______________";
 
-async function listenContainer(t: TestContext, handler: RequestListener): Promise<string> {
-  const container = createServer(handler);
-  await new Promise<void>((resolve) => container.listen(0, "127.0.0.1", resolve));
+/** A server that stands in for the Worker's verifiers (test/build.ts, `nativeVerifierUrl`). */
+async function listenVerifier(t: TestContext, handler: RequestListener): Promise<string> {
+  const server = createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
-    container.closeAllConnections();
-    return new Promise<void>((resolve) => container.close(() => resolve()));
+    server.closeAllConnections();
+    return new Promise<void>((resolve) => server.close(() => resolve()));
   });
-  const address = container.address();
+  const address = server.address();
   assert.ok(address && typeof address !== "string" && address.port !== 61161);
   return `http://127.0.0.1:${address.port}`;
 }
 
-test("successful challenges check on the verifiers at most once per UTC minute, and on the standbys only if the primaries cannot start", { timeout: 30_000 }, async (t) => {
-  const calls: string[] = [];
-  const replies: (() => void)[] = [];
-  const listen = (issuer: string) => listenContainer(t, async (request, response) => {
-    const body = [];
-    for await (const chunk of request) body.push(chunk);
-    calls.push(`${issuer} ${request.method} ${request.url} ${Buffer.concat(body).length}`);
-    assert.equal(request.headers["x-iamreal-submit-timing"], undefined);
-    assert.equal(request.headers["x-card"], undefined);
-    // No instance answers until both issuers have asked their own.
-    replies.push(() => response.writeHead(503).end());
-  });
-  const worker = await startWorker({
-    proofContainerUrl: { "proof-g2": await listen("G2"), "proof-g3": await listen("G3") },
-    settings: { CARD_PROOFS_PAUSED: "true" },
-  });
-  t.after(() => worker.close());
-  await worker.setClock(NOON);
-  const ask = (ip: string) => worker.fetch("/api/v1/challenges", {
-    method: "POST", headers: { "CF-Connecting-IP": ip, "X-Card": "unexpected" }, body: "ignored",
-  });
-  assert.equal((await ask("203.0.113.1")).status, 503);
-  await worker.setSettings({ CARD_PROOF_STARTS_PER_MINUTE: "1" });
-  for (let minute = 1; minute <= 2; minute++) {
-    const time = new Date(NOON.getTime() + minute * 60_000);
-    await worker.setClock(time);
-    assert.equal((await worker.fetch("/api/v1/config?start")).status, 200);
-    const answers = await Promise.all([ask("203.0.113.2"), ask("203.0.113.3")]);
-    for (const answer of answers) assert.equal(answer.status, 200);
-    // First the primaries, which cannot load a key, and then the standbys.
-    for (let round = 0; round < 2; round++) {
-      await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
-      for (const reply of replies.splice(0)) reply();
-    }
-    if (minute === 1) {
-      await worker.restart();
-      await worker.setClock(time);
-      await worker.issueChallenge();
-      await worker.setSettings({ CARD_PROOF_STARTS_PER_MINUTE: "1" });
-    }
-  }
-  // Two instances of each issuer, in each of the two minutes.
-  assert.deepEqual(calls.sort(), [
-    ...Array<string>(4).fill(`G2 POST /warm/${circuitOf("G2")} 0`), ...Array<string>(4).fill(`G3 POST /warm/${circuitOf("G3")} 0`),
-  ]);
-  assert.deepEqual(await worker.connectionLog(), []);
-});
-
-test("in the Worker every challenge has its own object made ready, and its proof goes to that one first", async (t) => {
+test("every challenge that is given has its own object made ready, and its proof goes to that one first", async (t) => {
   // Without the verifier's files (test/build.ts) each object says that it is not warm, and gives no verdict.
-  const worker = await startWorker({ settings: { PROOF_VERIFIER: "worker" } });
+  const worker = await startWorker({ settings: { CARD_PROOFS_PAUSED: "true" } });
   t.after(() => worker.close());
   await worker.setClock(NOON);
+  // A challenge that is refused makes nothing ready.
+  assert.equal((await worker.fetch("/api/v1/challenges", { method: "POST" })).status, 503);
+  await worker.setSettings({});
   const root = await publishG3(worker);
   const events = (name: string) => worker.logLines().filter((line) => line.includes(`"event":"${name}"`)).map((line) => JSON.parse(line));
   // Both in the same minute.
@@ -212,21 +168,21 @@ test("in the Worker every challenge has its own object made ready, and its proof
   assert.equal(events("verifier_unavailable")[0].attempts[0].instance, "g3-2");
 });
 
-test("a proof passed on to the other instance counts once per submission and is accepted only once", async (t) => {
+test("a proof passed on to another object counts once per submission and is accepted only once", async (t) => {
   let calls = 0;
-  const origin = await listenContainer(t, (request, response) => {
+  const origin = await listenVerifier(t, (request, response) => {
     if (request.url === "/crl-tree") return sendTreeRoot(request, response);
     request.resume();
     request.on("end", () => {
       calls++;
       if (calls % 2 === 1) {
-        response.writeHead(502, { "X-Iamreal-Verifier-Unavailable": "disconnected" }).end();
+        response.writeHead(502).end();
       } else {
         response.end(calls === 10 ? "valid\n" : "invalid\n");
       }
     });
   });
-  const worker = await startWorker({ proofContainerUrl: origin });
+  const worker = await startWorker({ nativeVerifierUrl: origin });
   t.after(() => worker.close());
   await worker.setClock(NOON);
   const submission = await sub(worker, CARD, await publishG3(worker), "threads:alice");
@@ -234,13 +190,12 @@ test("a proof passed on to the other instance counts once per submission and is 
   for (let n = 0; n < 4; n++) assert.deepEqual(await jsonOf(await send()), { error: "proof" });
   const accepted = await send();
   assert.equal(accepted.status, 201, await accepted.text());
-  assert.equal(accepted.headers.get("X-Iamreal-Verifier-Unavailable"), null);
   const logged = worker.logLines().filter((line) => line.includes('"event":"verifier_unavailable"')).map((line) => JSON.parse(line));
   assert.equal(logged.length, 5);
-  assert.deepEqual(logged.at(-1), {
-    event: "verifier_unavailable", id: accepted.headers.get("X-Request-Id"), issuer: "G3", status: 201,
-    attempts: [{ instance: "proof-g3-primary", stage: "verify", reason: "disconnected" }],
-  });
+  const { attempts: [{ instance, ...attempt }, ...others], ...event } = logged.at(-1);
+  assert.deepEqual(event, { event: "verifier_unavailable", id: accepted.headers.get("X-Request-Id"), issuer: "G3", status: 201 });
+  assert.match(instance, /^g3-[1-4]$/);
+  assert.deepEqual([attempt, others], [{ stage: "verify", reason: "disconnected" }, []]);
   assert.deepEqual(await jsonOf(await send()), { error: "challenge_used" });
   assert.equal(calls, 10);
   // The API responds before the connection log write finishes.
@@ -251,23 +206,11 @@ test("a proof passed on to the other instance counts once per submission and is 
 });
 
 test("submit timing is live only for counted test-site submissions with the switch on", async (t) => {
-  let optedIn: string | undefined;
-  let failure: "unavailable" | "disconnected" | undefined;
-  const origin = await listenContainer(t, (request, response) => {
+  let failing = false;
+  const origin = await listenVerifier(t, (request, response) => {
     if (request.url === "/crl-tree") return sendTreeRoot(request, response);
-    optedIn = request.headers["x-iamreal-submit-timing"] as string | undefined;
     request.resume();
-    request.on("end", () => {
-      if (failure === "disconnected") return response.destroy();
-      if (failure === "unavailable") {
-        return response.writeHead(503, { "X-Iamreal-Verifier-Timing": "1,4200", "X-Iamreal-Verifier-Cold": "1" }).end();
-      }
-      return response.writeHead(200, {
-        "X-Iamreal-Submit-Timing": "1",
-        "X-Iamreal-Verifier-Timing": "1,4200,750",
-        "X-Iamreal-Verifier-Cold": "1",
-      }).end("valid\n");
-    });
+    request.on("end", () => failing ? response.writeHead(503).end() : response.end("valid\n"));
   });
 
   for (const [kind, switchValue, enabled] of [
@@ -275,7 +218,7 @@ test("submit timing is live only for counted test-site submissions with the swit
   ] as const) {
     await t.test(`${kind} with SUBMIT_TIMING=${switchValue}`, async (t) => {
       const worker = await startWorker({
-        proofContainerUrl: origin,
+        nativeVerifierUrl: origin,
         settings: {
           PROOF_LOG_KIND: kind,
           PROOF_LOG_OBJECT_NAME: kind === "test" ? "test-submit-timing" : "proof-log-submit-timing",
@@ -297,73 +240,52 @@ test("submit timing is live only for counted test-site submissions with the swit
       assert.equal(replay.status, 400);
       assert.deepEqual(await jsonOf(replay), { error: "challenge_used" });
       for (const reply of [response, replay]) {
-        for (const [name] of reply.headers) assert.doesNotMatch(name, /^x-iamreal-.*timing$/i);
-        assert.equal(reply.headers.get("X-Iamreal-Verifier-Cold"), null);
+        for (const [name] of reply.headers) assert.doesNotMatch(name, /^x-iamreal-/i);
       }
-      assert.equal(optedIn, enabled ? "1" : undefined);
       const lines = worker.logLines().filter((line) => line.includes('"event":"submit_timing"'));
       assert.equal(lines.length, enabled ? 1 : 0);
       if (enabled) {
-        const { before_verify_ms, waited_ms, verifier_rtt_ms, accept_ms, total_ms, ...event } = JSON.parse(lines[0]!);
+        const { before_verify_ms, waited_ms, verifier_rtt_ms, accept_ms, total_ms, proof_log_isolate, ...event } = JSON.parse(lines[0]!);
         assert.deepEqual(event, {
           event: "submit_timing",
           id: response.headers.get("X-Request-Id"),
           issuer: "G3",
-          cold: true,
+          cold: false,
           attempts: [],
-          verifier_status: 200,
-          key_loaded: true,
-          key_load_ms: 4200,
-          verify_ms: 750,
-          verifier_isolate: null,
-          proof_log_isolate: null,
+          verifier_isolate: "00000000",
         });
+        assert.match(proof_log_isolate, /^[0-9a-f]{8}$/);
         for (const duration of [before_verify_ms, waited_ms, verifier_rtt_ms, accept_ms, total_ms]) {
           assert.ok(Number.isInteger(duration) && duration >= 0);
         }
 
-        for (const [outage, keyLoaded, keyLoadMs] of [
-          ["unavailable", true, 4200],
-          ["disconnected", null, null],
-        ] as const) {
-          await t.test(`timing preserves the API error when the verifier is ${outage}`, async (t) => {
-            failure = outage;
-            t.after(() => { failure = undefined; });
-            const response = await send(await worker.issueChallenge());
-            assert.equal(response.status, 500);
-            assert.deepEqual(await jsonOf(response), { error: "internal" });
-            for (const [name] of response.headers) assert.doesNotMatch(name, /^x-iamreal-.*timing$/i);
-            const id = response.headers.get("X-Request-Id");
-            const line = worker.logLines().find((line) => line.includes('"event":"submit_timing"') && line.includes(`"id":"${id}"`));
-            assert.ok(line);
-            const event = JSON.parse(line);
-            // The local proxy may turn a dropped connection into an HTTP error.
-            assert.deepEqual(event.attempts.map((attempt: { instance: string }) => attempt.instance), ["proof-g3-primary", "proof-g3-standby"]);
-            if (outage === "disconnected" && event.verifier_status === null) {
-              assert.equal(event.attempts[0].stage, "stub");
-            } else {
-              assert.equal(event.attempts[0].stage, "verify");
-              assert.ok(event.verifier_status >= 500 && event.verifier_status < 600);
-              if (outage === "unavailable") assert.equal(event.verifier_status, 503);
-            }
-            assert.equal(event.key_loaded, keyLoaded);
-            assert.equal(event.key_load_ms, keyLoadMs);
-            assert.equal(event.verify_ms, null);
-            assert.equal(event.accept_ms, null);
-          });
-        }
+        await t.test("timing preserves the API error when no verifier answers", async (t) => {
+          failing = true;
+          t.after(() => { failing = false; });
+          const response = await send(await worker.issueChallenge());
+          assert.equal(response.status, 500);
+          assert.deepEqual(await jsonOf(response), { error: "internal" });
+          for (const [name] of response.headers) assert.doesNotMatch(name, /^x-iamreal-/i);
+          const id = response.headers.get("X-Request-Id");
+          const line = worker.logLines().find((line) => line.includes('"event":"submit_timing"') && line.includes(`"id":"${id}"`));
+          assert.ok(line);
+          const event = JSON.parse(line);
+          assert.deepEqual(event.attempts.map(({ stage, reason }: { stage: string; reason: string }) => [stage, reason]), [["verify", "disconnected"], ["verify", "disconnected"]]);
+          assert.equal(event.accept_ms, null);
+        });
       }
       await worker.setClock(new Date("2026-11-20T17:00:00Z"));
       await worker.runSchedule();
       const verifierDay = (await worker.connectionLog()).find((file) => file.key === "count-totals/verifier/2026-11-20.json");
       assert.ok(verifierDay, "the hourly schedule exports the completed Taiwan day to private R2");
-      assert.equal(verifierDay.entry.submissions_g3, enabled ? 3 : 1);
+      assert.equal(verifierDay.entry.submissions_g3, enabled ? 2 : 1);
       assert.equal(verifierDay.entry.submissions_g2, 0);
-      assert.equal(verifierDay.entry.cold_submissions, enabled ? 2 : 1);
       assert.equal(verifierDay.entry.submit_at_most_5s, verifierDay.entry.submissions_g3);
       const unavailable = (verifierDay.entry as { unavailable?: Record<string, number> }).unavailable;
-      if (enabled) assert.equal(unavailable!["proof-g3-primary verify http_503"], 1);
-      else assert.equal(unavailable, undefined);
+      if (enabled) {
+        assert.ok(Object.keys(unavailable!).every((key) => /^g3-[1-4] verify disconnected$/.test(key)));
+        assert.equal(Object.values(unavailable!).reduce((a, b) => a + b), 2);
+      } else assert.equal(unavailable, undefined);
       assert.deepEqual(await worker.files("count-totals/verifier/"), []);
     });
   }
@@ -1129,27 +1051,4 @@ describe("the setting that says which proof log the environment serves", () => {
       await worker.close();
     }
   });
-});
-
-test("the proof container loads the key before it takes a proof, and takes one proof at a time", { timeout: 15_000 }, async (t) => {
-  const paths: string[] = [];
-  const replies: (() => void)[] = [];
-  const origin = await listenContainer(t, (request, response) => {
-    request.resume();
-    if (request.url === "/health") return response.end();
-    paths.push(request.url!.split("/")[1]!);
-    if (request.url!.startsWith("/warm/")) return response.writeHead(204).end();
-    replies.push(() => response.end("valid\n"));
-  });
-  const worker = await startWorker({ proofContainerUrl: origin });
-  t.after(() => worker.close());
-  const send = () => worker.fetch(`/__test/proof-container/verify/${circuitOf("G3")}`, { method: "POST" });
-  const first = send();
-  await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
-  assert.deepEqual(paths, ["warm", "verify"]);
-  const second = await send();
-  assert.equal(second.status, 503);
-  assert.equal(second.headers.get("X-Iamreal-Verifier-Unavailable"), "busy");
-  replies.shift()!();
-  assert.equal(await (await first).text(), "valid\n");
 });

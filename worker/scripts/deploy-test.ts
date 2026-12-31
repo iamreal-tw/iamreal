@@ -16,22 +16,19 @@
 //      checks (deploy-build-checks.ts, `configuredCpuMs`). This process has
 //      the shell's environment as it is; that code reads the file and
 //      sends nothing.
-// 3. Rebuild the proving and verifying keys and build the Container image
-//    before reading .env.local. Build children have deployment variables
+// 3. Rebuild the proving and verifying keys before reading .env.local. Build children have deployment variables
 //    filtered out but run as the same user who can read that file. The key
 //    uploader also reads wrangler.jsonc to reject a DATA bucket collision.
-//    Publish the keys, check the unauthenticated downloads, then push the
-//    image and upload the Worker. Check the public downloads again afterward.
+//    Publish the keys, check the unauthenticated downloads, then
+//    upload the Worker. Check the public downloads again afterward.
 //
 // `pnpm run deploy:test --dry-run` checks the Worker upload locally.
-import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { WORKER_DIR, WRANGLER, buildDeploy, buildSite, deployTokenOf, envFileValue, pushedContainerReference, uploadArgs, wranglerEnv } from "./deploy.ts";
-import { buildContainerImage } from "./build-container.ts";
+import { WORKER_DIR, WRANGLER, buildDeploy, buildSite, deployTokenOf, envFileValue, uploadArgs, wranglerEnv } from "./deploy.ts";
 import { checkVerifierModules } from "./deploy-build-checks.ts";
 import { buildVerifierModules } from "./verifier-modules.ts";
 import { PROOF_DIR } from "./proof-page.ts";
@@ -58,7 +55,6 @@ const draft = extra.includes("--dry-run");
 const build = join(dir, "worker-build");
 const entry = join(build, "index.js");
 const packed = join(dir, "proving-keys");
-const config = join(WORKER_DIR, `wrangler-upload-${randomUUID()}.jsonc`);
 let status = 1;
 try {
   const keys = join(dir, "card-proof");
@@ -71,12 +67,10 @@ try {
   await checkVerifierModules(build);
   let r;
   if (draft) {
-    r = spawnSync(WRANGLER, [...uploadArgs(entry), "--dry-run", "--containers-rollout=none"],
+    r = spawnSync(WRANGLER, [...uploadArgs(entry), "--dry-run"],
       { cwd: WORKER_DIR, stdio: "inherit", env: wranglerEnv(process.env) });
   } else {
     await packProvingKeys(keys, packed);
-    const image = `iamreal-proof-verifier:local-${randomUUID()}`;
-    await buildContainerImage(join(keys, "vk"), image);
     const envFile = readFileSync(ENV_FILE, "utf8");
     const token = deployTokenOf(envFile);
     if (!/^[a-f0-9]{32}$/.test(token.accountId)) throw new Error("Invalid Cloudflare account ID");
@@ -86,26 +80,11 @@ try {
       secretAccessKey: envFileValue(envFile, "R2_PROVING_KEYS_SECRET_ACCESS_KEY", ".env.local"),
     });
     checkPublicProvingKeys(packed);
-    const env = wranglerEnv(process.env, token);
-    const push = spawnSync(WRANGLER, ["containers", "push", image, "--env-file=/dev/null"],
-      { cwd: WORKER_DIR, stdio: "inherit", env });
-    if (push.status !== 0) throw new Error("Failed to upload the proof verifier image");
-    const repository = `registry.cloudflare.com/${token.accountId}/iamreal-proof-verifier`;
-    const inspect = spawnSync("docker", ["image", "inspect", "--format", '{{join .RepoDigests "\\n"}}',
-      `registry.cloudflare.com/${token.accountId}/${image}`],
-      { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
-    if (inspect.status !== 0) throw new Error("Failed to inspect the pushed proof verifier image");
-    const reference = pushedContainerReference(repository, inspect.stdout);
-    const original = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8");
-    const configured = original.replace('"./container.Dockerfile"', JSON.stringify(reference));
-    if (configured === original) throw new Error("Proof Container Dockerfile missing from wrangler.jsonc");
-    writeFileSync(config, configured, { flag: "wx" });
-    r = spawnSync(WRANGLER, uploadArgs(entry, config), { cwd: WORKER_DIR, stdio: "inherit", env });
+    r = spawnSync(WRANGLER, uploadArgs(entry), { cwd: WORKER_DIR, stdio: "inherit", env: wranglerEnv(process.env, token) });
   }
   status = r.status ?? 1;
   if (!draft && status === 0) checkPublicProvingKeys(packed);
 } finally {
-  rmSync(config, { force: true });
   rmSync(dir, { recursive: true, force: true });
   rmSync(PROOF_DIR, { recursive: true, force: true });
 }

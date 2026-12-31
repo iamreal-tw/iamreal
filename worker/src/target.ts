@@ -34,9 +34,8 @@ export const CRL_SOURCES: readonly CrlSource[] = Object.freeze([
 export const CRL_TIMEOUT_MS: number = 5 * 60 * 1000;
 
 /**
- * The deadline for one tree, including the second try: 4 minutes, enough to
- * start the Container (67 s seen) and build (36 s) twice. A first try that
- * uses up its own limits (src/proof-container.ts) leaves no time for a second.
+ * The deadline for one tree, including the second try: 4 minutes. The
+ * slowest tree seen on Cloudflare took 74 seconds (docs/schedule.md).
  * Both issuers' new CRLs, after CRL_TIMEOUT_MS for fetching them, then take 13
  * of the schedule's 15 minutes at most.
  */

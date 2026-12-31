@@ -51,8 +51,6 @@ jobs:
       - name: Build the card proof page and the Worker, and check both builds
         working-directory: worker
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"
-      - name: Build the proof and CRL tree Container
-        run: node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" "iamreal-proof-verifier:$DEPLOY_SHA" && docker save "iamreal-proof-verifier:$DEPLOY_SHA" -o "$RUNNER_TEMP/proof-container.tar"
       - name: Pack the rebuilt web proving keys
         run: gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -61,11 +59,6 @@ jobs:
           path: ${{ runner.temp }}/proving-keys
           if-no-files-found: error
           compression-level: 0
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: proof-container-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/proof-container.tar
-          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: worker-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}

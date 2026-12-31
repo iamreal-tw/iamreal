@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from verified_commit import REPO, SHA, ApiError, Unknown, pages, passed, require
 
 BUILD = "deploy-test-build.yml"
-ARTIFACTS = ("proof-container", "proof-page", "proving-keys", "studio-build", "worker-build")
+ARTIFACTS = ("proof-page", "proving-keys", "studio-build", "worker-build")
 UNFINISHED = ("queued", "pending", "in_progress", "waiting", "requested")
 WAIT = 600
 POLL = 30

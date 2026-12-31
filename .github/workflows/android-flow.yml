@@ -68,8 +68,8 @@ on:
       - web/scripts/build-wasm.sh
       - verifier/spartan-verify/**
       - web/test/app-backend.ts
-      - worker/container-verify.py
-      - worker/test/native-container.ts
+      - worker/test/native-verifier.py
+      - worker/test/native-verifier.ts
       - web/test/e2e/redacted-slot.ts
       - worker/test/access.ts
       - web/test/e2e/worker-site.ts

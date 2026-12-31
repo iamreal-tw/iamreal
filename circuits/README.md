@@ -35,7 +35,7 @@ CARD_PROOF_BUILD="$HOME/card-proof-build" node fuzz/replay.mjs
 
 ## 改電路之後
 
-改 circom 原始碼、circom 或 Spartan2 的版本、或電路零件時，重建並重跑上面的逐案和隨機案例標準答案。修改會改變電路接受範圍時，在同一個 PR 更新 circom 標準答案，並以 ADR 記下決定。電路金鑰改變的處理見 ADR-0012。
+改 circom 原始碼、circom 或 Spartan2 的版本、或電路零件時，重建並重跑上面的逐案和隨機案例標準答案。修改會改變電路接受範圍時，在同一個 PR 更新 circom 標準答案，並以 ADR 記下決定。電路金鑰改變時，新舊電路怎麼並存、app 的最低版本什麼時候調高，見 ADR-0035。
 
 ## 切換紀錄
 

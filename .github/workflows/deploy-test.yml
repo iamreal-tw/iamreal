@@ -10,11 +10,9 @@
 # build job then does nothing. Without build_run it builds the commit here.
 #
 # The build job has no Cloudflare token. It rebuilds the public keys, builds
-# and checks the Worker with the verifier made from them and the proof page,
-# and builds and saves the Container image.
+# and checks the Worker with the verifier made from them, and the proof page.
 # The deploy job publishes the proving keys before uploading the Worker.
-# Each upload step has its own credentials. The generated wrangler config
-# only substitutes the image reference.
+# Each upload step has its own credentials.
 name: deploy-test
 
 on:
@@ -91,9 +89,6 @@ jobs:
         if: inputs.build_run == ''
         working-directory: worker
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"
-      - name: Build the proof and CRL tree Container
-        if: inputs.build_run == ''
-        run: node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" "iamreal-proof-verifier:$DEPLOY_SHA" && docker save "iamreal-proof-verifier:$DEPLOY_SHA" -o "$RUNNER_TEMP/proof-container.tar"
       - name: Pack the rebuilt web proving keys
         if: inputs.build_run == ''
         run: gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"
@@ -104,12 +99,6 @@ jobs:
           path: ${{ runner.temp }}/proving-keys
           if-no-files-found: error
           compression-level: 0
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.build_run == ''
-        with:
-          name: proof-container-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/proof-container.tar
-          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.build_run == ''
         with:
@@ -169,14 +158,6 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: proof-container-${{ env.DEPLOY_SHA }}-${{ env.BUILD_RUN }}-1
-          path: ${{ runner.temp }}
-          run-id: ${{ env.BUILD_RUN }}
-          github-token: ${{ github.token }}
-      - name: Load the prebuilt proof Container
-        run: docker load -i "$RUNNER_TEMP/proof-container.tar" && docker image inspect "iamreal-proof-verifier:$DEPLOY_SHA" > /dev/null
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
           name: proving-keys-${{ env.DEPLOY_SHA }}-${{ env.BUILD_RUN }}-1
           path: ${{ runner.temp }}/proving-keys
           run-id: ${{ env.BUILD_RUN }}
@@ -203,7 +184,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy.jsonl
-        run: set -e -o pipefail; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]; image="iamreal-proof-verifier:$DEPLOY_SHA"; repository="registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push "$image" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$repository:$DEPLOY_SHA"); reference=$(printf '%s\n' "$digests" | awk -v prefix="$repository@" 'index($0, prefix) == 1'); if ! [[ "$reference" == "$repository@"* && "${reference#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf "%s\n" "Expected one manifest digest for the pushed proof Container" >&2; exit 1; fi; sed "s|\"\./container\.Dockerfile\"|\"$reference\"|" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq "\"$reference\"" wrangler-upload.jsonc; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/worker-build/index.js" --no-bundle --config wrangler-upload.jsonc --env test --experimental-provision=false --env-file=/dev/null 2>&1 | awk '!hidden && /differs from the remote configuration/ { hidden = 1; print; fflush(); next } !hidden { print; fflush(); next } { gsub(/\033\[[0-9;]*m/, "") } /^ *Uploading the Worker will override the remote configuration/ { hidden = 0; print; fflush(); next } { if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print; else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)"; else print "  (line not shown)"; fflush() }'
+        run: set -o pipefail; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/worker-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null 2>&1 | awk '!hidden && /differs from the remote configuration/ { hidden = 1; print; fflush(); next } !hidden { print; fflush(); next } { gsub(/\033\[[0-9;]*m/, "") } /^ *Uploading the Worker will override the remote configuration/ { hidden = 0; print; fflush(); next } { if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print; else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)"; else print "  (line not shown)"; fflush() }'
       - name: Check the published web proving keys
         run: node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"
       - name: Record the test deployment

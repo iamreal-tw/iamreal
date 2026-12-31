@@ -18,4 +18,4 @@
 
 「使用統計的規格（英文）」連到 https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md 。
 
-驗證服務加總的欄位、用途和查閱方式見[驗證容器的每日加總](../../../worker/docs/count-totals.md#驗證容器的每日加總)。
+驗證服務加總的欄位、用途和查閱方式見[驗證的每日加總](../../../worker/docs/count-totals.md#驗證的每日加總)。

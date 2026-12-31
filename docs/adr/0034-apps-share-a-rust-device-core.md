@@ -17,7 +17,7 @@ Android 和 iOS 的 app 共用一份 Rust 寫的核心，放在 `device-core/`�
 核心拆成兩個套件：
 
 - `checks/` 放 `spec/` 的算法和裝置上的檢查，不依賴原生函式庫，可以不帶 Spartan2 單獨編譯和測試。
-- `prover/` 連結 Spartan2 和 circom 產生的見證程式。對 Kotlin、Swift 開放的 C 函式都在這裡。桌機瀏覽器用它編成的 wasm 算證明和建樹，後端 Container 用它建樹。
+- `prover/` 連結 Spartan2 和 circom 產生的見證程式。對 Kotlin、Swift 開放的 C 函式都在這裡。桌機瀏覽器用它編成的 wasm 算證明和建樹。
 
 ## 送後端的請求只由核心組出
 

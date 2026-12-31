@@ -70,7 +70,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 `test/e2e/run.ts` 用假卡、已簽章的假清冊和本機 API 跑過卡流程。測試從送出的紀錄重建公開輸入，交給本樹的 `spartan-verify`。原始輸入應驗過，改了宣告碼應驗不過。可以在指令後加 `G2` 或 `G3` 單獨驗一代。
 
-整合測試會另外啟動本機 Worker 和映像內同一支 HTTP 服務。Worker 從兩代已簽章的假清冊建樹，驗證及寫入瀏覽器送來的證明。畫面測試會公布證明紀錄，並用 Go 的 `iamreal-verify` 和獨立驗證器重驗。若把 Rust 產物建到別處，用 `IAMREAL_CRL_ROOT` 指到建樹指令。
+整合測試會另外啟動本機 Worker 和原生的驗證服務（`worker/test/native-verifier.py`）。Worker 從兩代已簽章的假清冊建樹，驗證及寫入瀏覽器送來的證明。畫面測試會公布證明紀錄，並用 Go 的 `iamreal-verify` 和獨立驗證器重驗。若把 Rust 產物建到別處，用 `IAMREAL_CRL_ROOT` 指到建樹指令。
 
 變更 `device-core/vendor/spartan2/`、`browser-proof` WASM 入口、出證的亂數來源或出證 Worker 的載入方式時，必須跑一次獨立測試，讓兩個出證 Worker 使用同一份假卡見證。[執行方式](../test/browser-proof/README.md#用同一份假卡見證檢查出證亂數)
 
