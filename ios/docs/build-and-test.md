@@ -13,7 +13,7 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 
 - `build-core.sh simulator` 編兩份函式庫：app 的，和測試用的（見下面「模擬器的函式庫認測試金鑰」）；`build-core.sh device` 只編 app 的
 - `build-core.sh` 透過 `circuits/card-proof/rebuild.sh --artifacts-only` 重建並核對產物，接著針對 iOS 目標編譯見證程式和 GMP，並以 `cargo build --locked --release` 編出裝置核心。Xcode 從 `ios/build/core/` 讀原生輔助函式庫和附帶的證明產物，從 `device-core/target/` 讀 Rust 函式庫。
-- 模擬器和手機共用 `ios/build/core/circuit/` 的電路產物。可用 `IAMREAL_CARD_PROOF_BUILD` 指定另一份同樣格式的重建目錄，腳本仍會核對封裝的檔案。變更電路後，清掉原本的 `ios/build/core/circuit/` 再重跑。
+- 模擬器和手機共用 `ios/build/core/circuit/` 的電路產物。可用 `IAMREAL_CARD_PROOF_BUILD` 指定另一份同樣格式的重建目錄，腳本仍會核對封裝的檔案，不符就停下。`ios/build/core/circuit/` 裡的和 `artifacts.sha256` 不符時（例如換了電路），腳本自己從原始碼重建。
 - `xcodebuild test` 建置 app、跑 `check-app.sh`、在模擬器上跑 `Tests/`。
 - 拉取請求的檢查（`.github/workflows/checks-ios.yml`）用 `rustup toolchain install` 裝 `rust-toolchain.toml` 的那一版。上面的模擬器測試和截圖、假卡過卡，以及手機建置是各自的工作。假卡過卡先建好模擬器測試，交給同版 Xcode 執行遮罩檢查和假卡的首筆送出，再交給 Linux 重驗。手機建置用 `-configuration Release build` 建一次，最後照上傳的做法做正式 app 和測試 app 給手機的 archive、跑 `check-archive-test.sh`（[上傳到 TestFlight](upload-to-testflight.md)）。`check-app-test.sh` 和 `check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑；合併後 `main` 上 `check-archive-test.sh` 每次都跑，`check-app-test.sh` 照同一份清單決定，另外每晚完整跑一次（[`build-checks.md`](build-checks.md) 最後一段）。所需的工作都通過才算通過。觸發條件與 runner、Xcode、模擬器的來源見 `.github/docs/README.md`。
 
