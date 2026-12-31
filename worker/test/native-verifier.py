@@ -21,14 +21,13 @@ KEY_LOAD_TIMEOUT_SECONDS = 120
 
 
 class Verifier:
-    def __init__(self, command, circuits, keys, verdict_timeout, threads, report_errors):
+    def __init__(self, command, circuits, keys, verdict_timeout, threads):
         # Digest of the key: proof bytes, public input count (spec/proof-verification.md).
         self.circuits = circuits
         self.command = command
         self.keys = keys
         self.verdict_timeout = verdict_timeout
         self.threads = str(threads)
-        self.report_errors = report_errors
         self.child = None
         self.digest = None
 
@@ -89,8 +88,7 @@ class Verifier:
                     key_state = "started"
                 else:
                     key_state = "restarted" if self.digest == digest else "switched"
-                # Two loaded keys can exceed the memory budget. Reap the old
-                # verifier before loading the requested key.
+                # One key at a time: each verifier holds over 1 GiB.
                 self.close()
                 self.child = subprocess.Popen(
                     [self.command, self.keys / (digest + ".vk"), digest,
@@ -103,9 +101,8 @@ class Verifier:
                 began = monotonic()
                 self.exchange(KEY_LOAD_TIMEOUT_SECONDS, (b"ready\n",), key_state)
                 self.digest = digest
-                if self.report_errors:
-                    print(f"Local verifier: key load ready; key={key_state} digest={digest} "
-                          f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
+                print(f"Local verifier: key load ready; key={key_state} digest={digest} "
+                      f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
             return key_state
         except OSError:
             self.close()
@@ -124,7 +121,6 @@ class Verifier:
 
 KEY_BYTES = 20
 MAX_TREE_BYTES = 32 * 1024 * 1024
-# G2's tree took up to 36 s on one vCPU.
 TREE_TIMEOUT_SECONDS = 100
 
 
@@ -213,8 +209,7 @@ class ProofHandler(BaseHTTPRequestHandler):
         try:
             verdict = self.server.verifier.verify(digest, body)
         except OSError as error:
-            if self.server.verifier.report_errors:
-                print(f"Local verifier: {error}", file=sys.stderr, flush=True)
+            print(f"Local verifier: {error}", file=sys.stderr, flush=True)
             self.reply(503)
             return
         self.reply(200, verdict)
@@ -262,7 +257,6 @@ def main():
     parser.add_argument("--tree-builder", required=True)
     parser.add_argument("--verdict-timeout", type=int, default=10)
     parser.add_argument("--verifier-threads", type=int, default=1)
-    parser.add_argument("--report-verifier-errors", action="store_true")
     parser.add_argument("--report-request-timing", action="store_true")
     args = parser.parse_args()
     if args.verdict_timeout < 1:
@@ -274,8 +268,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     # HTTPServer serializes warm-process requests, including key changes.
     with ProofServer(("127.0.0.1", 0), ProofHandler) as server:
-        server.verifier = Verifier(args.verifier, circuits, args.keys, args.verdict_timeout, args.verifier_threads,
-                                   args.report_verifier_errors)
+        server.verifier = Verifier(args.verifier, circuits, args.keys, args.verdict_timeout, args.verifier_threads)
         server.tree_builder = args.tree_builder
         server.report_request_timing = args.report_request_timing
         try:

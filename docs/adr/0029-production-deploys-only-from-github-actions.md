@@ -35,13 +35,13 @@ status: accepted
 
 兩個環境放在同一個 Cloudflare 帳號（ADR-0028），各自把 `Editor` 限定在自己的 Worker。`Editor` 能部署那個 Worker、改它的設定和密鑰。 [Workers 的角色與權限](https://developers.cloudflare.com/workers/authorization/workers/)
 
-部署不需要共用帳號的 `Containers Edit`：後端沒有 Container（ADR-0023、#2069）。這項帳號層級的權限能修改或刪除同帳號裡任何環境的 Container，所以部署的權杖都不帶（#1352）。 [Cloudflare 的權杖權限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/#account-permissions)
+部署不需要共用帳號的 `Containers Edit`：後端沒有 Container（ADR-0023、#2069）。這項帳號層級的權限能修改或刪除同帳號裡任何環境的 Container，所以部署的權杖都不該帶；GitHub 上的 `iamreal-test-ci` 和正式部署的權杖以前為了推送映像帶著，由維護者在 Cloudflare 收回（#1352）。 [Cloudflare 的權杖權限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/#account-permissions)
 
 | 層 | 是什麼 | 放在哪裡 |
 |---|---|---|
 | 帳號 | GitHub 組織的 owner、Cloudflare 帳號的 Super Administrator、網域註冊商、註冊網域的信箱 | 維護者本人，用實體安全金鑰登入。不產生能代表這些帳號的長期權杖 |
 | 正式部署 | 正式 Worker 的 `Editor` 權杖。另有一組 R2 S3 `Object Read & Write` 憑證，只限正式的證明金鑰桶 `iamreal-keys` | 只放在 GitHub 的 `production` environment，等維護者核准後各交給自己的上傳步驟 |
-| 測試部署 | 兩把 Cloudflare 權杖各有測試 Worker 的 `Editor`。兩把都不帶共用帳號的 `Containers Edit`（#1352）。另各有一組 R2 S3 `Object Read & Write` 憑證，只限測試的證明金鑰桶 `iamreal-test-keys` | GitHub 部署用的放在 `test` environment，本機部署用的放在維護者電腦的 `.env.local`，可以分別撤銷 |
+| 測試部署 | 兩把 Cloudflare 權杖各有測試 Worker 的 `Editor`。兩把都不需要共用帳號的 `Containers Edit`（收回見 #1352）。另各有一組 R2 S3 `Object Read & Write` 憑證，只限測試的證明金鑰桶 `iamreal-test-keys` | GitHub 部署用的放在 `test` environment，本機部署用的放在維護者電腦的 `.env.local`，可以分別撤銷 |
 | 抄副本 | 副本那一家的短期身分，只能新增和讀副本，不能刪（ADR-0033） | 不存放：抄副本的工作流程每次用 GitHub 的 OIDC 換，限定它自己的 environment |
 | 處理回饋 | Cloudflare Access 的 service token，一個網站一把，有效期限一年；只能做管理後台允許它做的事（ADR-0041） | 維護者電腦上的 `.env.local` |
 | 不用金鑰 | PR 的檢查、每天的獨立驗證（ADR-0025）、抄指紋檔（ADR-0027） | |
@@ -84,7 +84,7 @@ status: accepted
 - **兩個環境都從維護者的電腦部署**：開發最快，但能部署正式網站的金鑰會放在跑 coding agent 的電腦上。
 - **合併到 `main` 就連正式網站一起部署**：沒有人要按，但每一版沒有在測試網站上停留的時間，預演（ADR-0028）就沒有作用。
 - **兩個環境共用一把部署的權杖**：Cloudflare 官方的 GitHub Actions 說明用的範本「Edit Cloudflare Workers」，涵蓋帳號裡所有的 Worker（[API token templates](https://developers.cloudflare.com/fundamentals/api/reference/template/)）。合併時自動部署測試網站的那個工作，就拿得到能部署正式網站的金鑰。
-- **另開一個 Cloudflare 帳號給測試網站**：推送 Container 映像要用帳號層級的權限時考慮過（#1352）。拿掉 Container 之後，測試的權杖只碰得到測試 Worker，不用分帳號。
+- **另開一個 Cloudflare 帳號給測試網站**：推送 Container 映像要用帳號層級的權限時考慮過（#1352）。拿掉 Container 之後不需要那項權限，測試的權杖只要碰得到測試 Worker，不用分帳號。
 - **用 Terraform 管 Cloudflare 的設定**：設定可以寫在程式庫裡，但要一把能改整個帳號的長期權杖，這些設定一年也改不了幾次。
 - **Cloudflare 的 Workers Builds**：要在 GitHub 組織裝 Cloudflare 的 app（[GitHub integration](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)），文件沒有寫它對 fork 開的 PR 怎麼處理；部署前要人核准、確認部署過測試網站，也要另外想辦法。
 - **找第二個人當 admin**：維護者不在時有人能處理。等營運轉給組織時重開。

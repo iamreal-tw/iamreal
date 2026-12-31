@@ -80,7 +80,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 - `reason`，物件自己回答的：`key_stream` 讀不到金鑰檔、`key_rejected` 不是釘住的金鑰、`key_fault` 驗證途中讀金鑰出錯、`wasm_trap` wasm 中止、`out_of_memory` wasm 要不到記憶體、`timeout` 輪到它時已經過了期限。前四個不該出現，看到就照[驗證出問題時](#驗證出問題時)做
 - `reason`，呼叫物件時 Cloudflare 丟回來的：`exceeded_memory` 和 `exceeded_cpu` 物件超過平台上限、`overloaded`、`disconnected`、`timeout`、`unknown`。`unknown` 是訊息不屬於前面幾種的錯誤，例如部署換版時物件被重設。只用這些固定的字，不寫錯誤原本的訊息
 
-即時輸出不保存，所以同樣的原因也累加在[驗證的每日加總](count-totals.md#驗證的每日加總)的 `unavailable`，隔天查得到是哪個物件、什麼原因、幾次。2026-12-31 以前的檔可能有 `proof-g3-primary` 這種名稱和 `ready`、`stub` 兩種段落，那是容器的。
+即時輸出不保存，所以同樣的原因也累加在[驗證的每日加總](count-totals.md#驗證的每日加總)的 `unavailable`，隔天查得到是哪個物件、什麼原因、幾次。拿掉容器的版本部署之前的檔可能有 `proof-g3-primary` 這種名稱和 `ready`、`stub` 兩種段落，那是容器的。
 
 ### 重新評估驗證用量
 

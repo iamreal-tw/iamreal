@@ -145,6 +145,7 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
       for (const attempt of line.attempts) assert.match(String(attempt.isolate), name);
       assert.ok(Number(line["verifier_rtt_ms"]) > 0);
     }
+    assert.equal(timed[3]!["cold"], true, "the first verdict after the keys were dropped had to load one");
     assert.deepEqual(timed.map((line) => name.test(String(line["verifier_isolate"]))), [false, false, false, true, true]);
   });
 

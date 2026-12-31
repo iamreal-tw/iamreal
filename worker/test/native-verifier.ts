@@ -28,7 +28,7 @@ export async function startNativeVerifier(out: string, inputs: {
 
   const args = ["-I", join(WORKER_DIR, "test", "native-verifier.py"), "--verifier", verifier,
     ...Object.values(CIRCUITS).flatMap((row) => ["--circuit", `${row.verificationKeySha256}:${row.proofLength}:${row.publicInputCount}`]),
-    "--keys", keys, "--tree-builder", CRL_ROOT_COMMAND, "--report-verifier-errors",
+    "--keys", keys, "--tree-builder", CRL_ROOT_COMMAND,
   ];
   if (inputs.verdictTimeoutSeconds !== undefined) args.push("--verdict-timeout", String(inputs.verdictTimeoutSeconds));
   if (inputs.verifierThreads !== undefined) args.push("--verifier-threads", String(inputs.verifierThreads));
