@@ -64,6 +64,8 @@ jobs:
         if: inputs.build_run == ''
         with:
           persist-credentials: false
+          # The circuit table's earlier rows are rebuilt from their commits.
+          fetch-depth: 0
           ref: ${{ env.DEPLOY_SHA }}
       - name: Check the deployment commit
         if: inputs.build_run == ''

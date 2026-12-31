@@ -85,6 +85,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A test compiles the circuit of the table's earlier rows from their commit.
+          fetch-depth: 0
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''

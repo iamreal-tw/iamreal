@@ -579,6 +579,11 @@ const deployCheckout: YamlMap[] = [
   { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" } },
   deploySource,
 ];
+/** For the jobs that rebuild the keys: the circuit table's earlier rows are rebuilt from their commits, which a shallow clone does not have. */
+const deployCheckoutWithHistory: YamlMap[] = [
+  { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ env.DEPLOY_SHA }}" } },
+  deploySource,
+];
 
 const receiptSteps = (site: string): YamlMap[] => [
   {
@@ -619,7 +624,7 @@ const ARTIFACT_STEPS: YamlMap[] = [
 
 /** How the test site is built: on the push to main, or in the deploy workflow when there is no such build. */
 const WEB_BUILD_STEPS: readonly YamlMap[] = [
-  ...deployCheckout,
+  ...deployCheckoutWithHistory,
   step("actions/setup-node"),
   { name: "Install pnpm", run: INSTALL_PNPM },
   { run: "pnpm install --frozen-lockfile" },
@@ -705,7 +710,7 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
     steps: [
-      ...deployCheckout,
+      ...deployCheckoutWithHistory,
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },

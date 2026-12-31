@@ -51,11 +51,14 @@ jobs:
   # Populate each missing archive from one independent build.
   cache-circuit-artifacts:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # A miss also rebuilds the circuit table's earlier rows from their commits.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The circuit table's earlier rows are rebuilt from their commits.
+          fetch-depth: 0
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-circuit-pk
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -121,7 +124,7 @@ jobs:
           package-manager-cache: false
       - name: Rebuild and check the G2 and G3 circuit artifacts
         if: steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'
-        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"
       - name: Stage the verified pk archive
         id: stage-pk
         if: steps.missing.outputs.pk == 'true'

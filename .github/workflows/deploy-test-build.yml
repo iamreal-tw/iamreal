@@ -33,6 +33,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The circuit table's earlier rows are rebuilt from their commits.
+          fetch-depth: 0
           ref: ${{ env.DEPLOY_SHA }}
       - name: Check the deployment commit
         id: source
