@@ -20,17 +20,23 @@ const GENERATED = fileURLToPath(new URL("../generated", import.meta.url));
 export const VERIFIER_WASM = "spartan_verify_stream.wasm";
 export const TREE_WASM = "crl_tree_step.wasm";
 export const compactKeyName = (circuit: string): string => `${circuit}.irvk.gz.bin`;
-/** The name of each proof and its public inputs, and the vector it is a copy of. */
+/** The name of each proof and its public inputs, and the vector it is a copy of. The two circuits of an issuer have the same public inputs. */
 export const VERIFIER_VECTORS = {
   "g2-valid.proof.bin": "valid.proof",
   "g2-public-inputs.bin": "public-inputs.bin",
   "g3-valid.proof.bin": "g3-valid.proof",
   "g3-public-inputs.bin": "g3-public-inputs.bin",
+  "g2v2-valid.proof.bin": "v2-valid.proof",
+  "g2v2-public-inputs.bin": "public-inputs.bin",
+  "g3v2-valid.proof.bin": "g3-v2-valid.proof",
+  "g3v2-public-inputs.bin": "g3-public-inputs.bin",
 } as const;
 /** The proof of each circuit among them, by how its two names begin. */
 export const VECTOR_OF_CIRCUIT: Readonly<Record<CircuitName, string>> = {
   card_proof_rs2048: "g2",
   card_proof_rs4096: "g3",
+  card_proof_rs2048_v2: "g2v2",
+  card_proof_rs4096_v2: "g3v2",
 };
 
 function run(command: string, ...args: string[]): void {

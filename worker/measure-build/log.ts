@@ -14,7 +14,7 @@ import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { LINES_PER_FILE, type ProofLogRecord, fingerprintLine, nextFingerprint, proofLogFileName, readRecordLine, recordHash, recordLine } from "iamreal-protocol/record.ts";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, currentCircuit } from "iamreal-protocol/circuits.ts";
 import { FINGERPRINT_FILE, PROOF_LOG_DIRECTORY } from "../src/proof-log-files.ts";
 
 /** The root every made-up record names, and the CRL the writes of the measurement are given (measure-build/index.ts). */
@@ -49,8 +49,8 @@ export function madeUpFields(challenge: string): Omit<ProofLogRecord, "seq"> {
     challenge,
     issuer: "G3",
     smtRoot: MEASURE_ROOT,
-    circuit: CIRCUITS.card_proof_rs4096.verificationKeySha256,
-    proof: base64(randomBytes(CIRCUITS.card_proof_rs4096.proofLength)),
+    circuit: CIRCUITS[currentCircuit("G3")].verificationKeySha256,
+    proof: base64(randomBytes(CIRCUITS[currentCircuit("G3")].proofLength)),
   };
 }
 

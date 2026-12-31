@@ -1592,7 +1592,7 @@ describe("proving key preparation alongside the CRL checks", () => {
       assert.deepEqual(keys, []);
       releaseConfig();
       await until(() => keys.length > 0, "the key starts while the challenge is pending");
-      assert.deepEqual(keys, ["card_proof_rs4096"]);
+      assert.deepEqual(keys, ["card_proof_rs4096_v2"]);
       assert.equal(s.beforeCrl(), null);
       releaseChallenge();
       await until(() => s.beforeCrl() !== null, "the CRL request starts while the key is loading");
@@ -1606,7 +1606,7 @@ describe("proving key preparation alongside the CRL checks", () => {
       releaseKey();
       await s.flow.checksDone();
       assert.equal(s.flow.phase, "ready_for_pin");
-      assert.deepEqual(keys, ["card_proof_rs4096"]);
+      assert.deepEqual(keys, ["card_proof_rs4096_v2"]);
     } finally {
       s.flow.cancel();
       releaseConfig();
@@ -1621,7 +1621,7 @@ describe("proving key preparation alongside the CRL checks", () => {
     const crlHeld = new Promise<void>((resolve) => { releaseCrl = resolve; });
     const w = await makeWorld();
     const s = await setup({ world: w, crlHeld, crls: [{ serials: [w.serial], crlNumber: 100n, thisUpdate: CRL_TIME }] });
-    const path = provingKeyPath("card_proof_rs4096");
+    const path = provingKeyPath("card_proof_rs4096_v2");
     let rejectKey!: (error: Error) => void;
     s.prover.loadKey = () => new Promise<void>((_resolve, reject) => { rejectKey = reject; });
     try {
@@ -1667,7 +1667,7 @@ describe("proving key preparation alongside the CRL checks", () => {
     try {
       await s.flow.readCard();
       await until(() => keySignal !== undefined && !!rejectTree, "key download and tree work are pending");
-      const path = CIRCUITS.card_proof_rs4096.path;
+      const path = CIRCUITS.card_proof_rs4096_v2.path;
       rejectCircuit(new ArtifactError(path, "SHA-256 is not the expected one"));
       const stop: Stop = { code: "artifact", path };
       assert.deepEqual(await settledWithin(s.flow.checksDone()), stop);

@@ -68,7 +68,7 @@ try {
   const page = await withDeadline(browser.newPage(), 15_000, "a Chrome page");
   await withDeadline(page.goto(`http://127.0.0.1:${address.port}/`), 30_000, "the browser to load the page");
   await page.waitFor("typeof window.proveFakeCardWitnessTwice === 'function'", "the worker randomness test page");
-  for (const name of ["card_proof_rs2048", "card_proof_rs4096"] as const) {
+  for (const name of ["card_proof_rs2048_v2", "card_proof_rs4096_v2"] as const) {
     const { issuer, proofLength, publicInputCount, verificationKeySha256 } = PROOF_FORMATS[name];
     const { bits } = CIRCUITS[name];
     const start = performance.now();

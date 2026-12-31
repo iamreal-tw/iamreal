@@ -2,6 +2,7 @@
 
 import { check, THREADS, THREADS_NAME, EXAMPLE, EXAMPLE_NAME } from "../tools/run.ts";
 import { C, at, K, A } from "../tools/copy.ts";
+import { CERT_POLICIES, subjectAltName, subjectDirectoryAttributes } from "../../fixtures/certs.ts";
 import { makeCard, fresh } from "../tools/cards.ts";
 import { component, PAGE } from "../tools/server.ts";
 import { page, browser } from "../tools/browser.ts";
@@ -16,7 +17,12 @@ import { permitExpired } from "../tools/faces.ts";
 import { toAccounts, finish } from "../tools/proof.ts";
 
 // Other cards: the same account declared by two cards; answers the page cannot read, or never got.
-const other = await makeCard({ serial: "0990567890abcdef1234567890abcdef" });
+// The second card's certificates hold an e-mail address (ADR-0011: one subjectAltName between the certificate policy
+// and subjectDirectoryAttributes); every other card's hold none. Its proofs are verified and written like theirs.
+const other = await makeCard({
+  serial: "0990567890abcdef1234567890abcdef",
+  holderExtensions: [CERT_POLICIES, subjectAltName("alice@example.com"), subjectDirectoryAttributes()],
+});
 await tryStep("one card declares @zoe (account_cards 1): no sentence about other cards", async () => {
   component.card = fresh.spec();
   const st = await toAccounts();

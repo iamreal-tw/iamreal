@@ -12,7 +12,7 @@ import { setImmediate } from "node:timers/promises";
 import * as zlib from "node:zlib";
 import { type Unstable_RawConfig, createTestHarness, experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, currentCircuit } from "iamreal-protocol/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import type { FaceFields, FacesNow, Listing, Relisting, Setting, Step } from "../src/face-list.ts";
 import type { OfferingChanged } from "../src/studio-listing.ts";
@@ -633,7 +633,7 @@ export interface StartOptions {
   readonly crlCatchUpMs?: number;
   /** The issuer keys of the build, one G2 and one G3. By default the test's own, which sign the CRLs of test/crls.ts. */
   readonly issuers?: readonly IssuerKey[];
-  /** Circuits added to the table, and dates from which the test log takes no new record of a circuit. By default none (test/build.ts). */
+  /** Dates from which the test log takes no new record of a circuit. By default none (test/build.ts). */
   readonly circuits?: TestCircuits;
   /**
    * A directory whose files Static Assets serves as the card proof page
@@ -1262,7 +1262,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
             // A challenge lookup happens before circuit selection. An unknown
             // digest avoids invoking the verifier for a known challenge.
             circuit: "0".repeat(64),
-            proof: Buffer.alloc(CIRCUITS.card_proof_rs4096.proofLength, 1).toString("base64"),
+            proof: Buffer.alloc(CIRCUITS[currentCircuit("G3")].proofLength, 1).toString("base64"),
           };
           const res = await send("/api/v1/records", { method: "POST", body: JSON.stringify(body) });
           const { error } = (await res.json()) as { error?: string };

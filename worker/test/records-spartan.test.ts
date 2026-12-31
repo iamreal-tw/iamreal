@@ -6,8 +6,13 @@ import { type Submission, submit } from "./records.ts";
 
 const vectors = new URL("../../spec/vectors/spartan-verify/", import.meta.url);
 
-test("the Worker verifies a Spartan2 proof before giving it the first record number", { skip: !process.env.IAMREAL_WORKER_VERIFIER && "requires generated/verifier/ (scripts/verifier-modules.ts)" }, async (t) => {
-  const { seq: _, ...fields } = JSON.parse(readFileSync(new URL("record.json", vectors), "utf8")) as Omit<Submission, "proof"> & { seq: number };
+// The same card and challenge with the older circuit of G2 and with the newer: both are taken (src/record-circuits.ts).
+// `wrong` is a proof the record's circuit rejects: one bit changed, or the other circuit's proof of the same statement.
+for (const [what, recordFile, valid, wrong] of [
+  ["the older circuit", "record.json", "valid.proof", "changed-bit.proof"],
+  ["the newer circuit", "v2-record.json", "v2-valid.proof", "valid.proof"],
+] as const) test(`the Worker verifies a Spartan2 proof before giving it the first record number, ${what}`, { skip: !process.env.IAMREAL_WORKER_VERIFIER && "requires generated/verifier/ (scripts/verifier-modules.ts)" }, async (t) => {
+  const { seq: _, ...fields } = JSON.parse(readFileSync(new URL(recordFile, vectors), "utf8")) as Omit<Submission, "proof"> & { seq: number };
   const { issuers } = JSON.parse(readFileSync(new URL("../circuit-inputs.json", vectors), "utf8")) as {
     issuers: { issuer: "G2" | "G3"; modulus_bits: 2048 | 4096; modulus: string }[];
   };
@@ -30,11 +35,11 @@ test("the Worker verifies a Spartan2 proof before giving it the first record num
   assert.equal(await worker.issueChallenge("000102030405060708090a0b0c0d0e0f"), fields.challenge);
 
   const withProof = (name: string): Submission => ({ ...fields, proof: readFileSync(new URL(name, vectors)).toString("base64") });
-  const changed = await submit(worker, withProof("changed-bit.proof"));
+  const changed = await submit(worker, withProof(wrong));
   assert.deepEqual(changed, { status: 400, body: { error: "proof" } }, worker.logLines().join("\n"));
-  const changedAccount = { ...withProof("valid.proof"), accounts: fields.accounts.map((account) => ({ ...account, username: "alice_" })) };
+  const changedAccount = { ...withProof(valid), accounts: fields.accounts.map((account) => ({ ...account, username: "alice_" })) };
   assert.deepEqual(await submit(worker, changedAccount), { status: 400, body: { error: "proof" } });
-  const submitted = await submit(worker, withProof("valid.proof"));
+  const submitted = await submit(worker, withProof(valid));
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
   assert.equal(submitted.body.seq, 1);
 });

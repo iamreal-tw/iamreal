@@ -26,8 +26,11 @@ const changed = (name: string, at: number): Uint8Array => {
   bytes[at < 0 ? bytes.length + at : at]! ^= 1;
   return bytes;
 };
+/** The older circuit of each issuer, and the one a device proves with now. */
 const G2 = "card_proof_rs2048";
 const G3 = "card_proof_rs4096";
+const G2V2 = "card_proof_rs2048_v2";
+const G3V2 = "card_proof_rs4096_v2";
 
 describe("the verifier in the Worker, with the real keys", { skip: !process.env.IAMREAL_WORKER_VERIFIER && "requires generated/verifier/ (scripts/verifier-modules.ts)" }, () => {
   let worker: TestWorker;
@@ -72,6 +75,13 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
     ["G3, the last bit changed", G3, changed("g3-valid.proof", -1), fields("g3-public-inputs.bin"), false],
     ["G3, the public inputs in another order", G3, read("g3-valid.proof"), fields("g3-public-inputs.bin").reverse(), false],
     ["a G2 proof as G3", G3, read("valid.proof"), fields("public-inputs.bin"), false],
+    // The two circuits of an issuer have the same public inputs, and a proof of one is none of the other.
+    ["G2, the newer circuit", G2V2, read("v2-valid.proof"), fields("public-inputs.bin"), true],
+    ["G2, a proof of the older circuit as the newer", G2V2, read("valid.proof"), fields("public-inputs.bin"), false],
+    ["G3, the newer circuit", G3V2, read("g3-v2-valid.proof"), fields("g3-public-inputs.bin"), true],
+    ["G3, a proof of the older circuit as the newer", G3V2, read("g3-valid.proof"), fields("g3-public-inputs.bin"), false],
+    ["G2, a proof of the newer circuit as the older", G2, read("v2-valid.proof"), fields("public-inputs.bin"), false],
+    ["G3, a proof of the newer circuit as the older", G3, read("g3-v2-valid.proof"), fields("g3-public-inputs.bin"), false],
   ];
 
   test("the vectors have the verdicts they were made for", async () => {
@@ -80,6 +90,19 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
       assert.equal(answer.valid, valid, what);
       assert.deepEqual(answer.attempts, [], what);
     }
+  });
+
+  test("proofs of older and newer circuits in turn each verify with their own key, though the isolate keeps one at a time", async () => {
+    const valid = (circuit: string) => cases.find(([, name, , , verdict]) => name === circuit && verdict)!;
+    for (const circuit of [G2, G2V2, G3, G3V2, G2]) {
+      const [what, , proof, inputs] = valid(circuit);
+      const answer = await worker.verifyProof(circuit, proof, inputs);
+      assert.equal(answer.valid, true, what);
+      assert.deepEqual(answer.attempts, [], what);
+    }
+    // The key of the last proof is still there.
+    const [, , proof, inputs] = valid(G2);
+    assert.deepEqual(await worker.verifyProof(G2, proof, inputs), { valid: true, attempts: [], cold: false });
   });
 
   test("a key with one bit changed, or one byte short, or that cannot be read, verifies nothing, and the next proof gets the right one", async () => {
@@ -157,6 +180,8 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
     };
     const check = await file();
     assert.equal(check.passed, true, JSON.stringify(check));
+    // Every row of the table, the older circuits too.
+    assert.equal(check.proofs.length, 4);
     assert.deepEqual(check.proofs, Object.values(CIRCUITS).map(({ issuer }) => ({ issuer, valid: true, changed: false })));
     // It passed: the next minute asks nothing.
     await worker.setWorkerVerifierFaults(["object_reset"]);

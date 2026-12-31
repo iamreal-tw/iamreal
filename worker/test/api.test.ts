@@ -162,10 +162,11 @@ test("every challenge that is given has its own object made ready, and its proof
   // Both in the same minute.
   await worker.issueChallenge("00".repeat(16));
   const challenge = await worker.issueChallenge("01".repeat(16));
-  await t.waitFor(() => assert.deepEqual(events("verifier_not_warm").map(({ instance }) => instance).sort(), ["g2-1", "g2-2", "g3-1", "g3-2"]), { timeout: 5000 });
+  await t.waitFor(() => assert.deepEqual(events("verifier_not_warm").map(({ instance }) => instance).sort(), ["g2-1", "g2-2", "g2v2-1", "g2v2-2", "g3-1", "g3-2", "g3v2-1", "g3v2-2"]), { timeout: 5000 });
   const submission = { ...await sub(worker, CARD, root, "threads:alice"), challenge };
   assert.equal((await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(submission) })).status, 500);
-  assert.equal(events("verifier_unavailable")[0].attempts[0].instance, "g3-2");
+  // `sub` sends the issuer's last circuit, whose objects are the second ones of G3.
+  assert.equal(events("verifier_unavailable")[0].attempts[0].instance, "g3v2-2");
 });
 
 test("a proof passed on to another object counts once per submission and is accepted only once", async (t) => {
@@ -194,7 +195,7 @@ test("a proof passed on to another object counts once per submission and is acce
   assert.equal(logged.length, 5);
   const { attempts: [{ instance, ...attempt }, ...others], ...event } = logged.at(-1);
   assert.deepEqual(event, { event: "verifier_unavailable", id: accepted.headers.get("X-Request-Id"), issuer: "G3", status: 201 });
-  assert.match(instance, /^g3-[1-4]$/);
+  assert.match(instance, /^g3v2-[1-4]$/);
   assert.deepEqual([attempt, others], [{ stage: "verify", reason: "disconnected" }, []]);
   assert.deepEqual(await jsonOf(await send()), { error: "challenge_used" });
   assert.equal(calls, 10);
@@ -283,7 +284,7 @@ test("submit timing is live only for counted test-site submissions with the swit
       assert.equal(verifierDay.entry.submit_at_most_5s, verifierDay.entry.submissions_g3);
       const unavailable = (verifierDay.entry as { unavailable?: Record<string, number> }).unavailable;
       if (enabled) {
-        assert.ok(Object.keys(unavailable!).every((key) => /^g3-[1-4] verify disconnected$/.test(key)));
+        assert.ok(Object.keys(unavailable!).every((key) => /^g3v2-[1-4] verify disconnected$/.test(key)));
         assert.equal(Object.values(unavailable!).reduce((a, b) => a + b), 2);
       } else assert.equal(unavailable, undefined);
       assert.deepEqual(await worker.files("count-totals/verifier/"), []);

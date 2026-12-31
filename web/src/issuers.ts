@@ -6,10 +6,11 @@
 // verifier/'s tests inject theirs; the production entry point (index.ts)
 // passes MOICA_ISSUERS and nothing else.
 import { bytesOfBigint } from "iamreal-protocol/bytes.ts";
-import type { CircuitName } from "iamreal-protocol/circuits.ts";
+import type { CurrentCircuitName } from "iamreal-protocol/circuits.ts";
 
 export type IssuerName = "G2" | "G3";
-export type { CircuitName };
+/** The circuits this page proves with: the last row of each issuer (spec/proof-verification.md). It has the files of no other. */
+export type CircuitName = CurrentCircuitName;
 
 export interface IssuerKey {
   readonly name: IssuerName;
@@ -20,8 +21,8 @@ export interface IssuerKey {
 
 /** Which circuit proves a certificate of an issuer key of this size (spec/issuers.md). */
 export const CIRCUIT_OF_BITS: Readonly<Record<2048 | 4096, { circuit: CircuitName; limbs: number }>> = Object.freeze({
-  2048: Object.freeze({ circuit: "card_proof_rs2048", limbs: 18 }),
-  4096: Object.freeze({ circuit: "card_proof_rs4096", limbs: 35 }),
+  2048: Object.freeze({ circuit: "card_proof_rs2048_v2", limbs: 18 }),
+  4096: Object.freeze({ circuit: "card_proof_rs4096_v2", limbs: 35 }),
 } as const);
 
 const G2_MODULUS = BigInt(
