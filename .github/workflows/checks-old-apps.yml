@@ -18,7 +18,7 @@
 #   in the emulator (.github/old-apps/android.ts), on every push to main,
 #   every night and by hand
 # - ios, then ios-verify: the old first-record case in the simulator, the
-#   submission verified on Linux with this commit's keys, every night and by
+#   submission verified on Linux with both commits' keys, every night and by
 #   hand only (one more macOS job each, .github/old-apps/README.md)
 # Both also on a pull request that changes the list or these files.
 #

@@ -211,7 +211,7 @@
         // What verifies the proofs: "worker", the objects of WORKER_VERIFIER, or "container", those of PROOF_CONTAINER.
         // VERIFIERS_KEPT_AWAKE counts only with "container". Going back: docs/proof-verification.md, "退回容器".
         "PROOF_VERIFIER": "worker",
-        // How many objects of WORKER_VERIFIER each issuer has, "1" to "9". Each verifies one proof at a time.
+        // How many objects of WORKER_VERIFIER each circuit has, "1" to "9". Each verifies one proof at a time.
         "WORKER_VERIFIERS_PER_ISSUER": "4",
         // What builds the tree of each new CRL: "container", the object crl-tree of PROOF_CONTAINER, or "worker", the
         // object of WORKER_CRL_TREE (docs/schedule.md).

@@ -113,6 +113,8 @@ export class WorkerVerifier extends DurableObject<Env> {
     if (ONE_KEY) loaded.clear();
     try {
       const verifier = await this.open(circuit, () => { load.pieces++; load.at = Date.now(); });
+      // Again: a load that was taken over may have ended meanwhile.
+      if (ONE_KEY) loaded.clear();
       loaded.set(circuit, verifier);
       return verifier;
     } finally {
@@ -196,6 +198,7 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
   return {
     async warm(challenge) {
       const perIssuer = count();
+      // A challenge is issued only with a right PROOF_LOG_KIND (settings.ts).
       await Promise.allSettled(circuitsTaken(env.PROOF_LOG_KIND as ProofLogKind, dateOfChallenge(challenge)).map(async (circuit) => {
         const instance = objectFor(circuit, perIssuer, challenge);
         const reason = await objectOf(instance).warm(CIRCUITS[circuit].verificationKeySha256).catch(reasonOf);

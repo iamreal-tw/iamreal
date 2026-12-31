@@ -427,6 +427,31 @@ test("with several circuits of an issuer, an isolate's objects do not load two k
   });
 });
 
+test("with several circuits of an issuer, a load that was taken over and ends after all does not leave two keys", async (t) => {
+  await withG3Second(async (circuit, { verificationKeySha256 }) => {
+    const pass = fakeTime(t);
+    let end!: () => void;
+    const stalled = new Promise<void>((resolve) => { end = resolve; });
+    const { objects, env, opened } = await site([async () => { await stalled; return answers(true); }, loads(true)]);
+    const first = CIRCUITS.card_proof_rs4096.verificationKeySha256;
+    const one = env.WORKER_VERIFIER.getByName("g3-1", { locationHint: "apac" });
+    const two = env.WORKER_VERIFIER.getByName("g3v2-1", { locationHint: "apac" });
+    assert.equal(objects.size, 2);
+    const slow = one.warm(first);
+    await pass(0);
+    const takesOver = two.warm(verificationKeySha256);
+    for (let i = 0; i < 110; i++) await pass(50);
+    assert.equal(await takesOver, null);
+    end();
+    assert.equal(await slow, null);
+    assert.deepEqual(opened, [first, verificationKeySha256]);
+    const again = two.warm(verificationKeySha256);
+    await pass(0);
+    assert.equal(await again, null);
+    assert.deepEqual(opened, [first, verificationKeySha256, verificationKeySha256], "the key loaded last took the other's place");
+  }).finally(() => t.mock.timers.reset());
+});
+
 test("a challenge does not load the key of a circuit its record may not use", async () => {
   await withG3Second(async () => {
     const stopped = CIRCUITS_STOPPED.test as Record<string, string>;
