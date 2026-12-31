@@ -59,16 +59,21 @@ const EXPONENT = hex("0203010001");
 const AKI_HEAD = hex("301f0603551d23041830168014");
 const SKI_HEAD = hex("301d0603551d0e04160414");
 const KEY_USAGE = hex("300e0603551d0f0101ff040403020780");
-const HOLDER_EXTENSIONS = hex(
-  "30140603551d20040d300b300906076086766500030330330603551d09042c302a3015060760867601640201310a06086086760164030101301106076086760164023331060c04",
+const CERT_POLICIES = hex("30140603551d20040d300b3009060760867665000303");
+const DIRECTORY_ATTRIBUTES = hex(
+  "30330603551d09042c302a3015060760867601640201310a06086086760164030101301106076086760164023331060c04",
 );
+/** The longest e-mail address in a subjectAltName the circuit accepts (ADR-0011). */
+const MAX_EMAIL_LEN = 116;
 
-export const HOLDER_LENGTH = HOLDER_EXTENSIONS.length;
+/** The bytes the walk pins after keyUsage when there is no subjectAltName. */
+export const HOLDER_LENGTH = CERT_POLICIES.length + DIRECTORY_ATTRIBUTES.length;
 
 /** Where the walk stopped, and what was read before it stopped. */
 interface Walk {
   /** null if the whole walk passed. */
-  failure: { step: "key_usage" | "holder" | "structure"; detail: string; holderByte?: number } | null;
+  /** `holderByte`: which byte after keyUsage, counted from 1, stopped the walk at `holder`; `holderLength`: how many it pins for this certificate. */
+  failure: { step: "key_usage" | "holder" | "structure"; detail: string; holderByte?: number; holderLength?: number } | null;
   notBefore?: bigint;
   notAfter?: bigint;
   serial?: bigint;
@@ -78,11 +83,12 @@ interface Walk {
 
 class WalkFailure extends Error {
   readonly step: "key_usage" | "holder" | "structure";
-  readonly holderByte?: number;
-  constructor(step: "key_usage" | "holder" | "structure", detail: string, holderByte?: number) {
+  /** For a stop at `holder`: the offset of the byte that stopped the walk. */
+  readonly offset?: number;
+  constructor(step: "key_usage" | "holder" | "structure", detail: string, offset?: number) {
     super(detail);
     this.step = step;
-    this.holderByte = holderByte;
+    this.offset = offset;
   }
 }
 
@@ -95,6 +101,9 @@ class WalkFailure extends Error {
 export function walkTbs(tbs: Uint8Array): Walk {
   const out: Walk = { failure: null };
   const n = tbs.length;
+  // Where the bytes after keyUsage start, and the length of a subjectAltName among them.
+  let holder = 0;
+  let skip = 0;
   const at = (i: number): number => {
     if (i >= n) throw new WalkFailure("structure", `read at ${i} past the TBS (${n} bytes)`);
     return tbs[i]!;
@@ -102,7 +111,7 @@ export function walkTbs(tbs: Uint8Array): Walk {
   const expect = (offset: number, expected: Uint8Array, step: "key_usage" | "holder" | "structure", what: string): void => {
     for (let i = 0; i < expected.length; i++) {
       if (at(offset + i) !== expected[i]) {
-        throw new WalkFailure(step, `${what}: byte ${offset + i}`, step === "holder" ? i + 1 : undefined);
+        throw new WalkFailure(step, `${what}: byte ${offset + i}`, step === "holder" ? offset + i : undefined);
       }
     }
   };
@@ -164,11 +173,27 @@ export function walkTbs(tbs: Uint8Array): Walk {
     expect(exponent + 13, AKI_HEAD, "structure", "first extension is not authorityKeyIdentifier");
     expect(exponent + 46, SKI_HEAD, "structure", "second extension is not subjectKeyIdentifier");
     expect(exponent + 77, KEY_USAGE, "key_usage", "keyUsage is not critical digitalSignature only");
-    expect(exponent + 93, HOLDER_EXTENSIONS, "holder", "not a citizen's primary card");
-    if (exponent + 168 > n) throw new WalkFailure("structure", "the walk ends past the TBS");
+    holder = exponent + 93;
+    expect(holder, CERT_POLICIES, "holder", "not the certificate policy of a citizen's primary card");
+    // Zero or one subjectAltName, told by the last byte of its OID
+    // (2.5.29.17). Its length comes from its own length bytes.
+    const next = holder + CERT_POLICIES.length;
+    if (next + 6 < n && tbs[next + 6] === 0x11) {
+      const m = at(next + 12);
+      if (m < 1 || m > MAX_EMAIL_LEN) throw new WalkFailure("holder", `subjectAltName: an e-mail address of ${m} bytes`, next + 12);
+      const altName = Uint8Array.of(0x30, m + 11, 0x06, 0x03, 0x55, 0x1d, 0x11, 0x04, m + 4, 0x30, m + 2, 0x81, m);
+      expect(next, altName, "holder", "subjectAltName is not one rfc822Name");
+      skip = altName.length + m;
+    }
+    expect(next + skip, DIRECTORY_ATTRIBUTES, "holder", "not a citizen's primary card");
+    if (exponent + 168 + skip > n) throw new WalkFailure("structure", "the walk ends past the TBS");
   } catch (e) {
     if (!(e instanceof WalkFailure)) throw e;
-    out.failure = { step: e.step, detail: e.message, holderByte: e.holderByte };
+    out.failure = { step: e.step, detail: e.message };
+    if (e.offset !== undefined) {
+      out.failure.holderByte = e.offset - holder + 1;
+      out.failure.holderLength = HOLDER_LENGTH + skip;
+    }
   }
   return out;
 }

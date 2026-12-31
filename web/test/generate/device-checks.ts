@@ -33,6 +33,8 @@ import {
   cardHolderRank,
   certificate,
   name,
+  rfc822Name,
+  subjectAltName,
   subjectDirectoryAttributes,
 } from "../fixtures/certs.ts";
 import { DELTA, IDP, indexLine, makeCrl } from "../fixtures/crls.ts";
@@ -216,8 +218,8 @@ certCase("notAfter without its final Z (row 7)", [await cert({ notAfter: "310101
 certCase("extensions tagged a4, not a3 (row 11)", [await patched(E + 5, [0xa4])], fails("unsupported_format"));
 certCase("extensions not a SEQUENCE, 31 82 (row 11)", [await patched(E + 9, [0x31])], fails("unsupported_format"));
 certCase("authorityKeyIdentifier of 21 bytes (row 12)", [await patched(E + 25, [0x15])], fails("unsupported_format"));
-certCase("the tbs ends 168 bytes after the exponent (row 16)", [await cutTo(E + 168)], passes());
-certCase("the tbs ends 167 bytes after the exponent (row 16)", [await cutTo(E + 167)], fails("unsupported_format"));
+certCase("the tbs ends 168 bytes after the exponent (row 18)", [await cutTo(E + 168)], passes());
+certCase("the tbs ends 167 bytes after the exponent (row 18)", [await cutTo(E + 167)], fails("unsupported_format"));
 certCase("the signatureAlgorithm outside the tbs is not read", [seq(TBS, hex("300d06092a864886f70d0101050500"), bitString(0, tbsSig))], passes());
 certCase("the signature's BIT STRING has 1 unused bit", [seq(TBS, SHA256_WITH_RSA, bitString(1, tbsSig))], fails("unsupported_format"));
 certCase("a G2 signature of 257 bytes, the first 00", [seq(TBS, SHA256_WITH_RSA, bitString(0, concatBytes(Uint8Array.of(0), await signWith(g2, TBS))))], fails("unknown_issuer"));
@@ -231,6 +233,70 @@ certCase(
   [(() => { const body = concatBytes(TBS, SHA256_WITH_RSA, bitString(0, tbsSig)); return concatBytes(Uint8Array.of(0x30, 0x83, 0, body.length >> 8, body.length & 0xff), body); })()],
   fails("unsupported_format"),
 );
+
+// Row 16: zero or one subjectAltName between the certificate policy and
+// subjectDirectoryAttributes (ADR-0011).
+const EMAIL = "alice@example.com";
+const emailOf = (n: number): string => EMAIL.padStart(n, "a").slice(-n);
+const SDA = subjectDirectoryAttributes();
+const withAltName = (altName: Uint8Array, attributes: Uint8Array = SDA, o: Partial<TbsOptions> = {}, issuer: TestKey = g3): Promise<Uint8Array> =>
+  cert({ holderExtensions: [CERT_POLICIES, altName, attributes], ...o }, issuer);
+const ALT_NAME = subjectAltName(emailOf(21));
+/** The 21-byte subjectAltName with one byte replaced. */
+const altNameWith = (offset: number, value: number): Uint8Array => {
+  const b = ALT_NAME.slice();
+  b[offset] = value;
+  return b;
+};
+/** 117 bytes need no long form in DER; this writes the Extension and OCTET STRING lengths as 81 xx anyway. */
+const longFormAltName = ((): Uint8Array => {
+  const names = seq(rfc822Name(emailOf(117)));
+  const content = concatBytes(hex("0603551d11"), Uint8Array.of(0x04, 0x81, names.length), names);
+  return concatBytes(Uint8Array.of(0x30, 0x81, content.length), content);
+})();
+const notPrimary = fails("not_citizen_primary");
+certCase(`an e-mail address in the certificate (${EMAIL})`, [await withAltName(subjectAltName(EMAIL))], passes());
+certCase("an e-mail address in the certificate, issued with G2", [await withAltName(subjectAltName(EMAIL), SDA, {}, g2)], passes({ issuer: "G2" }));
+certCase("an e-mail address of 1 byte", [await withAltName(subjectAltName(emailOf(1)))], passes());
+certCase("an e-mail address of 21 bytes", [await withAltName(ALT_NAME)], passes());
+certCase("an e-mail address of 116 bytes", [await withAltName(subjectAltName(emailOf(116)))], passes());
+certCase(
+  "an e-mail address of 116 bytes after a 20-byte serial number and a subject of 255 bytes",
+  [await withAltName(subjectAltName(emailOf(116)), SDA, { serial: new Uint8Array(20).fill(0x5a), subject: name("長名字", [63, 63, 63]) })],
+  passes({ serial: "0x" + "5a".repeat(20), name: "長名字" }),
+);
+certCase("an e-mail address of 117 bytes", [await withAltName(subjectAltName(emailOf(117)))], notPrimary);
+certCase("an e-mail address of 117 bytes, the lengths written as 81 xx", [await withAltName(longFormAltName)], notPrimary);
+certCase("an e-mail address of 0 bytes", [await withAltName(subjectAltName(""))], notPrimary);
+certCase("the extension in that place has another OID (2.5.29.18)", [await withAltName(altNameWith(6, 0x12))], notPrimary);
+certCase("a subjectAltName marked critical", [await withAltName(subjectAltName(emailOf(21), { critical: true }))], notPrimary);
+certCase("a subjectAltName with two rfc822Names", [await withAltName(subjectAltName("", { names: concatBytes(rfc822Name(emailOf(10)), rfc822Name(emailOf(9))) }))], notPrimary);
+certCase("a subjectAltName with a dNSName", [await withAltName(subjectAltName("", { names: tlv(0x82, Uint8Array.from(emailOf(21), (c) => c.charCodeAt(0))) }))], notPrimary);
+certCase("a subjectAltName whose Extension length is one more", [await withAltName(altNameWith(1, ALT_NAME[1]! + 1))], notPrimary);
+certCase("a subjectAltName whose OCTET STRING length is one more", [await withAltName(altNameWith(8, ALT_NAME[8]! + 1))], notPrimary);
+certCase("a subjectAltName whose GeneralNames length is one more", [await withAltName(altNameWith(10, ALT_NAME[10]! + 1))], notPrimary);
+certCase("a subjectAltName whose rfc822Name length is one more", [await withAltName(altNameWith(12, ALT_NAME[12]! + 1))], notPrimary);
+certCase("two subjectAltNames", [await cert({ holderExtensions: [CERT_POLICIES, ALT_NAME, ALT_NAME, SDA] })], notPrimary);
+certCase("a subjectAltName before the certificate policy", [await cert({ holderExtensions: [ALT_NAME, CERT_POLICIES, SDA] })], notPrimary);
+certCase("a subjectAltName after subjectDirectoryAttributes is not looked at", [await cert({ holderExtensions: [CERT_POLICIES, SDA, ALT_NAME] })], passes());
+certCase("a foreign resident's certificate with an e-mail address", [await withAltName(ALT_NAME, subjectDirectoryAttributes({ subjectKind: 0x09 }))], notPrimary);
+certCase("cardHolderRank mobile with an e-mail address", [await withAltName(ALT_NAME, subjectDirectoryAttributes({ extra: [cardHolderRank("mobile")] }))], notPrimary);
+certCase("cardHolderRank secondary with an e-mail address", [await withAltName(ALT_NAME, subjectDirectoryAttributes({ extra: [cardHolderRank("secondary")] }))], notPrimary);
+certCase("expired, with an e-mail address", [await withAltName(ALT_NAME, SDA, { notAfter: "261115155959Z" })], fails("expired", { not_after: "261115155959" }));
+{
+  // The usual tbs with the 21-byte subjectAltName (34 bytes), cut to `n` bytes.
+  const tbs = buildTbs({ spki: card.spki, holderExtensions: [CERT_POLICIES, ALT_NAME, SDA] });
+  const cut = (n: number): Promise<Uint8Array> => {
+    const t = tbs.slice(0, n);
+    t[2] = (n - 4) >> 8;
+    t[3] = (n - 4) & 0xff;
+    return certificate(t, g3);
+  };
+  certCase("with a subjectAltName of 34 bytes, the tbs ends 202 bytes after the exponent (row 18)", [await cut(E + 202)], passes());
+  certCase("with a subjectAltName of 34 bytes, the tbs ends 201 bytes after the exponent (row 18)", [await cut(E + 201)], fails("unsupported_format"));
+  certCase("the tbs ends inside the subjectAltName's header, before its rfc822Name length (row 16)", [await cut(E + 115 + 12)], fails("unsupported_format"));
+  certCase("the tbs ends before the last byte of the subjectAltName's OID: compared with subjectDirectoryAttributes (rows 16 and 17)", [await cut(E + 115 + 6)], notPrimary);
+}
 
 // --- CRLs -------------------------------------------------------------------
 
