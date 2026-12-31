@@ -17,20 +17,21 @@ interface CircuitFiles {
   proofLength: number;
 }
 
+// The rebuild names a circuit's file by its issuer's key size, whatever the row is called.
 export const CIRCUITS: Readonly<Record<CircuitName, Readonly<CircuitFiles>>> = Object.freeze({
-  card_proof_rs2048: Object.freeze({
-    ...FORMATS.card_proof_rs2048,
+  card_proof_rs2048_v2: Object.freeze({
+    ...FORMATS.card_proof_rs2048_v2,
     bits: 2048,
     path: `${BASE}spartan/card_proof_rs2048.wasm`,
-    sha256: "ab98de02e6ed3cd536ff23c009ea48ed3e8e35b0350aedde7fc55d361f985a95",
-    ...PROVING_KEYS.card_proof_rs2048,
+    sha256: "e50727a50642a6890b551e8afe2d825b073cb650ac2f247dd839054ade576b0d",
+    ...PROVING_KEYS.card_proof_rs2048_v2,
   }),
-  card_proof_rs4096: Object.freeze({
-    ...FORMATS.card_proof_rs4096,
+  card_proof_rs4096_v2: Object.freeze({
+    ...FORMATS.card_proof_rs4096_v2,
     bits: 4096,
     path: `${BASE}spartan/card_proof_rs4096.wasm`,
-    sha256: "ded345d7532a4a2d010d7ee498c8e7598c4c3055eef4ad2388473c893d3713a3",
-    ...PROVING_KEYS.card_proof_rs4096,
+    sha256: "8e86707d9a0a41e794cd453ae5d9d0d794435c21ef34c5a53b3ed4b5c5b5c5ed",
+    ...PROVING_KEYS.card_proof_rs4096_v2,
   }),
 });
 

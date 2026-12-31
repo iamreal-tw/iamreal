@@ -22,14 +22,14 @@ pub struct Artifacts {
 // verification-key digests from spec/proof-verification.md.
 pub const BUILT_IN: Artifacts = Artifacts {
     rs2048: CircuitFiles {
-        witness_data: bytes_of_hex(b"47fbf2250c882961249fd28d49d5aac42267d78445521283d5f304373c4a3733"),
-        proving_key: bytes_of_hex(b"bee591ddab9fd9090989aa7daf8928f92bea5d39d69d45d961f5a7f425c48f12"),
-        verification_key: bytes_of_hex(b"0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1"),
+        witness_data: bytes_of_hex(b"3baecfa4374787d189d38d9fc487d5bfa59b666f3355623e098e1e45b6a19a37"),
+        proving_key: bytes_of_hex(b"abf298435351642c48b35ff563f99a384ebddfba86ee2af6a1f979bbb1375811"),
+        verification_key: bytes_of_hex(b"c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46"),
     },
     rs4096: CircuitFiles {
-        witness_data: bytes_of_hex(b"d25eefbe36050941d6aac8c417facadf311e6967406fcbf32d0c4843120f2a27"),
-        proving_key: bytes_of_hex(b"3217b764d89861d100ba4d68430f4f2a2defb7b8a710ca7583500bf2192cf1d8"),
-        verification_key: bytes_of_hex(b"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35"),
+        witness_data: bytes_of_hex(b"880f4d692935d73f04d926da1240b3b51f4d37073c0fb9efc3761410c930ca8e"),
+        proving_key: bytes_of_hex(b"cee2f58fd65b8ef097e660543680a14dfb8575e4f6b643037620378df5b4cfe5"),
+        verification_key: bytes_of_hex(b"dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a"),
     },
 };
 

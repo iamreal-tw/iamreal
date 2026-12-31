@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -30,7 +31,8 @@ import (
 
 const scope = "iamreal-test:public:0__________"
 
-var circuits = map[string]string{"G2": "card_proof_rs2048", "G3": "card_proof_rs4096"}
+// published is where the fixtures are kept; -out writes elsewhere to compare.
+const published = "cmd/iamreal-verify/testdata/card-proofs"
 
 // The CRLs, as MOICA's: A for G2; B and C for G3 with the same serial
 // numbers (so the same root), C a day after B.
@@ -51,7 +53,9 @@ var crls = []crlSpec{
 // The card proofs, in the order the test submits them. at is the back end's
 // clock (Taiwan time) when it issues the challenge and gets the proof.
 // accounts is the card's whole list, "platform:username" in ascending order
-// of platform.
+// of platform. circuit names an earlier row of the circuit table, whose proof
+// is kept from the published fixture; without it the proof is made with the
+// last row of its issuer (fixturegen.Circuit).
 type proofSpec struct {
 	at       string
 	issuer   string
@@ -59,22 +63,30 @@ type proofSpec struct {
 	crl      int // the CRL whose root the proof uses
 	status   int
 	result   string // the kinds ("platform kind", separated by ", "), or the error code
+	circuit  string
 }
 
+// The first rows of the circuit table. Both cards prove with them up to the
+// morning of 2026-11-23 and with the second rows from then on.
+const (
+	firstG2 = "card_proof_rs2048"
+	firstG3 = "card_proof_rs4096"
+)
+
 var proofs = []proofSpec{
-	{"2026-11-20T10:00:00+08:00", "G2", []string{"threads:alice"}, 0, 201, "threads first"},
-	{"2026-11-20T10:05:00+08:00", "G3", []string{"test-example:a-b", "threads:alice"}, 1, 201, "test-example first, threads first"},
-	{"2026-11-20T10:20:00+08:00", "G3", []string{"test-example:a-b", "threads:alice_"}, 1, 201, "test-example refresh, threads switch"},
-	{"2026-11-21T09:00:00+08:00", "G3", []string{"test-example:a-b", "threads:bob"}, 1, 201, "test-example refresh, threads switch"},
-	{"2026-11-21T09:30:00+08:00", "G3", []string{"test-example:c-d", "threads:bob"}, 1, 201, "test-example switch, threads refresh"},
-	{"2026-11-22T09:00:00+08:00", "G3", []string{"test-example:c-d", "threads:carol"}, 1, 201, "test-example refresh, threads switch"},
-	{"2026-11-23T09:00:00+08:00", "G3", []string{"test-example:c-d", "threads:dave"}, 1, 201, "test-example refresh, threads switch"},
-	{"2026-11-23T10:00:00+08:00", "G2", []string{}, 0, 201, "threads withdraw"},
-	{"2026-11-23T10:30:00+08:00", "G2", []string{}, 0, 400, "empty"},
-	{"2026-11-24T09:30:00+08:00", "G3", []string{"test-example:c-d"}, 1, 201, "test-example refresh, threads withdraw"},
-	{"2026-11-24T11:00:00+08:00", "G3", []string{"test-example:c-d", "threads:dave"}, 1, 201, "test-example refresh, threads refresh"},
-	{"2026-11-24T11:30:00+08:00", "G3", []string{}, 1, 201, "test-example withdraw, threads withdraw"},
-	{"2026-11-24T12:00:00+08:00", "G3", []string{"threads:dave"}, 1, 400, "daily_limit"},
+	{"2026-11-20T10:00:00+08:00", "G2", []string{"threads:alice"}, 0, 201, "threads first", firstG2},
+	{"2026-11-20T10:05:00+08:00", "G3", []string{"test-example:a-b", "threads:alice"}, 1, 201, "test-example first, threads first", firstG3},
+	{"2026-11-20T10:20:00+08:00", "G3", []string{"test-example:a-b", "threads:alice_"}, 1, 201, "test-example refresh, threads switch", firstG3},
+	{"2026-11-21T09:00:00+08:00", "G3", []string{"test-example:a-b", "threads:bob"}, 1, 201, "test-example refresh, threads switch", firstG3},
+	{"2026-11-21T09:30:00+08:00", "G3", []string{"test-example:c-d", "threads:bob"}, 1, 201, "test-example switch, threads refresh", firstG3},
+	{"2026-11-22T09:00:00+08:00", "G3", []string{"test-example:c-d", "threads:carol"}, 1, 201, "test-example refresh, threads switch", firstG3},
+	{"2026-11-23T09:00:00+08:00", "G3", []string{"test-example:c-d", "threads:dave"}, 1, 201, "test-example refresh, threads switch", firstG3},
+	{"2026-11-23T10:00:00+08:00", "G2", []string{}, 0, 201, "threads withdraw", ""},
+	{"2026-11-23T10:30:00+08:00", "G2", []string{}, 0, 400, "empty", ""},
+	{"2026-11-24T09:30:00+08:00", "G3", []string{"test-example:c-d"}, 1, 201, "test-example refresh, threads withdraw", ""},
+	{"2026-11-24T11:00:00+08:00", "G3", []string{"test-example:c-d", "threads:dave"}, 1, 201, "test-example refresh, threads refresh", ""},
+	{"2026-11-24T11:30:00+08:00", "G3", []string{}, 1, 201, "test-example withdraw, threads withdraw", ""},
+	{"2026-11-24T12:00:00+08:00", "G3", []string{"threads:dave"}, 1, 400, "daily_limit", ""},
 }
 
 // The file worker/test/records-real.test.ts reads.
@@ -119,7 +131,7 @@ func accountsOf(caseIndex int, list []string) []inAccount {
 func main() {
 	build := flag.String("build", "", "directory from circuits/card-proof/rebuild.sh")
 	reactor := flag.String("reactor", "web/spartan/browser_proof.wasm", "project's browser proving reactor")
-	outDir := flag.String("out", "cmd/iamreal-verify/testdata/card-proofs", "output directory")
+	outDir := flag.String("out", published, "output directory")
 	flag.Parse()
 	if *build == "" {
 		flag.Usage()
@@ -190,6 +202,7 @@ func main() {
 	// The input of make-proofs.mjs.
 	type inRecord struct {
 		Circuit   string      `json:"circuit"`
+		Prove     bool        `json:"prove"`
 		Issuer    string      `json:"issuer"`
 		Accounts  []inAccount `json:"accounts"`
 		Challenge string      `json:"challenge"`
@@ -218,6 +231,7 @@ func main() {
 		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name]), "key_pem": cardPEM}
 	}
 	randoms := make([][]byte, len(proofs))
+	rows := make([]verifier.Circuit, len(proofs))
 	for i, p := range proofs {
 		at, err := time.Parse(time.RFC3339, p.at)
 		if err != nil {
@@ -230,8 +244,20 @@ func main() {
 			revoked = append(revoked, hex.EncodeToString(s))
 		}
 		accounts := accountsOf(i, p.accounts)
-		in.Records = append(in.Records, inRecord{circuits[p.issuer], p.issuer, accounts,
+		row, current, err := fixturegen.Circuit(p.issuer, p.circuit)
+		if err != nil {
+			fatal(err)
+		}
+		rows[i] = row
+		in.Records = append(in.Records, inRecord{row.Name, current, p.issuer, accounts,
 			date + "." + verifier.EncodeBase32(randoms[i]), revoked})
+	}
+	// The published card proofs, for those whose proofs are kept.
+	var kept []cardProof
+	if b, err := os.ReadFile(filepath.Join(published, "card-proofs.json")); err != nil {
+		fatal(err)
+	} else if err := json.Unmarshal(b, &kept); err != nil {
+		fatal(err)
 	}
 	j, _ := json.Marshal(in)
 	write(filepath.Join(work, "input.json"), j)
@@ -279,16 +305,17 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		proof, err := os.ReadFile(filepath.Join(work, fmt.Sprintf("record-%d.proof", i+1)))
-		if err != nil {
-			fatal(err)
-		}
-		vk := ""
-		for _, c := range verifier.AcceptedCircuits() {
-			if c.Name == circuits[p.issuer] {
-				vk = c.VKSHA256
+		var proof string
+		if rec.Prove {
+			b, err := os.ReadFile(filepath.Join(work, fmt.Sprintf("record-%d.proof", i+1)))
+			if err != nil {
+				fatal(err)
 			}
+			proof = base64.StdEncoding.EncodeToString(b)
+		} else {
+			proof = kept[i].Body.Proof
 		}
+		vk := rows[i].VKSHA256
 		scopedID, err := verifier.ScopedIDText(f)
 		if err != nil {
 			fatal(err)
@@ -296,7 +323,11 @@ func main() {
 		b := body{
 			ScopeString: scope, ScopedID: scopedID, Accounts: inAccounts,
 			Challenge: rec.Challenge, Issuer: rec.Issuer,
-			SMTRoot: o.SMTRoot, Circuit: vk, Proof: base64.StdEncoding.EncodeToString(proof),
+			SMTRoot: o.SMTRoot, Circuit: vk, Proof: proof,
+		}
+		// Everything but the kept proof was made again, and is as published.
+		if !rec.Prove && !reflect.DeepEqual(b, kept[i].Body) {
+			fatalf("proof %d is no longer the published card proof of %s", i+1, rows[i].Name)
 		}
 		check := &verifier.Record{Seq: 1, ScopeString: scope, ScopedID: b.ScopedID,
 			Accounts: accounts, Challenge: rec.Challenge, Issuer: rec.Issuer,

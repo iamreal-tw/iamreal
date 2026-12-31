@@ -102,8 +102,14 @@ fails stops it at the row's step.
 | 12 | `e+13`, 13 bytes | `30 1f 06 03 55 1d 23 04 18 30 16 80 14` (authorityKeyIdentifier; its 20-byte identifier is not read) | `structure` |
 | 13 | `e+46`, 11 bytes | `30 1d 06 03 55 1d 0e 04 16 04 14` (subjectKeyIdentifier; its 20-byte identifier is not read) | `structure` |
 | 14 | `e+77`, 16 bytes | `30 0e 06 03 55 1d 0f 01 01 ff 04 04 03 02 07 80` (keyUsage, critical, digitalSignature only, ADR-0010) | `key_usage` |
-| 15 | `e+93`, 71 bytes | `30 14 06 03 55 1d 20 04 0d 30 0b 30 09 06 07 60 86 76 65 00 03 03 30 33 06 03 55 1d 09 04 2c 30 2a 30 15 06 07 60 86 76 01 64 02 01 31 0a 06 08 60 86 76 01 64 03 01 01 30 11 06 07 60 86 76 01 64 02 33 31 06 0c 04` (the certificate policy and subjectDirectoryAttributes of a citizen's primary card, ADR-0011) | `holder` |
-| 16 | | `n ≥ e + 168` | `structure` |
+| 15 | `e+93`, 22 bytes | `30 14 06 03 55 1d 20 04 0d 30 0b 30 09 06 07 60 86 76 65 00 03 03` (the certificate policy of a citizen's primary card, ADR-0011) | `holder` |
+| 16 | `p = e + 115` | Zero or one subjectAltName. If `p + 6 < n` and `tbs[p+6] = 11` (the last byte of the OID 2.5.29.17), there is one: `m = tbs[p+12]`, `1 ≤ m ≤ 116`, and then the 13 bytes from `p` are `30 m+11 06 03 55 1d 11 04 m+4 30 m+2 81 m` (not critical, holding one rfc822Name of `m` bytes, which are not read); `L = 13 + m`. Otherwise `L = 0`, and no byte is read in this row | `holder` |
+| 17 | `p + L`, 49 bytes | `30 33 06 03 55 1d 09 04 2c 30 2a 30 15 06 07 60 86 76 01 64 02 01 31 0a 06 08 60 86 76 01 64 03 01 01 30 11 06 07 60 86 76 01 64 02 33 31 06 0c 04` (subjectDirectoryAttributes of a citizen's primary card, ADR-0011) | `holder` |
+| 18 | | `n ≥ e + 168 + L` | `structure` |
+
+Row 16 reads `tbs[p+6]`, then `tbs[p+12]`, then the 13 bytes in order. The
+length of the subjectAltName comes from its own length bytes: `L` is never
+given to the walk from outside.
 
 The walk does not look at any extension after subjectDirectoryAttributes, nor
 at the bytes after the tbs.

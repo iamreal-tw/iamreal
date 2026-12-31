@@ -3,10 +3,10 @@
 // Worker's own objects (`nativeVerifierUrl`).
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, ISSUER_KEY_BITS, currentCircuit } from "iamreal-protocol/circuits.ts";
 import { WORKER_DIR } from "./build.ts";
 import { CRL_ROOT_COMMAND } from "./harness.ts";
 
@@ -24,17 +24,23 @@ export async function startNativeVerifier(out: string, inputs: {
   const keys = join(out, "vk");
   mkdirSync(keys);
   const keyOf = (digest: string): string => join(keys, `${digest}.vk`);
-  // The keys of an older app's circuits, rebuilt from its commit (.github/old-apps/): still taken while both are.
-  const older = process.env.IAMREAL_OLD_CARD_PROOF_BUILD;
-  if (older) {
-    for (const bits of ["2048", "4096"]) {
-      const key = resolve(older, bits, "verifying.key");
-      symlinkSync(key, keyOf(createHash("sha256").update(readFileSync(key)).digest("hex")));
+  // Each key under its own SHA-256, so a row never gets another row's key. A build has the keys of one row of each
+  // issuer: `artifacts` those of the last rows, and IAMREAL_OLD_CARD_PROOF_BUILD those of an earlier commit's
+  // (.github/old-apps/), still taken while both are. A proof of a row with no key here gets no verdict.
+  for (const build of [artifacts, process.env.IAMREAL_OLD_CARD_PROOF_BUILD]) {
+    if (!build) continue;
+    for (const bits of Object.values(ISSUER_KEY_BITS)) {
+      const key = resolve(build, String(bits), "verifying.key");
+      // Read in pieces: a key is half a gigabyte.
+      const hash = createHash("sha256");
+      for await (const piece of createReadStream(key)) hash.update(piece);
+      const named = keyOf(hash.digest("hex"));
+      if (!existsSync(named)) symlinkSync(key, named);
     }
   }
-  for (const row of Object.values(CIRCUITS)) {
-    if (existsSync(keyOf(row.verificationKeySha256))) continue;
-    symlinkSync(resolve(artifacts, row.issuer === "G2" ? "2048" : "4096", "verifying.key"), keyOf(row.verificationKeySha256));
+  for (const issuer of ["G2", "G3"] as const) {
+    const name = currentCircuit(issuer);
+    if (!existsSync(keyOf(CIRCUITS[name].verificationKeySha256))) throw new Error(`${artifacts} has no verification key of ${name}: it is not a build of these sources`);
   }
 
   const args = ["-I", join(WORKER_DIR, "test", "native-verifier.py"), "--verifier", verifier,

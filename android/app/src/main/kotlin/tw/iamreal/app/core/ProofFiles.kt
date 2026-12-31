@@ -14,8 +14,8 @@ class ProofFiles(
     companion object {
         fun load(issuer: String, cacheDirectory: File, bundled: (String) -> ByteBuffer): ProofFiles {
             val (bits, keySize) = when (issuer) {
-                "G2" -> 2048 to 507_637_274
-                "G3" -> 4096 to 618_502_234
+                "G2" -> 2048 to 508_418_434
+                "G3" -> 4096 to 619_283_394
                 else -> throw DeviceCoreException(DeviceCoreException.INPUT)
             }
             val name = "card_proof_rs$bits"

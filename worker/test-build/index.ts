@@ -38,7 +38,7 @@
 //   them (in the local workerd the hash alone does not let another in);
 //   and make a write or a read of the data bucket go wrong, to see what
 //   becomes of a full log file that could not be moved there.
-// - More circuits than the deployed table has, if the build names them (circuits.ts).
+// - Dates from which the test log takes no new record of a circuit, if the build names them (circuits.ts).
 import "./circuits.ts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { openForTests } from "../../verifier/spartan-verify-stream/wasm/verifier.mjs";

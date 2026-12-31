@@ -521,7 +521,8 @@ and malformed for the other.
 
 [Circom record fixtures](vectors/record-circom.json) cover the same format,
 hashes and fingerprints with the circom proof lengths and key digests.
-They add a G2 line and rejection cases for the Noir proof length and a
+They add a G2 line, a line for the second row of each issuer in the
+circuit table, and rejection cases for the Noir proof length and a
 scoped ID equal to 2^248. Proof tokens expand to the given ASCII block
 repeated the given number of times, followed by the suffix. The Noir
 fixtures remain available to the Go tests during [their migration](https://github.com/iamreal-tw/iamreal/issues/1317).

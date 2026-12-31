@@ -2,7 +2,7 @@
 // visited in their expected context can replace those placeholders.
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { formatDay, type Day } from "iamreal-protocol/date.ts";
-import { checkCertificate, HOLDER_LENGTH, splitCertificate, walkTbs } from "./certificate.ts";
+import { checkCertificate, splitCertificate, walkTbs } from "./certificate.ts";
 import { children, content, DerError, oidString, readTime, readTlv, TAG, type Tlv } from "./der.ts";
 import { importRsaKey, type IssuerKey, rsaVerify } from "./issuers.ts";
 import copy from "./certificate-format.json" with { type: "json" };
@@ -243,7 +243,7 @@ export async function certificateReport(der: Uint8Array, today: Day, issuers: re
     result.problem === "expired" || result.problem === "not_yet_valid" ? "validity" : failure?.step;
   const summary = [
     `${formatDay(today)} ${result.ok ? "ok" : result.problem} ${step}`,
-    ...(failure?.holderByte ? [`holder ${failure.holderByte}/${HOLDER_LENGTH}`] : []),
+    ...(failure?.holderByte ? [`holder ${failure.holderByte}/${failure.holderLength}`] : []),
     `G2/G3 ${verified.join(", ") || "none"}`,
   ];
   try {

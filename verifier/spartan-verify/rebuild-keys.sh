@@ -7,8 +7,10 @@
 # --from-commits rebuilds every row from its row's commit, and builds nothing
 # from the checkout. A row rebuilt from its commit needs that commit in the
 # clone: a full clone, not a shallow one.
-# --proofs-only and --link-keys-only expose the checkout's keys only;
-# --link-keys-only takes VK already verified by artifact-cache.py.
+# --proofs-only and --link-keys-only build no key from the checkout: they
+# link the keys artifact-cache.py installed. Its vk archive also holds the
+# keys of the earlier rows, in vk/, so these two rebuild nothing from a
+# commit unless such a key is missing.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 circuits="$here/../../circuits/card-proof"
@@ -25,7 +27,7 @@ case ${2-} in
     *) echo "usage: rebuild-keys.sh <directory> [--from-commits | --proofs-only | --link-keys-only]" >&2; exit 2 ;;
 esac
 out=$(cd "$out" && pwd)
-mkdir "$out/vk"
+mkdir -p "$out/vk"
 if [ "${2-}" != --from-commits ]; then
     for bits in 2048 4096; do
         key="$out/$bits/verifying.key"
@@ -33,6 +35,5 @@ if [ "${2-}" != --from-commits ]; then
         ln -s "../$bits/verifying.key" "$out/vk/${sum%% *}.vk"
     done
 fi
-case ${2-} in
-    ''|--from-commits) python3 "$circuits/table-keys.py" "$out" ;;
-esac
+# Checks every row's key in vk/ against its digest, and rebuilds the missing ones.
+python3 "$circuits/table-keys.py" "$out"

@@ -5,12 +5,40 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"io/fs"
 	"math/big"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+
+	"github.com/iamreal-tw/iamreal/verifier"
 )
+
+// Circuit returns the row of the circuit table called name, or with no name
+// the last row of issuer: the one the sources build and a device proves with
+// (spec/proof-verification.md, "Source and rebuilding"). current is false for
+// an earlier row. No proving key of an earlier row is kept, so the generators
+// keep its proofs from the published fixture instead of making them again.
+func Circuit(issuer, name string) (row verifier.Circuit, current bool, err error) {
+	var last verifier.Circuit
+	for _, c := range verifier.AcceptedCircuits() {
+		if c.Issuer != issuer {
+			continue
+		}
+		last = c
+		if c.Name == name {
+			row = c
+		}
+	}
+	if name == "" {
+		row = last
+	}
+	if row.Name == "" {
+		return row, false, fmt.Errorf("no circuit %q of issuer %s", name, issuer)
+	}
+	return row, row == last, nil
+}
 
 // Bytes derives fixture data from a public label. These bytes are only
 // for synthetic cards, certificates, challenges and account openings.

@@ -78,8 +78,8 @@ fn both_rebuilt_key_pairs_have_the_mask_rows_and_generators() {
     let generators = Group::from_label(b"ck", WIDTH + 2);
     let root = PathBuf::from(std::env::var_os("IAMREAL_CARD_PROOF_BUILD").unwrap());
     for (issuer, bits, rows, wires, public) in [
-        ("G2", 2048, 1_675_934, 1_658_812, 23),
-        ("G3", 4096, 1_870_090, 1_852_016, 40),
+        ("G2", 2048, 1_678_691, 1_661_552, 23),
+        ("G3", 4096, 1_872_847, 1_854_756, 40),
     ] {
         for name in ["proving.key", "verifying.key"] {
             let key = format!("{issuer} {name}");

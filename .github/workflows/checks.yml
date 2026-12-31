@@ -125,11 +125,14 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go != 'false') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A cache miss also rebuilds the circuit table's earlier rows from their commits.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The circuit table's earlier rows are rebuilt from their commits.
+          fetch-depth: 0
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
@@ -184,7 +187,7 @@ jobs:
       - name: Test spartan-verify against the shared proof vectors
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
-          IAMREAL_SPARTAN_VECTOR_KEY: ${{ runner.temp }}/card-proof/2048/verifying.key
+          IAMREAL_SPARTAN_KEY_DIR: ${{ runner.temp }}/card-proof/vk
         run: cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
       - name: Test all Go packages with the Spartan2 verifier
         env:
@@ -197,11 +200,14 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go != 'false') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A cache miss also rebuilds the circuit table's earlier rows from their commits.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The circuit table's earlier rows are rebuilt from their commits.
+          fetch-depth: 0
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''

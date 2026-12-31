@@ -26,7 +26,7 @@ export interface TestBuildValues {
   /** With the wasm and the keys of the deployed Worker, which have to be in generated/verifier/. Without them it verifies no proof, and the trees are built by `nativeVerifierUrl` or the fake MOICA's server. */
   readonly verifierModules?: boolean;
   readonly issuers: readonly IssuerKey[];
-  /** Circuits added to the table and dates they stop (test-build/circuits.ts). */
+  /** Dates circuits stop (test-build/circuits.ts). */
   readonly circuits?: TestCircuits;
   /** How long the mirror waits for the fake MOICA, in milliseconds. */
   readonly crlTimeoutMs: number;
@@ -59,7 +59,7 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
       "--define",
       `__IAMREAL_TEST_ISSUERS__:${JSON.stringify(values!.issuers)}`,
       "--define",
-      `__IAMREAL_TEST_CIRCUITS__:${JSON.stringify(values!.circuits ?? { added: {}, stopped: {} })}`,
+      `__IAMREAL_TEST_CIRCUITS__:${JSON.stringify(values!.circuits ?? { stopped: {} })}`,
       ...(values!.verifierModules ? ["--alias", "#verifier-modules:./test-build/verifier-modules.ts"] : []),
     ],
   }, "test", values!.verifierModules === true);

@@ -7,6 +7,7 @@ import { dayOf } from "iamreal-protocol/date.ts";
 import { scopedId } from "iamreal-protocol/scoped-id.ts";
 import { checkCertificate } from "../src/certificate.ts";
 import type { IssuerKey } from "../src/issuers.ts";
+import { CIRCUITS } from "../src/prover/artifacts.ts";
 import { circuitInputs, circuitOf, expectedPublicInputs } from "../src/prover/inputs.ts";
 import { vectors } from "./vectors.ts";
 
@@ -37,7 +38,8 @@ describe("circuit-inputs.json", async () => {
       if (!checked.ok) return;
       const cert = checked.cert;
       assert.equal(cert.issuer.name, c.issuer);
-      assert.equal(circuitOf(cert), c.circuit);
+      // The vector names the circom source, which keeps its name when the issuer gets a new row of the circuit table.
+      assert.equal(CIRCUITS[circuitOf(cert)].path.split("/").at(-1), `${c.circuit}.wasm`);
 
       const scope = asciiBytes(c.scope_string);
       const code = asciiBytes(c.declaration_code);

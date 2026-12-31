@@ -41,19 +41,36 @@ func TestSpartanProofVectors(t *testing.T) {
 		}
 		moduli[issuer.Issuer] = modulus
 	}
-	t.Run("G2", func(t *testing.T) {
-		testSpartanProofVectors(t, binary, keyDir, "", verifier.Test, moduli)
-	})
-	t.Run("G3", func(t *testing.T) {
-		testSpartanProofVectors(t, binary, keyDir, "g3-", verifier.Production, moduli)
-	})
+	// One set of vectors for each row of the circuit table, in its order.
+	sets := []spartanVectors{
+		{"G2", "record.json", "valid.proof", "independent.proof", "public-inputs.bin", verifier.Test},
+		{"G3", "g3-record.json", "g3-valid.proof", "g3-independent.proof", "g3-public-inputs.bin", verifier.Production},
+		{"G2 v2", "v2-record.json", "v2-valid.proof", "v2-valid.proof", "public-inputs.bin", verifier.Test},
+		{"G3 v2", "g3-v2-record.json", "g3-v2-valid.proof", "g3-v2-valid.proof", "g3-public-inputs.bin", verifier.Production},
+	}
+	if len(sets) != len(verifier.AcceptedCircuits()) {
+		t.Fatalf("%d sets of vectors for %d accepted circuits", len(sets), len(verifier.AcceptedCircuits()))
+	}
+	for i, set := range sets {
+		t.Run(set.name, func(t *testing.T) {
+			testSpartanProofVectors(t, binary, keyDir, set, verifier.AcceptedCircuits()[i], moduli)
+		})
+	}
 }
 
-func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofLog verifier.ProofLog, moduli map[string]*big.Int) {
+// spartanVectors names the files of spec/vectors/spartan-verify for one
+// circuit. The two rows of an issuer share their public inputs.
+type spartanVectors struct {
+	name, record, valid, independent, inputs string
+	proofLog                                 verifier.ProofLog
+}
+
+func testSpartanProofVectors(t *testing.T, binary, keyDir string, set spartanVectors, row verifier.Circuit, moduli map[string]*big.Int) {
 	t.Helper()
+	proofLog := set.proofLog
 	read := func(name string) []byte {
 		t.Helper()
-		data, err := os.ReadFile(filepath.Join("..", "spec", "vectors", "spartan-verify", prefix+name))
+		data, err := os.ReadFile(filepath.Join("..", "spec", "vectors", "spartan-verify", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +86,7 @@ func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofL
 		Circuit     string
 		Accounts    []struct{ Platform, Username, Salt string }
 	}
-	if err := json.Unmarshal(read("record.json"), &fixture); err != nil {
+	if err := json.Unmarshal(read(set.record), &fixture); err != nil {
 		t.Fatal(err)
 	}
 	loadedKeys := t.TempDir()
@@ -94,7 +111,7 @@ func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofL
 	record := verifier.Record{
 		Seq: fixture.Seq, ScopeString: fixture.ScopeString, ScopedID: fixture.ScopedID,
 		Challenge: fixture.Challenge, Issuer: fixture.Issuer, SMTRoot: fixture.SMTRoot, Circuit: fixture.Circuit,
-		Proof: base64.StdEncoding.EncodeToString(read("valid.proof")),
+		Proof: base64.StdEncoding.EncodeToString(read(set.valid)),
 	}
 	for _, a := range fixture.Accounts {
 		record.Accounts = append(record.Accounts, verifier.Account{Platform: a.Platform, Username: a.Username, Salt: a.Salt})
@@ -107,7 +124,10 @@ func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofL
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(verifier.EncodePublicInputs(inputs), read("public-inputs.bin")) {
+	if circuit != row {
+		t.Fatalf("the record names %s, want %s", circuit.Name, row.Name)
+	}
+	if !bytes.Equal(verifier.EncodePublicInputs(inputs), read(set.inputs)) {
 		t.Fatal("record's public inputs differ from the shared vector")
 	}
 	if err := v.VerifyRecord(parsed); err != nil {
@@ -118,13 +138,13 @@ func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofL
 	if err := os.Remove(keyPath); err != nil {
 		t.Fatal(err)
 	}
-	record.Proof = base64.StdEncoding.EncodeToString(read("independent.proof"))
+	record.Proof = base64.StdEncoding.EncodeToString(read(set.independent))
 	if err := v.VerifyRecord(&record); err != nil {
 		t.Fatalf("independent proof: %v", err)
 	}
 	// Test both circuits against each public input and the fields that
 	// reconstruct them. The unchanged proof already passed above.
-	proof := read("valid.proof")
+	proof := read(set.valid)
 	reject := func(t *testing.T, err error) {
 		t.Helper()
 		var rejection *verifier.Rejection
@@ -149,9 +169,14 @@ func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofL
 		reject(t, v.VerifyProof(circuit, proof, append(slices.Clone(inputs), verifier.Field{})))
 	})
 
-	otherCircuit := verifier.AcceptedCircuits()[0]
-	if circuit == otherCircuit {
-		otherCircuit = verifier.AcceptedCircuits()[1]
+	// A circuit of the other issuer, and the other row of this issuer.
+	var otherCircuit, otherRow verifier.Circuit
+	for _, c := range verifier.AcceptedCircuits() {
+		if c.Issuer != circuit.Issuer {
+			otherCircuit = c
+		} else if c != circuit {
+			otherRow = c
+		}
 	}
 	changes := []struct {
 		name   string
@@ -226,8 +251,21 @@ func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofL
 		}
 	})
 
+	// The other row of the issuer has the same public inputs and another
+	// key: a proof made for one row is not a proof for the other.
+	t.Run("the other row of the issuer", func(t *testing.T) {
+		all, err := verifier.NewWithIssuers(verifier.Config{SpartanVerify: binary, KeyDir: keyDir}, moduli)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { all.Close() })
+		changed := *parsed
+		changed.Circuit = otherRow.VKSHA256
+		reject(t, all.VerifyRecord(&changed))
+	})
+
 	// Keep the committed negative vectors in the Go/native interface test.
-	if fixture.Issuer == "G2" {
+	if set.record == "record.json" {
 		reject(t, v.VerifyProof(circuit, read("changed-bit.proof"), inputs))
 		reject(t, v.VerifyProof(circuit, read("short.proof"), inputs))
 		changed := read("changed-input.bin")

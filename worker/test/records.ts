@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, type ProofLogRecord, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, currentCircuit } from "iamreal-protocol/circuits.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { makeCrl } from "./crls.ts";
 import { CRL_ROOT_COMMAND, type TestWorker } from "./harness.ts";
@@ -71,8 +71,8 @@ export function newCard(): string {
   return scopedIdText(BigInt(`0x${randomBytes(31).toString("hex")}`));
 }
 
-/** The `circuit` field of a record of an issuer key: the SHA-256 of its circuit's verification key. */
-export const circuitOf = (issuer: IssuerName): string => (issuer === "G2" ? CIRCUITS.card_proof_rs2048 : CIRCUITS.card_proof_rs4096).verificationKeySha256;
+/** The `circuit` field of a record a device sends for an issuer key: the SHA-256 of the verification key of the issuer's last circuit. */
+export const circuitOf = (issuer: IssuerName): string => CIRCUITS[currentCircuit(issuer)].verificationKeySha256;
 
 /**
  * Placeholder proof bytes in a record's spelling, for the stand-in verifier
@@ -82,7 +82,7 @@ export const circuitOf = (issuer: IssuerName): string => (issuer === "G2" ? CIRC
  * later than it was. No verifier is ready for one whose first byte is 4.
  */
 export function proofText(first: 0 | 1 | 2 | 3 | 4, second = 0, issuer: IssuerName = "G3"): string {
-  const bytes = Buffer.alloc(issuer === "G2" ? CIRCUITS.card_proof_rs2048.proofLength : CIRCUITS.card_proof_rs4096.proofLength);
+  const bytes = Buffer.alloc(CIRCUITS[currentCircuit(issuer)].proofLength);
   bytes[0] = first;
   bytes[1] = second;
   return bytes.toString("base64");

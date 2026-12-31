@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { fileURLToPath } from "node:url";
-import { PROVING_KEYS, PROVING_KEY_ORIGINS, provingKeyPath } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, type CurrentCircuitName, ISSUER_KEY_BITS, PROVING_KEYS, PROVING_KEY_ORIGINS, provingKeyPath } from "iamreal-protocol/circuits.ts";
 import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
 import { SITE_HOSTS } from "../src/site-hosts.ts";
 import { PROVING_KEY_BUCKETS } from "./proving-key-buckets.ts";
@@ -56,8 +56,9 @@ export async function packProvingKeys(build: string, out: string): Promise<void>
   mkdirSync(out);
   const entries: string[] = [];
   for (const [name, key] of Object.entries(PROVING_KEYS)) {
-    if (pins.get(`${name}.proving.key`) !== key.keySha256) throw new Error(`Browser and rebuild SHA-256 differ for ${name}`);
-    const bits = name.slice("card_proof_rs".length);
+    // The rebuild names its files by the issuer's key size, whatever the row is called.
+    const bits = String(ISSUER_KEY_BITS[CIRCUITS[name as CurrentCircuitName].issuer]);
+    if (pins.get(`card_proof_rs${bits}.proving.key`) !== key.keySha256) throw new Error(`Browser and rebuild SHA-256 differ for ${name}`);
     const packed = join(out, keyFile(key));
     const file = openSync(packed, "wx");
     try {

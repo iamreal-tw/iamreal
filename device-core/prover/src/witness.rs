@@ -94,8 +94,8 @@ pub fn calculate(issuer: IssuerName, data: &[u8], input: Input<'_>) -> Result<Ve
     type Calculate =
         unsafe extern "C" fn(*const u8, usize, *const Signal, usize, *mut Fe, usize) -> i32;
     let (calculate, count): (Calculate, usize) = match issuer {
-        IssuerName::G2 => (iamreal_witness_rs2048, 1_658_832),
-        IssuerName::G3 => (iamreal_witness_rs4096, 1_852_053),
+        IssuerName::G2 => (iamreal_witness_rs2048, 1_661_572),
+        IssuerName::G3 => (iamreal_witness_rs4096, 1_854_793),
     };
     let mut output = Vec::new();
     output

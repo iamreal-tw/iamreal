@@ -272,9 +272,9 @@ IAMREAL_SPARTAN_VERIFY="$spartan" IAMREAL_SPARTAN_KEY_DIR="$keys" \
   go test -count=1 -v -tags iamrealtest ./verifier ./prooflog ./cmd/iamreal-verify
 ```
 
-- [`TestSpartanProofVectors`](../../verifier/spartan_vectors_test.go) 使用由 circom 電路產生的證明及兩代驗證金鑰。測試核對 G2、G3 的有效證明，並逐項確認驗證器會拒絕公開輸入遭更動、位元組遭變造或遭截短的證明。
+- [`TestSpartanProofVectors`](../../verifier/spartan_vectors_test.go) 使用由 circom 電路產生的證明及電路表每一列的驗證金鑰。測試核對每一列的有效證明，並逐項確認驗證器會拒絕公開輸入遭更動、位元組遭變造或遭截短的證明。測試也確認，證明若改配電路表中使用同一把發證金鑰的另一列的 `circuit`，驗證器同樣會拒絕。
 - [`TestSpartanCommand`](spartan_test.go) 驗證包含 G2 證明的紀錄，並用測試發證金鑰驗章、重建清冊索引。測試也涵蓋修改證明或宣告、索引樹根不符、清冊原檔缺失，以及只讀索引時的判定。
-- [`TestEndToEnd` 與 `TestRedactedDirectory`](e2e_test.go) 使用三筆 Spartan2 證明。測試從清冊原檔重建非空清冊的樹根，核對指令對清冊異常和遮蔽紀錄的判定，並確認完整的紀錄目錄通過驗證。
+- [`TestEndToEnd` 與 `TestRedactedDirectory`](e2e_test.go) 使用三筆 Spartan2 證明，其中 G3 的卡片先後使用電路表中 G3 的兩列電路。測試從清冊原檔重建非空清冊的樹根，核對指令對清冊異常和遮蔽紀錄的判定，並確認完整的紀錄目錄通過驗證。
 - [`worker_directory_test.go`](worker_directory_test.go) 中的 `TestWorkerDirectory` 和 `TestWorkerData` 使用 Worker 測試提供的目錄及替代驗證器。Go 測試將重算的 JSON、標準錯誤及結束碼分別寫入 `verify.json`、`verify.txt` 及 `verify.code`，供 `worker/test/` 的測試核對重算結果。`TestWorkerData` 涵蓋清冊差異檔及卡片狀態。兩個測試分別在未設定 `IAMREAL_WORKER_DIRECTORY` 或 `IAMREAL_WORKER_DATA` 時略過。
 
 端到端測試資料的產生方式見[端到端測試資料](testdata/README.md)。[Go 檢查](../../.github/workflows/checks.yml)會重建驗證金鑰，並以實際的 `spartan-verify` 執行 Go 測試。

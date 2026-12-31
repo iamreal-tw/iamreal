@@ -1,6 +1,7 @@
-//! What is pinned for each card circuit. The published key's SHA-256 is the
-//! `circuit` of spec/proof-verification.md; the proof length and the number
-//! of public inputs are that table's. `spartan-verify-stream check` derives
+//! What is pinned for each card circuit, in the order of the circuit table
+//! of spec/proof-verification.md. The published key's SHA-256 is that
+//! table's `circuit`; the proof length and the number of public inputs are
+//! that table's. `spartan-verify-stream check` derives
 //! the other three values from the published key and compares them with
 //! these.
 
@@ -18,7 +19,7 @@ pub struct Pin {
     pub input_count: usize,
 }
 
-pub const PINS: [Pin; 2] = [
+pub const PINS: [Pin; 4] = [
     // G2, card_proof_rs2048
     Pin {
         published_sha256: hex("0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1"),
@@ -34,6 +35,24 @@ pub const PINS: [Pin; 2] = [
         transcript_digest: hex("3a3726da0142feeb1c44538c19b65ae160069c83b28897c0916a5fc898155bb0"),
         compact_sha256: hex("6042d4b79837c9d8335f98cbe9a0642aee85dcb8664eb714fc60e27e48d78e78"),
         compact_len: 46_812_054,
+        proof_len: 113_003,
+        input_count: 40,
+    },
+    // G2, card_proof_rs2048_v2
+    Pin {
+        published_sha256: hex("c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46"),
+        transcript_digest: hex("fb27b36c872a57bb1389c725cd9af8b492c1dd436358aace42038563f1e665ea"),
+        compact_sha256: hex("eda8cc6ffec32d30f2cc4097876acb730bcfb041e7317da7bb4ac6fddad78282"),
+        compact_len: 38_817_334,
+        proof_len: 112_459,
+        input_count: 23,
+    },
+    // G3, card_proof_rs4096_v2
+    Pin {
+        published_sha256: hex("dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a"),
+        transcript_digest: hex("4ae567fd1a0fad097ff5d5b26c980155ccce40299f4933655ea9ef1af787886e"),
+        compact_sha256: hex("c4ce20fdb31fd38dd8760fc905a830d925e40916ba69fd5145e7530f0cdc698d"),
+        compact_len: 46_858_919,
         proof_len: 113_003,
         input_count: 40,
     },

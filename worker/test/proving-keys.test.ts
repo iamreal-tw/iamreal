@@ -75,7 +75,7 @@ test("publication creates missing files, retains matching files, and verifies th
 });
 
 test("localhost streams only pinned test keys without forwarding browser headers or trusting upstream headers", async () => {
-  const path = provingKeyPath(PROVING_KEYS.card_proof_rs2048);
+  const path = provingKeyPath(PROVING_KEYS.card_proof_rs2048_v2);
   const local = `http://localhost:8080${path}`;
   const request = new Request(`${local}?ignored=value`, { headers: { Cookie: "local=value" } });
   const result = await localProvingKey(request, async (url, options) => {

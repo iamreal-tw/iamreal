@@ -17,10 +17,14 @@ import { ROOT } from "./lib/run.mjs";
 const REPO = join(ROOT, "..");
 const TABLE_KEYS = "circuits/card-proof/table-keys.py";
 const REBUILD_KEYS = "verifier/spartan-verify/rebuild-keys.sh";
+const ARTIFACT_CACHE = "circuits/card-proof/artifact-cache.py";
 const SPEC = "spec/proof-verification.md";
 // Named from ROOT so that worker/test/workflows.test.ts finds them for the paths of checks-circuits.yml.
 const vectors = JSON.parse(readFileSync(join(ROOT, "..", "spec/vectors/circuits.json"), "utf8"));
-const SCRIPTS = { [TABLE_KEYS]: join(ROOT, "card-proof/table-keys.py"), [REBUILD_KEYS]: join(ROOT, "..", "verifier/spartan-verify/rebuild-keys.sh") };
+const SCRIPTS = {
+  [TABLE_KEYS]: join(ROOT, "card-proof/table-keys.py"), [REBUILD_KEYS]: join(ROOT, "..", "verifier/spartan-verify/rebuild-keys.sh"),
+  [ARTIFACT_CACHE]: join(ROOT, "card-proof/artifact-cache.py"),
+};
 
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "circuits-table-keys-")));
 after(() => rmSync(temp, { recursive: true, force: true }));
@@ -216,6 +220,64 @@ describe("rebuild-keys.sh", () => {
     const result = repo.run(REBUILD_KEYS, fresh("out"));
     assert.equal(result.status, 1);
     assert.match(result.stderr, new RegExp(`not ${digest("another g3")}`));
+  });
+});
+
+describe("rebuild-keys.sh --link-keys-only", () => {
+  const twoGenerations = () => {
+    const repo = repository();
+    const old = repo.generation("old g2", "old g3");
+    const current = repo.generation("new g2", "new g3");
+    repo.table(row(2048, digest("old g2"), old), row(4096, digest("old g3"), old),
+      row(2048, digest("new g2"), current, "card_proof_rs2048_v2"), row(4096, digest("new g3"), current, "card_proof_rs4096_v2"));
+    return { repo, old };
+  };
+  const every = ["new g2", "new g3", "old g2", "old g3"];
+
+  it("has every row's key after the vk archive of a full build is installed, and builds nothing", () => {
+    const { repo, old } = twoGenerations();
+    const cache = (...args) => spawnSync("python3", [join(repo.dir, ARTIFACT_CACHE), ...args], { encoding: "utf8" });
+    const [build, archive, out] = [fresh("build"), fresh("cache"), fresh("out")];
+    assert.equal(repo.run(REBUILD_KEYS, build).status, 0);
+    const staged = cache("stage", archive, "vk", build);
+    assert.equal(staged.status, 0, staged.stderr);
+    // The checkout's keys where the build has them, the earlier rows' keys by digest.
+    assert.deepEqual(readdirSync(join(archive, "vk")).sort(), ["2048", "4096", "vk"]);
+    assert.deepEqual(readdirSync(join(archive, "vk/vk")).sort(), [`${digest("old g2")}.vk`, `${digest("old g3")}.vk`].sort());
+    const installed = cache("install", archive, out, "vk");
+    assert.equal(installed.status, 0, installed.stderr);
+    const built = repo.builds();
+    const result = repo.run(REBUILD_KEYS, out, "--link-keys-only");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(Object.values(keysIn(out)).sort(), every);
+    assert.deepEqual(repo.builds(), built);
+    assert.equal(built.at(-1), `${join(build, "commits", old, "source/circuits/card-proof")} --artifacts-only`);
+  });
+
+  it("refuses a vk archive without an earlier row's key", () => {
+    const { repo } = twoGenerations();
+    const [build, archive] = [fresh("build"), fresh("cache")];
+    for (const [bits, key] of [["2048", "new g2"], ["4096", "new g3"]]) {
+      mkdirSync(join(build, bits), { recursive: true });
+      writeFileSync(join(build, bits, "verifying.key"), key);
+    }
+    const staged = spawnSync("python3", [join(repo.dir, ARTIFACT_CACHE), "stage", archive, "vk", build], { encoding: "utf8" });
+    assert.equal(staged.status, 1);
+    assert.match(staged.stderr, /circuit artifact cache: /);
+    assert.ok(!existsSync(join(archive, "vk")));
+  });
+
+  it("rebuilds from its commit an earlier row's key that was not installed", () => {
+    const { repo, old } = twoGenerations();
+    const out = fresh("out");
+    for (const [bits, key] of [["2048", "new g2"], ["4096", "new g3"]]) {
+      mkdirSync(join(out, bits), { recursive: true });
+      writeFileSync(join(out, bits, "verifying.key"), key);
+    }
+    const result = repo.run(REBUILD_KEYS, out, "--link-keys-only");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(Object.values(keysIn(out)).sort(), every);
+    assert.deepEqual(repo.builds(), [`${join(out, "commits", old, "source/circuits/card-proof")} --artifacts-only`]);
   });
 });
 

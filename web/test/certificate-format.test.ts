@@ -94,9 +94,10 @@ test("an email before, between or after the holder extensions", async () => {
     oids.splice(position, 0, "2.5.29.17");
     const lines = await check({
       extensions, oids, hidden: [email], verified: "G2",
-      result: position < 2 ? "unsupported_format structure" : position === 2 ? "unsupported_format key_usage" : position === 5 ? "ok ok" : "not_citizen_primary holder",
+      // Between the policy and the directory attributes is where the walk accepts one (ADR-0011).
+      result: position < 2 ? "unsupported_format structure" : position === 2 ? "unsupported_format key_usage" : position >= 4 ? "ok ok" : "not_citizen_primary holder",
     });
-    if (position === 3 || position === 4) assert.equal(lines[1], position === 3 ? "holder 2/71" : "holder 24/71");
+    if (position === 3) assert.equal(lines[1], "holder 2/71");
   }
 });
 

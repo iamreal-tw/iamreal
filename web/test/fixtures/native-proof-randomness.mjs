@@ -12,6 +12,15 @@ const b64 = (hex) => Buffer.from(hex.replace(/^0x/, ""), "hex").toString("base64
 
 export const circuits = ["card_proof_rs2048", "card_proof_rs4096"];
 
+const spec = readFileSync(new URL("../../../spec/proof-verification.md", import.meta.url), "utf8");
+
+// Rows are appended: the last row of this issuer is the one these sources build, whatever its name in the table.
+export function circuitRow(issuer) {
+  const row = [...spec.matchAll(new RegExp(`^\\| \`(card_proof_\\w+)\` \\| \`${issuer}\` \\| (\\d+) \\| (\\d+) \\| \`([a-f0-9]{64})\` \\| \`[a-f0-9]{40}\` \\|$`, "gm"))].at(-1);
+  assert.ok(row, `no verifier specification for ${issuer}`);
+  return { name: row[1], publicInputCount: Number(row[2]), proofLength: Number(row[3]), verificationKeySha256: row[4] };
+}
+
 export function nativeProofFixture(circuit, { spartan = false } = {}) {
   const card = cases.find((c) => c.circuit === circuit && c.scope_string.startsWith("iamreal-test:"));
   assert.ok(card, `no test-log case for ${circuit}`);

@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, currentCircuit } from "iamreal-protocol/circuits.ts";
 import { startNativeVerifier } from "../../worker/test/native-verifier.ts";
 import type { IosProofLog, ProofFrame } from "../../worker/test/ios-proof-recording.ts";
 
@@ -23,7 +23,8 @@ const expectedKinds = mode === "full"
 const oldApp = mode === "old-app";
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const read = (directory: string, name: string): string => readFileSync(join(directory, name), "utf8");
-const zero: CircuitName = "card_proof_rs4096";
+// The app proves with the last row of each issuer.
+const zero = currentCircuit("G3");
 const zeroSize = CIRCUITS[zero].proofLength + 32 * CIRCUITS[zero].publicInputCount;
 
 function framesIn(directory: string): ProofFrame[] {
@@ -38,7 +39,7 @@ function framesIn(directory: string): ProofFrame[] {
   const masks = JSON.parse(read(directory, "masks.json")) as { proofsMade: number; frames: ProofFrame[] };
   assert.equal(masks.proofsMade, 4);
   assert.equal(masks.frames.length, masks.proofsMade, "all mask proofs arrived");
-  assert.deepEqual(masks.frames.map(frame => frame.circuit), ["card_proof_rs2048", "card_proof_rs2048", zero, zero]);
+  assert.deepEqual(masks.frames.map(frame => frame.circuit), [currentCircuit("G2"), currentCircuit("G2"), zero, zero]);
   for (const frame of masks.frames) assert.equal(frame.expected, "valid");
   return [...frames, ...masks.frames];
 }

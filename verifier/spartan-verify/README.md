@@ -24,6 +24,6 @@ spartan-verify KEY SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
 
 ```sh
 verifier/spartan-verify/rebuild-keys.sh "$PWD/card-proof-build"
-export IAMREAL_SPARTAN_VECTOR_KEY="$PWD/card-proof-build/2048/verifying.key"
+export IAMREAL_SPARTAN_KEY_DIR="$PWD/card-proof-build/vk"
 cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
 ```

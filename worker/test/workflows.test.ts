@@ -2274,7 +2274,9 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
         }
         const cleanup = steps.findIndex((step) => step.run === CIRCUIT_CACHE_CLEANUP);
         const prerequisites = steps.findIndex((step) => step.name === "Install the circuit build prerequisites");
-        const rebuild = steps.filter((step) => step.run === `circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}`);
+        // The vk archive also holds the keys of the table's earlier rows, which only this entry point builds.
+        const rebuild = steps.filter((step) => step.run === `verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD}`);
+        assert.equal((steps[0]!.with as unknown as Record<string, string>)["fetch-depth"], "0");
         assert.ok(cleanup > steps.indexOf(inspect) && cleanup < prerequisites);
         assert.equal(rebuild.length, 1);
         assert.equal(rebuild[0]!.if, "steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'");
@@ -2406,7 +2408,11 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
     }
     // An earlier row of the same issuer comes first: the checkout's key is the last row's.
     const vkRow = (key: string, row = name): string => `| \`${row}\` | ${bits === "2048" ? "`G2` | 23" : "`G3` | 40"} | 100 | \`${key}\` | \`${"0".repeat(40)}\` |`;
-    const vk = `${vkRow("1".repeat(64))}\n${vkRow(digest, `${name}_v2`)}`;
+    // The earlier row's key is kept by digest, as the vk archive installs it.
+    const earlier = `earlier ${bits}\n`;
+    const earlierDigest = createHash("sha256").update(earlier).digest("hex");
+    write(join(output, "vk", `${earlierDigest}.vk`), earlier);
+    const vk = `${vkRow(earlierDigest)}\n${vkRow(digest, `${name}_v2`)}`;
     return { cpp, vk, artifacts: ["dat", "wasm", "proving.key"].map((suffix) => `${name}.${suffix}`) };
   });
   const manifest = (paths: string[]) => paths.map((file) => `${digest}  ${file}`).join("\n") + "\n";
@@ -3334,7 +3340,7 @@ test("the Go parts retain the Go, Rust and Worker verifier checks (#1379)", () =
   for (const job of ["go-tests", "go-worker"]) {
     const go = jobsOf(C)[job]!;
     assert.equal(go["continue-on-error"], undefined);
-    assert.equal(go["timeout-minutes"], "30");
+    assert.equal(go["timeout-minutes"], "45");
     assert.doesNotMatch(JSON.stringify(go), /\b(?:IAMREAL_BB|bb\.js|iamrealnoir)\b/);
     assert.equal(commandOf(C, job, "Install pnpm"), INSTALL_PNPM);
     assert.equal(commandOf(C, job, "Install the TypeScript workspace packages"),
@@ -3369,7 +3375,7 @@ test("the Go parts retain the Go, Rust and Worker verifier checks (#1379)", () =
   }, [
     {
       name: "Test spartan-verify against the shared proof vectors",
-      env: { ...verifierTarget, IAMREAL_SPARTAN_VECTOR_KEY: "${{ runner.temp }}/card-proof/2048/verifying.key" },
+      env: { ...verifierTarget, IAMREAL_SPARTAN_KEY_DIR: "${{ runner.temp }}/card-proof/vk" },
       run: "cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
     },
     {

@@ -40,6 +40,14 @@ export function subjectDirectoryAttributes(opts: { tail?: string; extra?: Uint8A
   return seq(hex("0603551d09"), tlv(0x04, seq(subjectType(opts.subjectKind ?? 0x01), tailAttr, ...(opts.extra ?? []))));
 }
 
+/** One rfc822Name of a GeneralNames. */
+export const rfc822Name = (email: string): Uint8Array => tlv(0x81, ascii(email));
+
+/** subjectAltName (2.5.29.17) with the GeneralNames `names` (default: one rfc822Name holding `email`). */
+export function subjectAltName(email: string, opts: { critical?: boolean; names?: Uint8Array } = {}): Uint8Array {
+  return seq(hex("0603551d11"), opts.critical ? hex("0101ff") : new Uint8Array(0), tlv(0x04, seq(opts.names ?? rfc822Name(email))));
+}
+
 const opaqueExtension = (value: Uint8Array): Uint8Array => seq(hex("06092b06010401868d1f01"), tlv(0x04, value));
 
 export const DEFAULT_SERIAL = hex("1234567890abcdef1234567890abcdef");

@@ -30,17 +30,21 @@ def expected_files(group):
         cpp = manifest("witness-cpp.sha256")
         wasm_build = (ROOT / "web/scripts/build-wasm.sh").read_text()
     files = {}
+    if group == "vk":
+        # Rows are appended: the last row of an issuer is the one these sources build,
+        # whatever its name in the table. The keys of the rows before it are stored as
+        # table-keys.py leaves them, so that a restored cache has every row's key.
+        rows = re.findall(rf"^\| `card_proof_\w+` \| `(G\d+)` \| \d+ \| \d+ \| `({DIGEST})` \| `[0-9a-f]{{40}}` \|$", spec, re.M)
+        current = dict(rows)
+        files.update((f"vk/{digest}.vk", digest) for issuer, digest in rows if current[issuer] != digest)
     for bits, issuer in (("2048", "G2"), ("4096", "G3")):
         name = f"card_proof_rs{bits}"
         if group == "pk":
             files[f"{bits}/proving.key"] = artifacts[f"{name}.proving.key"]
         elif group == "vk":
-            # Rows are appended: the last row of this issuer is the one these sources build,
-            # whatever its name in the table.
-            rows = re.findall(rf"^\| `card_proof_\w+` \| `{issuer}` \| \d+ \| \d+ \| `({DIGEST})` \| `[0-9a-f]{{40}}` \|$", spec, re.M)
-            if not rows:
+            if issuer not in current:
                 raise ValueError(f"missing verification key digest for {name}")
-            files[f"{bits}/verifying.key"] = rows[-1]
+            files[f"{bits}/verifying.key"] = current[issuer]
         else:
             calculator = re.search(rf"^calculator_sha256=({DIGEST})$", wasm_build, re.M)
             if calculator is None:

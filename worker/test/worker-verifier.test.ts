@@ -9,7 +9,7 @@ import { registerHooks } from "node:module";
 import { type TestContext, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, CIRCUIT_NAMES, type CircuitName, PROVING_KEYS, currentCircuit } from "iamreal-protocol/circuits.ts";
 import { checkVerifierSettings, configuredVerifiers } from "../scripts/deploy-build-checks.ts";
 import { readCheck } from "../scripts/wait-for-verifier-check.ts";
 import { CIRCUITS_STOPPED } from "../src/record-circuits.ts";
@@ -17,15 +17,22 @@ import type { VerifierCheck } from "../src/verifier-check-file.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
 import { Fault, type FaultReason, type KeyVerifier, openVerifier } from "../src/verifier-wasm.ts";
 import { VerifiersBusy, type WarmableVerifier } from "../src/verify.ts";
-import { withG3Second } from "./second-circuit.ts";
 
 const vectors = new URL("../../spec/vectors/spartan-verify/", import.meta.url);
+/** The valid proof of each circuit and its public inputs. The two circuits of an issuer have the same public inputs. */
+const VECTORS: Readonly<Record<CircuitName, readonly [proof: string, publicInputs: string]>> = {
+  card_proof_rs2048: ["valid.proof", "public-inputs.bin"],
+  card_proof_rs4096: ["g3-valid.proof", "g3-public-inputs.bin"],
+  card_proof_rs2048_v2: ["v2-valid.proof", "public-inputs.bin"],
+  card_proof_rs4096_v2: ["g3-v2-valid.proof", "g3-public-inputs.bin"],
+};
 registerHooks({
   resolve(name, context, next) {
     // The check of a deployed version has its proofs from there too.
     if (name === "#verifier-modules" && context.parentURL?.includes("verifier-check.ts")) {
       const read = (file: string) => `new Uint8Array(readFileSync(new URL(${JSON.stringify(new URL(file, vectors).href)}))).buffer`;
-      const source = `import { readFileSync } from "node:fs"; export const VALID_PROOFS = { card_proof_rs2048: { proof: ${read("valid.proof")}, publicInputs: ${read("public-inputs.bin")} }, card_proof_rs4096: { proof: ${read("g3-valid.proof")}, publicInputs: ${read("g3-public-inputs.bin")} } };`;
+      const proofs = Object.entries(VECTORS).map(([circuit, [proof, publicInputs]]) => `${circuit}: { proof: ${read(proof)}, publicInputs: ${read(publicInputs)} }`);
+      const source = `import { readFileSync } from "node:fs"; export const VALID_PROOFS = { ${proofs.join(", ")} };`;
       return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(source) };
     }
     if (name === "#verifier-modules") return next(new URL("../src/no-verifier-modules.ts", import.meta.url).href, context);
@@ -58,8 +65,16 @@ Object.assign(globalThis, { scheduler: { wait: (ms: number) => ms === 0 ? turn()
 
 const read = (name: string) => new Uint8Array(readFileSync(new URL(name, vectors)));
 const fields = (bytes: Uint8Array) => Array.from({ length: bytes.length / 32 }, (_, i) => bytes.slice(32 * i, 32 * i + 32));
-const G2 = ["card_proof_rs2048", read("valid.proof"), fields(read("public-inputs.bin"))] as const;
-const G3 = ["card_proof_rs4096", read("g3-valid.proof"), fields(read("g3-public-inputs.bin"))] as const;
+const proofOf = (circuit: CircuitName) => [circuit, read(VECTORS[circuit][0]), fields(read(VECTORS[circuit][1]))] as const;
+/** The older circuit of each issuer, and the one a device proves with now. */
+const G2 = proofOf("card_proof_rs2048");
+const G3 = proofOf("card_proof_rs4096");
+const G2V2 = proofOf("card_proof_rs2048_v2");
+const G3V2 = proofOf("card_proof_rs4096_v2");
+const ALL = [G2, G3, G2V2, G3V2];
+/** How the objects of each circuit are named, in the order of the table. */
+const OBJECTS = ["g2", "g3", "g2v2", "g3v2"];
+const digestOf = (circuit: CircuitName): string => CIRCUITS[circuit].verificationKeySha256;
 
 /** What happens at each key load, in turn: a fault, or a verifier. The last one stays. */
 type Load = FaultReason | ((onPiece: () => void) => Promise<KeyVerifier>);
@@ -75,15 +90,26 @@ const loads = (verdict: boolean | FaultReason) => async () => answers(verdict);
 let random = 0;
 Math.random = () => random;
 
-async function site(plan: Load[], perIssuer = "4") {
+/**
+ * `apart`: each object in an isolate of its own, as the objects of different names were when tried on Cloudflare
+ * (docs/proof-verification.md). Otherwise all in one, which Cloudflare may do and the local workerd does.
+ */
+async function site(plan: Load[], perIssuer = "4", apart = false) {
   const { WorkerVerifier, workerVerifierOf } = await isolate();
   const opened: string[] = [];
-  class Verifier extends WorkerVerifier {
+  const verifierIn = (Deployed: typeof WorkerVerifier) => class extends Deployed {
     async open(circuit: string, onPiece: () => void): Promise<KeyVerifier> {
       opened.push(circuit);
       const next = plan.length > 1 ? plan.shift()! : plan[0]!;
       if (typeof next === "string") throw new Fault(next);
       return next(onPiece);
+    }
+  };
+  const Verifier = verifierIn(WorkerVerifier);
+  const own = new Map<string, typeof Verifier>();
+  if (apart) {
+    for (const circuit of OBJECTS) {
+      for (let n = 1; n <= Number(perIssuer); n++) own.set(`${circuit}-${n}`, verifierIn((await isolate()).WorkerVerifier));
     }
   }
   const objects = new Map<string, Verifying>();
@@ -97,7 +123,7 @@ async function site(plan: Load[], perIssuer = "4") {
     WORKER_VERIFIER: {
       getByName(name: string, options: unknown) {
         assert.deepEqual(options, { locationHint: "apac" });
-        const object = objects.get(name) ?? new Verifier({ waitUntil() {} }, env);
+        const object = objects.get(name) ?? new (apart ? own.get(name)! : Verifier)({ waitUntil() {} }, env);
         objects.set(name, object);
         return {
           warm: (circuit: string) => { asked.push(`warm ${name}`); return object.warm(circuit); },
@@ -151,7 +177,7 @@ test("the key is loaded once in an isolate, and stays when the object is made an
   assert.equal(second.isolate, first.isolate);
   assert.deepEqual(opened, [CIRCUITS.card_proof_rs2048.verificationKeySha256]);
   assert.equal(await verifier.verify(...G3), true);
-  assert.deepEqual(opened, Object.values(CIRCUITS).map((row) => row.verificationKeySha256));
+  assert.deepEqual(opened, [digestOf("card_proof_rs2048"), digestOf("card_proof_rs4096")]);
 });
 
 test("a rejected proof is a verdict: no other object is asked", async () => {
@@ -221,11 +247,11 @@ test("the proofs of many challenges are spread evenly over the objects, though e
     const asked: string[] = [];
     for (let byte = 0; byte < 32; byte++) {
       const one = await site([loads(true)], String(perIssuer));
-      for (const [circuit, proof, inputs] of [G2, G3]) assert.equal(await one.verifier.verify(circuit, proof, inputs, {}, challengeOf(byte)), true);
+      for (const [circuit, proof, inputs] of ALL) assert.equal(await one.verifier.verify(circuit, proof, inputs, {}, challengeOf(byte)), true);
       asked.push(...one.asked);
     }
-    for (const issuer of ["g2", "g3"]) {
-      for (let n = 1; n <= perIssuer; n++) assert.equal(asked.filter((name) => name === `${issuer}-${n}`).length, 32 / perIssuer);
+    for (const circuit of OBJECTS) {
+      for (let n = 1; n <= perIssuer; n++) assert.equal(asked.filter((name) => name === `${circuit}-${n}`).length, 32 / perIssuer);
     }
   }
 });
@@ -239,7 +265,7 @@ test("an object verifies one proof at a time, and loads the key once for all tha
   assert.equal(opened.filter((circuit) => circuit === CIRCUITS.card_proof_rs2048.verificationKeySha256).length, 1);
   open();
   assert.deepEqual((await waiting).slice(1), [true, true]);
-  assert.equal(opened.length, 2, "one for each issuer");
+  assert.equal(opened.length, CIRCUIT_NAMES.length, "one for each circuit the challenge may use");
 });
 
 test("two objects of an isolate that need the key at once load it once, and one that failed does not keep the other waiting", async () => {
@@ -253,21 +279,26 @@ test("two objects of an isolate that need the key at once load it once, and one 
   assert.equal(other.opened.length, 2);
 });
 
-test("a challenge has its own object of each issuer load the key, and its proof goes there", async () => {
-  const { verifier, asked } = await site([loads(true)]);
+test("a challenge has its own object of each circuit load the key, and its proof goes there", async () => {
+  const { verifier, asked, opened } = await site([loads(true)], "4", true);
   await verifier.warm(challengeOf(6));
-  const timing: VerificationTiming = {};
-  assert.equal(await verifier.verify(...G2, timing, challengeOf(6)), true);
-  assert.equal(timing.cold, undefined);
-  assert.deepEqual(asked, ["warm g2-3", "warm g3-3", "g2-3"]);
+  assert.deepEqual(asked.splice(0), OBJECTS.map((circuit) => `warm ${circuit}-3`));
+  // Older and newer circuits in turn: each object still has its key.
+  for (const proof of [G2, G2V2, G3, G3V2, G2]) {
+    const timing: VerificationTiming = {};
+    assert.equal(await verifier.verify(...proof, timing, challengeOf(6)), true);
+    assert.equal(timing.cold, undefined);
+  }
+  assert.deepEqual(asked, ["g2-3", "g2v2-3", "g3-3", "g3v2-3", "g2-3"]);
+  assert.equal(opened.length, CIRCUIT_NAMES.length);
 });
 
 test("many challenges for an object whose key does not load do not queue up before a proof", async () => {
-  const { verifier, opened } = await site(["key_stream", "key_stream", loads(true)]);
+  const { verifier, opened } = await site([...CIRCUIT_NAMES.map(() => "key_stream" as const), loads(true)]);
   const waiting = Promise.all(Array.from({ length: 10 }, () => verifier.warm(challengeOf(0))));
   assert.equal(await verifier.verify(...G2, {}, challengeOf(0)), true);
   await waiting;
-  assert.equal(opened.length, 3, "one failed load of each issuer, and the proof's own");
+  assert.equal(opened.length, CIRCUIT_NAMES.length + 1, "one failed load of each circuit, and the proof's own");
 });
 
 test("a failed warm-up throws nothing, and the proof loads the key itself", async () => {
@@ -393,81 +424,93 @@ test("the detailed timing says the isolate of an object that was stopped, or too
   for (const attempt of timing.attempts!) assert.match(attempt.isolate!, /^[0-9a-f]{8}$/);
 });
 
-test("each circuit of an issuer has objects of its own, and an isolate then keeps one key at a time", async () => {
-  await withG3Second(async (circuit, { verificationKeySha256 }) => {
-    const second = [circuit, G3[1], G3[2]] as const;
-    const { verifier, asked, opened } = await site([loads(true)]);
-    await verifier.warm(challengeOf(6));
-    assert.deepEqual(asked.splice(0), ["warm g2-3", "warm g3-3", "warm g3v2-3"]);
-    assert.equal(await verifier.verify(...second, {}, challengeOf(6)), true);
-    opened.length = 0;
-    assert.equal(await verifier.verify(...second, {}, challengeOf(6)), true);
-    assert.deepEqual(opened, [], "the key loaded last is kept");
-    assert.equal(await verifier.verify(...G3, {}, challengeOf(6)), true);
-    assert.equal(await verifier.verify(...second, {}, challengeOf(6)), true);
-    assert.deepEqual(opened, [CIRCUITS.card_proof_rs4096.verificationKeySha256, verificationKeySha256], "each took the place of the other");
-    assert.deepEqual(asked, ["g3v2-3", "g3v2-3", "g3-3", "g3v2-3"]);
-  });
+test("an issuer has two circuits, each with objects of its own: an isolate that has them all keeps the key of the last proof", async () => {
+  const { verifier, asked, opened } = await site([loads(true)]);
+  // Devices that have the newer circuits and devices that do not yet, in turn.
+  const proofs = [G2, G2V2, G3, G3V2, G2, G2V2, G2V2, G3V2, G3];
+  const cold: (boolean | undefined)[] = [];
+  for (const proof of proofs) {
+    const timing: VerificationTiming = {};
+    assert.equal(await verifier.verify(...proof, timing, challengeOf(6)), true);
+    cold.push(timing.cold);
+  }
+  assert.deepEqual(asked, ["g2-3", "g2v2-3", "g3-3", "g3v2-3", "g2-3", "g2v2-3", "g2v2-3", "g3v2-3", "g3-3"]);
+  assert.deepEqual(cold, [true, true, true, true, true, true, undefined, true, true], "only the key loaded last is kept");
+  assert.deepEqual(opened, proofs.filter((_, i) => cold[i]).map(([circuit]) => digestOf(circuit)), "each took the place of the one before, and was loaded again when its turn came");
 });
 
-test("with several circuits of an issuer, an isolate's objects do not load two keys at once", async () => {
-  await withG3Second(async (circuit) => {
-    let now = 0;
-    let most = 0;
-    const { verifier, opened } = await site([async () => {
-      most = Math.max(most, ++now);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      now--;
-      return answers(true);
-    }]);
-    assert.deepEqual(await Promise.all([verifier.verify(...G3), verifier.verify(circuit, G3[1], G3[2]), verifier.verify(...G2)]), [true, true, true]);
-    assert.equal(opened.length, 3);
-    assert.equal(most, 1);
-  });
+test("a challenge has every circuit's key loaded in turn in an isolate that has all the objects, and the last one stays", async () => {
+  const { verifier, asked, opened } = await site([loads(true)]);
+  await verifier.warm(challengeOf(6));
+  assert.deepEqual(asked.splice(0), OBJECTS.map((circuit) => `warm ${circuit}-3`));
+  assert.deepEqual(opened.splice(0), CIRCUIT_NAMES.map(digestOf));
+  const last: VerificationTiming = {};
+  assert.equal(await verifier.verify(...G3V2, last, challengeOf(6)), true);
+  assert.equal(last.cold, undefined);
+  const other: VerificationTiming = {};
+  assert.equal(await verifier.verify(...G2, other, challengeOf(6)), true);
+  assert.equal(other.cold, true);
+  assert.deepEqual(opened, [digestOf("card_proof_rs2048")]);
 });
 
-test("with several circuits of an issuer, a load that was taken over and ends after all does not leave two keys", async (t) => {
-  await withG3Second(async (circuit, { verificationKeySha256 }) => {
-    const pass = fakeTime(t);
+test("an isolate's objects do not load two keys at once, whichever circuits their proofs are of", async () => {
+  let now = 0;
+  let most = 0;
+  const { verifier, opened } = await site([async () => {
+    most = Math.max(most, ++now);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    now--;
+    return answers(true);
+  }]);
+  // The second proof of the older G3 circuit waits behind the first in the same object, and has its key still.
+  assert.deepEqual(await Promise.all([G3, G3V2, G2, G2V2, G3].map((proof) => verifier.verify(...proof))), [true, true, true, true, true]);
+  assert.deepEqual([...opened].sort(), CIRCUIT_NAMES.map(digestOf).sort());
+  assert.equal(most, 1);
+});
+
+test("a load that was taken over and ends after all does not leave two keys", async (t) => {
+  const pass = fakeTime(t);
+  try {
     let end!: () => void;
     const stalled = new Promise<void>((resolve) => { end = resolve; });
     const { objects, env, opened } = await site([async () => { await stalled; return answers(true); }, loads(true)]);
-    const first = CIRCUITS.card_proof_rs4096.verificationKeySha256;
+    const older = digestOf("card_proof_rs4096");
+    const newer = digestOf("card_proof_rs4096_v2");
     const one = env.WORKER_VERIFIER.getByName("g3-1", { locationHint: "apac" });
     const two = env.WORKER_VERIFIER.getByName("g3v2-1", { locationHint: "apac" });
     assert.equal(objects.size, 2);
-    const slow = one.warm(first);
+    const slow = one.warm(older);
     await pass(0);
-    const takesOver = two.warm(verificationKeySha256);
+    const takesOver = two.warm(newer);
     for (let i = 0; i < 110; i++) await pass(50);
     assert.equal(await takesOver, null);
     end();
     assert.equal(await slow, null);
-    assert.deepEqual(opened, [first, verificationKeySha256]);
-    const again = two.warm(verificationKeySha256);
+    assert.deepEqual(opened, [older, newer]);
+    const again = two.warm(newer);
     await pass(0);
     assert.equal(await again, null);
-    assert.deepEqual(opened, [first, verificationKeySha256, verificationKeySha256], "the key loaded last took the other's place");
-  }).finally(() => t.mock.timers.reset());
+    assert.deepEqual(opened, [older, newer, newer], "the key loaded last took the other's place");
+  } finally {
+    t.mock.timers.reset();
+  }
 });
 
 test("a challenge does not load the key of a circuit its record may not use", async () => {
-  await withG3Second(async () => {
-    const stopped = CIRCUITS_STOPPED.test as Record<string, string>;
-    stopped.card_proof_rs4096 = "2026-12-26";
-    try {
-      const { verifier, asked } = await site([loads(true)]);
-      await verifier.warm(challengeOf(0));
-      assert.deepEqual(asked, ["warm g2-1", "warm g3v2-1"]);
-    } finally {
-      delete stopped.card_proof_rs4096;
-    }
-  });
+  const stopped = CIRCUITS_STOPPED.test as Record<string, string>;
+  stopped.card_proof_rs4096 = "2026-12-26";
+  try {
+    const { verifier, asked } = await site([loads(true)]);
+    await verifier.warm(challengeOf(0));
+    assert.deepEqual(asked, ["warm g2-1", "warm g2v2-1", "warm g3v2-1"]);
+  } finally {
+    delete stopped.card_proof_rs4096;
+  }
 });
 
 test("a version passes its check once, by its own code alone, and one that does not is checked ten times", async () => {
   const { checkVerifier } = await import("../src/verifier-check.ts" as string) as { checkVerifier(env: unknown): Promise<void> };
-  const right = async (): Promise<KeyVerifier> => ({ verify: (proof) => [G2[1], G3[1]].some((valid) => Buffer.compare(valid, proof) === 0) });
+  const right = async (): Promise<KeyVerifier> => ({ verify: (proof) => ALL.some(([, valid]) => Buffer.compare(valid, proof) === 0) });
   // The check asks the front of its own copy of the module, and the objects are those of `site`, which run "v1".
   const check = async (verifier: Load, id: string, times: number) => {
     const { env } = await site([verifier]);
@@ -478,7 +521,8 @@ test("a version passes its check once, by its own code alone, and one that does 
     const { version, passed, tries, proofs } = JSON.parse(file) as VerifierCheck;
     return { runs, version, passed, tries, proofs };
   };
-  const verdicts = (valid: boolean | null, changed: boolean | null) => ["G2", "G3"].map((issuer) => ({ issuer, valid, changed }));
+  // One of each circuit, the older ones too: published records name them.
+  const verdicts = (valid: boolean | null, changed: boolean | null) => CIRCUIT_NAMES.map((circuit) => ({ issuer: CIRCUITS[circuit].issuer, valid, changed }));
   assert.deepEqual(await check(right, "v1", 3), { runs: 1, version: "v1", passed: true, tries: 1, proofs: verdicts(true, false) });
   assert.deepEqual(await check(right, "v2", 12), { runs: 10, version: "v2", passed: false, tries: 10, proofs: verdicts(null, null) });
   assert.deepEqual(await check(loads(true), "v1", 1), { runs: 1, version: "v1", passed: false, tries: 1, proofs: verdicts(true, true) });
@@ -549,6 +593,10 @@ test("the circuit table agrees with the proof verification specification", () =>
     .map(([, name, issuer, count, length, digest]) => [name!, {
       issuer: issuer!, publicInputCount: Number(count), proofLength: Number(length), verificationKeySha256: digest!,
     }] as const);
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 4);
   assert.deepEqual(CIRCUITS, Object.fromEntries(rows));
+  assert.deepEqual(Object.keys(CIRCUITS), rows.map(([name]) => name), "in the order of the table");
+  // A device proves with the last row of its issuer, and only those have a proving key.
+  assert.deepEqual(Object.keys(PROVING_KEYS), [currentCircuit("G2"), currentCircuit("G3")]);
+  assert.deepEqual([currentCircuit("G2"), currentCircuit("G3")], ["card_proof_rs2048_v2", "card_proof_rs4096_v2"]);
 });

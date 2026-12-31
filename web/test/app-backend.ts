@@ -56,7 +56,8 @@
 //      signing       which of them signs
 //      private_key   the card's key (PKCS #1 RSAPrivateKey, DER, base64)
 //      pin           the card's PIN
-//      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
+//      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired;
+//                    all of them hold an e-mail address (subjectAltName)
 //      first_record_only  whether the iOS fixture selects the first-record test
 // 5. Runs the command. It must exit 0. The full iOS run must also leave one
 //    feedback entry with a screenshot. The iOS first-record case leaves none.
@@ -84,8 +85,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
-import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
+import { CIRCUITS, currentCircuit } from "iamreal-protocol/circuits.ts";
+import { AUTHORITY_KEY_ID, CERT_POLICIES, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name, subjectAltName, subjectDirectoryAttributes } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
@@ -192,10 +193,15 @@ const tbs = (serial: string, leading?: Uint8Array[]): Uint8Array => buildTbs({ s
 const signing = await certificate(tbs(SERIAL), issuerKeys.G3);
 const encryption = await certificate(tbs(`7${SERIAL.slice(1)}`, [AUTHORITY_KEY_ID, SUBJECT_KEY_ID, KEY_USAGE_ENCRYPTION]), issuerKeys.G3);
 const privateKey = createPrivateKey({ key: Buffer.from(await crypto.subtle.exportKey("pkcs8", cardKey.privateKey)), format: "der", type: "pkcs8" }).export({ format: "der", type: "pkcs1" });
-/** Another cardholder's card, or the same one's new card. */
+/**
+ * Another cardholder's card, or the same one's new card. Its certificates hold an e-mail address (ADR-0011: one
+ * subjectAltName between the certificate policy and subjectDirectoryAttributes); the first card's hold none.
+ */
 const secondKey = await makeKey(2048);
 const SECOND_SERIAL = "2234567890abcdef1234567890abcdef";
-const secondTbs = (serial: string, leading?: Uint8Array[], notAfter?: string): Uint8Array => buildTbs({ spki: secondKey.spki, serial: hex(serial), subject: name("測試用戶"), leadingExtensions: leading, notAfter });
+const withEmail = [CERT_POLICIES, subjectAltName("alice@example.com"), subjectDirectoryAttributes()];
+const secondTbs = (serial: string, leading?: Uint8Array[], notAfter?: string): Uint8Array =>
+  buildTbs({ spki: secondKey.spki, serial: hex(serial), subject: name("測試用戶"), leadingExtensions: leading, holderExtensions: withEmail, notAfter });
 const second = {
   certificates: [
     b64(await certificate(secondTbs(`7${SECOND_SERIAL.slice(1, -1)}0`, [AUTHORITY_KEY_ID, SUBJECT_KEY_ID, KEY_USAGE_ENCRYPTION]), issuerKeys.G3)),
@@ -356,7 +362,7 @@ try {
   if (nativeVerifier) {
     // Both fake cards use G3. Load the key while preparing the test server so
     // cold verifier setup does not compete with the simulator's first proof.
-    const g3 = CIRCUITS.card_proof_rs4096;
+    const g3 = CIRCUITS[currentCircuit("G3")];
     const began = performance.now();
     const probe = await fetch(`${nativeVerifier.origin}/verify/${g3.verificationKeySha256}`, {
       method: "POST",

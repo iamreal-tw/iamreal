@@ -261,6 +261,16 @@
     {
       "proof_log": "production",
       "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G2\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1\",\"proof\":\"@PROOF_G2@\"}\n"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G2\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46\",\"proof\":\"@PROOF_G2@\"}\n",
+      "note": "the second row of G2 in the circuit table"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a\",\"proof\":\"@PROOF1@\"}\n",
+      "note": "the second row of G3 in the circuit table"
     }
   ],
   "malformed_lines": [

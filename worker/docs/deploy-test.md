@@ -7,7 +7,7 @@ pnpm run deploy:test
 部署分三段，本機和 GitHub Actions 走同一段程式（[`scripts/deploy.ts`](../scripts/deploy.ts)）：
 
 1. **過卡的頁面**（`buildSite`）：建置固定版本的 Spartan2 和見證計算器，再把 `web/` 測試網站的建置做到 `site/proof/`，檢查它（[Static Assets](pages-and-files.md#static-assets)）。這一步不用部署憑證。
-2. **打包**（`buildDeploy`）打包並檢查 Worker。Worker 包進的驗證與建樹程式用重建的金鑰產生，並核對兩把驗證金鑰的 SHA-256。 [金鑰重建](proof-verification.md#重跑)
+2. **打包**（`buildDeploy`）打包並檢查 Worker。Worker 包進的驗證與建樹程式用重建的金鑰產生，並核對電路表每一列驗證金鑰的 SHA-256。 [金鑰重建](proof-verification.md#重跑)
 3. **上傳**先發布兩把網頁版的證明金鑰。從公開網域以無憑證的請求驗過兩把金鑰，才以 `--no-bundle` 上傳已打包的 Worker。Worker 上傳成功後，再複查一次兩把金鑰。
 
 打包和上傳這兩段的 wrangler 指令共用的參數：
