@@ -3,6 +3,7 @@ import copy from "../../../src/certificate-format.json" with { type: "json" };
 import { buildTbs, certificate, KEY_USAGE_ENCRYPTION } from "../../fixtures/certs.ts";
 import { makeKey } from "../../fixtures/der-build.ts";
 import type { Browser } from "../cdp.ts";
+import { TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
 
 export async function checkCertificateFormat(browser: Browser, origin: string) {
   const key = await makeKey(2048);
@@ -12,10 +13,10 @@ export async function checkCertificateFormat(browser: Browser, origin: string) {
   const reply = JSON.stringify({ ret_code: 0, slots: [{ token: { certs } }] });
   const tab = await browser.newPage();
   const requests: string[] = [];
-  const off = browser.on((method, params, session) => {
-    if (method !== "Network.requestWillBeSent" || session !== tab.sessionId) return;
+  const off = browser.on((method, params) => {
+    if (method !== "Network.requestWillBeSent") return;
     const { url, method: verb, hasPostData } = params.request;
-    if (url.startsWith('chrome-extension:')) return;
+    if (url.startsWith("chrome-extension:")) return;
     if (verb !== "GET" || hasPostData || new URL(url).origin !== origin) requests.push(url);
   });
   try {
@@ -42,6 +43,8 @@ export async function checkCertificateFormat(browser: Browser, origin: string) {
     });
     await tab.goto(origin + "/proof?certificate-format");
     await tab.waitFor("!!document.querySelector('button')", "the format page", 10000);
+    const document = browser.responses.find((r) => r.url === origin + "/proof?certificate-format");
+    assert.equal(document?.headers["content-security-policy"], TEST_SITE_CONTENT_SECURITY_POLICY);
     const intro = await tab.text("main");
     for (const line of [copy.title, copy.intro, copy.local, copy.included, copy.hidden, copy.choice]) assert.ok(intro.includes(line));
     assert.equal(await tab.eval("window.popupOrigin"), undefined);

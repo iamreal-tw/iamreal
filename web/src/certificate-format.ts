@@ -2,7 +2,7 @@
 // visited in their expected context can replace those placeholders.
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { formatDay, type Day } from "iamreal-protocol/date.ts";
-import { checkCertificate, splitCertificate, walkTbs } from "./certificate.ts";
+import { checkCertificate, HOLDER_LENGTH, splitCertificate, walkTbs } from "./certificate.ts";
 import { children, content, DerError, oidString, readTime, readTlv, TAG, type Tlv } from "./der.ts";
 import { importRsaKey, type IssuerKey, rsaVerify } from "./issuers.ts";
 import copy from "./certificate-format.json" with { type: "json" };
@@ -87,7 +87,9 @@ class Redacted {
     if (this.der[modulus!.contentStart] === 0) this.show(modulus!.contentStart, modulus!.contentStart + 1);
     this.header(exponent!, TAG.INTEGER);
     // A long integer in the exponent's place could itself be a key.
-    if (hexOf(content(this.der, exponent!)) === "010001") this.show(exponent!.contentStart, exponent!.end);
+    const bytes = content(this.der, exponent!);
+    requireDer(bytes.length > 0 && !(bytes[0]! & 0x80));
+    if (bytes.length <= 4 && bytes.at(-1)! % 2 === 1) this.show(exponent!.contentStart, exponent!.end);
   }
 
   private directory(t: Tlv): void {
@@ -125,7 +127,7 @@ class Redacted {
       case "2.5.29.35":
         for (const field of this.fields(this.inner(octets))) {
           this.header(field);
-          if (field.tag === 0x80 && field.end - field.contentStart === 20) this.show(field.contentStart, field.end);
+          if (field.tag === 0x80) this.show(field.contentStart, field.end);
         }
         break;
       case "2.5.29.15": {
@@ -137,7 +139,8 @@ class Redacted {
       }
       case "2.5.29.32":
         for (const policy of this.fields(this.inner(octets))) {
-          const [oid, qualifiers] = this.fields(policy);
+          const [oid, qualifiers, ...extra] = this.fields(policy);
+          requireDer(!!oid && !extra.length);
           this.oid(oid!);
           if (qualifiers) {
             for (const qualifier of this.fields(qualifiers)) {
@@ -168,8 +171,9 @@ class Redacted {
       case "1.3.6.1.5.5.7.1.1":
         for (const access of this.fields(this.inner(octets))) {
           const [method, location] = this.fields(access, TAG.SEQUENCE, 2);
-          this.oid(method!);
-          this.url(location!);
+          const id = this.oid(method!);
+          if (id === "1.3.6.1.5.5.7.48.1" || id === "1.3.6.1.5.5.7.48.2") this.url(location!);
+          else this.header(location!);
         }
         break;
     }
@@ -231,9 +235,9 @@ export async function certificateReport(der: Uint8Array, today: Day, issuers: re
     return `${copy.unreadable} ${der.length}`;
   }
   const result = await checkCertificate(der, today, issuers);
-  const failure = walkTbs(parts.tbs).failure;
-  const verified: string[] = [];
-  for (const issuer of issuers) {
+  const failure = result.ok ? null : walkTbs(parts.tbs).failure;
+  const verified: string[] = result.ok ? [result.cert.issuer.name] : [];
+  for (const issuer of result.ok ? [] : issuers) {
     const key = await importRsaKey(issuer.modulus, issuer.bits);
     if (await rsaVerify(key, issuer.bits, parts.signature, parts.tbs)) verified.push(issuer.name);
   }
@@ -241,7 +245,7 @@ export async function certificateReport(der: Uint8Array, today: Day, issuers: re
     result.problem === "expired" || result.problem === "not_yet_valid" ? "validity" : failure?.step;
   return [
     `${formatDay(today)} ${result.ok ? "ok" : result.problem} ${step}`,
-    ...(failure?.holderByte ? [`holder ${failure.holderByte}/71`] : []),
+    ...(failure?.holderByte ? [`holder ${failure.holderByte}/${HOLDER_LENGTH}`] : []),
     `G2/G3 ${verified.join(", ") || "none"}`,
     `OID ${report.extensions.join(", ")}`,
     masked,

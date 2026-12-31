@@ -31,6 +31,7 @@ async function check(options: {
   signer?: typeof g2;
   hidden?: Uint8Array[];
   random?: boolean;
+  spki?: Uint8Array;
   result: string;
   verified: string;
   oids?: string[];
@@ -45,7 +46,7 @@ async function check(options: {
   const ski = options.random ? randomBytes(20) : new Uint8Array(20).fill(0xb2);
   const extra = options.random ? [seq(hex("0603551d11"), tlv(4, seq(tlv(0x81, randomEmail))))] : [];
   const tbs = buildTbs({
-    spki: card.spki, serial, subject,
+    spki: options.spki ?? card.spki, serial, subject,
     leadingExtensions: options.extensions ?? [AUTHORITY_KEY_ID, seq(hex("0603551d0e"), tlv(4, tlv(4, ski))), KEY_USAGE_SIGNING, policies, subjectDirectoryAttributes({ tail }), ...extra],
     holderExtensions: [],
     notBefore: "260101123456Z", notAfter: "310101155959Z",
@@ -85,16 +86,16 @@ test("the two issuer keys and an unrelated signer", async () => {
 });
 
 test("an email before, between or after the holder extensions", async () => {
-  for (const position of [3, 4, 5]) {
+  for (const position of [0, 1, 2, 3, 4, 5]) {
     const extensions = [...leading, policies, directory];
     extensions.splice(position, 0, alias);
     const oids = [...ids];
     oids.splice(position, 0, "2.5.29.17");
     const lines = await check({
       extensions, oids, hidden: [email], verified: "G2",
-      result: position === 5 ? "ok ok" : "not_citizen_primary holder",
+      result: position < 2 ? "unsupported_format structure" : position === 2 ? "unsupported_format key_usage" : position === 5 ? "ok ok" : "not_citizen_primary holder",
     });
-    if (position !== 5) assert.equal(lines[1], position === 3 ? "holder 2/71" : "holder 24/71");
+    if (position === 3 || position === 4) assert.equal(lines[1], position === 3 ? "holder 2/71" : "holder 24/71");
   }
 });
 
@@ -117,12 +118,23 @@ test("only the known values survive inside nested extensions", async () => {
   const secret = utf8("unknown attribute");
   const unknown = seq(hex("060760867601640234"), tlv(0x31, tlv(0x0c, secret)));
   const crl = seq(hex("0603551d1f"), tlv(4, seq(seq(tlv(0xa0, tlv(0xa0, tlv(0x86, ascii("https://example.com/crl"))))))));
-  const aia = seq(hex("06082b06010505070101"), tlv(4, seq(seq(hex("06082b06010505073002"), tlv(0x86, ascii("https://example.com/ca"))))));
+  const privateUrl = ascii("https://example.com/alice");
+  const aia = seq(hex("06082b06010505070101"), tlv(4, seq(
+    seq(hex("06082b06010505073002"), tlv(0x86, ascii("https://example.com/ca"))),
+    seq(hex("06082b06010505073009"), tlv(0x86, privateUrl)),
+  )));
   await check({
     extensions: [...leading, policies, subjectDirectoryAttributes({ extra: [unknown] }), crl, aia],
     oids: [...ids.slice(0, 5), "2.5.29.31", "1.3.6.1.5.5.7.1.1", opaque],
-    hidden: [secret], result: "not_citizen_primary holder", verified: "G2",
+    hidden: [secret, privateUrl], result: "not_citizen_primary holder", verified: "G2",
   });
+});
+
+test("a different RSA exponent and issuer key identifier remain visible", async () => {
+  const spki = card.spki.slice();
+  spki[spki.length - 1] = 3;
+  const aki = seq(hex("0603551d23"), tlv(4, seq(tlv(0x80, new Uint8Array(32).fill(0xa1)))));
+  await check({ spki, extensions: [aki, ...leading.slice(1), policies, directory], result: "unsupported_format structure", verified: "G2" });
 });
 
 test("random private values are covered byte for byte", async () => {
@@ -131,7 +143,9 @@ test("random private values are covered byte for byte", async () => {
 
 test("a truncated, trailing or malformed certificate gives only its length", async () => {
   const der = await certificate(buildTbs({ spki: card.spki }), g2);
-  for (const input of [new Uint8Array(), hex("30810100"), der.slice(0, -1), Uint8Array.of(...der, 0), seq(der)]) {
+  const badPolicy = seq(hex("0603551d20"), tlv(4, seq(seq(hex("060760867665000303"), seq(), seq()))));
+  const invalid = await certificate(buildTbs({ spki: card.spki, holderExtensions: [badPolicy, directory] }), g2);
+  for (const input of [invalid, new Uint8Array(), hex("30810100"), der.slice(0, -1), Uint8Array.of(...der, 0), seq(der)]) {
     assert.equal(await certificateReport(input, today, issuers), "讀不出來 " + input.length);
   }
 });

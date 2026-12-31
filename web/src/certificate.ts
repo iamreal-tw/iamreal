@@ -63,6 +63,8 @@ const HOLDER_EXTENSIONS = hex(
   "30140603551d20040d300b300906076086766500030330330603551d09042c302a3015060760867601640201310a06086086760164030101301106076086760164023331060c04",
 );
 
+export const HOLDER_LENGTH = HOLDER_EXTENSIONS.length;
+
 /** Where the walk stopped, and what was read before it stopped. */
 interface Walk {
   /** null if the whole walk passed. */
