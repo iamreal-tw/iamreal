@@ -17,6 +17,22 @@
       "proof_bytes": 113003,
       "circuit": "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
       "commit": "2aac6014b56fc12a7bab8a960832e7fcef3073e5"
+    },
+    {
+      "name": "card_proof_rs2048_v2",
+      "issuer": "G2",
+      "public_inputs": 23,
+      "proof_bytes": 112459,
+      "circuit": "c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46",
+      "commit": "ba17b9b3305f7bea3cc30bd86cf27ff9fc9241d0"
+    },
+    {
+      "name": "card_proof_rs4096_v2",
+      "issuer": "G3",
+      "public_inputs": 40,
+      "proof_bytes": 113003,
+      "circuit": "dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a",
+      "commit": "ba17b9b3305f7bea3cc30bd86cf27ff9fc9241d0"
     }
   ],
   "rebuild_plans": [

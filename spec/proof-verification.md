@@ -20,8 +20,8 @@ proves with the last row of its issuer.
 |---|---|---:|---:|---|---|
 | `card_proof_rs2048` | `G2` | 23 | 112459 | `0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1` | `2aac6014b56fc12a7bab8a960832e7fcef3073e5` |
 | `card_proof_rs4096` | `G3` | 40 | 113003 | `fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35` | `2aac6014b56fc12a7bab8a960832e7fcef3073e5` |
-| `card_proof_rs2048_v2` | `G2` | 23 | 112459 | `c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46` | `0000000000000000000000000000000000000000` |
-| `card_proof_rs4096_v2` | `G3` | 40 | 113003 | `dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a` | `0000000000000000000000000000000000000000` |
+| `card_proof_rs2048_v2` | `G2` | 23 | 112459 | `c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46` | `ba17b9b3305f7bea3cc30bd86cf27ff9fc9241d0` |
+| `card_proof_rs4096_v2` | `G3` | 40 | 113003 | `dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a` | `ba17b9b3305f7bea3cc30bd86cf27ff9fc9241d0` |
 
 The proof and verification key each use the fixed binary serialization of
 their respective types in the [pinned Spartan2 revision](https://github.com/0xVikasRushi/Spartan2/tree/0578977f51cf0989dc90ec4fec5a951e5cec7fe8).

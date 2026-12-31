@@ -27,7 +27,7 @@ export function compileAt(commit, bits, build) {
   const stage = mkdtempSync(join(tmpdir(), "previous-circuit-"));
   const source = join(stage, "source");
   mkdirSync(source);
-  const archive = execFileSync("git", ["-C", REPOSITORY, "archive", commit, "circuits/card-proof"], { maxBuffer: 1 << 28 });
+  const archive = execFileSync("git", ["-C", REPOSITORY, "archive", commit, "circuits/card-proof", "spec/vectors/poseidon7-t3.txt", "spec/vectors/poseidon7-t4.txt"], { maxBuffer: 1 << 28 });
   execFileSync("tar", ["-x", "-C", source], { input: archive });
   const tools = resolve(build, "tools");
   const out = join(stage, String(bits));
