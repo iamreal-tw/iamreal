@@ -159,8 +159,16 @@ inputs built as above:
   number of 20 bytes, an issuer name of 127 and a subject of 255), and the
   200 bytes read from there (22, a subjectAltName of at most 129, and 49) are
   constrained to end inside the window, so no read continues at the start of
-  the certificate. The bytes read are also constrained to lie in the signed
-  part.
+  the certificate
+  ([`certificate.circom`](../circuits/card-proof/certificate.circom), `fits`
+  in `HolderExtensions`). Of those 200 bytes, the first 75 + L are constrained
+  to lie in the signed part, L being the length of the subjectAltName, or 0:
+  the 22 of the policy, the subjectAltName, and the 53 of
+  subjectDirectoryAttributes, of which the last four are its value (`signed`
+  in the same template). Every byte a constraint compares is among them. The
+  window takes in the 125 - L bytes after them, signed or not, because its
+  size is fixed; no constraint refers to them: the second shift has 49
+  outputs, the bytes from 22 + L on, and only those are compared (`rest`).
 - A proof does not show whether the certificate has a subjectAltName, or its
   length: the public inputs are the same, and the proof length of a row is
   fixed.
