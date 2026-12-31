@@ -1210,6 +1210,16 @@ final class ScreensTests: XCTestCase {
         XCTAssertNil(besideBack(120, 105))
     }
 
+    /// No card came: how to hold it, then that it may be expired or have no NFC, at every tap (card-proof.md, step 2, app).
+    func testNoCardSensedSaysWhyThatMayBe() {
+        let said = [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")]), copy("app_stops.no_tap_expired"), copy("app_stops.no_tap_no_nfc")]
+        for tap in [1, 3] { XCTAssertEqual(screens.message(.card(.noTap), tap: tap), said) }
+        for screen in [screens.card(.halted(.card(.noTap), reached: 0), demoPlaying: false, demoPlayed: false), screens.read(.tapAgain(.card(.noTap)))] {
+            for line in said { XCTAssertTrue(screen.texts.contains(line), line) }
+            document.check(screen)
+        }
+    }
+
     /// The tap ended with the PIN kept: 感應卡片 says why, and the same tap is made again, or 上一步 leads to the PIN.
     func testATapThatLostTheCardIsMadeAgain() {
         for (failure, key) in [(CardFailure.dropped(.notSent), "app_stops.read_dropped"), (.dropped(.accepted), "app_stops.dropped_pin_kept"), (.otherCard, "app_stops.other_card")] {
