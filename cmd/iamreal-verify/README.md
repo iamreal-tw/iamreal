@@ -33,7 +33,7 @@ spartan="$PWD/verifier/spartan-verify/target/release/spartan-verify"
 keys="$PWD/card-proof-build/vk"
 ```
 
-電路表的每一列都有「Rebuild commit」欄，記錄可重建該列驗證金鑰的提交。`rebuild-keys.sh --from-commits` 會逐一取出表中各個提交的原始碼，以該提交所指定的工具版本重建驗證金鑰。接著，指令會計算這些金鑰的 SHA-256，並與使用該提交的每一列的 `circuit` 比對；有任何一列找不到相符的金鑰時，指令會失敗。因此，即使程式庫目前的電路原始碼已與某筆紀錄所使用的電路不同，仍可依電路表中對應列的提交，重建該電路的驗證金鑰。表中每個不同的提交各需完整建置一次，建置完成後，指令只保留驗證金鑰。若所需的提交不在本機，指令會中止，並提示改用完整的 clone，或執行 `git fetch --unshallow`。
+電路表的每一列都有「Rebuild commit」欄，記錄可重建該列驗證金鑰的提交。`rebuild-keys.sh --from-commits` 會逐一取出表中各個提交的原始碼，以該提交所指定的工具版本重建驗證金鑰。接著，指令會計算這些金鑰的 SHA-256，並與使用該提交的每一列的 `circuit` 比對；有任何一列找不到相符的金鑰時，指令會失敗。因此，即使程式庫目前的電路原始碼已與某筆紀錄所使用的電路不同，仍可依電路表中對應列的提交，重建該電路的驗證金鑰。表中每個不同的提交各需建置一次，建置完成後，指令只保留驗證金鑰。若所需的提交不在本機，指令會中止，並提示改用完整的 clone，或執行 `git fetch --unshallow`。
 
 `-vk-dir` 指定存放驗證金鑰的目錄。[電路表](../../spec/proof-verification.md#circuits-and-proving-system)的每一列各有一份驗證金鑰，皆須為未壓縮的二進位檔，檔名是該列的 SHA-256，後接 `.vk`。如果已取得金鑰檔，可省略 `rebuild-keys.sh`，並將 `keys` 設為存放這些檔案的絕對路徑。首次使用某份金鑰時，`iamreal-verify` 會將電路表所列的摘要傳給 `spartan-verify`。`spartan-verify` 會核對金鑰檔案的 SHA-256，載入成功後才回覆 `ready`。同一次執行中，`iamreal-verify` 會重用已載入金鑰的子行程。後續範例沿用 `spartan` 和 `keys`，請在同一個 shell 執行。
 
