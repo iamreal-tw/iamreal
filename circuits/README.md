@@ -29,6 +29,7 @@ CARD_PROOF_BUILD="$HOME/card-proof-build" node fuzz/replay.mjs
 已有重建成品時，把 `CARD_PROOF_BUILD` 指到包含 `2048/`、`4096/` 的目錄即可。任何一代的見證產生器缺漏、執行失敗、判斷與標準答案不同或拒絕發生在不同的層，都會讓測試失敗。
 
 - `pnpm test` 核對 [逐案標準答案](tests/vectors/card-proof.jsonl)，也核對產生測試資料用的七次方 Poseidon、廢止清冊樹和 v2 匿名編號，與 Go、Rust 共用 `spec/vectors/` 的標準答案。CI 的 `checks-circuits` 重建電路、核對見證來源的雜湊，再跑這套測試。
+- `pnpm test` 也把國民正卡延伸欄位那一段（`HolderExtensions`）單獨編成小電路，拿測試自己填的見證直接驗約束（[tests/holder-extensions.test.mjs](tests/holder-extensions.test.mjs)）；並照電路表前一列的提交編出舊電路，核對同一張測試卡在新舊電路的匿名編號相同（[tests/scoped-id-unchanged.test.mjs](tests/scoped-id-unchanged.test.mjs)，需要完整的 clone，約多 3 分鐘）。這兩項用 `CARD_PROOF_BUILD` 底下 `tools/` 的編譯器。
 - `node fuzz/replay.mjs` 在本機逐案重播固定種子產生的輸入。解壓及重播的說明見 [fuzz/README.md](fuzz/README.md)。
 
 每行標準答案記一個案例。需要檢查某個案例時，依 `id` 找到那一行，`bits` 選出電路，`inputs` 是見證輸入，只有 `tbs` 用十六進位字串保存。拒絕案的 `reason` 說明案例要檢查的條件，`layer` 記輸入介面（`abi`）或電路約束（`constraint`）。執行時核對拒絕的層，診斷字串隨編譯器的版本及來源位置而變。

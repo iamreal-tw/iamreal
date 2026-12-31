@@ -70,7 +70,7 @@ G3 issuer keys).
 | Order | File | What it does |
 |---|---|---|
 | 1 | `card.circom` | `CardProof` wires the parts together; `SignedMessage` checks one of the card's two signatures and its first-byte kind; `ScopedId` computes the v2 scoped ID |
-| 2 | `certificate.circom` | `CardCertificate`: the issuer's signature, the DER checks, the card key; `CanonicalSignature`: one accepted encoding per signature; `PaddedTbs`: SHA-256 padding from the DER length |
+| 2 | `certificate.circom` | `CardCertificate`: the issuer's signature, the DER checks, the card key; `HolderExtensions`: the certificate policy, at most one subjectAltName holding an e-mail address, and subjectDirectoryAttributes (ADR-0011); `CanonicalSignature`: one accepted encoding per signature; `PaddedTbs`: SHA-256 padding from the DER length |
 | 3 | `revocation.circom` | `TreeHash`: Poseidon with x^7 over Tom-256's scalar field; `Absence`: non-membership in the revocation tree |
 
 [`README.md`](README.md), "circom 過卡電路", lists which parts come from PSE
@@ -87,6 +87,15 @@ from both circuits. The [migration record](results/circom-regression-migration.m
 describes the conversion to circom's fixed standard answers, including the
 [randomly generated cases](fuzz/README.md). A case that feeds a different
 scoped ID checks that the circuit rejects an otherwise valid witness.
+
+The replayed cases run the witness generator, which follows the circuit's
+hints. [`tests/holder-extensions.test.mjs`](tests/holder-extensions.test.mjs)
+compiles `HolderExtensions` by itself and checks witnesses of its own making
+against the constraints: the bytes skipped for a subjectAltName are not the
+prover's choice, and no read continues at the start of the certificate.
+[`tests/scoped-id-unchanged.test.mjs`](tests/scoped-id-unchanged.test.mjs)
+compiles the circuit of the table's earlier rows from their commit and checks
+that it and the current circuit accept the same scoped ID.
 
 ## Known, and left as is
 
