@@ -325,16 +325,6 @@ func TestVectorsIssuers(t *testing.T) {
 			if c.Exponent != 65537 {
 				t.Errorf("exponent %d", c.Exponent)
 			}
-			// The circuit of this issuer has this many limbs.
-			var circuit verifier.Circuit
-			for _, ac := range verifier.AcceptedCircuits() {
-				if ac.Issuer == c.Issuer {
-					circuit = ac
-				}
-			}
-			if circuit.Limbs != c.Limbs {
-				t.Fatalf("circuit %q has %d limbs, want %d", circuit.Name, circuit.Limbs, c.Limbs)
-			}
 			limbs, err := verifier.ModulusLimbs(is.Modulus, c.Limbs)
 			if err != nil {
 				t.Fatal(err)
@@ -342,15 +332,29 @@ func TestVectorsIssuers(t *testing.T) {
 			if len(limbs) != len(c.IssuerModulusLimbs) {
 				t.Fatalf("%d limbs, want %d", len(limbs), len(c.IssuerModulusLimbs))
 			}
-			// And the same limbs come first in the public inputs of a record.
-			r := testRecord()
-			r.Issuer, r.Circuit = c.Issuer, circuit.VKSHA256
-			inputs := publicInputs(t, r)
-			for i, want := range c.IssuerModulusLimbs {
-				w, _ := new(big.Int).SetString(strings.TrimPrefix(want, "0x"), 16)
-				if limbs[i].BigInt().Cmp(w) != 0 || inputs[i].BigInt().Cmp(w) != 0 {
-					t.Errorf("limb %d: %s, want %s", i, limbs[i].Hex(), want)
+			// And the same limbs come first in the public inputs of a record,
+			// of every circuit of this issuer, each with this many limbs.
+			circuits := 0
+			for _, circuit := range verifier.AcceptedCircuits() {
+				if circuit.Issuer != c.Issuer {
+					continue
 				}
+				circuits++
+				if circuit.Limbs != c.Limbs {
+					t.Fatalf("circuit %q has %d limbs, want %d", circuit.Name, circuit.Limbs, c.Limbs)
+				}
+				r := testRecord()
+				r.Issuer, r.Circuit = c.Issuer, circuit.VKSHA256
+				inputs := publicInputs(t, r)
+				for i, want := range c.IssuerModulusLimbs {
+					w, _ := new(big.Int).SetString(strings.TrimPrefix(want, "0x"), 16)
+					if limbs[i].BigInt().Cmp(w) != 0 || inputs[i].BigInt().Cmp(w) != 0 {
+						t.Errorf("circuit %q, limb %d: %s, want %s", circuit.Name, i, limbs[i].Hex(), want)
+					}
+				}
+			}
+			if circuits == 0 {
+				t.Errorf("no circuit of issuer %s", c.Issuer)
 			}
 		})
 	}

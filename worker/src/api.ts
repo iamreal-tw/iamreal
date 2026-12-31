@@ -39,6 +39,7 @@ import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, withinLimit, withinStarts } from "./rate-limit.ts";
 import { isOverloaded } from "./overloaded.ts";
+import { takesCircuit } from "./record-circuits.ts";
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, VIEWS_BEHIND, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
@@ -271,7 +272,8 @@ async function warmVerifiers(verifier: WarmableVerifier, challenge: string): Pro
  *      not count, and the object is not asked;
  *   2. the object: the challenge (`challenge_unknown`, `challenge_used`,
  *      `challenge_attempts`); this submission is counted;
- *   3. here: the record verifies (`proof`), outside the object, so that a
+ *   3. here: new records may use the circuit (record-circuits.ts) and the
+ *      record verifies (both `proof`), outside the object, so that a
  *      proof being verified does not hold up the proof log;
  *   4. the object: the challenge again, the back end's rule on `smt_root`
  *      (`crl_stale`, `root`), the record rules; then the record is written.
@@ -314,7 +316,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   }
   let verifies: boolean;
   try {
-    verifies = await recordVerifies(fields, ISSUERS, parts.verifier, timing?.verification);
+    verifies = takesCircuit(kind, fields.circuit, fields.challenge) && await recordVerifies(fields, ISSUERS, parts.verifier, timing?.verification);
   } catch (e) {
     if (e instanceof VerifiersBusy) return { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
     throw new Internal("verifier", e);

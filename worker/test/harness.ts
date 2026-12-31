@@ -20,7 +20,7 @@ import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { StudioListing, StudioWork } from "../src/studio-listing.ts";
 import type { VerifierAttempt } from "../src/submit-timing.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings, WorkerVerifierFault } from "../test-build/card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestCircuits, TestSettings, WorkerVerifierFault } from "../test-build/card-door.ts";
 import { TEST_CRL_PATHS } from "../test-build/crl-paths.ts";
 import { WORKER_DIR, buildWorker } from "./build.ts";
 import { testIssuers } from "./crls.ts";
@@ -633,6 +633,8 @@ export interface StartOptions {
   readonly crlCatchUpMs?: number;
   /** The issuer keys of the build, one G2 and one G3. By default the test's own, which sign the CRLs of test/crls.ts. */
   readonly issuers?: readonly IssuerKey[];
+  /** Circuits added to the table, and dates from which the test log takes no new record of a circuit. By default none (test/build.ts). */
+  readonly circuits?: TestCircuits;
   /**
    * A directory whose files Static Assets serves as the card proof page
    * (/proof is its index.html, /proof/… the rest): a build of web/, or
@@ -876,6 +878,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       verifierModules: options.verifierModules,
       crlTreeTimeoutMs: options.crlTreeTimeoutMs,
       issuers: options.issuers ?? testIssuers(),
+      circuits: options.circuits,
       crlTimeoutMs: options.crlTimeoutMs ?? 2000,
       crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS,
     });

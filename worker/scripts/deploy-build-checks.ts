@@ -40,7 +40,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, CIRCUIT_NAMES } from "iamreal-protocol/circuits.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import arrangement from "../src/admin/arrangement-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
@@ -57,7 +57,7 @@ import { openVerifier } from "../src/verifier-wasm.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { KEY_WORDS, type TreeKeys, reversed } from "../src/crl.ts";
 import { buildCrlTree } from "../src/crl-tree-wasm.ts";
-import { TREE_WASM, VERIFIER_VECTORS, VERIFIER_WASM, compactKeyName } from "./verifier-modules.ts";
+import { TREE_WASM, VECTOR_OF_CIRCUIT, VERIFIER_VECTORS, VERIFIER_WASM, compactKeyName } from "./verifier-modules.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
 import { type ProofLogKind, COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, MORE_FILE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
 
@@ -436,15 +436,15 @@ export async function checkVerifierModules(dir: string): Promise<void> {
   };
   const module = new WebAssembly.Module(read(VERIFIER_WASM));
   assert.ok(!WebAssembly.Module.exports(module).some(({ name }) => name.startsWith("sv_test_")), "the verifier's wasm is not the tests' one");
-  for (const { issuer, verificationKeySha256 } of Object.values(CIRCUITS)) {
+  for (const circuit of CIRCUIT_NAMES) {
+    const { verificationKeySha256 } = CIRCUITS[circuit];
     const key = new Blob([read(compactKeyName(verificationKeySha256))]).stream().pipeThrough(new DecompressionStream("gzip"));
     const verifier = await openVerifier(module, verificationKeySha256, key);
-    const generation = issuer === "G2" ? "g2" : "g3";
-    const publicInputs = read(`${generation}-public-inputs.bin`);
-    const proof = read(`${generation}-valid.proof.bin`);
-    assert.equal(verifier.verify(proof, publicInputs), true, `the build's verifier accepts the valid ${issuer} proof`);
+    const publicInputs = read(`${VECTOR_OF_CIRCUIT[circuit]}-public-inputs.bin`);
+    const proof = read(`${VECTOR_OF_CIRCUIT[circuit]}-valid.proof.bin`);
+    assert.equal(verifier.verify(proof, publicInputs), true, `the build's verifier accepts the valid proof of ${circuit}`);
     proof[proof.length - 1]! ^= 1;
-    assert.equal(verifier.verify(proof, publicInputs), false, `the build's verifier rejects the ${issuer} proof with one bit changed`);
+    assert.equal(verifier.verify(proof, publicInputs), false, `the build's verifier rejects the proof of ${circuit} with one bit changed`);
   }
   await checkTreeModule(new WebAssembly.Module(read(TREE_WASM)));
 }

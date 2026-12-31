@@ -9,7 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
 import { deployEnvironment } from "./deploy-environment.ts";
 
 const PACKAGE = fileURLToPath(new URL("../../verifier/spartan-verify-stream", import.meta.url));
@@ -27,6 +27,11 @@ export const VERIFIER_VECTORS = {
   "g3-valid.proof.bin": "g3-valid.proof",
   "g3-public-inputs.bin": "g3-public-inputs.bin",
 } as const;
+/** The proof of each circuit among them, by how its two names begin. */
+export const VECTOR_OF_CIRCUIT: Readonly<Record<CircuitName, string>> = {
+  card_proof_rs2048: "g2",
+  card_proof_rs4096: "g3",
+};
 
 function run(command: string, ...args: string[]): void {
   runIn(PACKAGE, command, ...args);

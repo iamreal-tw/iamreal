@@ -147,3 +147,9 @@ export interface PagePlan {
 
 /** What it answers: every statement the reads ran, in the order they ran them. */
 export type PagePlans = readonly PagePlan[];
+
+/** Rows added to the circuit table, by name, and the first date a circuit is not taken from in the test log (circuits.ts). */
+export interface TestCircuits {
+  readonly added: Readonly<Record<string, { readonly issuer: "G2" | "G3"; readonly publicInputCount: number; readonly proofLength: number; readonly verificationKeySha256: string }>>;
+  readonly stopped: Readonly<Record<string, string>>;
+}

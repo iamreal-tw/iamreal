@@ -2,7 +2,8 @@
 // computer (native-verifier.py), which the test build can ask in place of the
 // Worker's own objects (`nativeVerifierUrl`).
 import { spawn } from "node:child_process";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
@@ -22,8 +23,18 @@ export async function startNativeVerifier(out: string, inputs: {
   const verifier = resolve(command);
   const keys = join(out, "vk");
   mkdirSync(keys);
+  const keyOf = (digest: string): string => join(keys, `${digest}.vk`);
+  // The keys of an older app's circuits, rebuilt from its commit (.github/old-apps/): still taken while both are.
+  const older = process.env.IAMREAL_OLD_CARD_PROOF_BUILD;
+  if (older) {
+    for (const bits of ["2048", "4096"]) {
+      const key = resolve(older, bits, "verifying.key");
+      symlinkSync(key, keyOf(createHash("sha256").update(readFileSync(key)).digest("hex")));
+    }
+  }
   for (const row of Object.values(CIRCUITS)) {
-    symlinkSync(resolve(artifacts, row.issuer === "G2" ? "2048" : "4096", "verifying.key"), join(keys, `${row.verificationKeySha256}.vk`));
+    if (existsSync(keyOf(row.verificationKeySha256))) continue;
+    symlinkSync(resolve(artifacts, row.issuer === "G2" ? "2048" : "4096", "verifying.key"), keyOf(row.verificationKeySha256));
   }
 
   const args = ["-I", join(WORKER_DIR, "test", "native-verifier.py"), "--verifier", verifier,

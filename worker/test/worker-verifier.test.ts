@@ -12,10 +12,12 @@ import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { checkVerifierSettings, configuredVerifiers } from "../scripts/deploy-build-checks.ts";
 import { readCheck } from "../scripts/wait-for-verifier-check.ts";
+import { CIRCUITS_STOPPED } from "../src/record-circuits.ts";
 import type { VerifierCheck } from "../src/verifier-check-file.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
 import { Fault, type FaultReason, type KeyVerifier, openVerifier } from "../src/verifier-wasm.ts";
 import { VerifiersBusy, type WarmableVerifier } from "../src/verify.ts";
+import { withG3Second } from "./second-circuit.ts";
 
 const vectors = new URL("../../spec/vectors/spartan-verify/", import.meta.url);
 registerHooks({
@@ -90,6 +92,7 @@ async function site(plan: Load[], perIssuer = "4") {
   const stubErrors: (Error | undefined)[] = [];
   const env = {
     CF_VERSION_METADATA: { id: "v1" },
+    PROOF_LOG_KIND: "test",
     WORKER_VERIFIERS_PER_ISSUER: perIssuer,
     WORKER_VERIFIER: {
       getByName(name: string, options: unknown) {
@@ -388,6 +391,78 @@ test("the detailed timing says the isolate of an object that was stopped, or too
   await busy;
   assert.equal(timing.isolate, undefined);
   for (const attempt of timing.attempts!) assert.match(attempt.isolate!, /^[0-9a-f]{8}$/);
+});
+
+test("each circuit of an issuer has objects of its own, and an isolate then keeps one key at a time", async () => {
+  await withG3Second(async (circuit, { verificationKeySha256 }) => {
+    const second = [circuit, G3[1], G3[2]] as const;
+    const { verifier, asked, opened } = await site([loads(true)]);
+    await verifier.warm(challengeOf(6));
+    assert.deepEqual(asked.splice(0), ["warm g2-3", "warm g3-3", "warm g3v2-3"]);
+    assert.equal(await verifier.verify(...second, {}, challengeOf(6)), true);
+    opened.length = 0;
+    assert.equal(await verifier.verify(...second, {}, challengeOf(6)), true);
+    assert.deepEqual(opened, [], "the key loaded last is kept");
+    assert.equal(await verifier.verify(...G3, {}, challengeOf(6)), true);
+    assert.equal(await verifier.verify(...second, {}, challengeOf(6)), true);
+    assert.deepEqual(opened, [CIRCUITS.card_proof_rs4096.verificationKeySha256, verificationKeySha256], "each took the place of the other");
+    assert.deepEqual(asked, ["g3v2-3", "g3v2-3", "g3-3", "g3v2-3"]);
+  });
+});
+
+test("with several circuits of an issuer, an isolate's objects do not load two keys at once", async () => {
+  await withG3Second(async (circuit) => {
+    let now = 0;
+    let most = 0;
+    const { verifier, opened } = await site([async () => {
+      most = Math.max(most, ++now);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      now--;
+      return answers(true);
+    }]);
+    assert.deepEqual(await Promise.all([verifier.verify(...G3), verifier.verify(circuit, G3[1], G3[2]), verifier.verify(...G2)]), [true, true, true]);
+    assert.equal(opened.length, 3);
+    assert.equal(most, 1);
+  });
+});
+
+test("with several circuits of an issuer, a load that was taken over and ends after all does not leave two keys", async (t) => {
+  await withG3Second(async (circuit, { verificationKeySha256 }) => {
+    const pass = fakeTime(t);
+    let end!: () => void;
+    const stalled = new Promise<void>((resolve) => { end = resolve; });
+    const { objects, env, opened } = await site([async () => { await stalled; return answers(true); }, loads(true)]);
+    const first = CIRCUITS.card_proof_rs4096.verificationKeySha256;
+    const one = env.WORKER_VERIFIER.getByName("g3-1", { locationHint: "apac" });
+    const two = env.WORKER_VERIFIER.getByName("g3v2-1", { locationHint: "apac" });
+    assert.equal(objects.size, 2);
+    const slow = one.warm(first);
+    await pass(0);
+    const takesOver = two.warm(verificationKeySha256);
+    for (let i = 0; i < 110; i++) await pass(50);
+    assert.equal(await takesOver, null);
+    end();
+    assert.equal(await slow, null);
+    assert.deepEqual(opened, [first, verificationKeySha256]);
+    const again = two.warm(verificationKeySha256);
+    await pass(0);
+    assert.equal(await again, null);
+    assert.deepEqual(opened, [first, verificationKeySha256, verificationKeySha256], "the key loaded last took the other's place");
+  }).finally(() => t.mock.timers.reset());
+});
+
+test("a challenge does not load the key of a circuit its record may not use", async () => {
+  await withG3Second(async () => {
+    const stopped = CIRCUITS_STOPPED.test as Record<string, string>;
+    stopped.card_proof_rs4096 = "2026-12-26";
+    try {
+      const { verifier, asked } = await site([loads(true)]);
+      await verifier.warm(challengeOf(0));
+      assert.deepEqual(asked, ["warm g2-1", "warm g3v2-1"]);
+    } finally {
+      delete stopped.card_proof_rs4096;
+    }
+  });
 });
 
 test("a version passes its check once, by its own code alone, and one that does not is checked ten times", async () => {
