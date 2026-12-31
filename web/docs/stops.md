@@ -15,7 +15,7 @@
 | `certificate` | `no_certificate` | 卡片沒有回任何憑證 | 2.「卡片上讀不到憑證」 |
 | `certificate` | `expired`（附 `notAfter`，台灣日期） | 憑證在今天之前到期。讀卡時檢查；`proceed` 在要題目之前、讓卡片簽第二次之前用當下的日期再檢查一次（過卡跨過午夜、憑證效期的最後一天） | 2.「憑證過期」 |
 | `certificate` | `not_yet_valid`（附 `notBefore`，台灣日期） | 憑證還沒生效 | 2.「憑證還沒生效」 |
-| `certificate` | `not_citizen_primary` | 憑證政策或主體目錄屬性不符合國民正卡的格式（外來人口、附卡、行動自然人憑證、政策不同、電子郵件超過 116 個位元組） | 2.「不符合國民正卡的格式」 |
+| `certificate` | `not_citizen_primary` | 憑證政策、主體別名或主體目錄屬性不符合國民正卡的格式（外來人口、附卡、行動自然人憑證、政策不同、不收的主體別名，例如電子郵件超過 116 個位元組） | 2.「不符合國民正卡的格式」 |
 | `certificate` | `unsupported_format` | 電路的走法在其他地方不過 | 2.「憑證的格式電路不接受」 |
 | `certificate` | `unknown_issuer` | 不是 G2、G3 簽發的 | 2.「憑證不是內政部簽發的」 |
 | `certificate` | `ambiguous_certificate` | 卡片上有兩張不同的憑證都通過（兩台讀卡機各插一張卡也是） | 2.「讀到兩張都通過檢查的憑證」 |
