@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { KEYS, WASM } from "#verifier-modules";
 import { decodeBase32Strict } from "iamreal-protocol/base32.ts";
 import { CIRCUITS, CIRCUIT_NAMES, type CircuitName } from "iamreal-protocol/circuits.ts";
+import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
 import { isolateName } from "./isolate.ts";
 import { circuitsTaken, dateOfChallenge } from "./record-circuits.ts";
 import { type VerifierAttempt, elapsedMs } from "./submit-timing.ts";
@@ -195,7 +196,7 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
   return {
     async warm(challenge) {
       const perIssuer = count();
-      await Promise.allSettled(circuitsTaken(env.PROOF_LOG_KIND, dateOfChallenge(challenge)).map(async (circuit) => {
+      await Promise.allSettled(circuitsTaken(env.PROOF_LOG_KIND as ProofLogKind, dateOfChallenge(challenge)).map(async (circuit) => {
         const instance = objectFor(circuit, perIssuer, challenge);
         const reason = await objectOf(instance).warm(CIRCUITS[circuit].verificationKeySha256).catch(reasonOf);
         if (reason !== null) console.error(JSON.stringify({ event: "verifier_not_warm", instance, reason }));
@@ -204,7 +205,9 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
     async verify(circuit, proof, publicInputs, timing = {}, challenge) {
       const packed = packProof(circuit, proof, publicInputs);
       if (packed === null) return false;
-      const { name: circuitName, row, body } = packed;
+      const { row, body } = packed;
+      // packProof found it in the table.
+      const circuitName = circuit as CircuitName;
       const perIssuer = count();
       const started = performance.now();
       const limit = Date.now() + SUBMISSION_LIMIT_MS;

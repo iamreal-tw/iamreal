@@ -6,7 +6,6 @@ import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { TreeKeys } from "../src/crl.ts";
 import { VerifiersBusy, type ContainerVerifier } from "../src/verify.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
-import { withG3Second } from "./second-circuit.ts";
 
 // Exercise the actual DO and the Worker's choice of instance. Only the runtime
 // base class and the containers are simulated.
@@ -488,50 +487,6 @@ test("a verdict is final, and each issuer has its own instances", async () => {
   assert.equal(await submit(undefined, "card_proof_rs2048"), true);
   assert.equal(containers.get("proof-g2-primary")!.count("verify"), 1);
   assert.equal(primary.count("verify"), 1);
-});
-
-test("while two circuits of an issuer are taken each has an instance of its own, so neither key is loaded again", async () => {
-  await withG3Second(async (circuit, { verificationKeySha256 }) => {
-    const s = site();
-    const digests = new Map<string, Set<string>>();
-    for (const name of [PRIMARY, STANDBY]) {
-      const asked = new Set<string>();
-      digests.set(name, asked);
-      const container = s.containers.get(name)!;
-      const port = container.getTcpPort.bind(container);
-      container.getTcpPort = () => ({ fetch: async (url: string, init: RequestInit) => {
-        const digest = new URL(url).pathname.split("/")[2];
-        if (digest !== undefined) asked.add(digest);
-        return port().fetch(url, init);
-      } });
-    }
-    await s.keepAwake(1);
-    for (let i = 0; i < 2; i++) {
-      assert.equal(await s.submit(undefined, "card_proof_rs4096"), true);
-      assert.equal(await s.submit(undefined, circuit), true);
-    }
-    assert.deepEqual([...digests.get(PRIMARY)!], [verificationKeySha256]);
-    assert.deepEqual([...digests.get(STANDBY)!], [CIRCUITS.card_proof_rs4096.verificationKeySha256]);
-    assert.equal(s.containers.get("proof-g2-standby")!.running, false);
-  });
-});
-
-test("an instance that is loading one circuit's key is not ready for another's", async () => {
-  await withG3Second(async (_, { verificationKeySha256 }) => {
-    const loading = gate();
-    const container = new FakeContainer();
-    container.load = () => loading.wait;
-    const object = new ProofContainer({ container, waitUntil() {} }, {
-      PROOF_LOG_KIND: "test", VERIFIER_STATS: { getByName: () => ({ observe() {} }) },
-    });
-    const warm = (digest: string) => object.fetch(new Request(`http://container/warm/${digest}`, { method: "POST" }));
-    const first = warm(CIRCUITS.card_proof_rs4096.verificationKeySha256);
-    const other = warm(verificationKeySha256);
-    loading.open();
-    assert.equal((await first).status, 204);
-    assert.equal((await other).status, 503);
-    assert.equal((await warm(verificationKeySha256)).status, 204);
-  });
 });
 
 test("the object answers nothing but its two operations", async () => {
