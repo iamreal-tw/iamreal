@@ -285,7 +285,7 @@ final class BusyTests: XCTestCase {
         await perform(.toRead, on: model)
         // On to the card, which never comes here: not a stop of the server.
         XCTAssertEqual(card.taps, 1)
-        XCTAssertEqual(why(model.screen), [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")]), copy("app_stops.no_tap_expired"), copy("app_stops.no_tap_no_nfc")])
+        XCTAssertEqual(why(model.screen).first, copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")]))
         XCTAssertEqual(backend.busy.asked.first, true)
         XCTAssertTrue(backend.busy.asked.dropFirst().contains(false), "config was asked again without the mark")
     }

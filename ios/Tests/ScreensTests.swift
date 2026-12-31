@@ -1212,7 +1212,7 @@ final class ScreensTests: XCTestCase {
 
     /// No card came: how to hold it, then that it may be expired or have no NFC, at every tap (card-proof.md, step 2, app).
     func testNoCardSensedSaysWhyThatMayBe() {
-        let said = [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")]), copy("app_stops.no_tap_expired"), copy("app_stops.no_tap_no_nfc")]
+        let said = [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")]), copy("app_stops.no_tap_expired"), copy("app_stops.no_tap_before_2017_08"), copy("app_stops.no_tap_from_2020_12")]
         for tap in [1, 3] { XCTAssertEqual(screens.message(.card(.noTap), tap: tap), said) }
         for screen in [screens.card(.halted(.card(.noTap), reached: 0), demoPlaying: false, demoPlayed: false), screens.read(.tapAgain(.card(.noTap)))] {
             for line in said { XCTAssertTrue(screen.texts.contains(line), line) }
