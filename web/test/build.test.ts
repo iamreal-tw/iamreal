@@ -17,6 +17,7 @@ import { join, relative, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import copy from "../src/certificate-format.json" with { type: "json" };
 
 const web = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -115,6 +116,7 @@ const MARK = /```\n(.*)\d{4}-\d{2}-\d{2}\n```/.exec(readFileSync(join(web, "..",
 test("the test site's build: MOICA's keys and component, nothing of the tests, the test log's scope string, its data and proving key domains, the test site's links, the mark of a test log", async () => {
   process.env.IAMREAL_TEST_PROOF_LOG_CLEARED_ON = CLEARED_ON;
   const { files, code } = await buildOf("testsite").finally(() => delete process.env.IAMREAL_TEST_PROOF_LOG_CLEARED_ON);
+  assert.ok(code.includes("?certificate-format") && code.includes(copy.title));
   realCardOnly(code, "testsite", ["https://test-data.iamreal.tw", "https://test-keys.iamreal.tw"], "https://test-app.iamreal.tw/");
   assert.ok(code.includes("iamreal-test:public:0__________"), "the test log's scope string");
   assert.ok(!code.includes("Example (no real service)"), "the test site's build has test-example's definition (#309: Threads only)");
@@ -149,6 +151,7 @@ test("the production build has nothing of the mark, and it is the one page: no h
 test("no other build has the mark of a test log", async () => {
   for (const mode of ["production", "localcard"] as const) {
     const code = await codeOf(mode);
+    assert.ok(!code.includes("certificate-format") && !code.includes(copy.title));
     assert.ok(!code.includes("測試的證明紀錄") && !code.includes("test-proof-log") && !code.includes("test.iamreal.tw"), mode);
   }
 });

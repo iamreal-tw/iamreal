@@ -63,10 +63,12 @@ const HOLDER_EXTENSIONS = hex(
   "30140603551d20040d300b300906076086766500030330330603551d09042c302a3015060760867601640201310a06086086760164030101301106076086760164023331060c04",
 );
 
+export const HOLDER_LENGTH = HOLDER_EXTENSIONS.length;
+
 /** Where the walk stopped, and what was read before it stopped. */
 interface Walk {
   /** null if the whole walk passed. */
-  failure: { step: "key_usage" | "holder" | "structure"; detail: string } | null;
+  failure: { step: "key_usage" | "holder" | "structure"; detail: string; holderByte?: number } | null;
   notBefore?: bigint;
   notAfter?: bigint;
   serial?: bigint;
@@ -76,9 +78,11 @@ interface Walk {
 
 class WalkFailure extends Error {
   readonly step: "key_usage" | "holder" | "structure";
-  constructor(step: "key_usage" | "holder" | "structure", detail: string) {
+  readonly holderByte?: number;
+  constructor(step: "key_usage" | "holder" | "structure", detail: string, holderByte?: number) {
     super(detail);
     this.step = step;
+    this.holderByte = holderByte;
   }
 }
 
@@ -97,7 +101,9 @@ export function walkTbs(tbs: Uint8Array): Walk {
   };
   const expect = (offset: number, expected: Uint8Array, step: "key_usage" | "holder" | "structure", what: string): void => {
     for (let i = 0; i < expected.length; i++) {
-      if (at(offset + i) !== expected[i]) throw new WalkFailure(step, `${what}: byte ${offset + i}`);
+      if (at(offset + i) !== expected[i]) {
+        throw new WalkFailure(step, `${what}: byte ${offset + i}`, step === "holder" ? i + 1 : undefined);
+      }
     }
   };
   const utcTime = (offset: number, what: string): bigint => {
@@ -162,13 +168,13 @@ export function walkTbs(tbs: Uint8Array): Walk {
     if (exponent + 168 > n) throw new WalkFailure("structure", "the walk ends past the TBS");
   } catch (e) {
     if (!(e instanceof WalkFailure)) throw e;
-    out.failure = { step: e.step, detail: e.message };
+    out.failure = { step: e.step, detail: e.message, holderByte: e.holderByte };
   }
   return out;
 }
 
 /** tbsCertificate, signatureAlgorithm and signatureValue of a DER certificate. */
-function splitCertificate(der: Uint8Array): { tbs: Uint8Array; signature: Uint8Array } {
+export function splitCertificate(der: Uint8Array): { tbs: Uint8Array; signature: Uint8Array } {
   const cert = expectTlv(der, 0, TAG.SEQUENCE, der.length, "Certificate");
   if (cert.end !== der.length) throw new DerError("bytes after the certificate");
   const [tbs, alg, sig, ...rest] = children(der, cert);
