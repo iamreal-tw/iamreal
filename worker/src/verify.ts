@@ -1,7 +1,6 @@
 import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
 import { TOM256_SCALAR_MODULUS } from "iamreal-protocol/field.ts";
-import type { IssuerName } from "./issuers.ts";
 import { isOverloaded } from "./overloaded.ts";
 import { SUBMIT_TIMING_HEADER, VERIFIER_COLD_HEADER, elapsedMs, readVerificationTiming, type VerificationTiming, type VerifierAttempt } from "./submit-timing.ts";
 
@@ -16,15 +15,15 @@ export interface ProofVerifier {
 
 /** What the API asks (api.ts). Which one it is: proof-verifier.ts. */
 export interface WarmableVerifier extends ProofVerifier {
-  /** Get ready for the proof of this challenge, of either issuer, before it is known which. */
+  /** Get ready for the proof of this challenge, of any circuit it may use, before it is known which. */
   warm(challenge: string): Promise<void>;
 }
 
 export interface ContainerVerifier extends WarmableVerifier {
-  /** Start each issuer's primary if need be, and the standby only when the primary cannot start or has a proof in hand. */
+  /** Start each circuit's first instance if need be, and its next only when that one cannot start or has a proof in hand. */
   warm(): Promise<void>;
-  /** Start the first `perIssuer` of each issuer's instances if they are not running (wrangler.jsonc, `VERIFIERS_KEPT_AWAKE`). */
-  keepAwake(perIssuer: number): Promise<void>;
+  /** Start the first `perCircuit` of each circuit's instances if they are not running (wrangler.jsonc, `VERIFIERS_KEPT_AWAKE`). */
+  keepAwake(perCircuit: number): Promise<void>;
 }
 
 export const CONTAINER_ORIGIN = "http://container";
@@ -33,8 +32,17 @@ export const CONTAINER_ORIGIN = "http://container";
  * must fit these for both issuers, and the one that builds the CRL trees. */
 export const INSTANCE_ROLES = ["primary", "standby"] as const;
 
-function instanceOf(issuer: IssuerName, role: typeof INSTANCE_ROLES[number]): string {
-  return `proof-${issuer.toLowerCase()}-${role}`;
+/**
+ * The instances a circuit's proofs go to, in the order they are asked: its issuer's, both. An instance holds one key
+ * and takes seconds to load another, so while new records may use two circuits of an issuer (`taken`), each has an
+ * instance of its own, the newer the primary, and there is no second one to ask. Three at once would share.
+ */
+function instancesOf(circuit: CircuitName, taken: readonly CircuitName[]): string[] {
+  const { issuer } = CIRCUITS[circuit];
+  const newestFirst = taken.filter((name) => CIRCUITS[name].issuer === issuer).reverse();
+  const place = newestFirst.indexOf(circuit);
+  const roles = newestFirst.length < 2 || place < 0 ? INSTANCE_ROLES : [INSTANCE_ROLES[Math.min(place, INSTANCE_ROLES.length - 1)]!];
+  return roles.map((role) => `proof-${issuer.toLowerCase()}-${role}`);
 }
 
 /** The schedule of `keepAwake`, also in wrangler.jsonc ("triggers"). More often than the containers' idle timeout. */
@@ -48,7 +56,7 @@ const ATTEMPT_LIMIT_MS = 20_000;
 const BETWEEN_ROUNDS_MS = 500;
 /** How long a challenge watches a primary start, to see whether it fails. Its background work ends 30s after its answer. */
 const START_WATCH_MS = 20_000;
-/** Two for each instance. An instance that is not ready, or is busy, has not failed. */
+/** Two for each of an issuer's instances. An instance that is not ready, or is busy, has not failed. */
 const MAX_FAILURES = 4;
 
 /** No instance was ready in time. Nothing is wrong with the proof, and it can be sent again. */
@@ -125,19 +133,20 @@ async function readVerdict(response: Response, deadline: number): Promise<boolea
 }
 
 /** The circuit's row, and the proof followed by the public inputs. Null if no key has to be asked: such a proof is invalid. */
-export function packProof(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): { row: (typeof CIRCUITS)[CircuitName]; body: Uint8Array<ArrayBuffer> } | null {
+export function packProof(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): { name: CircuitName; row: (typeof CIRCUITS)[CircuitName]; body: Uint8Array<ArrayBuffer> } | null {
   if (!Object.hasOwn(CIRCUITS, circuit)) return null;
-  const row = CIRCUITS[circuit as CircuitName];
+  const name = circuit as CircuitName;
+  const row = CIRCUITS[name];
   if (proof.length !== row.proofLength || publicInputs.length !== row.publicInputCount) return null;
   if (publicInputs.some((input) => input.length !== 32 || bigintOfBytes(input) >= TOM256_SCALAR_MODULUS)) return null;
   const body = new Uint8Array(proof.length + 32 * publicInputs.length);
   body.set(proof);
   for (const [index, input] of publicInputs.entries()) body.set(input, proof.length + 32 * index);
-  return { row, body };
+  return { name, row, body };
 }
 
-/** The verifier's private HTTP interface, reached through its Durable Objects. */
-export function containerVerifier(send: (request: Request, instance: string) => Promise<Response>): ContainerVerifier {
+/** The verifier's private HTTP interface, reached through its Durable Objects. `taken`: the circuits new records may use now. */
+export function containerVerifier(send: (request: Request, instance: string) => Promise<Response>, taken: () => readonly CircuitName[]): ContainerVerifier {
   /** Starts the instance if need be. Null if it is ready, or why it is not. */
   async function wake(instance: string, digest: string): Promise<string | null> {
     try {
@@ -151,29 +160,32 @@ export function containerVerifier(send: (request: Request, instance: string) => 
 
   return {
     async warm() {
-      await Promise.all(Object.values(CIRCUITS).map(async ({ issuer, verificationKeySha256 }) => {
-        for (const role of INSTANCE_ROLES) {
+      const circuits = taken();
+      await Promise.all(circuits.map(async (circuit) => {
+        const { verificationKeySha256 } = CIRCUITS[circuit];
+        for (const instance of instancesOf(circuit, circuits)) {
           const limit = Date.now() + START_WATCH_MS;
-          let reason = await wake(instanceOf(issuer, role), verificationKeySha256);
+          let reason = await wake(instance, verificationKeySha256);
           while (reason === "loading" && Date.now() < limit) {
             await new Promise((resolve) => setTimeout(resolve, BETWEEN_ROUNDS_MS));
-            reason = await wake(instanceOf(issuer, role), verificationKeySha256);
+            reason = await wake(instance, verificationKeySha256);
           }
           if (reason === null || reason === "loading") return;
         }
       }));
     },
-    async keepAwake(perIssuer) {
-      await Promise.all(Object.values(CIRCUITS).flatMap(({ issuer, verificationKeySha256 }) => INSTANCE_ROLES.slice(0, perIssuer).map(async (role) => {
-        const instance = instanceOf(issuer, role);
-        const reason = await wake(instance, verificationKeySha256);
+    async keepAwake(perCircuit) {
+      const circuits = taken();
+      await Promise.all(circuits.flatMap((circuit) => instancesOf(circuit, circuits).slice(0, perCircuit).map(async (instance) => {
+        const reason = await wake(instance, CIRCUITS[circuit].verificationKeySha256);
         if (reason !== null && reason !== "busy") console.error(JSON.stringify({ event: "verifier_not_ready", instance, reason }));
       })));
     },
     async verify(circuit, proof, publicInputs, timing = {}) {
       const packed = packProof(circuit, proof, publicInputs);
       if (packed === null) return false;
-      const { row, body } = packed;
+      const { name, row, body } = packed;
+      const instances = instancesOf(name, taken());
       const headers = new Headers({ "Content-Type": "application/octet-stream" });
       if (timing.detailed) headers.set(SUBMIT_TIMING_HEADER, "1");
 
@@ -190,8 +202,7 @@ export function containerVerifier(send: (request: Request, instance: string) => 
       // An instance takes the proof only if it is ready, and otherwise soon says that it is not.
       // So whichever is ready first verifies it, and the primary if both are.
       for (;;) {
-        for (const role of INSTANCE_ROLES) {
-          const instance = instanceOf(row.issuer, role);
+        for (const instance of instances) {
           const deadline = Math.min(limit, Date.now() + ATTEMPT_LIMIT_MS);
           if (deadline <= Date.now()) throw new VerifiersBusy();
           const asked = performance.now();

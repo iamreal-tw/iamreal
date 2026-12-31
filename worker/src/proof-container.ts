@@ -1,9 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
-import { taiwanDay } from "iamreal-protocol/date.ts";
+import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import type { IssuerName } from "./issuers.ts";
 import { isOverloaded } from "./overloaded.ts";
 import { TREE_URL, containerTreeBuilder } from "./container-tree.ts";
+import { circuitsTaken } from "./record-circuits.ts";
 import { SUBMIT_TIMING_HEADER, VERIFIER_COLD_HEADER, submitTimingEnabled } from "./submit-timing.ts";
 import { CONTAINER_ORIGIN, UNAVAILABLE_HEADER, beforeDeadline, containerVerifier, reasonOf, remaining, type ContainerVerifier } from "./verify.ts";
 import { verifierMinute } from "./verifier-stats-data.ts";
@@ -25,9 +26,7 @@ const VERIFY_TIMEOUT_MS = 12_000;
 const WARM_TIMEOUT_MS = 125_000;
 // Longer than TREE_TIMEOUT_SECONDS in container-verify.py.
 const TREE_PORT_TIMEOUT_MS = 105_000;
-const ISSUER_BY_DIGEST = new Map<string, IssuerName>(
-  Object.values(CIRCUITS).map((circuit) => [circuit.verificationKeySha256, circuit.issuer]),
-);
+const issuerOfDigest = (digest: string): IssuerName | undefined => Object.values(CIRCUITS).find((circuit) => circuit.verificationKeySha256 === digest)?.issuer;
 
 const unavailable = (status: 502 | 503, reason: string) => new Response(null, { status, headers: { [UNAVAILABLE_HEADER]: reason } });
 
@@ -37,7 +36,7 @@ type RuntimeContainer = NonNullable<DurableObjectState["container"]>;
 export class ProofContainer extends DurableObject<Env> {
   private starting?: Promise<void>;
   private listening = false;
-  private warming?: Promise<boolean>;
+  private warming?: { readonly digest: string; readonly done: Promise<boolean> };
   private verifying = false;
   /** Why the instance is not ready: what last went wrong, until it is ready again. */
   private notReadyReason = "loading";
@@ -62,7 +61,7 @@ export class ProofContainer extends DurableObject<Env> {
       }
     }
     const [, operation, digest] = (request.method === "POST" ? /^\/(warm|verify)\/([0-9a-f]{64})$/.exec(new URL(request.url).pathname) : null) ?? [];
-    const issuer = ISSUER_BY_DIGEST.get(digest ?? "");
+    const issuer = issuerOfDigest(digest ?? "");
     if (digest === undefined || issuer === undefined) return new Response(null, { status: 404 });
     // Waiting does not help: the settings are wrong.
     if (!this.container) return unavailable(502, "no_binding");
@@ -93,11 +92,13 @@ export class ProofContainer extends DurableObject<Env> {
   /** The object may have been out of memory while its container ran on, so this asks the container each time. */
   private readySoon(digest: string, issuer: IssuerName): Promise<boolean> {
     if (!this.warming) {
-      this.warming = this.warm(digest, issuer).finally(() => { this.warming = undefined; });
+      this.warming = { digest, done: this.warm(digest, issuer).finally(() => { this.warming = undefined; }) };
       // The load must outlive the request that began it.
-      this.ctx.waitUntil(this.warming);
+      this.ctx.waitUntil(this.warming.done);
     }
-    return Promise.race([this.warming, scheduler.wait(READY_WAIT_MS).then(() => false)]);
+    // Being ready with another circuit's key is not being ready.
+    const ready = this.warming.digest === digest ? this.warming.done : this.warming.done.then(() => false);
+    return Promise.race([ready, scheduler.wait(READY_WAIT_MS).then(() => false)]);
   }
 
   private async warm(digest: string, issuer: IssuerName): Promise<boolean> {
@@ -197,7 +198,8 @@ export class ProofContainer extends DurableObject<Env> {
 
 export function proofVerifierOf(env: Env): ContainerVerifier {
   // An object stays where it is first made, and the schedule may run anywhere.
-  return containerVerifier((request, instance) => env.PROOF_CONTAINER.getByName(instance, { locationHint: "apac" }).fetch(request));
+  return containerVerifier((request, instance) => env.PROOF_CONTAINER.getByName(instance, { locationHint: "apac" }).fetch(request),
+    () => circuitsTaken(env.PROOF_LOG_KIND, formatDay(taiwanDay(Date.now()))));
 }
 
 export function crlTreeBuilderOf(env: Env, timeoutMs: number) {
