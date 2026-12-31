@@ -17,9 +17,15 @@ class InterruptionsViewTest {
     private fun card(reason: CardException.Reason) = Stop("card", mapOf("reason" to reason.name))
 
     @Test
-    fun `no card sensed - how to look for the place again, and nothing about holding the card still`() {
+    fun `no card sensed - how to look for the place again, then that the card may be expired or have no NFC, at every tap`() {
         val none = card(CardException.Reason.NO_TAP)
-        assertEquals("沒有感應到卡片。請再感應一次：把卡片平貼在手機背面，沒有反應就慢慢上下移動卡片，畫面變成「讀取中」就停住。", messages.stop(none, Messages.At.READ))
+        val said = listOf(
+            "沒有感應到卡片。請再感應一次：把卡片平貼在手機背面，沒有反應就慢慢上下移動卡片，畫面變成「讀取中」就停住。",
+            copy.say("app_stops.no_tap_expired"),
+            copy.say("app_stops.no_tap_before_2017_08"),
+            copy.say("app_stops.no_tap_from_2020_12"),
+        ).joinToString("\n")
+        for (at in listOf(Messages.At.READ, Messages.At.PIN, Messages.At.AGAIN)) assertEquals(said, messages.stop(none, at))
         assertEquals(ReadButton.TAP_AGAIN, readButtonAfter(none, over = false, signed = false))
     }
 

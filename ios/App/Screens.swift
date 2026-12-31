@@ -1142,7 +1142,7 @@ struct Screens {
     /// which the sentence of `daily_limit` says; without it, the code alone.
     func message(_ stop: Flow.Stop, tap: Int, recordsPerDay: Int? = nil) -> [String] {
         switch stop {
-        case .card(.noTap): return [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")])]
+        case .card(.noTap): return [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")]), copy("app_stops.no_tap_expired"), copy("app_stops.no_tap_before_2017_08"), copy("app_stops.no_tap_from_2020_12")]
         // These end the card proof on the home screen, which says them (pinRefusedNote, heldTooLongNote).
         case .card(.pinIncorrect), .pinRefused, .heldTooLong: return []
         case .card(.otherCard): return [tap == 3 ? copy("app_stops.other_card_declare") : copy("app_stops.other_card")]
