@@ -5,6 +5,7 @@ import { dayOf } from "iamreal-protocol/date.ts";
 import { certificateReport } from "../src/certificate-format.ts";
 import { splitCertificate } from "../src/certificate.ts";
 import type { IssuerKey } from "../src/issuers.ts";
+import { allowedRequest } from "./e2e/sections/certificate-format.ts";
 import {
   AUTHORITY_KEY_ID, buildTbs, cardHolderRank, CERT_POLICIES, certificate, KEY_USAGE_ENCRYPTION,
   KEY_USAGE_SIGNING, SUBJECT_KEY_ID, subjectDirectoryAttributes,
@@ -141,11 +142,38 @@ test("random private values are covered byte for byte", async () => {
   for (let i = 0; i < 16; i++) await check({ random: true, result: "ok ok", verified: "G2" });
 });
 
-test("a truncated, trailing or malformed certificate gives only its length", async () => {
-  const der = await certificate(buildTbs({ spki: card.spki }), g2);
+test("a failed redaction retains the summary without even partial OIDs or DER", async () => {
   const badPolicy = seq(hex("0603551d20"), tlv(4, seq(seq(hex("060760867665000303"), seq(), seq()))));
   const invalid = await certificate(buildTbs({ spki: card.spki, holderExtensions: [badPolicy, directory] }), g2);
-  for (const input of [invalid, new Uint8Array(), hex("30810100"), der.slice(0, -1), Uint8Array.of(...der, 0), seq(der)]) {
+  assert.equal(await certificateReport(invalid, today, issuers), [
+    "2026-12-31 not_citizen_primary holder",
+    "holder 2/71",
+    "G2/G3 G2",
+    "讀不出來 " + invalid.length,
+  ].join("\n"));
+
+  const malformed = seq(hex("0603551d11"), tlv(4, ascii("alice@example.com")));
+  const signed = await certificate(buildTbs({ spki: card.spki, holderExtensions: [policies, directory, malformed] }), g3);
+  assert.equal(await certificateReport(signed, today, issuers), [
+    "2026-12-31 ok ok", "G2/G3 G3", "讀不出來 " + signed.length,
+  ].join("\n"));
+});
+
+test("a certificate that cannot be split gives only its length", async () => {
+  const der = await certificate(buildTbs({ spki: card.spki }), g2);
+  for (const input of [new Uint8Array(), hex("30810100"), der.slice(0, -1), Uint8Array.of(...der, 0), seq(der)]) {
     assert.equal(await certificateReport(input, today, issuers), "讀不出來 " + input.length);
   }
+});
+
+test("only the report page and static resources without a query are allowed", () => {
+  const origin = "https://example.com";
+  for (const path of ["/proof?certificate-format", "/favicon.ico", "/proof/assets/app.js", "/proof/assets/style.css", "/proof/assets/font.woff2"]) {
+    assert.ok(allowedRequest(origin, origin + path));
+    assert.ok(!allowedRequest(origin, origin + path + "?data=alice"));
+  }
+  for (const path of ["/proof", "/proof?certificate-format&data=alice", "/api/v1/config", "/proof/assets/../app.js", "/proof/assets/a.js?", "/proof/assets/a.js#data"]) {
+    assert.ok(!allowedRequest(origin, origin + path));
+  }
+  assert.ok(!allowedRequest(origin, "https://other.example/proof/assets/app.js"));
 });

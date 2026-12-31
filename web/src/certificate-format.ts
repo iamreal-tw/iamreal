@@ -225,14 +225,12 @@ class Redacted {
 }
 
 export async function certificateReport(der: Uint8Array, today: Day, issuers: readonly IssuerKey[]): Promise<string> {
-  const report = new Redacted(der);
-  let masked: string;
+  const unreadable = `${copy.unreadable} ${der.length}`;
   let parts: ReturnType<typeof splitCertificate>;
   try {
     parts = splitCertificate(der);
-    masked = report.read();
   } catch {
-    return `${copy.unreadable} ${der.length}`;
+    return unreadable;
   }
   const result = await checkCertificate(der, today, issuers);
   const failure = result.ok ? null : walkTbs(parts.tbs).failure;
@@ -243,11 +241,17 @@ export async function certificateReport(der: Uint8Array, today: Day, issuers: re
   }
   const step = result.ok ? "ok" : result.problem === "unknown_issuer" ? "issuer" :
     result.problem === "expired" || result.problem === "not_yet_valid" ? "validity" : failure?.step;
-  return [
+  const summary = [
     `${formatDay(today)} ${result.ok ? "ok" : result.problem} ${step}`,
     ...(failure?.holderByte ? [`holder ${failure.holderByte}/${HOLDER_LENGTH}`] : []),
     `G2/G3 ${verified.join(", ") || "none"}`,
-    `OID ${report.extensions.join(", ")}`,
-    masked,
-  ].join("\n");
+  ];
+  try {
+    const report = new Redacted(der);
+    const masked = report.read();
+    return [...summary, `OID ${report.extensions.join(", ")}`, masked].join("\n");
+  } catch {
+    // Never publish a partially parsed extension list or partially masked DER.
+    return [...summary, unreadable].join("\n");
+  }
 }
