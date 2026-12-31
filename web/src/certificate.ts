@@ -67,12 +67,11 @@ const DIRECTORY_ATTRIBUTES = hex(
 const MAX_EMAIL_LEN = 116;
 
 /** The bytes the walk pins after keyUsage when there is no subjectAltName. */
-export const HOLDER_LENGTH = CERT_POLICIES.length + DIRECTORY_ATTRIBUTES.length;
+const HOLDER_LENGTH = CERT_POLICIES.length + DIRECTORY_ATTRIBUTES.length;
 
 /** Where the walk stopped, and what was read before it stopped. */
 interface Walk {
-  /** null if the whole walk passed. */
-  /** `holderByte`: which byte after keyUsage, counted from 1, stopped the walk at `holder`; `holderLength`: how many it pins for this certificate. */
+  /** null if the whole walk passed. `holderByte`: which byte after keyUsage, counted from 1, stopped the walk at `holder`; `holderLength`: how many it pins for this certificate. */
   failure: { step: "key_usage" | "holder" | "structure"; detail: string; holderByte?: number; holderLength?: number } | null;
   notBefore?: bigint;
   notAfter?: bigint;

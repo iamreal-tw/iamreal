@@ -2,7 +2,7 @@
 // issuer, the row before the last in the circuit table
 // (spec/proof-verification.md), compiled from that row's commit.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ROOT } from "./run.mjs";
@@ -25,6 +25,7 @@ export function previousCommit(issuer, spec = readFileSync(join(REPOSITORY, "spe
  */
 export function compileAt(commit, bits, build) {
   const stage = mkdtempSync(join(tmpdir(), "previous-circuit-"));
+  process.on("exit", () => rmSync(stage, { recursive: true, force: true }));
   const source = join(stage, "source");
   mkdirSync(source);
   const archive = execFileSync("git", ["-C", REPOSITORY, "archive", commit, "circuits/card-proof", "spec/vectors/poseidon7-t3.txt", "spec/vectors/poseidon7-t4.txt"], { maxBuffer: 1 << 28 });

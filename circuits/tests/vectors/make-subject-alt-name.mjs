@@ -64,7 +64,7 @@ reject("an e-mail address of 117 bytes", named(subjectAltName(email(117))), "the
   const names = tlv(0x30, rfc822Name(email(117)));
   const content = Buffer.concat([Buffer.from("0603551d11", "hex"), Buffer.from([0x04, 0x81, names.length]), names]);
   reject("an e-mail address of 117 bytes, with lengths in two bytes", named(Buffer.concat([Buffer.from([0x30, 0x81, content.length]), content])), "every length must take one byte");
-  // Minimal DER for 121 bytes: all four lengths in the two-byte form.
+  // Minimal DER for 121 bytes: the extension's own length takes two bytes.
   reject("an e-mail address of 121 bytes", named(subjectAltName(email(121))), "the e-mail address must be 1 to 116 bytes");
 }
 reject("an alien-resident certificate", named(good, subjectDirectoryAttributes("1234", [], false, 0x09)), "subjectType must be citizen");

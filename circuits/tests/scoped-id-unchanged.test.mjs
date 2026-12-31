@@ -4,7 +4,7 @@
 // one spec/scoped-id.md gives, and no other.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -18,6 +18,7 @@ const fromLimbs = (limbs) => limbs.reduce((sum, limb, i) => sum + (BigInt(limb) 
 /** The witness input of a public test card, as the rebuild proves it (card-proof/fixture.py). */
 function testCard(name) {
   const directory = mkdtempSync(join(tmpdir(), "test-card-"));
+  process.on("exit", () => rmSync(directory, { recursive: true, force: true }));
   execFileSync("python3", [join(ROOT, "card-proof/fixture.py"), name, directory]);
   return JSON.parse(readFileSync(join(directory, "input.json"), "utf8"));
 }

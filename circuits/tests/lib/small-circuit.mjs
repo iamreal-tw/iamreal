@@ -1,7 +1,7 @@
 // Compiles one template by itself with the pinned compiler and loads its
 // constraints, symbols and witness generator.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -21,6 +21,7 @@ const ZKID_COMMIT = "81b26d0c899ceb5e2435714c1b6804e2bc5e0c50";
 export async function compileSmallCircuit(source, build) {
   const tools = resolve(build, "tools");
   const stage = mkdtempSync(join(tmpdir(), "small-circuit-"));
+  process.on("exit", () => rmSync(stage, { recursive: true, force: true }));
   const upstream = execFileSync("git", ["-C", join(tools, "zkid"), "archive", `${ZKID_COMMIT}:wallet-unit-poc/circom/circuits`], { maxBuffer: 1 << 28 });
   execFileSync("tar", ["-x", "-C", stage], { input: upstream });
   const cardProof = join(ROOT, "card-proof");
