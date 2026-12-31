@@ -89,7 +89,7 @@ import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certi
 import { makeCrl } from "./fixtures/crls.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
-import { startNativeContainer } from "../../worker/test/native-container.ts";
+import { startNativeVerifier } from "../../worker/test/native-verifier.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { startIosProofRecording } from "../../worker/test/ios-proof-recording.ts";
 import { redactThreads, threadsState } from "./e2e/redacted-slot.ts";
@@ -290,13 +290,13 @@ const keptFeedback = async () => {
     });
 };
 const recording = iosProofArtifact ? await startIosProofRecording() : undefined;
-const container = noRecords || recording ? undefined : await startNativeContainer(out, {
+const nativeVerifier = noRecords || recording ? undefined : await startNativeVerifier(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
   ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 4, requestTiming: true } : {}),
 });
 const front = await startWorkerSite({
-  proofContainerUrl: recording?.origin ?? container?.origin,
+  nativeVerifierUrl: recording?.origin ?? nativeVerifier?.origin,
   recordAnswer: recording?.recordAnswer,
   requestTiming: onIosSimulator,
   // The harness's own 2 seconds are for tests of a MOICA that does not answer. This one always does, on a machine that can be busy
@@ -315,7 +315,7 @@ const front = await startWorkerSite({
     return true;
   },
 }).catch(async (error: unknown) => {
-  await Promise.all([container?.close(), recording?.close()]);
+  await Promise.all([nativeVerifier?.close(), recording?.close()]);
   throw error;
 });
 // The tests' paths use it once the server is listening, after this line.
@@ -353,12 +353,12 @@ try {
   }
   console.log("the local CRL index and both CRL files are ready");
 
-  if (container) {
+  if (nativeVerifier) {
     // Both fake cards use G3. Load the key while preparing the test server so
     // cold verifier setup does not compete with the simulator's first proof.
     const g3 = CIRCUITS.card_proof_rs4096;
     const began = performance.now();
-    const probe = await fetch(`${container.origin}/verify/${g3.verificationKeySha256}`, {
+    const probe = await fetch(`${nativeVerifier.origin}/verify/${g3.verificationKeySha256}`, {
       method: "POST",
       body: new Uint8Array(g3.proofLength + 32 * g3.publicInputCount),
       redirect: "error",
@@ -399,7 +399,7 @@ try {
   if (passed && noRecords) {
     check((await worker.proofLog.kept()).count === 0, "no record was accepted");
   }
-  if (passed && (container || recording)) {
+  if (passed && (nativeVerifier || recording)) {
     // 6. Published, and re-verified ---------------------------------------------------
     const midnight = new Date(Math.floor((clock.getTime() + TAIWAN_MS) / DAY_MS + 1) * DAY_MS - TAIWAN_MS + 5_000);
     await worker.setClock(midnight);
@@ -421,7 +421,7 @@ try {
       console.log(`recorded all ${log.submissionsSent} iOS submissions for Linux verification`);
     }
   }
-  if (passed && container) {
+  if (passed && nativeVerifier) {
     const data = join(out, "data");
     const issuersDir = join(out, "issuers");
     const prebuiltVerifier = process.env.IAMREAL_VERIFY;
@@ -429,7 +429,7 @@ try {
     if (prebuiltVerifier === undefined) {
       execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
     }
-    const run = spawnSync(verify, ["-spartan-verify", container.verifier, "-vk-dir", container.keys,
+    const run = spawnSync(verify, ["-spartan-verify", nativeVerifier.verifier, "-vk-dir", nativeVerifier.keys,
       "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
     if (run.error) throw run.error;
     writeFileSync(join(out, "verify.json"), run.stdout);
@@ -450,7 +450,7 @@ try {
     }
   }
   rmSync(join(out, "backend.json"), { force: true });
-  await Promise.all([front.close(), container?.close(), recording?.close()]);
+  await Promise.all([front.close(), nativeVerifier?.close(), recording?.close()]);
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);

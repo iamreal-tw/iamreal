@@ -41,7 +41,7 @@
 
 過卡之後馬上：
 
-5. **送出請求的 CPU 時間**記下第 4 步看到的 Worker CPU 時間。Container 內的驗證分開量，送出請求的牆上時間會包含等待驗證。 [載入金鑰與驗一份證明](proof-verification.md#載入金鑰與驗一份證明)
+5. **送出請求的 CPU 時間**記下第 4 步看到的 Worker CPU 時間。驗證在另一個 Durable Object 裡算，它的 CPU 時間分開看，送出請求的牆上時間會包含等待驗證。 [在 Worker 裡驗](proof-verification.md#在-worker-裡驗)
 6. **寫入一筆要多久**：同一頁的「Wall time per execution」P999；Durable Objects → 證明紀錄的那個 namespace → Metrics 有牆上時間或 CPU 時間的話也記。看有沒有比其他送出久很多的一筆（停頓）
 7. **每筆寫入動到幾列**：同一個 namespace 的 Metrics，看過卡那一小時的 rows written、rows read（SQLite 計費用的數字）。那一小時物件做的事是發題目、計次、寫入、alarm 刪過期的題目；寫入的交易寫 `records`、`cards` 各 1 列，`proof_log` 更新 2 次，衍生表的列，`challenges` 1 列，加上它們的索引。儀表板上沒有這兩個數字的話，等臨時的 Worker 那一次量（下一節）
 8. **一筆連線紀錄的物件多大**：R2 → `iamreal-test-logs` → Objects → `connection/<UTC 的日期>/`，列表上每一筆有大小，不用打開、不用建權杖。成功的那一筆應該約 190 個位元組；2026-11-27 那一筆約 20 KB
@@ -130,14 +130,14 @@ G3 的預熱在 20 秒的上限被中止，送出時從頭再載入一次（[#20
 **建議**：
 
 - `CARD_PROOF_STARTS_PER_MINUTE` 設 60。2026-12-26 改成每個發證者一個主要、一個備用實例（[#2048](https://github.com/iamreal-tw/iamreal/issues/2048)）。上面一個實例、全部是 G3、每分鐘 60 筆時零錯誤。碰到慢的機器，推算一個實例每分鐘只剩 21 到 38 筆，兩個都醒著才勉強夠，全部是同一個發證者就會排隊
-- 上線後看到排隊，先把總量上限調低，或加 `WORKER_VERIFIERS_PER_ISSUER`。退回容器時，是把 `VERIFIERS_KEPT_AWAKE` 改成 `2`（[費用](proof-verification.md#一直醒著的費用)），再考慮加實例。加實例要一起改 `INSTANCE_ROLES`（`src/verify.ts`）和 `max_instances`
+- 上線後看到排隊，先把總量上限調低，或加 `WORKER_VERIFIERS_PER_ISSUER`
 - 人多的時候不要部署：換版會關掉正在跑的實例，部署完成後約 95 到 100 秒開始變慢，持續 10 到 25 秒，見下一節
 
 還沒量的：從台灣附近的機房送的延遲、寫入那一側一秒能寫幾筆、收使用統計的物件、重建十萬筆，和十萬張卡片的換日公布。
 
 ### 分到 4 個實例之後
 
-這一節量的是 2026-12-24 到 12-26 的配置。現在的配置見[分代驗證與提早載入金鑰](proof-verification.md#分代驗證與提早載入金鑰)，還沒有用同樣的方式量過。
+這一節量的是 2026-12-24 到 12-26 的配置。那時用容器驗，現在在 Worker 裡驗（[在 Worker 裡驗](proof-verification.md#在-worker-裡驗)）。
 
 2026-12-24，[#2034](https://github.com/iamreal-tw/iamreal/issues/2034)。同一個臨時 Worker、同一台電腦送出，每個發證者 4 個實例，由 Worker 自己分配，`max_instances` 12。時間包含失敗的請求。
 
@@ -159,7 +159,7 @@ G3 的預熱在 20 秒的上限被中止，送出時從頭再載入一次（[#20
 
 從變慢的時間推，容器在部署指令完成後約 95 到 100 秒才換版，每次變慢 10 到 25 秒。第二次的 28 筆裡，有 11 筆碰到的是前一次部署的換版。失敗的那一筆重送過，第二個實例也斷線。另外量過剛部署完 30 秒就同時送 8 筆：前面才剛用完 8 個實例的那一次有 3 筆 `500`，先閒置 6 分鐘的兩次 16 筆零失敗。
 
-**剛啟動就回 `502` 的原因。** 在舊的程式加上紀錄後重現：剛啟動時，Cloudflare 有時回「There is no container instance that can be provided to this Durable Object, try again later」。最初只啟動 2 個、離上限還很遠時也會，部署完 8 分鐘、實例都休眠後再啟動也會，有一個實例連續 18 秒拿不到。舊的程式一收到就回 `502`，或在 20 秒內只探測、不再啟動。上面「2 個實例、每分鐘 60」有 57.8% 失敗，就緒時間的中位數 260 毫秒，和這個錯誤的樣子相同，那一次沒有留下錯誤的文字。現在怎麼處理，見[分代驗證與提早載入金鑰](proof-verification.md#分代驗證與提早載入金鑰)。
+**剛啟動就回 `502` 的原因。** 在舊的程式加上紀錄後重現：剛啟動時，Cloudflare 有時回「There is no container instance that can be provided to this Durable Object, try again later」。最初只啟動 2 個、離上限還很遠時也會，部署完 8 分鐘、實例都休眠後再啟動也會，有一個實例連續 18 秒拿不到。舊的程式一收到就回 `502`，或在 20 秒內只探測、不再啟動。上面「2 個實例、每分鐘 60」有 57.8% 失敗，就緒時間的中位數 260 毫秒，和這個錯誤的樣子相同，那一次沒有留下錯誤的文字。容器的路已經拿掉（[#2069](https://github.com/iamreal-tw/iamreal/issues/2069)）。
 
 ### 滿 32 天後看的
 

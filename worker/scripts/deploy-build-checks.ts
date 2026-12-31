@@ -301,8 +301,8 @@ export function checkAddresses(b: BuildContents): void {
   }
   assert.deepEqual(
     urlsIn(withoutComments(code)),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
-    "the deploy build may contact the internal Container, MOICA, and the page destinations; and has React's literals",
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS].sort(),
+    "the deploy build may contact MOICA and the page destinations; and has React's literals",
   );
 }
 
@@ -361,7 +361,6 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
   if (publishFaceMap !== undefined) assert.equal(publishFaceMap, kind, "PUBLISH_FACE_MAP must match the proof log");
   const common = {
     PROOF_LOG: "Durable Object",
-    PROOF_CONTAINER: "Durable Object",
     VERIFIER_STATS: "Durable Object",
     DATA: "R2 Bucket",
     CONNECTION_LOG: "R2 Bucket",
@@ -382,12 +381,9 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     DISPLAY_STOPS: "Durable Object",
     FACE_CATALOG: "Durable Object",
     CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable",
-    VERIFIERS_KEPT_AWAKE: "Environment Variable",
     WORKER_VERIFIER: "Durable Object",
-    PROOF_VERIFIER: "Environment Variable",
     WORKER_VERIFIERS_PER_ISSUER: "Environment Variable",
     WORKER_CRL_TREE: "Durable Object",
-    CRL_TREE_BUILDER: "Environment Variable",
     CF_VERSION_METADATA: "Worker Version Metadata",
     FEEDBACK_PER_DAY: "Environment Variable",
     FEEDBACK_MAIL: "Send Email",
@@ -473,22 +469,18 @@ async function checkTreeModule(module: WebAssembly.Module): Promise<void> {
   }
 }
 
-/** `PROOF_VERIFIER`, `WORKER_VERIFIERS_PER_ISSUER` and `CRL_TREE_BUILDER` of every environment are values the Worker takes: with another, no proof would verify or no tree be built, and that would only be seen after the deploy. */
-export function checkVerifierSettings(configured: Readonly<Record<string, { path: unknown; perIssuer: unknown; treeBuilder: unknown }>>): void {
-  assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
-  for (const [env, { path, perIssuer, treeBuilder }] of Object.entries(configured)) {
-    assert.ok(path === "container" || path === "worker", `PROOF_VERIFIER of the ${env} environment is container or worker`);
-    assert.ok(typeof perIssuer === "string" && /^[1-9]$/.test(perIssuer), `WORKER_VERIFIERS_PER_ISSUER of the ${env} environment is 1 to 9`);
-    assert.ok(treeBuilder === "container" || treeBuilder === "worker", `CRL_TREE_BUILDER of the ${env} environment is container or worker`);
+/** `WORKER_VERIFIERS_PER_ISSUER` of every environment is a value the Worker takes: with another, no proof would verify, and that would only be seen after the deploy. */
+export function checkVerifierSettings(perIssuer: Readonly<Record<string, unknown>>): void {
+  assert.ok(Object.keys(perIssuer).length > 0, "wrangler.jsonc has an environment");
+  for (const [env, count] of Object.entries(perIssuer)) {
+    assert.ok(typeof count === "string" && /^[1-9]$/.test(count), `WORKER_VERIFIERS_PER_ISSUER of the ${env} environment is 1 to 9`);
   }
 }
 
-export function configuredVerifiers(): Record<string, { path: unknown; perIssuer: unknown; treeBuilder: unknown }> {
+export function configuredVerifiers(): Record<string, unknown> {
   const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
-  return Object.fromEntries(Object.keys(rawConfig.env ?? {}).map((env) => {
-    const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
-    return [env, { path: vars.PROOF_VERIFIER, perIssuer: vars.WORKER_VERIFIERS_PER_ISSUER, treeBuilder: vars.CRL_TREE_BUILDER }];
-  }));
+  return Object.fromEntries(Object.keys(rawConfig.env ?? {}).map((env) =>
+    [env, unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true }).vars.WORKER_VERIFIERS_PER_ISSUER]));
 }
 
 const WRANGLER_CONFIG = join(REPO, "worker", "wrangler.jsonc");

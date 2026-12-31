@@ -65,7 +65,7 @@ function checkWorkflow(file: string, required: Record<string, string[]>): void {
 const requiredCommands: Record<string, string[]> = {
   changes: ["changed-paths.sh"],
   "go-tests": ["go test -count=1"],
-  "go-container": ["worker/test/check-container.sh", "worker/test/container-capacity-fixture.ts"],
+  "go-worker": ["worker/test/check-worker-verifier.sh"],
   typescript: ['test "$PART0"'],
   "typescript-parts": ["for check in $CHECKS", "--test-shard="],
   "device-core": ["cargo test --locked"],

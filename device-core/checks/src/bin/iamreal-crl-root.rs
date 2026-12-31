@@ -1,4 +1,4 @@
-//! The Container's tree builder. Reads 20-byte unsigned serials in big-endian
+//! The native tree builder of the tests. Reads 20-byte unsigned serials in big-endian
 //! order from stdin and writes the 32-byte Tom-256 root to stdout.
 
 use std::io::{self, Read, Write};

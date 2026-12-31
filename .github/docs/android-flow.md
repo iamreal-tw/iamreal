@@ -2,7 +2,7 @@
 
 [`workflows/android-flow.yml`](../workflows/android-flow.yml) 在 GitHub 的 Linux runner 上開模擬器，跑 `android/test/card-proof.ts`（[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)）。測試分成八份，八台 runner 各開一台模擬器、各跑一份（[#1034](https://github.com/iamreal-tw/iamreal/issues/1034)）。還沒有分開時，採用之前在同一種 runner 上連跑十次，十次都過，整個工作 36 分 34 秒到 41 分 15 秒（2026-12-04，[run 47189501072](https://github.com/iamreal-tw/iamreal/actions/runs/47189501072)）。十次不代表之後不會失敗。怎麼量的、之前失敗過的原因，在 [#911](https://github.com/iamreal-tw/iamreal/issues/911)。
 
-第一份另用假卡標準答案算兩代證明，由同一提交建出的 `spartan-verify` 驗證。八份各自啟動本機 Worker 和 Container 的 HTTP 服務，建樹並驗證送出的證明。每份公布後，Go 由原始清冊重建樹根並逐筆驗證。彙總工作再核對八份的段落是否涵蓋整張流程表。 [#1324](https://github.com/iamreal-tw/iamreal/issues/1324) · [#1325](https://github.com/iamreal-tw/iamreal/issues/1325)
+第一份另用假卡標準答案算兩代證明，由同一提交建出的 `spartan-verify` 驗證。八份各自啟動本機 Worker 和原生的驗證服務，建樹並驗證送出的證明。每份公布後，Go 由原始清冊重建樹根並逐筆驗證。彙總工作再核對八份的段落是否涵蓋整張流程表。 [#1324](https://github.com/iamreal-tw/iamreal/issues/1324) · [#1325](https://github.com/iamreal-tw/iamreal/issues/1325)
 
 - **八份測試共用同一次執行的建置成品。** `build-app` 先還原並核對兩代電路的產物，缺少或不符就完整重建，再組裝假卡 APK。`build-tools` 同時建 Linux 上的 `spartan-verify`、`iamreal-crl-root`、`iamreal-verify`。兩個工作各交出 artifact ID 和 SHA-256。八份先確認兩個 ID 都有值，再下載到各自新建的暫存目錄。兩組成品的目錄、固定檔名、一般檔案類型和 SHA-256 全部核對成功後，才把唯讀的 APK、驗證金鑰和工具放到測試使用的位置。只重跑失敗的分片時，沿用同次執行先前成功建置的成品。成品保留 14 天，過期後要重跑所有工作
 - **少一份就不算通過。** `android-flow` 這個工作等八份（`part`）都結束才跑，有一份失敗、取消或被跳過，它就失敗，不會跟著被跳過（`if: always()`）。每一份通過時留下一個檔，寫它做過哪些段落；`android-flow` 再把八個檔合起來，和 `android/test/parts.ts` 的表比對，少一份、少一段、多一段、重複一段，都算失敗（`android/test/flow.ts` 的 `--all-of`）。一份失敗時，其他的照樣跑完，一次就看得到每一份的問題；重跑時可以只重跑失敗的工作

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { THREADS, EXAMPLE, out, check, SCOPE } from "../tools/run.ts";
 import { issuersDir, dayOf } from "../tools/cards.ts";
-import { worker, verifyBin, container } from "../tools/server.ts";
+import { worker, verifyBin, nativeVerifier } from "../tools/server.ts";
 import { tryStep, shown } from "../tools/try-step.ts";
 import { doneScreens } from "../tools/done.ts";
 
@@ -42,7 +42,7 @@ await tryStep("the proof log published, and iamreal-verify", async () => {
     writeFileSync(join(data, f.key), f.bytes);
   }
   check(doneScreens === KINDS.length, `the screens showed ${doneScreens} card proofs done`);
-  const v = JSON.parse(execFileSync(verifyBin, ["-spartan-verify", container.verifier, "-vk-dir", container.keys,
+  const v = JSON.parse(execFileSync(verifyBin, ["-spartan-verify", nativeVerifier.verifier, "-vk-dir", nativeVerifier.keys,
     "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { stdio: ["ignore", "pipe", "pipe"] }).toString());
   writeFileSync(join(out, "verify.json"), JSON.stringify(v, null, 2));
   const kinds = v.results.map((r: { valid: boolean; kinds?: { platform: string; kind: string }[] }) => (r.valid ? r.kinds!.map((k) => [k.platform, k.kind]) : null));

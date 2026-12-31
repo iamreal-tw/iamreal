@@ -1,10 +1,8 @@
 // The verifier in the Worker with the real keys, in the local workerd: the
-// same answers as the Container's for the proofs of
-// spec/vectors/spartan-verify/, and what a submission gets when a key, the
+// answers the proofs of spec/vectors/spartan-verify/ were made for, and what a submission gets when a key, the
 // wasm or an object breaks. It takes the files of
 // `scripts/verifier-modules.ts --test-entries`, which need the rebuilt keys, and
-// so runs only where IAMREAL_WORKER_VERIFIER is set; the comparison with the
-// Container also takes IAMREAL_PROOF_CONTAINER_URL (test/check-container.sh).
+// so runs only where IAMREAL_WORKER_VERIFIER is set (test/check-worker-verifier.sh).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -30,7 +28,6 @@ const changed = (name: string, at: number): Uint8Array => {
 };
 const G2 = "card_proof_rs2048";
 const G3 = "card_proof_rs4096";
-const containerUrl = process.env.IAMREAL_PROOF_CONTAINER_URL;
 
 describe("the verifier in the Worker, with the real keys", { skip: !process.env.IAMREAL_WORKER_VERIFIER && "requires generated/verifier/ (scripts/verifier-modules.ts)" }, () => {
   let worker: TestWorker;
@@ -52,9 +49,7 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
     };
     worker = await startWorker({
       verifierModules: true,
-      settings: { PROOF_VERIFIER: "worker" },
       issuers: issuers.map(({ issuer, modulus_bits, modulus }) => ({ name: issuer, bits: modulus_bits, modulus: modulus.slice(2) })),
-      ...(containerUrl && { proofContainerUrl: new URL(containerUrl).origin }),
     });
     await worker.setClock(new Date("2026-11-16T04:00:00Z"));
     const { crls } = JSON.parse(readFileSync(new URL("../revocation-tree.json", vectors), "utf8")) as { crls: { name: string; crl: string }[] };
@@ -84,20 +79,6 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
       const answer = await worker.verifyProof(circuit, proof, inputs);
       assert.equal(answer.valid, valid, what);
       assert.deepEqual(answer.attempts, [], what);
-    }
-  });
-
-  test("the Container gives the same verdicts, and going back to it is the setting alone", { skip: !containerUrl && "requires the proof Container (test/check-container.sh)" }, async () => {
-    await worker.setSettings({ PROOF_VERIFIER: "container" });
-    try {
-      // A verifier in the Worker would fail on every one of these.
-      await worker.setWorkerVerifierFaults(["object_reset", "object_reset"]);
-      for (const [what, circuit, proof, inputs, valid] of cases) {
-        assert.equal((await worker.verifyProof(circuit, proof, inputs)).valid, valid, what);
-      }
-    } finally {
-      await worker.setWorkerVerifierFaults([]);
-      await worker.setSettings({ PROOF_VERIFIER: "worker" });
     }
   });
 
@@ -141,7 +122,7 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
   test("a submission without a verdict is a 500 that says nothing, counts once however many objects were asked, and writes no record", async () => {
     assert.equal(await worker.issueChallenge(random), record.challenge);
     unavailable();
-    await worker.setSettings({ PROOF_VERIFIER: "worker", SUBMIT_TIMING: "1" });
+    await worker.setSettings({ SUBMIT_TIMING: "1" });
     // Five submissions of a challenge are answered (src/proof-log.ts, `MAX_SUBMISSIONS`): the fifth is the one that verifies.
     for (const fault of ["trap", "key_bit", "key_unreadable"] as const) {
       await worker.setWorkerVerifierFaults(["drop_keys", fault, fault]);
@@ -192,7 +173,7 @@ test("the deploy build has the verifier's files, they verify, and the upload sen
     buildDeploy(out);
     await checkVerifierModules(out);
     const sent = join(dir, "sent");
-    const r = spawnSync(WRANGLER, [...uploadArgs(join(out, "index.js")), "--dry-run", "--containers-rollout=none", "--outdir", sent], { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
+    const r = spawnSync(WRANGLER, [...uploadArgs(join(out, "index.js")), "--dry-run", "--outdir", sent], { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
     assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
     // How wrangler lists the modules it would upload.
     for (const name of Object.keys(readBuild(out).files)) assert.match(r.stdout, new RegExp(`-${name.replaceAll(".", "\\.")} .*\\b${name.endsWith(".wasm") ? "compiled-wasm" : "buffer"}\\b`), name);

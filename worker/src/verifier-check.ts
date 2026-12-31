@@ -1,8 +1,6 @@
 // Whether the verifier in the Worker (worker-verifier.ts) works where it is
 // deployed: each version, once, verifies a valid proof of each circuit and the
 // same with one bit changed, the test cards' of spec/vectors/spartan-verify/.
-// It does so on both sites, whichever verifier the site's proofs go to, so
-// that a site gone back to the containers still shows whether it works there.
 // The result is a file of the public data: the test site's deploy waits for it,
 // and after a production deploy the maintainer does (scripts/wait-for-verifier-check.ts).
 import { VALID_PROOFS } from "#verifier-modules";

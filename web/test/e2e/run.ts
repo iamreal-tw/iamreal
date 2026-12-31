@@ -30,7 +30,7 @@ import { readCardProofInstance } from "../fixtures/spartan-instance.mjs";
 import { Browser } from "./cdp.ts";
 import { CONTENT_SECURITY_POLICY } from "./headers.ts";
 import { assertFreshProofRandomness } from "./spartan-randomness.ts";
-import { startNativeContainer } from "../../../worker/test/native-container.ts";
+import { startNativeVerifier } from "../../../worker/test/native-verifier.ts";
 import { startWorkerSite } from "./worker-site.ts";
 import { serveProvingKeys } from "./proving-key-files.ts";
 
@@ -360,17 +360,17 @@ for (const { name, scenario } of cases) {
 
 const runtime = mkdtempSync(join(out, "record-verifier-"));
 try {
-  const container = await startNativeContainer(runtime, { artifacts, verifier: verify });
+  const nativeVerifier = await startNativeVerifier(runtime, { artifacts, verifier: verify });
   try {
-    await checkWorkerRecords(container.origin);
+    await checkWorkerRecords(nativeVerifier.origin);
   } finally {
-    await container.close();
+    await nativeVerifier.close();
   }
 } finally {
   rmSync(runtime, { recursive: true, force: true });
 }
 
-async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
+async function checkWorkerRecords(nativeVerifierUrl: string): Promise<void> {
   const issuerKeys = await testIssuerKeys();
   const testIssuers = (["G2", "G3"] as const).map(name => {
     const { bits, modulus } = issuerKeys[name];
@@ -382,7 +382,7 @@ async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
   let fixture: string;
   const site = await startWorkerSite({
     issuers: testIssuers,
-    proofContainerUrl,
+    nativeVerifierUrl,
     async own(req, res, path) {
       if (await serveProvingKeys(req, res, path)) return true;
       if (path === "/__fixture.json") {

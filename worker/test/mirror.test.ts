@@ -56,7 +56,7 @@ test("while a newer CRL's tree is being built, and when it cannot be, card proof
   let outage: "none" | "failed" | "disconnected" | "timeout" | "zero" | "short" | "long" | "bom" | "modulus" | "partial" = "none";
   const nextRoot = knownRoot("0x2", "0x4", "0x5");
   let building = (): void => {};
-  const container = createServer(async (req, res) => {
+  const builder = createServer(async (req, res) => {
     assert.equal(req.url, "/crl-tree");
     let size = 0;
     for await (const chunk of req) size += chunk.length;
@@ -72,14 +72,14 @@ test("while a newer CRL's tree is being built, and when it cannot be, card proof
     if (outage === "modulus") return res.end(Buffer.from(TOM256_SCALAR_MODULUS.toString(16), "hex"));
     return res.end(outage === "zero" ? Buffer.alloc(32) : Buffer.from(nextRoot, "hex"));
   });
-  await new Promise<void>((resolve) => container.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => builder.listen(0, "127.0.0.1", resolve));
   t.after(() => {
-    container.closeAllConnections();
-    return new Promise<void>((resolve) => container.close(() => resolve()));
+    builder.closeAllConnections();
+    return new Promise<void>((resolve) => builder.close(() => resolve()));
   });
-  const address = container.address();
+  const address = builder.address();
   assert.ok(address && typeof address !== "string");
-  const worker = await startWorker({ proofContainerUrl: `http://127.0.0.1:${address.port}`, crlTreeTimeoutMs: 1000 });
+  const worker = await startWorker({ nativeVerifierUrl: `http://127.0.0.1:${address.port}`, crlTreeTimeoutMs: 1000 });
   t.after(() => worker.close());
   await worker.setClock(FRIDAY);
   await worker.setVerifier("stand-in");

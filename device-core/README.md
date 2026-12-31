@@ -187,9 +187,9 @@ cargo test --locked --release -p iamreal-device-core --test proof -- --test-thre
 
 ### 後端建樹的程式
 
-後端有兩種跑法，都用 `checks/src/tree.rs`，算出的樹根相同：
+兩支都用 `checks/src/tree.rs`，算出的樹根相同。部署的是第二支：
 
-- `checks/src/bin/iamreal-crl-root.rs`：容器裡的指令，一次算完整棵樹。
+- `checks/src/bin/iamreal-crl-root.rs`：原生的指令，一次算完整棵樹，測試用。
 - `checks/examples/crl-tree-step.rs`：一次算一棵子樹，或把子樹的根接成樹根，讓 Worker 在中間做別的事。`checks/build-wasm.sh` 把它編成 `wasm32-wasip1`，位元組不隨程式庫和建置目錄的位置變。它用標準輸入和輸出收發，不匯出收指標的函式，所以 `checks/` 仍然不准 `unsafe`。它放在 `examples/`，因為核心的原始碼不准寫標準輸出（`ios/check-app.sh`）。
 
 ### 讀清冊的記憶體

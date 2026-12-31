@@ -1,4 +1,6 @@
-// The image's HTTP server and native commands on a test runner without Docker.
+// The native spartan-verify and iamreal-crl-root behind an HTTP server on this
+// computer (native-verifier.py), which the test build can ask in place of the
+// Worker's own objects (`nativeVerifierUrl`).
 import { spawn } from "node:child_process";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -7,7 +9,7 @@ import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { WORKER_DIR } from "./build.ts";
 import { CRL_ROOT_COMMAND } from "./harness.ts";
 
-export async function startNativeContainer(out: string, inputs: {
+export async function startNativeVerifier(out: string, inputs: {
   artifacts?: string;
   verifier?: string;
   verdictTimeoutSeconds?: number;
@@ -24,8 +26,8 @@ export async function startNativeContainer(out: string, inputs: {
     symlinkSync(resolve(artifacts, row.issuer === "G2" ? "2048" : "4096", "verifying.key"), join(keys, `${row.verificationKeySha256}.vk`));
   }
 
-  const args = ["-I", join(WORKER_DIR, "container-verify.py"),
-    "--listen", "127.0.0.1", "--port", "0", "--verifier", verifier,
+  const args = ["-I", join(WORKER_DIR, "test", "native-verifier.py"), "--verifier", verifier,
+    ...Object.values(CIRCUITS).flatMap((row) => ["--circuit", `${row.verificationKeySha256}:${row.proofLength}:${row.publicInputCount}`]),
     "--keys", keys, "--tree-builder", CRL_ROOT_COMMAND, "--report-verifier-errors",
   ];
   if (inputs.verdictTimeoutSeconds !== undefined) args.push("--verdict-timeout", String(inputs.verdictTimeoutSeconds));
@@ -39,10 +41,10 @@ export async function startNativeContainer(out: string, inputs: {
   };
   const stdout = createInterface({ input: child.stdout });
   const port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("The native Container server did not start")), 30_000);
+    const timer = setTimeout(() => reject(new Error("The native verifier server did not start")), 30_000);
     stdout.once("line", (line) => resolve(Number(line)));
     child.once("error", reject);
-    void ended.then(() => reject(new Error("The native Container server exited")));
+    void ended.then(() => reject(new Error("The native verifier server exited")));
     void ended.then(() => clearTimeout(timer));
     stdout.once("line", () => clearTimeout(timer));
   }).catch(async (error: unknown) => {
@@ -51,7 +53,7 @@ export async function startNativeContainer(out: string, inputs: {
   });
   if (!Number.isInteger(port) || port < 1 || port > 65535 || port === 61161) {
     await close();
-    throw new Error("The native Container server returned an invalid port");
+    throw new Error("The native verifier server returned an invalid port");
   }
   return { origin: `http://127.0.0.1:${port}`, verifier, keys, close };
 }

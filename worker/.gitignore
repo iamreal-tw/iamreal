@@ -4,12 +4,9 @@
 worker-configuration.d.ts
 # Test runs: the builds the tests make.
 test-output/
-# The CRL mirror's module and the Container's checked verification keys.
+# The wasm and the keys of the verifier and the tree builder (scripts/verifier-modules.ts).
 generated/
 # The build of web/ among the files of Static Assets (wrangler.jsonc, "assets"); site/pages.css is in the repository.
 site/proof/
 # pnpm local (scripts/local.ts): the proof log, the bucket and the site of the build for a real card on this computer.
 local/
-
-# Temporary Wrangler configuration for a prebuilt Container image.
-wrangler-upload*.jsonc

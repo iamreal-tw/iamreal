@@ -4,7 +4,7 @@
 // to the simulated R2 bucket, and sets its clock. Nothing here needs a
 // Cloudflare account, and nothing sends a request to MOICA.
 import { spawn } from "node:child_process";
-import { copyFileSync, cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { Agent, type IncomingMessage, type Server, type ServerResponse, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { StudioListing, StudioWork } from "../src/studio-listing.ts";
 import type { VerifierAttempt } from "../src/submit-timing.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings, WorkerVerifierFault } from "../test-build/card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings, WorkerVerifierFault } from "../test-build/card-door.ts";
 import { TEST_CRL_PATHS } from "../test-build/crl-paths.ts";
 import { WORKER_DIR, buildWorker } from "./build.ts";
 import { testIssuers } from "./crls.ts";
@@ -30,7 +30,7 @@ import { testIssuers } from "./crls.ts";
 const LOG_MARK = "__test log mark ";
 export { testIssuers } from "./crls.ts";
 
-/** The same Rust binary built into the image. Ordinary Worker tests need no Docker. */
+/** The native tree builder (device-core/checks), for builds without the Worker's wasm. */
 export const CRL_ROOT_COMMAND = process.env.IAMREAL_CRL_ROOT ?? join(WORKER_DIR, "../device-core/target/release/iamreal-crl-root");
 
 export function sendTreeRoot(req: IncomingMessage, res: ServerResponse): void {
@@ -358,7 +358,7 @@ export interface TestWorker {
   setVerifier(which: "real" | "stand-in"): Promise<void>;
   /** What goes wrong next with the verifier in the Worker, one after another (test build, `PUT /__test/worker-verifier-fault`). For a Worker with `verifierModules`. */
   setWorkerVerifierFaults(faults: readonly WorkerVerifierFault[]): Promise<void>;
-  /** Asks the verifier the setting `PROOF_VERIFIER` names for one proof (test build, `POST /__test/verify`). `valid` is what went wrong if there is no verdict. */
+  /** Asks the Worker's verifier for one proof (test build, `POST /__test/verify`). `valid` is what went wrong if there is no verdict. */
   verifyProof(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): Promise<{ valid: boolean | string; attempts: readonly VerifierAttempt[]; cold: boolean }>;
   /** Runs the schedule of every minute (test build, `POST /__test/verifier-schedule`). */
   runVerifierSchedule(): Promise<void>;
@@ -604,11 +604,11 @@ const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORK
 export interface StartOptions {
   readonly publishFaceMap?: "test" | "production";
   readonly publicationTerms?: string;
-  /** Loopback address of a shared verifier or one address per issuer. */
-  readonly proofContainerUrl?: TestContainerUrl;
+  /** The origin that verifies the proofs in place of the Worker's own objects (test/build.ts). */
+  readonly nativeVerifierUrl?: string;
   /** Timestamp the app harness's requests in Node and in the test Worker. */
   readonly requestTiming?: boolean;
-  /** With the files of the verifier in the Worker (test/build.ts). The setting `PROOF_VERIFIER` says whether proofs go to it. */
+  /** With the wasm and the keys of the deployed Worker (test/build.ts). */
   readonly verifierModules?: boolean;
   /** How long the mirror waits for the fake MOICA, in milliseconds. The deployed build waits minutes (src/target.ts). */
   readonly crlTimeoutMs?: number;
@@ -849,7 +849,6 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   // Validate the overrides before opening the fake MOICA server.
   const { rawConfig } = experimental_readRawConfig({ config: join(WORKER_DIR, "wrangler.jsonc") });
   const config = options.rateLimits === undefined ? rawConfig : withRateLimits(rawConfig, options.rateLimits);
-  config.dev = { ...config.dev, enable_containers: false };
   {
     const test = config.env?.test;
     if (test === undefined) throw new Error("wrangler.jsonc has no test environment");
@@ -859,10 +858,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   }
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "worker-"));
-  // The assets resolve beside the copy. Only the Container tests start an
-  // image, separately, with rebuilt keys. Most suites use the stand-in.
+  // The assets resolve beside the copy.
   const run = mkdtempSync(join(WORKER_DIR, "test-output", "run-"));
-  copyFileSync(join(WORKER_DIR, "container.Dockerfile"), join(run, "container.Dockerfile"));
   writeFileSync(join(run, "wrangler.jsonc"), JSON.stringify(config));
   cpSync(join(WORKER_DIR, "site"), join(run, "site"), { recursive: true, filter: (source) => source !== join(WORKER_DIR, "site", "proof") });
   if (options.proofFiles !== undefined) cpSync(options.proofFiles, join(run, "site", "proof"), { recursive: true });
@@ -874,7 +871,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   try {
     buildWorker("test", dir, {
       moica: moica.origin,
-      proofContainerUrl: options.proofContainerUrl,
+      nativeVerifierUrl: options.nativeVerifierUrl,
       requestTiming: options.requestTiming,
       verifierModules: options.verifierModules,
       crlTreeTimeoutMs: options.crlTreeTimeoutMs,
@@ -1260,7 +1257,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
             issuer: "G3",
             smt_root: "0".repeat(64),
             // A challenge lookup happens before circuit selection. An unknown
-            // digest avoids invoking the Container for a known challenge.
+            // digest avoids invoking the verifier for a known challenge.
             circuit: "0".repeat(64),
             proof: Buffer.alloc(CIRCUITS.card_proof_rs4096.proofLength, 1).toString("base64"),
           };

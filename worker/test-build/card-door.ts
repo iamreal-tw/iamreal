@@ -2,9 +2,6 @@
 // test harness sends them (test/harness.ts): one definition for both.
 import type { SlotJson } from "../src/slot-json.ts";
 
-/** A single local server for vector tests, or separate verifier instances for warm-up tests. */
-export type TestContainerUrl = string | { "proof-g2": string; "proof-g3": string };
-
 /** What `PUT /__test/proof-log/card` takes: a card's state in the spelling of `card-state`'s answer, the card it is of, and the `seq` of its last valid record. */
 export interface CardToWrite {
   readonly scope_string: string;
@@ -53,10 +50,6 @@ export interface TestSettings {
   readonly PROOF_LOG_KIND?: string;
   readonly PROOF_LOG_OBJECT_NAME?: string;
   readonly SUBMIT_TIMING?: string;
-  /** What verifies the proofs (src/proof-verifier.ts). The tests start with "container". */
-  readonly PROOF_VERIFIER?: string;
-  /** What builds the CRLs' trees (src/crl-tree-builder.ts). The tests start with "container". */
-  readonly CRL_TREE_BUILDER?: string;
   /** The maintainer stopped taking card proofs (src/settings.ts): "true" stops it. wrangler.jsonc sets "false". */
   readonly CARD_PROOFS_PAUSED?: string;
   /** The name of a rebuild from the proof log the maintainer asks for (src/settings.ts). wrangler.jsonc sets "". */

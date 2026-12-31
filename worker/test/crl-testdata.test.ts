@@ -50,7 +50,7 @@ const OTHERS = [...NOT_DER, G3_CRL, ...TIMED];
 let worker: TestWorker;
 let index: string;
 before(async () => {
-  worker = await startWorker({ issuers: [testdataIssuer(), testIssuers()[1]!], proofContainerUrl: process.env.IAMREAL_PROOF_CONTAINER_URL });
+  worker = await startWorker({ issuers: [testdataIssuer(), testIssuers()[1]!] });
   const files = [...cases.map(fileOf), ...OTHERS];
   // Two files a round, one at each of the fake MOICA's addresses.
   for (let i = 0; i < files.length; i += 2) {
