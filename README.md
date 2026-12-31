@@ -75,7 +75,7 @@ flowchart TB
 
 不需要自然人憑證，也不必依賴伺服器的驗證結果：下載公開的證明紀錄，就能在自己的電腦上從第一筆紀錄開始重新驗證。
 
-請先準備 Go 1.26、Rust 1.99.1、`shasum` 和[重建電路所需的工具](circuits/card-proof/README.md)，並預留至少 8 GiB 的磁碟空間。`card-proof-build` 目錄須尚未存在。驗證金鑰會依[電路表](spec/proof-verification.md#circuits-and-proving-system)每一列記錄的提交重建，因此需要完整的 clone，不能使用 `--depth` 的淺層 clone。
+請先準備 Go 1.26、Rust 1.99.1、`shasum` 和[重建電路所需的工具](circuits/card-proof/README.md)，並預留至少 8 GiB 的磁碟空間。`card-proof-build` 目錄須尚未存在。驗證金鑰會依[電路表](spec/proof-verification.md#circuits-and-proving-system)每一列記錄的提交（commit）重建，因此需要完整的 clone，不能使用以 `--depth` 取得的淺層 clone。
 
 ```sh
 git clone https://github.com/iamreal-tw/iamreal.git

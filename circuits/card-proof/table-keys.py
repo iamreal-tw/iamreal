@@ -53,21 +53,29 @@ def build_commit(commit, circuits, out):
     work = out / "commits" / commit
     source = work / "source"
     source.mkdir(parents=True)
+    try:
+        build_extracted(commit, circuits, source, work / "build", out / "vk")
+    finally:
+        # The tools and the proving keys of a build take several GiB.
+        shutil.rmtree(out / "commits")
+
+
+def build_extracted(commit, circuits, source, build, vk):
+    git = ["git", "-C", ROOT]
     with subprocess.Popen([*git, "archive", "--format=tar", commit], stdout=subprocess.PIPE) as archive:
         subprocess.run(["tar", "-x", "-C", source], stdin=archive.stdout, check=True)
     if archive.returncode:
         raise ValueError(f"git archive {commit} failed")
     # The commit's own script, with the tools that commit pins. --artifacts-only
     # builds and checks the keys without proving the test cards.
-    subprocess.run([source / "circuits/card-proof/rebuild.sh", work / "build", "--artifacts-only"], check=True)
-    built = {sha256(key): key for key in sorted((work / "build").glob("*/verifying.key"))}
+    subprocess.run([source / "circuits/card-proof/rebuild.sh", build, "--artifacts-only"], check=True)
+    built = {sha256(key): key for key in sorted(build.glob("*/verifying.key"))}
     for circuit in circuits:
         if circuit not in built:
             raise ValueError(f"commit {commit} built {', '.join(built) or 'no key'}, not {circuit}")
     for circuit in circuits:
-        built[circuit].rename(out / "vk" / f"{circuit}.vk")
+        built[circuit].rename(vk / f"{circuit}.vk")
         print(f"{circuit}: rebuilt from commit {commit}", flush=True)
-    shutil.rmtree(work)
 
 
 def rebuild(out):

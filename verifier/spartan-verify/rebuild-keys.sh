@@ -5,7 +5,8 @@
 # With no option: rebuild the checkout's sources, link their keys, then
 # rebuild from its commit each row of the table those keys do not cover.
 # --from-commits rebuilds every row from its row's commit, and builds nothing
-# from the checkout. Both need the commits the table names: a full clone.
+# from the checkout. A row rebuilt from its commit needs that commit in the
+# clone: a full clone, not a shallow one.
 # --proofs-only and --link-keys-only expose the checkout's keys only;
 # --link-keys-only takes VK already verified by artifact-cache.py.
 set -eu

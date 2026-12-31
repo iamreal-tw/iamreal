@@ -257,7 +257,7 @@ for (const card of visible) {
 
 ### 獨立驗證
 
-你可以下載公開的證明紀錄、遮蔽紀錄及清冊存檔，從第 1 筆紀錄起重算證明紀錄的指紋。請依[安裝說明](../cmd/iamreal-verify/README.md#安裝)建置 `iamreal-verify` 與 `spartan-verify` 並準備驗證金鑰。每筆紀錄的 `circuit` 欄位對應[電路表](../spec/proof-verification.md#circuits-and-proving-system)的一列，該列記錄可重建驗證金鑰的提交；即使紀錄使用的電路已不是程式庫目前的原始碼，仍可依該提交重建。重建需要完整的 clone，淺層 clone 缺少較早的提交。接著依[下載與驗證說明](../cmd/iamreal-verify/README.md#下載)選擇正式或測試的證明紀錄。驗證工具會驗證廢止清冊的簽章、重建清冊索引、使用 Spartan2 驗證每筆紀錄的零知識證明，並依紀錄規則算出各張卡片的現況。
+你可以下載公開的證明紀錄、遮蔽紀錄及清冊存檔，從第 1 筆紀錄起重算證明紀錄的指紋。請依[安裝說明](../cmd/iamreal-verify/README.md#安裝)建置 `iamreal-verify` 與 `spartan-verify` 並準備驗證金鑰。每筆紀錄的 `circuit` 欄位對應[電路表](../spec/proof-verification.md#circuits-and-proving-system)的一列，該列記錄可重建驗證金鑰的提交（commit）；即使程式庫目前的電路原始碼已與紀錄所使用的電路不同，仍可依該提交重建驗證金鑰。重建時需要完整的 clone，因為淺層 clone 缺少較早的提交。準備好驗證金鑰後，請依[下載與驗證說明](../cmd/iamreal-verify/README.md#下載)選擇正式或測試的證明紀錄。驗證工具會驗證廢止清冊的簽章、重建清冊索引、使用 Spartan2 驗證每筆紀錄的零知識證明，並依紀錄規則算出各張卡片的現況。
 
 獨立驗證會回報每筆紀錄有效、無效（附代碼），或有效且某個平台的帳號已遮蔽。已遮蔽的名額種類取自遮蔽紀錄。遮蔽紀錄與紀錄檔不一致，或已公布的遮蔽紀錄雜湊與指紋檔不符時，驗證工具會回報 `redactions`。
 

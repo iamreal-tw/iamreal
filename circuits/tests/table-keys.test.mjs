@@ -135,8 +135,7 @@ describe("rebuild-keys.sh --from-commits", () => {
     assert.deepEqual(repo.builds(), [old, current].map((commit) =>
       `${join(out, "commits", commit, "source/circuits/card-proof")} --artifacts-only`));
     // What a commit's build leaves behind is removed; the keys are plain files.
-    assert.deepEqual(readdirSync(out).sort(), ["commits", "vk"]);
-    assert.deepEqual(readdirSync(join(out, "commits")), []);
+    assert.deepEqual(readdirSync(out), ["vk"]);
     for (const file of readdirSync(join(out, "vk"))) assert.ok(lstatSync(join(out, "vk", file)).isFile());
   });
 
@@ -149,7 +148,9 @@ describe("rebuild-keys.sh --from-commits", () => {
     const result = repo.run(REBUILD_KEYS, out, "--from-commits");
     assert.equal(result.status, 1);
     assert.match(result.stderr, new RegExp(`${commit} built .*${digest("g3")}.*, not ${digest("another g3")}`));
-    assert.ok(!existsSync(join(out, "vk", `${digest("another g3")}.vk`)));
+    // Nothing is exposed from a build that failed the comparison, and its files are removed.
+    assert.deepEqual(readdirSync(out), ["vk"]);
+    assert.deepEqual(readdirSync(join(out, "vk")), []);
   });
 
   it("fails on a row whose commit the clone does not have, and says a full clone is needed", () => {

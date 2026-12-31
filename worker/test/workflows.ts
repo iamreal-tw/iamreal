@@ -580,15 +580,6 @@ const deployCheckout: YamlMap[] = [
   { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" } },
   deploySource,
 ];
-/**
- * The checkout of a job that rebuilds the verification keys: the whole
- * history, because rebuild-keys.sh rebuilds from its commit each row of the
- * circuit table that the checkout's sources do not build (spec/proof-verification.md).
- */
-const keyBuildCheckout: YamlMap[] = [
-  { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ env.DEPLOY_SHA }}" } },
-  deploySource,
-];
 
 const receiptSteps = (site: string): YamlMap[] => [
   {
@@ -631,7 +622,7 @@ const CONTAINER_AND_ARTIFACT_STEPS: YamlMap[] = [
 
 /** How the test site is built: on the push to main, or in the deploy workflow when there is no such build. */
 const WEB_BUILD_STEPS: readonly YamlMap[] = [
-  ...keyBuildCheckout,
+  ...deployCheckout,
   step("actions/setup-node"),
   { name: "Install pnpm", run: INSTALL_PNPM },
   { run: "pnpm install --frozen-lockfile" },
@@ -719,7 +710,7 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
     steps: [
-      ...keyBuildCheckout,
+      ...deployCheckout,
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },

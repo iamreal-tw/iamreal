@@ -31,7 +31,8 @@ Each row names the commit of this repository that rebuilds its verification
 key: the commit's circom sources, compiled and set up with the tools that
 commit pins (ADR-0038). A row's commit is a full 40-digit commit ID and does
 not change once records use the row. Two rows may share a circuit name and an
-issuer; a row is identified by its `circuit` digest.
+issuer; a row is identified by its `circuit` digest. New rows are appended:
+the last row of a circuit name is the one the current sources build.
 
 `verifier/spartan-verify/rebuild-keys.sh <directory> --from-commits` rebuilds
 every row. For each commit in the table it extracts that commit's files, runs
