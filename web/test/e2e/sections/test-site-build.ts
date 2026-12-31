@@ -1,5 +1,6 @@
 // The test site's build.
 
+import { checkCertificateFormat } from "./certificate-format.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "vite";
@@ -169,6 +170,7 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await tab.goto(`${testSite.origin}/proof/help.html?topic=more`);
     const landed = await tab.waitFor<string>(`location.pathname === "/prepare" ? location.pathname : null`, "the old address of the help page, redirected").catch(() => "");
     check(landed === "/prepare", `/proof/help.html goes to /prepare: ${await tab.eval<string>("location.href")}`);
+    await checkCertificateFormat(browser, testSite.origin);
     const violations = browser.logs.slice(logsBefore).filter((l) => /Content Security Policy/i.test(l.text));
     check(violations.length === 0, `no Content-Security-Policy violation on the test site's build ${JSON.stringify(violations.map((l) => l.text))}`);
   } finally {
