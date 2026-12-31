@@ -221,7 +221,21 @@ fn walk_tbs(tbs: &[u8], walk: &mut Walk) -> Result<(), Step> {
         if !(1..=MAX_EMAIL_LENGTH).contains(&m) {
             return Err(Step::Holder);
         }
-        let alt_name = [0x30, m + 11, 0x06, 0x03, 0x55, 0x1d, 0x11, 0x04, m + 4, 0x30, m + 2, 0x81, m];
+        let alt_name = [
+            0x30,
+            m + 11,
+            0x06,
+            0x03,
+            0x55,
+            0x1d,
+            0x11,
+            0x04,
+            m + 4,
+            0x30,
+            m + 2,
+            0x81,
+            m,
+        ];
         tbs.expect(next, &alt_name, Step::Holder)?;
         skip = alt_name.len() + usize::from(m);
     }
