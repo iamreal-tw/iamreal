@@ -35,10 +35,12 @@ def expected_files(group):
         if group == "pk":
             files[f"{bits}/proving.key"] = artifacts[f"{name}.proving.key"]
         elif group == "vk":
-            row = re.search(rf"^\| `{name}` \| `{issuer}` \| \d+ \| \d+ \| `({DIGEST})` \|$", spec, re.M)
-            if row is None:
+            # Rows are appended: the last row of this issuer is the one these sources build,
+            # whatever its name in the table.
+            rows = re.findall(rf"^\| `card_proof_\w+` \| `{issuer}` \| \d+ \| \d+ \| `({DIGEST})` \| `[0-9a-f]{{40}}` \|$", spec, re.M)
+            if not rows:
                 raise ValueError(f"missing verification key digest for {name}")
-            files[f"{bits}/verifying.key"] = row[1]
+            files[f"{bits}/verifying.key"] = rows[-1]
         else:
             calculator = re.search(rf"^calculator_sha256=({DIGEST})$", wasm_build, re.M)
             if calculator is None:

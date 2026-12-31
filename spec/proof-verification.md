@@ -13,10 +13,10 @@ This draft specifies the two circom circuits in the [proof system migration](htt
 They prove the same statement using zero-knowledge Spartan2 with Hyrax on Tom-256. Each card proof uses one circuit, selected by the
 issuer's RSA key size (ADR-0013).
 
-| Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) |
-|---|---|---:|---:|---|
-| `card_proof_rs2048` | `G2` | 23 | 112459 | `0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1` |
-| `card_proof_rs4096` | `G3` | 40 | 113003 | `fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35` |
+| Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) | Rebuild commit |
+|---|---|---:|---:|---|---|
+| `card_proof_rs2048` | `G2` | 23 | 112459 | `0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1` | `2aac6014b56fc12a7bab8a960832e7fcef3073e5` |
+| `card_proof_rs4096` | `G3` | 40 | 113003 | `fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35` | `2aac6014b56fc12a7bab8a960832e7fcef3073e5` |
 
 The proof and verification key each use the fixed binary serialization of
 their respective types in the [pinned Spartan2 revision](https://github.com/0xVikasRushi/Spartan2/tree/0578977f51cf0989dc90ec4fec5a951e5cec7fe8).
@@ -27,11 +27,34 @@ serialized verification key, written as 64 lowercase hex digits.
 
 ## Source and rebuilding
 
-The [rebuild command](../circuits/card-proof/README.md) compiles the circom
-sources and regenerates both keys using the pinned tools (ADR-0038). Whether the
-verification key comes from that build or from the data domain (ADR-0027),
-hash its serialized bytes and compare the result with the selected row
-before using the key.
+Each row names the commit of this repository that rebuilds its verification
+key: the commit's circom sources, compiled and set up with the tools that
+commit pins (ADR-0038). A row's commit is a full 40-digit commit ID and does
+not change once records use the row.
+
+Circuit names are unique. A record names its circuit by the `circuit` digest
+only; the name is this repository's label for the row, so each
+implementation can key its table by it. An issuer may have several rows. New
+rows are appended, so an issuer's rows run from oldest to newest, and the
+last row of an issuer is the one the current sources build, whatever the
+circom source file is called.
+
+`verifier/spartan-verify/rebuild-keys.sh <directory> --from-commits` rebuilds
+every row. For each commit in the table it extracts that commit's files, runs
+that commit's [rebuild command](../circuits/card-proof/README.md), hashes the
+keys it wrote and fails unless every row of that commit finds its digest
+among them. It writes each key to `<directory>/vk/<circuit>.vk`. The commits
+must be in the clone, so a shallow clone is not enough. The sources of an
+earlier row are not kept anywhere else in the repository, and no proving key
+of an earlier row is kept.
+
+Whether the verification key comes from that build or from the data domain
+(ADR-0027), hash its serialized bytes and compare the result with the
+selected row before using the key.
+
+[`vectors/circuits.json`](vectors/circuits.json) holds the table's rows, and
+cases for reading a table: which commits are built, each once, and which
+digests each build must produce.
 
 ## Public inputs
 

@@ -1,6 +1,6 @@
 ## 每天的獨立驗證（#421）
 
-`workflows/reverify.yml` 按 ADR-0025 每天獨立驗證證明紀錄。測試的證明紀錄也執行一次（ADR-0028）。工作流程建置 `iamreal-verify` 和 `spartan-verify`，從固定版本的原始碼重建驗證金鑰，再由 [reverify.sh](../workflows/reverify.sh) 讀取公布的紀錄。命令列參數與 [獨立驗證的說明](../../cmd/iamreal-verify/README.md) 相同。
+`workflows/reverify.yml` 按 ADR-0025 每天獨立驗證證明紀錄。測試的證明紀錄也執行一次（ADR-0028）。工作流程建置 `iamreal-verify` 和 `spartan-verify`，照[電路表](../../spec/proof-verification.md#circuits-and-proving-system)每一列記的提交重建驗證金鑰（`rebuild-keys.sh --from-commits`，checkout 取完整的歷史；表裡每多一個不同的提交，就多建一次），再由 [reverify.sh](../workflows/reverify.sh) 讀取公布的紀錄。命令列參數與 [獨立驗證的說明](../../cmd/iamreal-verify/README.md) 相同。
 
 ```
 iamreal-verify -spartan-verify <執行檔> -vk-dir <驗證金鑰目錄> -proof-log test -data https://test-data.iamreal.tw/

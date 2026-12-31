@@ -18,4 +18,10 @@ out="$HOME/card-proof-build"
 
 見證由 circom 產生的 WebAssembly 在本機 Node.js 計算。金鑰和證明用 zkID 的 bincode 1.3.3 寫法。證明使用新亂數，重建比對電路、見證程式和兩把金鑰的完整檔案。建置只取用 zkID 上游 yarn.lock 釘住的兩個電路函式庫的 .circom 原始碼。Rust 的兩份鎖檔修訂在 [circom-lock.patch](circom-lock.patch) 和 [zkid-lock.patch](zkid-lock.patch)，每項都有原版與替代版的 checksum。這個指令使用 circom 的見證產生器，因此編譯 zkID 時省去另外三個 C++ 見證產生器的建置。
 
+上面的指令建的是目前的原始碼。[電路表](../../spec/proof-verification.md#circuits-and-proving-system)每一列記的提交，由 `verifier/spartan-verify/rebuild-keys.sh <目錄> --from-commits` 重建並比對（[table-keys.py](table-keys.py)），需要完整的 clone。改這個目錄時要守住三件事，舊的列才建得出來：
+
+- 每個提交的 `rebuild.sh <新目錄> --artifacts-only` 把驗證金鑰寫在 `<新目錄>/*/verifying.key`。之後的版本執行的是舊提交自己的這支指令，這個介面不能改。
+- 加列時加在表的最後，取一個新的名稱（名稱不能重複；例如 `card_proof_rs2048_v2`）。circom 的檔名不必跟著改：目前的原始碼建出的驗證金鑰，對照的是同一把發證金鑰的最後一列。
+- 新電路的列分兩個提交寫。一個提交沒辦法寫出自己的編號，而它的 `rebuild.sh` 又會拿自己那一版的電路表核對金鑰。所以第一個提交改原始碼、`artifacts.sha256`，並加上新的列，提交那一欄先填 40 個 `0`；第二個提交把那一欄改成第一個提交的編號。兩個提交要用 merge 進 `main`，squash 會讓第一個提交從歷史消失。
+
 `2048/`、`4096/` 裡的見證產生器也用來重播 [circom 標準答案](../README.md#測試)。`CARD_PROOF_BUILD` 指到輸出目錄。

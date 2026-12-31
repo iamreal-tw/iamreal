@@ -1,0 +1,138 @@
+{
+  "spec": "proof-verification",
+  "note": "The circuit table and what rebuilding it means. 'table' is the table of proof-verification.md, row for row. Each of 'rebuild_plans' gives the table rows of a synthetic document as 'lines' (digests and commits are placeholders): 'builds' lists, in table order, each commit to extract once and the 'circuit' digests its build must produce; 'error' is true when the table must be rejected before anything is built.",
+  "table": [
+    {
+      "name": "card_proof_rs2048",
+      "issuer": "G2",
+      "public_inputs": 23,
+      "proof_bytes": 112459,
+      "circuit": "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1",
+      "commit": "2aac6014b56fc12a7bab8a960832e7fcef3073e5"
+    },
+    {
+      "name": "card_proof_rs4096",
+      "issuer": "G3",
+      "public_inputs": 40,
+      "proof_bytes": 113003,
+      "circuit": "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+      "commit": "2aac6014b56fc12a7bab8a960832e7fcef3073e5"
+    }
+  ],
+  "rebuild_plans": [
+    {
+      "name": "two rows from one commit are one build",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
+        "| `card_proof_rs4096` | `G3` | 40 | 4 | `2222222222222222222222222222222222222222222222222222222222222222` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |"
+      ],
+      "builds": [
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "circuits": [
+            "1111111111111111111111111111111111111111111111111111111111111111",
+            "2222222222222222222222222222222222222222222222222222222222222222"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a second row of an issuer is rebuilt from its own commit",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
+        "| `card_proof_rs4096` | `G3` | 40 | 4 | `2222222222222222222222222222222222222222222222222222222222222222` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
+        "| `card_proof_rs2048_v2` | `G2` | 23 | 5 | `3333333333333333333333333333333333333333333333333333333333333333` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |",
+        "| `card_proof_rs4096_v2` | `G3` | 40 | 6 | `4444444444444444444444444444444444444444444444444444444444444444` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |"
+      ],
+      "builds": [
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "circuits": [
+            "1111111111111111111111111111111111111111111111111111111111111111",
+            "2222222222222222222222222222222222222222222222222222222222222222"
+          ]
+        },
+        {
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "circuits": [
+            "3333333333333333333333333333333333333333333333333333333333333333",
+            "4444444444444444444444444444444444444444444444444444444444444444"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rows of one commit need not be adjacent",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
+        "| `card_proof_rs2048_v2` | `G2` | 23 | 5 | `3333333333333333333333333333333333333333333333333333333333333333` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |",
+        "| `card_proof_rs4096` | `G3` | 40 | 4 | `2222222222222222222222222222222222222222222222222222222222222222` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |"
+      ],
+      "builds": [
+        {
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "circuits": [
+            "1111111111111111111111111111111111111111111111111111111111111111",
+            "2222222222222222222222222222222222222222222222222222222222222222"
+          ]
+        },
+        {
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "circuits": [
+            "3333333333333333333333333333333333333333333333333333333333333333"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the same circuit name in two rows",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
+        "| `card_proof_rs2048` | `G2` | 23 | 5 | `3333333333333333333333333333333333333333333333333333333333333333` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |"
+      ],
+      "error": true
+    },
+    {
+      "name": "the same circuit digest in two rows",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
+        "| `card_proof_rs2048_v2` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` |"
+      ],
+      "error": true
+    },
+    {
+      "name": "a row without a commit",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` |",
+        "| `card_proof_rs4096` | `G3` | 40 | 4 | `2222222222222222222222222222222222222222222222222222222222222222` |"
+      ],
+      "error": true
+    },
+    {
+      "name": "an abbreviated commit",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `aaaaaaaaaaaa` |"
+      ],
+      "error": true
+    },
+    {
+      "name": "a branch name instead of a commit",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `main` |"
+      ],
+      "error": true
+    },
+    {
+      "name": "a commit in upper case",
+      "lines": [
+        "| `card_proof_rs2048` | `G2` | 23 | 3 | `1111111111111111111111111111111111111111111111111111111111111111` | `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA` |"
+      ],
+      "error": true
+    },
+    {
+      "name": "no rows",
+      "lines": [],
+      "error": true
+    }
+  ]
+}

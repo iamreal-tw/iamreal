@@ -7,7 +7,9 @@
 # worker/test/workflows.test.ts checks this file against them.
 #
 # The job builds the Go and Rust verification commands from this repository,
-# rebuilds the pinned verification keys, and reads the public proof log.
+# rebuilds the verification key of every row of the circuit table from the
+# commit the row names (spec/proof-verification.md), and reads the public
+# proof log. The checkout has the whole history, for those commits.
 # The token can only read, no step restores or saves a cache, and actions
 # are pinned to commits. The job has no backend credentials.
 #
@@ -46,6 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -59,7 +62,7 @@ jobs:
       - name: Build spartan-verify
         run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"
       - name: Rebuild the verification keys
-        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" --from-commits
       - name: Build iamreal-verify
         run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
       - name: Re-verify the test proof log from record 1
@@ -77,6 +80,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -90,7 +94,7 @@ jobs:
       - name: Build spartan-verify
         run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"
       - name: Rebuild the verification keys
-        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" --from-commits
       - name: Build iamreal-verify
         run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
       - name: Re-verify the production proof log from record 1

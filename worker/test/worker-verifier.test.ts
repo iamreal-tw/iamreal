@@ -545,7 +545,7 @@ test("a proof of the wrong size, or with a public input that is not one, is inva
 
 test("the circuit table agrees with the proof verification specification", () => {
   const spec = readFileSync(new URL("../../spec/proof-verification.md", import.meta.url), "utf8");
-  const rows = [...spec.matchAll(/^\| `(card_proof_\w+)` \| `(G\d+)` \| (\d+) \| (\d+) \| `([a-f0-9]{64})` \|$/gm)]
+  const rows = [...spec.matchAll(/^\| `(card_proof_\w+)` \| `(G\d+)` \| (\d+) \| (\d+) \| `([a-f0-9]{64})` \| `[a-f0-9]{40}` \|$/gm)]
     .map(([, name, issuer, count, length, digest]) => [name!, {
       issuer: issuer!, publicInputCount: Number(count), proofLength: Number(length), verificationKeySha256: digest!,
     }] as const);
