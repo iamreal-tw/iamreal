@@ -18,10 +18,11 @@ def check(bits, build, artifacts_only=False, proofs_only=False):
     public = 23 if bits == "2048" else 40
     issuer = "G2" if bits == "2048" else "G3"
     spec = (HERE.parents[1] / "spec/proof-verification.md").read_text()
-    match = re.search(rf"^\| `{name}` \| `{issuer}` \| {public} \| ([0-9]+) \| `([0-9a-f]{{64}})` \|$", spec, re.M)
-    if not match:
+    # Rows are appended: the last row of this name is the one these sources build.
+    rows = re.findall(rf"^\| `{name}` \| `{issuer}` \| {public} \| ([0-9]+) \| `([0-9a-f]{{64}})` \| `[0-9a-f]{{40}}` \|$", spec, re.M)
+    if not rows:
         raise ValueError(f"missing verification specification for {name}")
-    size, vk = match.groups()
+    size, vk = rows[-1]
     if not proofs_only:
         check_artifacts(name, build, vk)
     if not artifacts_only:

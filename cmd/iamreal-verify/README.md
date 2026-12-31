@@ -21,19 +21,21 @@
 
 ## 安裝
 
-請取得公開程式庫 `github.com/iamreal-tw/iamreal`。選擇版本時，請確認要驗證的紀錄中，`circuit` 的值都列在該版本的[電路表](../../spec/proof-verification.md#circuits-and-proving-system)。請在程式庫根目錄執行以下指令。這套指令適用於以 circom 電路及 Spartan2 產生的證明。請準備 Go 1.26、Rust 1.99.1、`shasum` 及[電路重建所需的工具](../../circuits/card-proof/README.md)。重建會透過網路取得固定版本的原始碼與依賴，需要至少 8 GiB 的磁碟空間。執行重建前，請確認所指定的 `card-proof-build` 目錄尚未建立。
+請取得公開程式庫 `github.com/iamreal-tw/iamreal`，並使用完整的 clone：重建驗證金鑰時會用到程式庫較早的提交，以 `--depth` 取得的淺層 clone 缺少這些提交。選擇版本時，請確認要驗證的紀錄中，`circuit` 的值都列在該版本的[電路表](../../spec/proof-verification.md#circuits-and-proving-system)。請在程式庫根目錄執行以下指令。這套指令適用於以 circom 電路及 Spartan2 產生的證明。請準備 Go 1.26、Rust 1.99.1、`shasum` 及[電路重建所需的工具](../../circuits/card-proof/README.md)。重建會透過網路取得固定版本的原始碼與依賴，需要至少 8 GiB 的磁碟空間。執行重建前，請確認所指定的 `card-proof-build` 目錄尚未建立。
 
 ```sh
 rustup toolchain install 1.99.1 --profile minimal
 CGO_ENABLED=0 go build -o iamreal-verify ./cmd/iamreal-verify
 cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml \
   --target-dir "$PWD/verifier/spartan-verify/target"
-verifier/spartan-verify/rebuild-keys.sh "$PWD/card-proof-build"
+verifier/spartan-verify/rebuild-keys.sh "$PWD/card-proof-build" --from-commits
 spartan="$PWD/verifier/spartan-verify/target/release/spartan-verify"
 keys="$PWD/card-proof-build/vk"
 ```
 
-`-vk-dir` 指定存放驗證金鑰的目錄。G2、G3 各有一份驗證金鑰，皆須為未壓縮的二進位檔，檔名是[電路表](../../spec/proof-verification.md#circuits-and-proving-system)所列的 SHA-256，後接 `.vk`。如果已取得金鑰檔，可省略 `rebuild-keys.sh`，並將 `keys` 設為存放這些檔案的絕對路徑。首次使用某份金鑰時，`iamreal-verify` 會將電路表所列的摘要傳給 `spartan-verify`。`spartan-verify` 會核對金鑰檔案的 SHA-256，載入成功後才回覆 `ready`。同一次執行中，`iamreal-verify` 會重用已載入金鑰的子行程。後續範例沿用 `spartan` 和 `keys`，請在同一個 shell 執行。
+電路表的每一列都有「Rebuild commit」欄，記錄可重建該列驗證金鑰的提交。`rebuild-keys.sh --from-commits` 會逐一取出表中各個提交的原始碼，以該提交固定的工具版本重建驗證金鑰，並將金鑰的 SHA-256 與該列的 `circuit` 比對，不相符時指令會失敗。因此，即使紀錄使用的電路已不是程式庫目前的原始碼，仍可依該列的提交重建它的驗證金鑰。表中每個不同的提交各需完整建置一次，建置完成後，指令只保留驗證金鑰。若所需的提交不在本機，指令會中止，並提示改用完整的 clone，或執行 `git fetch --unshallow`。
+
+`-vk-dir` 指定存放驗證金鑰的目錄。電路表的每一列各有一份驗證金鑰，皆須為未壓縮的二進位檔，檔名是[電路表](../../spec/proof-verification.md#circuits-and-proving-system)所列的 SHA-256，後接 `.vk`。如果已取得金鑰檔，可省略 `rebuild-keys.sh`，並將 `keys` 設為存放這些檔案的絕對路徑。首次使用某份金鑰時，`iamreal-verify` 會將電路表所列的摘要傳給 `spartan-verify`。`spartan-verify` 會核對金鑰檔案的 SHA-256，載入成功後才回覆 `ready`。同一次執行中，`iamreal-verify` 會重用已載入金鑰的子行程。後續範例沿用 `spartan` 和 `keys`，請在同一個 shell 執行。
 
 若只用 `verify-part` 核對單一紀錄檔，只需編譯 `iamreal-verify`。
 

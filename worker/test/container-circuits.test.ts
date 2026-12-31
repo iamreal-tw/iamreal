@@ -7,7 +7,7 @@ import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 
 const spec = readFileSync(new URL("../../spec/proof-verification.md", import.meta.url), "utf8");
 const server = fileURLToPath(new URL("../container-verify.py", import.meta.url));
-const rows = [...spec.matchAll(/^\| `(card_proof_\w+)` \| `(G\d+)` \| (\d+) \| (\d+) \| `([a-f0-9]{64})` \|$/gm)]
+const rows = [...spec.matchAll(/^\| `(card_proof_\w+)` \| `(G\d+)` \| (\d+) \| (\d+) \| `([a-f0-9]{64})` \| `[a-f0-9]{40}` \|$/gm)]
   .map(([, name, issuer, count, length, digest]) => ({
     name: name!, issuer: issuer!, publicInputCount: Number(count), proofLength: Number(length), verificationKeySha256: digest!,
   }));

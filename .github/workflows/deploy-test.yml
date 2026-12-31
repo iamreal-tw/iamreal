@@ -62,10 +62,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # The whole history: rebuild-keys.sh rebuilds from its commit each row of the
+      # circuit table that this checkout's sources do not build.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.build_run == ''
         with:
           persist-credentials: false
+          fetch-depth: 0
           ref: ${{ env.DEPLOY_SHA }}
       - name: Check the deployment commit
         if: inputs.build_run == ''

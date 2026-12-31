@@ -56,7 +56,7 @@ async function checkDigest(path: string, expected: string | undefined) {
 
 async function prepare(bits: number, issuer: string, temp: string) {
   const name = `card_proof_rs${bits}`;
-  const row = spec.match(new RegExp(`^\\| \`${name}\` \\| \`${issuer}\` \\| (\\d+) \\| (\\d+) \\| \`([a-f0-9]{64})\` \\|$`, "m"));
+  const row = spec.match(new RegExp(`^\\| \`${name}\` \\| \`${issuer}\` \\| (\\d+) \\| (\\d+) \\| \`([a-f0-9]{64})\` \\| \`[a-f0-9]{40}\` \\|$`, "m"));
   if (!row?.[3]) throw new Error(`Missing proof specification for ${name}`);
   const publicCount = Number(row[1]);
   const proofBytes = Number(row[2]);

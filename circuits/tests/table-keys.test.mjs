@@ -18,7 +18,9 @@ const REPO = join(ROOT, "..");
 const TABLE_KEYS = "circuits/card-proof/table-keys.py";
 const REBUILD_KEYS = "verifier/spartan-verify/rebuild-keys.sh";
 const SPEC = "spec/proof-verification.md";
-const vectors = JSON.parse(readFileSync(join(REPO, "spec/vectors/circuits.json"), "utf8"));
+// Named from ROOT so that worker/test/workflows.test.ts finds them for the paths of checks-circuits.yml.
+const vectors = JSON.parse(readFileSync(join(ROOT, "..", "spec/vectors/circuits.json"), "utf8"));
+const SCRIPTS = { [TABLE_KEYS]: join(ROOT, "card-proof/table-keys.py"), [REBUILD_KEYS]: join(ROOT, "..", "verifier/spartan-verify/rebuild-keys.sh") };
 
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "circuits-table-keys-")));
 after(() => rmSync(temp, { recursive: true, force: true }));
@@ -51,9 +53,9 @@ function repository() {
   };
   mkdirSync(dir);
   git("init", "--quiet");
-  for (const script of [TABLE_KEYS, REBUILD_KEYS]) {
+  for (const [script, source] of Object.entries(SCRIPTS)) {
     mkdirSync(dirname(join(dir, script)), { recursive: true });
-    cpSync(join(REPO, script), join(dir, script));
+    cpSync(source, join(dir, script));
   }
   write("circuits/card-proof/rebuild.sh", STAND_IN);
   chmodSync(join(dir, "circuits/card-proof/rebuild.sh"), 0o755);
@@ -227,5 +229,34 @@ describe("table-keys.py", () => {
     const result = spawnSync("python3", [join(repo.dir, TABLE_KEYS), out], { encoding: "utf8" });
     assert.equal(result.status, 1);
     assert.match(result.stderr, new RegExp(`${digest("g2")}\\.vk: got ${digest("other bytes")}, expected ${digest("g2")}`));
+  });
+});
+
+describe("check-build.py", () => {
+  it("compares the checkout's key with the last row of its circuit name, not the first", () => {
+    const checkout = fresh("checkout");
+    const build = fresh("build");
+    const name = "card_proof_rs2048";
+    const files = { [`${name}.r1cs`]: "r1cs", [`${name}_js/${name}.wasm`]: "wasm", [`${name}_cpp/${name}.dat`]: "dat", "proving.key": "pk" };
+    for (const [file, text] of Object.entries({ ...files, "verifying.key": "new g2" })) {
+      mkdirSync(dirname(join(build, file)), { recursive: true });
+      writeFileSync(join(build, file), text);
+    }
+    mkdirSync(join(checkout, "circuits/card-proof"), { recursive: true });
+    mkdirSync(join(checkout, "spec"));
+    cpSync(join(ROOT, "card-proof/check-build.py"), join(checkout, "circuits/card-proof/check-build.py"));
+    writeFileSync(join(checkout, "circuits/card-proof/artifacts.sha256"),
+      ["r1cs", "wasm", "dat", "proving.key"].map((suffix, i) => `${digest(Object.values(files)[i])}  ${name}.${suffix}\n`).join(""));
+    const check = (...rows) => {
+      writeFileSync(join(checkout, SPEC), rows.join("\n") + "\n");
+      return spawnSync("python3", [join(checkout, "circuits/card-proof/check-build.py"), "2048", build, "--artifacts-only"], { encoding: "utf8" });
+    };
+    const older = row(2048, digest("old g2"), "a".repeat(40));
+    const newer = row(2048, digest("new g2"), "b".repeat(40));
+    const passed = check(older, newer);
+    assert.equal(passed.status, 0, passed.stderr);
+    const failed = check(newer, older);
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, new RegExp(`verifying\\.key: got ${digest("new g2")}, expected ${digest("old g2")}`));
   });
 });

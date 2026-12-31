@@ -481,7 +481,8 @@ three steps above is invalid, with reason `proof`
 ## Accepted circuits
 
 [Proof verification](proof-verification.md#circuits-and-proving-system)
-lists the issuer, key digest and decoded proof length for each circuit.
+lists the issuer, key digest, decoded proof length and rebuild commit for
+each circuit.
 After launch, adding a circuit adds a row. Keep the rows used by published
 records so they can still be verified. If proofs can no longer be trusted,
 apply the [record rules](record-rules.md#when-proofs-can-no-longer-be-trusted).

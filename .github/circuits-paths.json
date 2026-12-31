@@ -6,6 +6,8 @@
     "spec/vectors/poseidon2.json",
     "spec/vectors/declaration-code.json",
     "spec/proof-verification.md",
+    "spec/vectors/circuits.json",
+    "verifier/spartan-verify/rebuild-keys.sh",
     "spec/vectors/circuit-inputs.json",
     "spec/vectors/circuit-inputs-circom.json",
     "spec/vectors/scoped-id.json",

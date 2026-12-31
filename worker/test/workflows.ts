@@ -580,6 +580,15 @@ const deployCheckout: YamlMap[] = [
   { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" } },
   deploySource,
 ];
+/**
+ * The checkout of a job that rebuilds the verification keys: the whole
+ * history, because rebuild-keys.sh rebuilds from its commit each row of the
+ * circuit table that the checkout's sources do not build (spec/proof-verification.md).
+ */
+const keyBuildCheckout: YamlMap[] = [
+  { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ env.DEPLOY_SHA }}" } },
+  deploySource,
+];
 
 const receiptSteps = (site: string): YamlMap[] => [
   {
@@ -622,7 +631,7 @@ const CONTAINER_AND_ARTIFACT_STEPS: YamlMap[] = [
 
 /** How the test site is built: on the push to main, or in the deploy workflow when there is no such build. */
 const WEB_BUILD_STEPS: readonly YamlMap[] = [
-  ...deployCheckout,
+  ...keyBuildCheckout,
   step("actions/setup-node"),
   { name: "Install pnpm", run: INSTALL_PNPM },
   { run: "pnpm install --frozen-lockfile" },
@@ -710,7 +719,7 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
     steps: [
-      ...deployCheckout,
+      ...keyBuildCheckout,
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
@@ -1226,17 +1235,18 @@ export const REVERIFY_GROUP = "reverify";
 export const REVERIFY_SCRIPT = "reverify.sh";
 /** Where each proof log is published (ADR-0027, ADR-0028). */
 export const REVERIFY_DATA = { test: "https://test-data.iamreal.tw/", production: "https://data.iamreal.tw/" } as const;
-/** The job builds both commands and rebuilds the keys from pinned sources. */
+/** The job builds both commands and rebuilds every key of the circuit table from its row's commit. */
 const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "360",
   steps: [
-    step("actions/checkout"),
+    // The whole history: each key is rebuilt from the commit its row of the circuit table names.
+    { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0" } },
     step("actions/setup-go"),
     step("actions/setup-node"),
     { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
     { name: "Build spartan-verify", run: 'cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"' },
-    { name: "Rebuild the verification keys", run: 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"' },
+    { name: "Rebuild the verification keys", run: 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" --from-commits' },
     { name: "Build iamreal-verify", run: 'go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify' },
     { name: `Re-verify the ${proofLog} proof log from record 1`, id: "reverify", run: `bash .github/workflows/${REVERIFY_SCRIPT} ${proofLog} ${REVERIFY_DATA[proofLog]}` },
     { name: "Notify maintainer of repeated proof randomness", if: "steps.reverify.outputs.repeated-randomness == 'true'", run: `echo "::warning::The ${proofLog} proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1` },
