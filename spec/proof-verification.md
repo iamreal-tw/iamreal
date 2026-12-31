@@ -9,14 +9,19 @@ describes how the cardholder's device obtains the same values.
 
 ## Circuits and proving system
 
-This draft specifies the two circom circuits in the [proof system migration](https://github.com/iamreal-tw/iamreal/issues/1307).
-They prove the same statement using zero-knowledge Spartan2 with Hyrax on Tom-256. Each card proof uses one circuit, selected by the
-issuer's RSA key size (ADR-0013).
+This draft specifies the circom circuits of the [proof system migration](https://github.com/iamreal-tw/iamreal/issues/1307).
+They use zero-knowledge Spartan2 with Hyrax on Tom-256. Each card proof uses one circuit. The
+issuer's RSA key size selects between the circuits of one version (ADR-0013); the two
+`_v2` rows also accept a certificate that holds an e-mail address (ADR-0011), and
+otherwise prove the same statement as the two rows before them. A device
+proves with the last row of its issuer.
 
 | Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) | Rebuild commit |
 |---|---|---:|---:|---|---|
 | `card_proof_rs2048` | `G2` | 23 | 112459 | `0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1` | `2aac6014b56fc12a7bab8a960832e7fcef3073e5` |
 | `card_proof_rs4096` | `G3` | 40 | 113003 | `fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35` | `2aac6014b56fc12a7bab8a960832e7fcef3073e5` |
+| `card_proof_rs2048_v2` | `G2` | 23 | 112459 | `c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46` | `0000000000000000000000000000000000000000` |
+| `card_proof_rs4096_v2` | `G3` | 40 | 113003 | `dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a` | `0000000000000000000000000000000000000000` |
 
 The proof and verification key each use the fixed binary serialization of
 their respective types in the [pinned Spartan2 revision](https://github.com/0xVikasRushi/Spartan2/tree/0578977f51cf0989dc90ec4fec5a951e5cec7fe8).
@@ -61,8 +66,8 @@ digests each build must produce.
 Every public input is an unsigned integer in the Tom-256 scalar field
 (the P-256 base field), in the range `0 <= x < p`, where
 `p = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff`.
-`K` is the number of issuer key limbs: 18 for `card_proof_rs2048`, 35 for
-`card_proof_rs4096`.
+`K` is the number of issuer key limbs: 18 for the rows of `G2`, 35 for the
+rows of `G3`.
 
 | Index | Name | Value | From |
 |---|---|---|---|
@@ -139,9 +144,26 @@ inputs built as above:
 - The certificate passes the structural walk from its first byte: v3, signed
   with sha256WithRSAEncryption, an RSA subject key of exactly 2048 bits with
   exponent 65537 read from its position in the structure (ADR-0009), keyUsage
-  exactly digitalSignature (ADR-0010), a citizen's primary card (ADR-0011).
+  exactly digitalSignature (ADR-0010), a citizen's primary card (ADR-0011):
+  the certificate policy, then subjectDirectoryAttributes. Under the `_v2`
+  rows, one subjectAltName may stand between the two: not critical, holding
+  exactly one rfc822Name of 1 to 116 bytes, with its four lengths in
+  agreement. The bytes of the address are not constrained.
   The walk does not read the two length fields of the extensions, and looks at
   no extension after subjectDirectoryAttributes.
+- Under the `_v2` rows, whether there is a subjectAltName and how many bytes
+  it takes are read from the signed certificate: the last byte of the
+  extension's OID and its own length byte. The prover supplies neither. The
+  circuit reads these extensions through a window of the certificate's first
+  1047 bytes: the certificate policy starts at offset 847 at most (a serial
+  number of 20 bytes, an issuer name of 127 and a subject of 255), and the
+  200 bytes read from there (22, a subjectAltName of at most 129, and 49) are
+  constrained to end inside the window, so no read continues at the start of
+  the certificate. The bytes read are also constrained to lie in the signed
+  part.
+- A proof does not show whether the certificate has a subjectAltName, or its
+  length: the public inputs are the same, and the proof length of a row is
+  fixed.
 - `notBefore <= current_time <= notAfter` (ADR-0008).
 - The certificate's serial number is not in the tree with root `smt_root`.
 - The certificate's key signed the 31 bytes of the scope string, whose first
