@@ -44,12 +44,12 @@ node --experimental-strip-types .github/old-apps/store-builds.ts record <run id>
 
 | | 舊提交（`old/`） | 這個提交 |
 |---|---|---|
-| Android | fake 的 app、它的電路、`android/test/card-proof.ts` 裡含 `firstProof` 的那一份 | `web/test/app-backend.ts`、驗證金鑰、`spartan-verify`、`iamreal-crl-root`、`iamreal-verify` |
-| iOS | 模擬器的 app、`CardProofTests/testAFirstRecordIsAccepted` | `web/test/app-backend.ts`、`iamreal-crl-root`；Linux 上用這個提交的金鑰驗送件和公開紀錄（`verify-ios-proofs.ts … old-app`） |
+| Android | fake 的 app、它的電路、`android/test/card-proof.ts` 裡含 `firstProof` 的那一份 | `web/test/app-backend.ts`、驗證金鑰（舊提交的那幾把另外從它自己重建）、`spartan-verify`、`iamreal-crl-root`、`iamreal-verify` |
+| iOS | 模擬器的 app、`CardProofTests/testAFirstRecordIsAccepted` | `web/test/app-backend.ts`、`iamreal-crl-root`；Linux 上用這個提交和舊提交的金鑰驗送件和公開紀錄（`verify-ios-proofs.ts … old-app`） |
 
 兩邊只靠 `web/test-output/app/backend.json` 和 HTTP 溝通。舊的測試從舊 checkout 的 `web/test-output/app/` 讀這個檔，工作流程把那個目錄連到這個 checkout 的同一個目錄。所以 `backend.json` 的欄位和 `/__app-test/*` 是給舊測試的約定，只能加，不能改名或刪掉（`web/test/app-backend.ts` 的開頭）。
 
-電路改了而舊 app 還在允許的範圍內，舊 app 的證明過不了這個提交的金鑰，這一項就失敗。這是要抓的情況：改電路要同時調高最低版本（ADR-0035）。
+改電路有一段期間新舊都收（ADR-0035），舊 app 在那段期間用的是舊電路。所以驗證金鑰有兩份：這個提交的，和從舊提交重建的（`IAMREAL_OLD_CARD_PROOF_BUILD`）。每一把照自己的 SHA-256 命名，後端照紀錄的 `circuit` 選。舊提交的電路不在這個提交的電路表裡，或已經不收（`worker/src/record-circuits.ts`），送出就被拒，這一項失敗。這是要抓的情況：**停收一版電路的那一天，最低版本要同一天調高**，讓只有那一版的 app 變成 `stop`。漏洞要立刻停收時例外，這一項會失敗到新版上架、最低版本調高為止。
 
 ## 在本機跑 Android
 

@@ -1,9 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { KEYS, WASM } from "#verifier-modules";
 import { decodeBase32Strict } from "iamreal-protocol/base32.ts";
-import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS, CIRCUIT_NAMES, type CircuitName } from "iamreal-protocol/circuits.ts";
+import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
 import { isolateName } from "./isolate.ts";
-import type { IssuerName } from "./issuers.ts";
+import { circuitsTaken, dateOfChallenge } from "./record-circuits.ts";
 import { type VerifierAttempt, elapsedMs } from "./submit-timing.ts";
 import { SUBMISSION_LIMIT_MS, VerifiersBusy, type WarmableVerifier, beforeDeadline, packProof, reasonOf } from "./verify.ts";
 import { type KeyVerifier, Fault, openVerifier } from "./verifier-wasm.ts";
@@ -18,7 +19,13 @@ const FIRST_ATTEMPT_MS = 15_000;
  * Exported for the test build, which empties it. */
 export const loaded = new Map<string, KeyVerifier>();
 
-/** A load in progress, with how many pieces of the key it has read and when it read the last. It keeps this isolate's other objects from
+/** One key of each issuer fits in an isolate (docs/proof-verification.md). Two of one issuer, with the files of
+ * all, may not. So once an issuer has several circuits an isolate keeps one key, that of the last proof. */
+const ONE_KEY = CIRCUIT_NAMES.length > new Set(CIRCUIT_NAMES.map((name) => CIRCUITS[name].issuer)).size;
+/** Which loads wait for one another: those of the same key, or all if the isolate keeps one. */
+const slotOf = (circuit: string): string => ONE_KEY ? "" : circuit;
+
+/** By `slotOf`, a load in progress, with how many pieces of the key it has read and when it read the last. It keeps this isolate's other objects from
  * loading the same key: two instances of it may be more memory than an isolate has. They look again every
  * `LOOK_AGAIN_MS`, because an object cannot wait for another's promise. The object that loads may have been
  * stopped, so one that saw no new piece in `LOOKS` looks takes over. Looks and not a time: nobody looks, and
@@ -91,22 +98,27 @@ export class WorkerVerifier extends DurableObject<Env> {
   }
 
   async #key(circuit: string): Promise<KeyVerifier> {
+    const slot = slotOf(circuit);
     let other: Load | undefined;
-    for (let looks = 0; !loaded.has(circuit) && (other = loading.get(circuit)) !== undefined && Date.now() - other.at < ABANDONED_MS && looks < LOOKS; looks++) {
+    for (let looks = 0; !loaded.has(circuit) && (other = loading.get(slot)) !== undefined && Date.now() - other.at < ABANDONED_MS && looks < LOOKS; looks++) {
       const pieces = other.pieces;
       await scheduler.wait(LOOK_AGAIN_MS);
-      if (loading.get(circuit) !== other || other.pieces !== pieces) looks = -1;
+      if (loading.get(slot) !== other || other.pieces !== pieces) looks = -1;
     }
     const ready = loaded.get(circuit);
     if (ready !== undefined) return ready;
     const load: Load = { pieces: 0, at: Date.now() };
-    loading.set(circuit, load);
+    loading.set(slot, load);
+    // Before the new one takes its memory.
+    if (ONE_KEY) loaded.clear();
     try {
       const verifier = await this.open(circuit, () => { load.pieces++; load.at = Date.now(); });
+      // Again: a load that was taken over may have ended meanwhile.
+      if (ONE_KEY) loaded.clear();
       loaded.set(circuit, verifier);
       return verifier;
     } finally {
-      if (loading.get(circuit) === load) loading.delete(circuit);
+      if (loading.get(slot) === load) loading.delete(slot);
     }
   }
 
@@ -139,9 +151,9 @@ const faultReason = (error: unknown): string => error instanceof Fault ? error.r
  * asks. What follows the date in a challenge is 16 random bytes (spec/challenge.md), so the proofs are spread
  * evenly. The first object if there is no challenge (verifier-check.ts).
  */
-function objectFor(issuer: IssuerName, count: number, challenge = ""): string {
+function objectFor(circuit: CircuitName, count: number, challenge = ""): string {
   const random = decodeBase32Strict(challenge.slice(11), 16);
-  return nameOf(issuer, random === null ? 0 : random[0]! % count);
+  return nameOf(circuit, random === null ? 0 : random[0]! % count);
 }
 
 /** Verifications in progress from this isolate, which are not seen by others. An entry expires,
@@ -153,8 +165,8 @@ const inFlight = new Set<{ readonly name: string; until: number }>();
  * so that the proofs of isolates that do not see one another and gave up on the same object do not all go to
  * the same next one.
  */
-function anotherObject(issuer: IssuerName, count: number, failed: string): string {
-  const names = Array.from({ length: count }, (_, i) => nameOf(issuer, i));
+function anotherObject(circuit: CircuitName, count: number, failed: string): string {
+  const names = Array.from({ length: count }, (_, i) => nameOf(circuit, i));
   const load = new Map(names.filter((name) => name !== failed || count === 1).map((name) => [name, 0]));
   const now = Date.now();
   for (const entry of inFlight) {
@@ -166,9 +178,15 @@ function anotherObject(issuer: IssuerName, count: number, failed: string): strin
   return idle[Math.floor(Math.random() * idle.length)]!;
 }
 
-const nameOf = (issuer: IssuerName, index: number): string => `${issuer.toLowerCase()}-${index + 1}`;
+/** "g3-1" for the issuer's first circuit, "g3v2-1" for its second: an object has the key of one circuit. The rows of
+ * the table keep their order, because a new one goes after them. */
+function nameOf(circuit: CircuitName, index: number): string {
+  const { issuer } = CIRCUITS[circuit];
+  const version = CIRCUIT_NAMES.filter((name) => CIRCUITS[name].issuer === issuer).indexOf(circuit) + 1;
+  return `${issuer.toLowerCase()}${version === 1 ? "" : `v${version}`}-${index + 1}`;
+}
 
-/** The verifiers that are Durable Objects of this Worker (wrangler.jsonc, `WORKER_VERIFIERS_PER_ISSUER`). */
+/** The verifiers that are Durable Objects of this Worker: `WORKER_VERIFIERS_PER_ISSUER` (wrangler.jsonc) for each circuit. */
 export function workerVerifierOf(env: Env): WarmableVerifier {
   const count = (): number => {
     const perIssuer: string = env.WORKER_VERIFIERS_PER_ISSUER;
@@ -180,9 +198,10 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
   return {
     async warm(challenge) {
       const perIssuer = count();
-      await Promise.allSettled(Object.values(CIRCUITS).map(async (row) => {
-        const instance = objectFor(row.issuer, perIssuer, challenge);
-        const reason = await objectOf(instance).warm(row.verificationKeySha256).catch(reasonOf);
+      // A challenge is issued only with a right PROOF_LOG_KIND (settings.ts).
+      await Promise.allSettled(circuitsTaken(env.PROOF_LOG_KIND as ProofLogKind, dateOfChallenge(challenge)).map(async (circuit) => {
+        const instance = objectFor(circuit, perIssuer, challenge);
+        const reason = await objectOf(instance).warm(CIRCUITS[circuit].verificationKeySha256).catch(reasonOf);
         if (reason !== null) console.error(JSON.stringify({ event: "verifier_not_warm", instance, reason }));
       }));
     },
@@ -190,6 +209,8 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
       const packed = packProof(circuit, proof, publicInputs);
       if (packed === null) return false;
       const { row, body } = packed;
+      // packProof found it in the table.
+      const circuitName = circuit as CircuitName;
       const perIssuer = count();
       const started = performance.now();
       const limit = Date.now() + SUBMISSION_LIMIT_MS;
@@ -197,7 +218,7 @@ export function workerVerifierOf(env: Env): WarmableVerifier {
       let failure: Error | undefined;
       let name: string | undefined;
       for (const deadline of [Math.min(limit, Date.now() + FIRST_ATTEMPT_MS), limit]) {
-        name = name === undefined ? objectFor(row.issuer, perIssuer, challenge) : anotherObject(row.issuer, perIssuer, name);
+        name = name === undefined ? objectFor(circuitName, perIssuer, challenge) : anotherObject(circuitName, perIssuer, name);
         const entry = { name, until: deadline };
         inFlight.add(entry);
         const asked = performance.now();

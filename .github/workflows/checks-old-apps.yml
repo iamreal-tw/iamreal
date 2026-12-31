@@ -18,7 +18,7 @@
 #   in the emulator (.github/old-apps/android.ts), on every push to main,
 #   every night and by hand
 # - ios, then ios-verify: the old first-record case in the simulator, the
-#   submission verified on Linux with this commit's keys, every night and by
+#   submission verified on Linux with both commits' keys, every night and by
 #   hand only (one more macOS job each, .github/old-apps/README.md)
 # Both also on a pull request that changes the list or these files.
 #
@@ -161,6 +161,7 @@ jobs:
         env:
           IAMREAL_SKIP_BUILD: "1"
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_OLD_CARD_PROOF_BUILD: ${{ runner.temp }}/old-card-proof
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
           IAMREAL_CRL_ROOT: ${{ runner.temp }}/crl-root/release/iamreal-crl-root
           IAMREAL_VERIFY: ${{ runner.temp }}/iamreal-verify
@@ -265,6 +266,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.commit }}
+          path: old
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: old-app-ios-${{ matrix.build || 'by-hand' }}
@@ -285,12 +291,16 @@ jobs:
         run: rustup toolchain install 1.99.1
       - name: Rebuild and check this commit's verifying keys
         run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
+      # While both are taken, the old app's circuit may not be this commit's (.github/old-apps/README.md).
+      - name: Rebuild and check the old commit's verifying keys, if its circuits are others
+        run: if cmp -s old/circuits/card-proof/artifacts.sha256 circuits/card-proof/artifacts.sha256; then ln -s card-proof "$RUNNER_TEMP/old-card-proof"; else old/circuits/card-proof/rebuild.sh "$RUNNER_TEMP/old-card-proof" --artifacts-only; fi
       - name: Build spartan-verify from this checkout
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
         run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
-      - name: Verify the old app's submission and the published log with this commit's keys
+      - name: Verify the old app's submission and the published log with the keys of both commits
         env:
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_OLD_CARD_PROOF_BUILD: ${{ runner.temp }}/old-card-proof
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
         run: node --experimental-strip-types web/test/verify-ios-proofs.ts "$RUNNER_TEMP/ios-evidence" 1 old-app

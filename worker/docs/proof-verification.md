@@ -6,8 +6,9 @@
 
 `verifier/spartan-verify-stream` 編成的 wasm 和兩代的精簡金鑰跟著 Worker 一起上傳，不用另外的機器，也就沒有叫醒和拿不到機器的問題。這樣安排的理由：
 
-- **每代 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，寫入會多等幾秒，或那一次沒有結論，但不會收下錯的證明，也不會寫壞紀錄。所以先不拆成另一個 Worker：拆開要多一份部署和權限。`submit_timing` 的 `verifier_isolate` 和 `proof_log_isolate` 相同，而且寫入真的因此變慢或失敗時，再重新考慮拆開。哪一個物件由題目的亂數決定，所以每個收件的 isolate 算出來的都一樣，不同題目平均分散，發題目時預先載入的就是送出時要用的。同一個物件剛好同時分到兩筆時，後一筆排隊，等的時間算在第一次的 15 秒裡。第二次從其他物件裡，挑這個 isolate 手上最少的，一樣少就隨機
+- **每一版電路 4 個物件（`WORKER_VERIFIERS_PER_ISSUER`）。** 驗一筆是幾秒的純計算，這段時間同一個 isolate 做不了別的事，所以不放在寫紀錄的物件裡。Cloudflare 只說同一個 Worker 的物件可能共用 isolate（[記憶體裡的狀態](https://developers.cloudflare.com/durable-objects/reference/in-memory-state/)），沒有保證會分開；試驗時不同名字的物件都在不同的 isolate。要是和寫紀錄的物件落在一起，寫入會多等幾秒，或那一次沒有結論，但不會收下錯的證明，也不會寫壞紀錄。所以先不拆成另一個 Worker：拆開要多一份部署和權限。`submit_timing` 的 `verifier_isolate` 和 `proof_log_isolate` 相同，而且寫入真的因此變慢或失敗時，再重新考慮拆開。哪一個物件由題目的亂數決定，所以每個收件的 isolate 算出來的都一樣，不同題目平均分散，發題目時預先載入的就是送出時要用的。同一個物件剛好同時分到兩筆時，後一筆排隊，等的時間算在第一次的 15 秒裡。第二次從其他物件裡，挑這個 isolate 手上最少的，一樣少就隨機
 - **金鑰掛在 isolate，不掛在物件。** Cloudflare 幾秒就可能重建物件，isolate 還在，金鑰不用重載。同一個 isolate 裡的兩個物件不會同時載入同一把：後來的等前一個載完，連續看 100 次（每次隔 50 毫秒）都沒有新的進度，才當它被停掉了，自己載入。一分鐘以上沒有進度的，不用再看就接手。兩代落在同一個 isolate 時，兩個 wasm 的記憶體合計約 103 MiB，加上約 11 MB 的壓縮金鑰。試驗時這樣跑 7 筆沒有超過 128 MB 的上限，但很接近，所以上線後要看 `exceeded_memory`
+- **同一種發證金鑰有兩版電路時，一個 isolate 只留一把金鑰。** 每一版有自己的物件（第二版叫 `g3v2-1`），所以平常不會換來換去。限制：物件要是真的落在同一個 isolate，每發一個題目都會把幾把金鑰輪流載入一遍，那時送出的證明要等，可能等到回 `busy`。試驗時沒有看過物件落在一起，第二版上線後要看 `verifier_unavailable` 和 `busy` 有沒有變多。每多一版，壓縮金鑰就再占幾 MB，兩把同代的 wasm 又比現在的兩代合計更大，照兩代各留一把的做法估計會超過 128 MB。**兩把同代金鑰的記憶體和時間還沒在 Cloudflare 上量過**：要等有第二版電路的真金鑰，在測試網站量到之後寫在這裡
 - **沒有結論就不是「不成立」。** 金鑰核對不過、讀金鑰出錯、wasm 中止、物件被 Cloudflare 停掉，都丟掉那個 wasm，換一個物件再試一次。兩次都只是等太久時算忙碌，不算故障
 - **第一次最多等 15 秒，連同第二次共 25 秒。** 2026-12-26 在 Cloudflare 量到載入金鑰加驗證最慢 13 秒
 
@@ -17,9 +18,17 @@
 
 同一天另在試驗的 Worker 用 G3 的測試證明量吞吐量：每代 4 個物件，每分鐘約驗完 35 筆，同時送出 8 筆時最慢 14.0 秒。
 
+### 停收某一版電路
+
+電路表（`protocol/src/circuits.ts`）的每一版都驗得過，用過的列不刪，已公布的紀錄才查得到自己的金鑰。新紀錄還能用哪幾版，由 [`src/record-circuits.ts`](../src/record-circuits.ts) 決定：在那個網站的 `CIRCUITS_STOPPED` 寫上電路的名字和日期，題目的日期從那一天起的紀錄就不收。
+
+- 看題目的日期，是為了讓午夜前拿到題目的人還送得出去
+- 同一個 PR 把最低 app 版本（`src/min-app.ts`）從同一天起調高（ADR-0035）
+- 補漏洞要立刻停收時，寫一個已經過去的日期
+
 ### 部署後的檢查
 
-每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗兩代各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗，連續 10 次沒過也停下。只算這個版本的程式驗出來的：部署後，還在忙的物件最多會繼續跑 5 分鐘的舊程式（[程式更新](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)）。兩個網站都做，不管 `PROOF_VERIFIER` 是什麼，所以退回容器的時候也看得到它在那個環境能不能用。部署測試網站的工作流程會等這個檔，8 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，所以每次部署正式網站之後，維護者跑一次。版本是部署紀錄裡 wrangler 印的 `Current Version ID`：
+每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗每一版電路各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗，連續 10 次沒過也停下。只算這個版本的程式驗出來的：部署後，還在忙的物件最多會繼續跑 5 分鐘的舊程式（[程式更新](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)）。兩個網站都做，不管 `PROOF_VERIFIER` 是什麼，所以退回容器的時候也看得到它在那個環境能不能用。部署測試網站的工作流程會等這個檔，8 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，所以每次部署正式網站之後，維護者跑一次。版本是部署紀錄裡 wrangler 印的 `Current Version ID`：
 
 ```sh
 node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts production <部署的版本>

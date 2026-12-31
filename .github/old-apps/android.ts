@@ -19,7 +19,8 @@
 // with a part's number: those files say so too.
 //
 // Needs what android-flow.yml's part gives a part: IAMREAL_SKIP_BUILD,
-// IAMREAL_CARD_PROOF_BUILD (this checkout's verifying keys), IAMREAL_SPARTAN_VERIFY,
+// IAMREAL_CARD_PROOF_BUILD (this checkout's verifying keys), IAMREAL_OLD_CARD_PROOF_BUILD
+// (the old checkout's, for a circuit this one no longer builds), IAMREAL_SPARTAN_VERIFY,
 // IAMREAL_CRL_ROOT, IAMREAL_VERIFY, ANDROID_HOME and a running emulator.
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
