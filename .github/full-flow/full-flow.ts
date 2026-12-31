@@ -68,6 +68,9 @@ const localAndroid: Step[] = [
     command: ["bash", "-c", [
       "(cd device-core && rustup target add aarch64-linux-android x86_64-linux-android)",
       'artifacts="${IAMREAL_CARD_PROOF_BUILD:-$PWD/android/build/card-proof}"',
+      // The default directory is rebuilt when it is from another version of the circuit; a caller's is never removed.
+      'matches() { for bits in 2048 4096; do python3 circuits/card-proof/check-build.py "$bits" "$artifacts/$bits" --artifacts-only || return 1; done; }',
+      'if [ -d "$artifacts" ] && [ -z "${IAMREAL_CARD_PROOF_BUILD:-}" ] && ! matches; then rm -rf "$artifacts"; fi',
       'if [ ! -d "$artifacts" ]; then mkdir -p "$(dirname "$artifacts")" && circuits/card-proof/rebuild.sh "$artifacts"; fi',
       "cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root",
       "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",

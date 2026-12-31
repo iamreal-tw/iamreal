@@ -26,26 +26,37 @@ unset IPHONEOS_DEPLOYMENT_TARGET
 scratch=$(mktemp -d "$build/staging.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 artifacts=${IAMREAL_CARD_PROOF_BUILD:-"$build/circuit"}
-if [ ! -d "$artifacts" ] && [ -z "${IAMREAL_CARD_PROOF_BUILD:-}" ]; then
+
+# Whether the files that go into the app have the listed SHA-256.
+check_artifacts() {
+  for bits in 2048 4096; do
+    name=card_proof_rs$bits
+    for entry in "$name.proving.key:$bits/proving.key" "$name.dat:$bits/${name}_cpp/$name.dat"; do
+      file=${entry%%:*}
+      want=$(awk -v file="$file" '$2 == file { print $1 }' "$circuit/artifacts.sha256")
+      actual=$("$repo/circuits/sha256.sh" "$artifacts/${entry#*:}") || return 1
+      [ -n "$want" ] && [ "$actual" = "$want" ] || { echo "build-core: unexpected SHA-256 for $file" >&2; return 1; }
+    done
+  done
+}
+
+# Our own copy is rebuilt when it is missing or from another version of the
+# circuit. A caller's directory is never replaced.
+if ! check_artifacts; then
+  [ -z "${IAMREAL_CARD_PROOF_BUILD:-}" ] || exit 1
+  echo "build-core: rebuilding the circuit artifacts from source" >&2
   "$circuit/rebuild.sh" "$scratch/circuit" --artifacts-only
+  rm -rf "$artifacts"
   mv "$scratch/circuit" "$artifacts"
+  check_artifacts || exit 1
 fi
 artifacts=$(cd "$artifacts" && pwd)
 
 mkdir "$scratch/resources"
 for bits in 2048 4096; do
   name=card_proof_rs$bits
-  key="$artifacts/$bits/proving.key"
-  witness="$artifacts/$bits/${name}_cpp/$name.dat"
-  for entry in "$name.proving.key:$key" "$name.dat:$witness"; do
-    file=${entry%%:*}
-    source=${entry#*:}
-    want=$(awk -v file="$file" '$2 == file { print $1 }' "$circuit/artifacts.sha256")
-    actual=$("$repo/circuits/sha256.sh" "$source")
-    [ -n "$want" ] && [ "$actual" = "$want" ] || { echo "build-core: unexpected SHA-256 for $file" >&2; exit 1; }
-  done
-  gzip -n -c "$key" > "$scratch/resources/$name.proving.key.gz"
-  cp "$witness" "$scratch/resources/$name.dat"
+  gzip -n -c "$artifacts/$bits/proving.key" > "$scratch/resources/$name.proving.key.gz"
+  cp "$artifacts/$bits/${name}_cpp/$name.dat" "$scratch/resources/$name.dat"
 done
 mkdir -p "$build/resources"
 mv "$scratch/resources/"* "$build/resources/"
