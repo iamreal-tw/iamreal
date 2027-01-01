@@ -49,9 +49,22 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 | `--ip <位址>` | 正好是這個 IP 位址的，IPv4 或 IPv6，不比對開頭。IPv6 的大小寫、省略的寫法不同也對得上（`2001:DB8::42` 和 `2001:db8:0::42` 是同一個） |
 | `--device <過卡裝置編號>` | 這台裝置的送出（ADR-0039）：每一筆的時間、結果、IP，成功的那幾筆有 `seq`，是證明紀錄的第幾筆 |
 | `--body` | 沒有成功的那幾筆連內文一起印（預設不印：一份完整的送出） |
+| `--site <網站>` | `test`（預設）或 `production`：讀哪一個網站的連線紀錄 |
 
 - `--from`、`--to` 一定要給，是 UTC 的日期，最長 33 天。台灣時間比 UTC 早 8 小時：台灣時間 11 月 21 日早上 8 點以前的請求，在 UTC 的 11 月 20 日那一天。
 - 印出來的有 IP 位址，當成敏感的東西：查完不要留著輸出的檔，不要貼到 issue、聊天或任何公開的地方。
+
+#### 交給 agent 查
+
+agent（維護者電腦上的 AI 工具）查連線紀錄時只用 `--for-agent`，讀到的輸出不帶 IP：隱私權說明沒有把連線紀錄列為交給 AI 業者的資料。維護者自己查時照上面的用法，輸出不交給 agent。
+
+```sh
+node --experimental-strip-types scripts/connection-log.ts --for-agent --site production --from 2026-11-20 --to 2026-11-21 --result refused
+```
+
+- 每一筆只有請求編號、時間、狀態碼和錯誤代碼。
+- 拿掉的除了 IP 位址、過卡裝置編號和內文（一份完整的送出，有帳號、匿名編號和證明），還有三項：國家代碼和網路業者編號，因為公司、學校可能有自己的網路業者編號，會指出是哪個單位的網路；第幾筆（`seq`），因為它對得到證明紀錄裡的帳號，而送出的確切時間沒有公開（[`spec/record.md`](../../spec/record.md)）。
+- 和 `--ip`、`--device`、`--body` 一起給時，指令不查，直接報錯。時間和 `--result` 的條件照常。
 
 #### 讀儲存桶的權杖：要查的時候才建，查完刪掉
 
@@ -88,7 +101,7 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 
 **這把權杖讀得到 IP 位址**：它讀得到 31 天內每一筆被算過的送出（ADR-0022）的 IP、過卡裝置編號，和沒有成功的送出的內文。所以要當成敏感的東西保管：只放在維護者自己的電腦，不傳給別人，不放進 GitHub 的 secret，不在別的機器上建。
 
-**正式網站的**：連線紀錄在另一個儲存桶 `iamreal-logs`，要另建一把。照上面的步驟，第 1 步只勾 `iamreal-logs`，第 2 步和第 4 步的檔名換成 `~/.config/iamreal/connection-log-production.env`，兩把不要放在同一個檔。用它的是[維護者看數字的那一頁](count-totals.md#維護者看數字的那一頁)和[驗證的每日加總](count-totals.md#驗證的每日加總)；查連線紀錄的指令還是只讀測試網站，要查正式網站時再改它的 `BUCKET`。
+**正式網站的**：連線紀錄在另一個儲存桶 `iamreal-logs`，要另建一把。照上面的步驟，第 1 步只勾 `iamreal-logs`，第 2 步和第 4 步的檔名換成 `~/.config/iamreal/connection-log-production.env`，兩把不要放在同一個檔。用它的是[維護者看數字的那一頁](count-totals.md#維護者看數字的那一頁)和[驗證的每日加總](count-totals.md#驗證的每日加總)；查連線紀錄的指令加 `--site production` 時也用它。
 
 ### 收到查詢或刪除連線紀錄的請求時
 

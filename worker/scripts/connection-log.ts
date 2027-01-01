@@ -9,11 +9,18 @@
 //     [--ip <address>]                        exactly this address
 //     [--device <card proof device ID>]       this device's submissions (#431)
 //     [--body]                                with the body of a refused submission
+//     [--site test|production]                whose log: the test site's, unless asked
+//     [--for-agent]                           only what an AI agent may read (#2189)
 //
 // What an entry holds is worker/src/connection-log.ts's: request ID, time,
 // status, IP address, country, AS number, card proof device ID, and the
 // record's seq or the error code and the body. The body is left out of the
 // lines unless asked for: it is a whole submission.
+//
+// With --for-agent a line has the fields of `AGENT_FIELDS` and no other, and
+// --ip, --device and --body are not taken: which entries match an address
+// says what the address did. An agent runs the query in this way only
+// (docs/connection-log.md, "交給 agent 查").
 //
 // The log is read through `Store`. On the maintainer's computer that is the
 // bucket iamreal-test-logs, through R2's S3 API, with a token that can only
@@ -26,7 +33,7 @@ import { createHash, createHmac } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isIPv6 } from "node:net";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The prefix of src/connection-log.ts (CONNECTION_LOG_PREFIX), written again: that file needs the Workers runtime's types. test/connection-log-query.test.ts reads it there. */
@@ -35,6 +42,12 @@ export const CONNECTION_LOG_PREFIX = "connection/";
 export const BUCKET = "iamreal-test-logs";
 /** Where the maintainer keeps the token's keys: README.md, "查連線紀錄". */
 export const KEY_FILE = join(homedir(), ".config", "iamreal", "connection-log.env");
+/** Each site's bucket, and the file of the keys of the token that reads it. */
+export const LOG_SITES = {
+  test: { bucket: BUCKET, keyFile: KEY_FILE },
+  production: { bucket: "iamreal-logs", keyFile: join(dirname(KEY_FILE), "connection-log-production.env") },
+} as const;
+export type Site = keyof typeof LOG_SITES;
 /** The section of README.md that says how to make the token and the file. */
 export const README_SECTION = "worker/docs/connection-log.md「讀儲存桶的權杖」";
 
@@ -136,25 +149,55 @@ export const lineOf = (entry: Entry, body: boolean): string => {
   return JSON.stringify(body && b !== undefined ? { ...rest, body: b } : rest);
 };
 
-/** The query of the command line's arguments, and whether to print bodies. Throws, saying how, for arguments it does not take. */
-export function queryOf(args: readonly string[]): { query: Query; body: boolean } {
+/**
+ * What --for-agent prints of an entry: a list of what stays, so that a field
+ * added to the log stays out until it is added here. Left out besides the IP
+ * address, the device ID and the body: the country and AS number, since the
+ * AS can be one company's or school's own network, and `seq`, which names the
+ * public record, so the account, whose exact time is not public
+ * (spec/record.md).
+ */
+const AGENT_FIELDS = ["request_id", "time", "result", "error"] as const satisfies readonly (keyof Entry)[];
+
+/** One line printed for an agent: the entry's `AGENT_FIELDS`. */
+export const agentLineOf = (entry: Entry): string => JSON.stringify(Object.fromEntries(AGENT_FIELDS.filter((f) => entry[f] !== undefined).map((f) => [f, entry[f]])));
+
+/** What the command line asks for. */
+export interface Options {
+  readonly query: Query;
+  readonly site: Site;
+  /** How a found entry is printed. */
+  readonly line: (entry: Entry) => string;
+}
+
+/** The command line's arguments, read. Throws, saying how, for arguments it does not take. */
+export function optionsOf(args: readonly string[]): Options {
   const q: Record<string, string> = {};
   let body = false;
-  const names = new Set(["from", "to", "after", "before", "result", "ip", "device"]);
+  let forAgent = false;
+  let site: Site = "test";
+  const names = new Set(["from", "to", "after", "before", "result", "ip", "device", "site"]);
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === "--body") {
       body = true;
       continue;
     }
+    if (a === "--for-agent") {
+      forAgent = true;
+      continue;
+    }
     const name = a.startsWith("--") ? a.slice(2) : "";
     const value = args[i + 1];
     if (!names.has(name) || value === undefined || value.startsWith("--")) throw new Error(`not an argument this takes: ${a} (see the top of scripts/connection-log.ts)`);
-    q[name] = value;
     i++;
+    if (name !== "site") q[name] = value;
+    else if (value === "test" || value === "production") site = value;
+    else throw new Error("--site is test or production");
   }
   if (q.from === undefined || q.to === undefined) throw new Error("--from and --to are needed: the UTC dates of the range");
-  return { query: q as unknown as Query, body };
+  if (forAgent && (body || q.ip !== undefined || q.device !== undefined)) throw new Error("--for-agent does not take --ip, --device or --body");
+  return { query: q as unknown as Query, site, line: forAgent ? agentLineOf : (e) => lineOf(e, body) };
 }
 
 // R2's S3 API ---------------------------------------------------------------------
@@ -285,9 +328,10 @@ const unescapeXml = (s: string): string => s.replace(/&(lt|gt|quot|apos|amp);/g,
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const { query: q, body } = queryOf(process.argv.slice(2));
-    const found = await query(r2Store(keysIn()), q);
-    for (const e of found) console.log(lineOf(e, body));
+    const { query: q, site, line } = optionsOf(process.argv.slice(2));
+    const { bucket, keyFile } = LOG_SITES[site];
+    const found = await query(r2Store(keysIn(keyFile), bucket), q);
+    for (const e of found) console.log(line(e));
     console.error(`${found.length} entries`);
   } catch (e) {
     console.error(e instanceof Error ? e.message : "the query failed");
