@@ -28,13 +28,13 @@
 // a page of the site.
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type IndexLine, compareNumbers, readIndex, usable } from "../src/crl-index.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
 import { ISSUER_NAMES, type IssuerName } from "../src/issuers.ts";
 import { VERIFIER_STATS_PREFIX, type VerifierDay } from "../src/verifier-stats-data.ts";
-import { BUCKET, KEY_FILE, type Keys, type Store, keysIn, r2Store } from "./connection-log.ts";
+import { type Keys, LOG_SITES, type Site, type Store, keysIn, r2Store } from "./connection-log.ts";
 
 /** The prefixes of src/count-totals.ts, written again: that file needs the Workers runtime's types. test/maintainer-page.test.ts reads them there. */
 export const DAY_TOTALS_PREFIX = "count-totals/day/";
@@ -42,10 +42,9 @@ export const MONTH_TOTALS_PREFIX = "count-totals/month/";
 
 /** What differs between the two sites. The data domain is DATA_ORIGINS's. */
 export const SITES = {
-  test: { name: "測試網站", bucket: BUCKET, keyFile: KEY_FILE, watch: "watch-test.yml", out: "iamreal-maintainer-page.html" },
-  production: { name: "正式網站", bucket: "iamreal-logs", keyFile: join(dirname(KEY_FILE), "connection-log-production.env"), watch: null, out: "iamreal-maintainer-page-production.html" },
-} as const;
-export type Site = keyof typeof SITES;
+  test: { name: "測試網站", ...LOG_SITES.test, watch: "watch-test.yml", out: "iamreal-maintainer-page.html" },
+  production: { name: "正式網站", ...LOG_SITES.production, watch: null, out: "iamreal-maintainer-page-production.html" },
+} as const satisfies Record<Site, unknown>;
 
 /** Where the public repository's runs are (GitHub's REST API), and where a run's own page is. */
 export const RUNS_API = "https://api.github.com/repos/iamreal-tw/iamreal/actions/workflows";

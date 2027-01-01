@@ -120,6 +120,10 @@ test("the artifacts must be exactly the five of this run, whole and not expired"
   }
   rebuilds(t, "wrong_artifacts", reused, filesPage([...artifacts(), artifact("extra", 5)]));
   rebuilds(t, "wrong_artifacts", reused, filesPage([...artifacts(), artifact("worker-build", 5)]));
+  // Circuit keys the web job kept for later builds are beside the build, not of it (#2179).
+  const keys = artifact("keys", 6, { name: "circuit-keys-v1-" + "0".repeat(64) });
+  assert.equal(find(t, reused, filesPage([...artifacts(), keys])).output, `build_run=${id}\n`);
+  rebuilds(t, "wrong_artifacts", reused, filesPage([...artifacts().slice(1), keys]));
   for (const over of [
     { name: `worker-build-${other}-${id}-1` }, { name: `worker-build-${sha}-71-1` }, { name: `worker-build-${sha}-${id}-2` },
     { expired: true }, { expired: null }, { size_in_bytes: 0 },

@@ -38,7 +38,8 @@ def completed_build(sha):
 
 
 def check_artifacts(sha, run_id):
-    rows = pages(f"runs/{run_id}/artifacts", "artifacts")
+    # Circuit keys the web job kept for later builds (circuit_keys.py) are not part of the build.
+    rows = [a for a in pages(f"runs/{run_id}/artifacts", "artifacts") if not a["name"].startswith("circuit-keys-v1-")]
     require(sorted(a["name"] for a in rows) == [f"{name}-{sha}-{run_id}-1" for name in ARTIFACTS]
             and all(a["expired"] is False and a["size_in_bytes"] > 0 and a["workflow_run"]["id"] == run_id
                     and a["workflow_run"]["head_sha"] == sha and a["workflow_run"]["head_branch"] == "main"

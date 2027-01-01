@@ -88,7 +88,7 @@ test("a notification at T hands the exact result S to both sites through the pai
         const steps = job.steps as { uses?: string; with?: unknown; run?: string }[];
         const at = steps.findIndex(s => s.uses?.startsWith("actions/checkout@"));
         // The build rebuilds the circuit table's earlier rows from their commits, so it takes the whole history.
-        const history = steps.some(s => s.run?.includes("rebuild-keys.sh")) ? { "fetch-depth": "0" } : {};
+        const history = steps.some(s => s.run?.includes("circuit_keys.py")) ? { "fetch-depth": "0" } : {};
         assert.deepEqual(steps[at]!.with, { "persist-credentials": "false", ...history, ref: "${{ env.DEPLOY_SHA }}" });
         for (const head of [selected, notification.sha, sha.slice(0, 7)]) {
           const result = spawnSync("bash", ["-c", steps[at + 1]!.run!], {

@@ -32,6 +32,7 @@ import {
   browserSelection,
   candidateCallProblems,
   CHANGED_PATHS_SCRIPT,
+  CIRCUIT_KEYS_SCRIPT,
   VERIFIED_COMMIT_SCRIPTS,
   VERIFIED_MAIN,
   CHANGES_JOB,
@@ -79,7 +80,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["test_deployment.py", "test_build.py", "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, TEST_DEPLOY_SUCCEEDED_SCRIPT, PRODUCTION_EVIDENCE_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["test_deployment.py", "test_build.py", CIRCUIT_KEYS_SCRIPT, "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, TEST_DEPLOY_SUCCEEDED_SCRIPT, PRODUCTION_EVIDENCE_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -190,16 +191,28 @@ test("the build on the push to main is the deploy workflows' own, starts on noth
   assert.deepEqual(doc.on, { push: { branches: ["main"] } });
   assert.deepEqual(doc.permissions, { contents: "read" });
   assert.equal(doc["cache-mode"], "none");
-  assert.doesNotMatch(files[BUILD_ON_PUSH]!, /secrets|github\.token|environment:/);
+  assert.doesNotMatch(files[BUILD_ON_PUSH]!, /secrets|environment:/);
   const jobs = jobsOf(BUILD_ON_PUSH);
   assert.deepEqual(Object.keys(jobs), ["web", "studio"]);
+  // The only token is the read-only one of the step that looks for kept circuit keys (#2179): it lists and
+  // downloads artifacts, and the studio's build has none.
+  assert.deepEqual(jobs.web!.permissions, { actions: "read", contents: "read" });
+  assert.equal(jobs.studio!.permissions, undefined);
+  assert.deepEqual(files[BUILD_ON_PUSH]!.split("\n").filter((line) => /github\.token/.test(line)), ["          GH_TOKEN: ${{ github.token }}"]);
+  assert.deepEqual(stepsOf(BUILD_ON_PUSH, "web").filter((s) => s.env !== undefined).map((s) => [s.run, s.env]), [
+    [`python3 -I -B .github/workflows/${CIRCUIT_KEYS_SCRIPT} "$RUNNER_TEMP/card-proof"`, { GH_TOKEN: "${{ github.token }}" }],
+    ['node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"', { IAMREAL_CIRCOM_ARTIFACTS: "${{ runner.temp }}/card-proof" }],
+  ]);
+  // After the deploy workflow's own steps, the build on main keeps the keys it had to rebuild, and nothing else.
+  const kept = (s: Step) => s.if === "steps.keys.outputs.reused == 'false'";
+  assert.deepEqual(stepsOf(BUILD_ON_PUSH, "web").slice(-2).map(kept), [true, true]);
   for (const [job, file] of [["web", D], ["studio", S]] as const) {
     const fallback = stepsOf(file, "build");
     assert.ok(fallback.every((s) => s.if === "inputs.build_run == ''"), file);
-    assert.deepEqual(jobs[job]!.steps, fallback.map(({ if: _, ...rest }) => rest), file);
+    assert.deepEqual(stepsOf(BUILD_ON_PUSH, job).filter((s) => !kept(s)), fallback.map(({ if: _, ...rest }) => rest), file);
   }
   // test_build.py expects exactly the artifacts the two jobs hand on.
-  const handed = ["web", "studio"].flatMap((job) => stepsOf(BUILD_ON_PUSH, job)).filter((s) => s.uses?.startsWith("actions/upload-artifact@"))
+  const handed = ["web", "studio"].flatMap((job) => stepsOf(BUILD_ON_PUSH, job)).filter((s) => s.uses?.startsWith("actions/upload-artifact@") && !kept(s))
     .map((s) => (s.with as unknown as { name: string }).name.replace("-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}", "")).sort();
   const expected = /^ARTIFACTS = \((.*)\)$/m.exec(readFileSync(join(WORKFLOWS_DIR, "test_build.py"), "utf8"))![1]!;
   assert.deepEqual(handed, JSON.parse(`[${expected}]`));
@@ -2340,7 +2353,8 @@ test("a circuit archive is used only when every requested file is present and ve
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   };
-  write(join(checkout, helper), readFileSync(join(REPO, helper), "utf8"));
+  // The helper and the reader of the circuit table it imports.
+  for (const file of [helper, "circuits/card-proof/circuit_table.py"]) write(join(checkout, file), readFileSync(join(REPO, file), "utf8"));
   const manifest = ["2048", "4096"].map((bits) => {
     const bytes = `rebuilt PK ${bits}\n`;
     write(join(build, bits, "proving.key"), bytes);
@@ -2389,7 +2403,7 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
   };
-  for (const file of [...entries, `${circuits}/artifact-cache.py`]) {
+  for (const file of [...entries, `${circuits}/artifact-cache.py`, `${circuits}/circuit_table.py`]) {
     write(join(checkout, file), readFileSync(join(REPO, file), "utf8"));
     chmodSync(join(checkout, file), 0o755);
   }

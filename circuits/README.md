@@ -38,6 +38,22 @@ CARD_PROOF_BUILD="$HOME/card-proof-build" node fuzz/replay.mjs
 
 改 circom 原始碼、circom 或 Spartan2 的版本、或電路零件時，重建並重跑上面的逐案和隨機案例標準答案。修改會改變電路接受範圍時，在同一個 PR 更新 circom 標準答案，並以 ADR 記下決定。電路金鑰改變時，新舊電路怎麼並存、app 的最低版本什麼時候調高，見 ADR-0035。
 
+## 電路表加一列
+
+電路金鑰改變時，在[電路表](../spec/proof-verification.md#circuits-and-proving-system)的最後加一列，前面的列留著。「這把發證金鑰目前是哪一列」一律取它的最後一列；這樣取的程式（這個目錄的腳本讀 [card-proof/circuit_table.py](card-proof/circuit_table.py)）加列時不用改。
+
+加一列要改這些檔：
+
+- 規格和標準答案：`spec/proof-verification.md` 的表、`spec/vectors/circuits.json` 的 `table`、`spec/vectors/record-circom.json`，`spec/vectors/spartan-verify/` 加新列的紀錄和證明並更新它的 README。
+- 電路成品的雜湊：[card-proof/artifacts.sha256](card-proof/artifacts.sha256)、[card-proof/witness-cpp.sha256](card-proof/witness-cpp.sha256)。
+- 各語言照規格抄的表：`verifier/tables_spartan.go`、`protocol/src/circuits.ts`（`CIRCUITS` 和 `PROVING_KEYS`）、`verifier/spartan-verify-stream/src/pins.rs` 和它的 README 裡各列金鑰的大小。
+- 裝置用的那一列：`device-core/prover/src/artifacts.rs`、`web/src/issuers.ts`、`web/src/prover/artifacts.ts`。
+- 後端包進去的驗證金鑰：`worker/scripts/verifier-modules.ts`、`worker/src/verifier-modules.ts`。
+- 逐列列出證明的測試：`verifier/spartan-verify/tests/vectors.rs`、`verifier/spartan_vectors_test.go`、`verifier/spartan-verify-stream/tests/keys.rs`、`verifier/spartan-verify-stream/wasm/test.mjs`、`verifier/spartan-verify-stream/compare.py`、`worker/test/worker-verifier.test.ts`（也寫了列數）、`worker/test/worker-verifier-real.test.ts`、`worker/test/records-spartan.test.ts`、`worker/test/proving-keys.test.ts`、`web/test/browser-proof/randomness.ts`。
+- 測試資料：照 `cmd/iamreal-verify/testdata/README.md` 重新產生。
+
+寫死列名的測試還有幾個（例如 `worker/test/record-circuits.test.ts`、`web/test/flow.test.ts`），漏改時測試會失敗並指出位置。
+
 ## 切換紀錄
 
 凍結的 [Noir 電路](noir/README.md)、[逐案比對表](results/equivalence.md) 和 [Noir 反事實測試結果](results/counterfactual.md) 保留供查閱。比對時兩份電路各用自己的匿名編號、清冊樹雜湊與有限體（ADR-0012）。從比對轉成 circom 標準答案的核對見 [轉換紀錄](results/circom-regression-migration.md)。

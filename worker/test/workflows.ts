@@ -608,10 +608,29 @@ const VERIFIER_CHECK: YamlMap = {
   run: 'node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts test "$VERSION"',
 };
 
-/** The build job's steps before the Worker build, the same for both deploys: the keys, and the verifier that is uploaded with the Worker. */
+/**
+ * The build job's steps before the Worker build, the same for both deploys: the keys, and the verifier that is uploaded
+ * with the Worker. circuit_keys.py takes the keys and witness calculators an earlier build of deploy-test-build.yml on main
+ * kept, if each has the SHA-256 the checkout pins, and rebuilds them from the sources otherwise (#2179). Its token lists and downloads
+ * artifacts (`actions: read` of the job); the commands it starts do not get it.
+ */
+export const CIRCUIT_KEYS_SCRIPT = "circuit_keys.py";
 const VERIFIER_STEPS: YamlMap[] = [
   { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1" },
-  { name: "Rebuild the public keys, and build the verifier in the Worker from them", run: 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"' },
+  { name: "Take the public keys an earlier build on main kept, each checked against its pinned SHA-256, or rebuild them", id: "keys", env: { GH_TOKEN: "${{ github.token }}" }, run: `python3 -I -B .github/workflows/${CIRCUIT_KEYS_SCRIPT} "$RUNNER_TEMP/card-proof"` },
+  { name: "Build the verifier in the Worker from the public keys", run: 'node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"' },
+];
+
+/** The page's WASM build takes circom's witness calculators from the keys' directory, by their pinned SHA-256, and does not compile the circuits again (#2184). */
+const CIRCOM_ARTIFACTS_ENV: YamlMap = { IAMREAL_CIRCOM_ARTIFACTS: "${{ runner.temp }}/card-proof" };
+
+/**
+ * The last steps of the build on a push to main, after every step that reads the keys' directory: what it had to rebuild is kept
+ * under the name circuit_keys.py gave, for later builds. Staging moves them out of the build's directory.
+ */
+const KEEP_KEYS_STEPS: YamlMap[] = [
+  { name: "Stage the rebuilt public keys for later builds", if: "steps.keys.outputs.reused == 'false'", run: 'for group in pk vk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-keys" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done' },
+  { uses: uses("actions/upload-artifact"), if: "steps.keys.outputs.reused == 'false'", with: { name: "${{ steps.keys.outputs.name }}", path: "${{ runner.temp }}/circuit-keys", "if-no-files-found": "error" } },
 ];
 
 /** The build job's steps after the Worker build, the same for the test and the production deploy: the proving keys and the artifacts. */
@@ -629,7 +648,7 @@ const WEB_BUILD_STEPS: readonly YamlMap[] = [
   { name: "Install pnpm", run: INSTALL_PNPM },
   { run: "pnpm install --frozen-lockfile" },
   ...VERIFIER_STEPS,
-  { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
+  { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", env: CIRCOM_ARTIFACTS_ENV, run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
   ...ARTIFACT_STEPS,
 ];
 
@@ -638,6 +657,7 @@ export const DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
+    permissions: READ_ACTIONS,
     steps: unlessBuilt(WEB_BUILD_STEPS),
   },
   deploy: {
@@ -709,13 +729,14 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
     outputs: { studio: "${{ steps.studio.outcome }}" },
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
+    permissions: READ_ACTIONS,
     steps: [
       ...deployCheckoutWithHistory,
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
       ...VERIFIER_STEPS,
-      { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production' },
+      { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", env: CIRCOM_ARTIFACTS_ENV, run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production' },
       { name: "Build the studio's Worker, and check the build", id: "studio", if: "vars.DEPLOY_STUDIO == 'true'", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" production' },
       { uses: uses("actions/upload-artifact"), if: "steps.studio.outcome == 'success'", with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
       ...ARTIFACT_STEPS,
@@ -846,7 +867,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
  */
 export const TEST_BUILD_WORKFLOW = "deploy-test-build.yml";
 export const TEST_BUILD_JOBS: YamlMap = {
-  web: { "runs-on": "ubuntu-24.04", "timeout-minutes": "45", steps: [...WEB_BUILD_STEPS] },
+  web: { "runs-on": "ubuntu-24.04", "timeout-minutes": "45", permissions: READ_ACTIONS, steps: [...WEB_BUILD_STEPS, ...KEEP_KEYS_STEPS] },
   studio: { "runs-on": "ubuntu-24.04", "timeout-minutes": "15", steps: [...STUDIO_BUILD_STEPS] },
 };
 

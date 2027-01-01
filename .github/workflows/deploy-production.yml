@@ -4,7 +4,9 @@
 # (ADR-0029). See worker/docs/deploy-test.md.
 # The build starts with that check, which waits for evidence still to come
 # (#2135). The deploy job needs both, so nobody is asked to approve before.
-# The build has no deploy credentials. The deploy job publishes and
+# The build has no deploy credentials. It takes the circuit keys and
+# witness calculators a build of deploy-test-build.yml on main kept, if each has
+# the SHA-256 the tagged commit pins, and rebuilds them otherwise (#2179). The deploy job publishes and
 # verifies the proving keys before uploading the Worker and checks them
 # again after the upload. Only then can it upload the optional studio.
 name: deploy-production
@@ -58,6 +60,10 @@ jobs:
       studio: ${{ steps.studio.outcome }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # actions: read is for finding and downloading the keys an earlier build kept.
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,10 +83,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1
-      - name: Rebuild the public keys, and build the verifier in the Worker from them
-        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"
+      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept,
+      # used only if each has the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
+      - name: Take the public keys an earlier build on main kept, each checked against its pinned SHA-256, or rebuild them
+        id: keys
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B .github/workflows/circuit_keys.py "$RUNNER_TEMP/card-proof"
+      - name: Build the verifier in the Worker from the public keys
+        run: node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"
       - name: Build the card proof page and the Worker, and check both builds
         working-directory: worker
+        # The page's WASM takes the witness calculators from there, by their pinned SHA-256 (#2184).
+        env:
+          IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production
       - name: Build the studio's Worker, and check the build
         id: studio

@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { clearInterval, clearTimeout, setInterval, setTimeout } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
+import { CIRCUITS, currentCircuit } from "iamreal-protocol/circuits.ts";
 import { Browser, CHROME } from "../e2e/cdp.ts";
 import { launchSafari, SafariSessionError, watchSafariRss } from "./safari.ts";
 
@@ -46,7 +47,6 @@ const html = '<!doctype html><meta charset="utf-8"><script defer src="/calculato
   + '<script defer src="/page.js"></script>';
 const page = readFileSync(join(here, "page.js"));
 const artifacts = readFileSync(join(root, "circuits/card-proof/artifacts.sha256"), "utf8");
-const spec = readFileSync(join(root, "spec/proof-verification.md"), "utf8");
 
 async function checkDigest(path: string, expected: string | undefined) {
   const hash = createHash("sha256");
@@ -54,14 +54,10 @@ async function checkDigest(path: string, expected: string | undefined) {
   if (hash.digest("hex") !== expected) throw new Error(`Wrong artifact digest: ${path}`);
 }
 
-async function prepare(bits: number, issuer: string, temp: string) {
+async function prepare(bits: number, issuer: "G2" | "G3", temp: string) {
   const name = `card_proof_rs${bits}`;
-  // Rows are appended: the last row of this issuer is the one these sources build, whatever its name in the table.
-  const row = [...spec.matchAll(new RegExp(`^\\| \`card_proof_\\w+\` \\| \`${issuer}\` \\| (\\d+) \\| (\\d+) \\| \`([a-f0-9]{64})\` \\| \`[a-f0-9]{40}\` \\|$`, "gm"))].at(-1);
-  if (!row?.[3]) throw new Error(`Missing proof specification for ${name}`);
-  const publicCount = Number(row[1]);
-  const proofBytes = Number(row[2]);
-  const vkDigest = row[3];
+  // The last row of this issuer is the one these sources build, whatever its name in the table.
+  const { publicInputCount: publicCount, proofLength: proofBytes, verificationKeySha256: vkDigest } = CIRCUITS[currentCircuit(issuer)];
   const build = join(circuitRoot, String(bits));
   const key = join(build, "proving.key");
   const vk = join(build, "verifying.key");

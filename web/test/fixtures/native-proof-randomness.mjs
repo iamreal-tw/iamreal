@@ -15,6 +15,7 @@ export const circuits = ["card_proof_rs2048", "card_proof_rs4096"];
 const spec = readFileSync(new URL("../../../spec/proof-verification.md", import.meta.url), "utf8");
 
 // Rows are appended: the last row of this issuer is the one these sources build, whatever its name in the table.
+// Read from the specification, not protocol/: the Android and iOS checks that run this do not watch protocol/.
 export function circuitRow(issuer) {
   const row = [...spec.matchAll(new RegExp(`^\\| \`(card_proof_\\w+)\` \\| \`${issuer}\` \\| (\\d+) \\| (\\d+) \\| \`([a-f0-9]{64})\` \\| \`[a-f0-9]{40}\` \\|$`, "gm"))].at(-1);
   assert.ok(row, `no verifier specification for ${issuer}`);

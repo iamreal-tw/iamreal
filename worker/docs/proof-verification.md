@@ -30,7 +30,7 @@
 
 ### 部署後的檢查
 
-每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗每一版電路各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。通過之後這個版本不再驗，連續 10 次沒過也停下。只算這個版本的程式驗出來的：部署後，還在忙的物件最多會繼續跑 5 分鐘的舊程式（[程式更新](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)）。兩個網站都做。部署測試網站的工作流程會等這個檔，8 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，所以每次部署正式網站之後，維護者跑一次。版本是部署紀錄裡 wrangler 印的 `Current Version ID`：
+每個版本部署後，每分鐘的排程讓它用 Worker 裡的驗證程式驗每一版電路各一筆成立、一筆改過一個位元的標準答案，結果寫到公開檔 `verifier/check.json`。這些證明一筆一筆送：物件要是落在同一個 isolate，同時送的會互相排隊，排在後面的等過期限就沒有判定（#2192）。照上面 2026-12-26 量到的每筆時間估，四版電路的一次檢查約半分鐘到一分鐘，還沒在 Cloudflare 上量過。通過之後這個版本不再驗，連續 10 次沒過也停下。只算這個版本的程式驗出來的：部署後，還在忙的物件最多會繼續跑 5 分鐘的舊程式（[程式更新](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)）。兩個網站都做。部署測試網站的工作流程會等這個檔，8 分鐘內沒有通過就失敗。沒有通過的原因在即時輸出的 `verifier_check_failed`。**正式網站的部署不等它**，所以每次部署正式網站之後，維護者跑一次。版本是部署紀錄裡 wrangler 印的 `Current Version ID`：
 
 ```sh
 node --experimental-strip-types worker/scripts/wait-for-verifier-check.ts production <部署的版本>

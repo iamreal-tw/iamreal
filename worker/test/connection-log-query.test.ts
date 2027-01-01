@@ -12,7 +12,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { BUCKET, CONNECTION_LOG_PREFIX, type Entry, type Query, type Store, authorization, daysOf, keysIn, lineOf, query, queryOf, r2Store } from "../scripts/connection-log.ts";
+import { BUCKET, CONNECTION_LOG_PREFIX, type Entry, LOG_SITES, type Query, type Store, authorization, daysOf, keysIn, lineOf, optionsOf, query, r2Store } from "../scripts/connection-log.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 
 let worker: TestWorker;
@@ -129,13 +129,56 @@ test("a line: the entry without its body, unless asked", async () => {
   assert.equal(JSON.parse(lineOf(refused, true)).body, '{"made":"up"}');
 });
 
+test("--for-agent (#2189): the refused submissions' request ID, time, status and error code, and nothing else of them; of the accepted ones only a total", async () => {
+  const range = ["--from", "2026-11-19", "--to", "2026-11-26", "--for-agent"];
+  await worker.putInConnectionLogBucket("connection/2026-11-24/2026-11-24T00:00:00.000Z-0000000000000009.json", JSON.stringify({ ...ENTRIES[1]!, request_id: "0000000000000009", time: "2026-11-24T00:00:00.000Z", country: "TW", asn: 64496, added_later: "x" }));
+  const printed = async (...more: string[]) => {
+    const { query: q, output } = optionsOf([...range, ...more]);
+    return output(await query(store, q));
+  };
+  const { lines, summary } = await printed();
+  assert.deepEqual(lines.map((l) => JSON.parse(l)), [
+    { request_id: "0000000000000002", time: "2026-11-20T03:00:00.000Z", result: 409, error: "challenge_used" },
+    { request_id: "0000000000000004", time: "2026-11-20T08:45:00.000Z", result: 422, error: "proof" },
+    { request_id: "0000000000000009", time: "2026-11-24T00:00:00.000Z", result: 409, error: "challenge_used" },
+    { request_id: "0000000000000008", time: "2026-11-26T02:00:00.000Z", result: 400, error: "proof" },
+  ]);
+  assert.equal(summary, "4 refused, 5 accepted");
+  const all = [...lines, summary].join("\n");
+  for (const secret of [A, B, V6, PHONE, LAPTOP, "made", "TW", "64496"]) assert.ok(!all.includes(secret), secret);
+  for (const e of [...ENTRIES, ...OLD].filter((e) => e.error === undefined)) assert.ok(!all.includes(e.request_id) && !all.includes(e.time), `the accepted ${e.request_id}`);
+
+  // A narrower time or a result: no total, which would say when an accepted one was sent.
+  const uncounted = "uncounted (--after, --before or --result given) accepted";
+  assert.deepEqual(await printed("--after", "2026-11-20T08:30:00Z", "--before", "2026-11-20T08:31:00Z"), { lines: [], summary: `0 refused, ${uncounted}` });
+  for (const r of ["accepted", "201"]) assert.deepEqual(await printed("--result", r), { lines: [], summary: `0 refused, ${uncounted}` });
+  assert.deepEqual((await printed("--result", "challenge_used", "--before", "2026-11-21T00:00:00Z")).lines.map((l) => JSON.parse(l).request_id), ["0000000000000002"]);
+
+  for (const not of [["--ip", A], ["--device", PHONE], ["--body"]]) {
+    assert.throws(() => optionsOf([...range, ...not]), /--for-agent does not take --ip, --device or --body/);
+    assert.throws(() => optionsOf([...not, ...range]), /--for-agent does not take --ip, --device or --body/, "in any order");
+  }
+});
+
+test("--site: the test site's log unless asked, each with its own bucket and key file", () => {
+  const days = ["--from", "2026-11-20", "--to", "2026-11-20"];
+  assert.equal(optionsOf(days).site, "test");
+  assert.equal(optionsOf([...days, "--site", "production"]).site, "production");
+  assert.throws(() => optionsOf([...days, "--site", "iamreal-logs"]), /--site is test or production/);
+  assert.equal(LOG_SITES.test.bucket, BUCKET);
+  assert.equal(LOG_SITES.production.bucket, "iamreal-logs");
+  assert.notEqual(LOG_SITES.test.keyFile, LOG_SITES.production.keyFile);
+});
+
 test("what it does not take: a range longer than the log keeps, a date that is not one, an argument it does not know, an object that is not an entry", async () => {
   assert.throws(() => daysOf("2026-10-01", "2026-11-20"), /at most 33 days/);
   assert.throws(() => daysOf("2026-11-31", "2026-12-01"), /dates, YYYY-MM-DD/);
   assert.throws(() => daysOf("2026-11-21", "2026-11-20"), /before --from/);
-  assert.deepEqual(queryOf(["--from", "2026-11-20", "--to", "2026-11-21", "--ip", A, "--body"]), { query: { from: "2026-11-20", to: "2026-11-21", ip: A }, body: true });
-  assert.throws(() => queryOf(["--from", "2026-11-20"]), /--from and --to are needed/);
-  assert.throws(() => queryOf(["--from", "2026-11-20", "--to", "2026-11-21", "--name", "x"]), /not an argument this takes/);
+  const asked = optionsOf(["--from", "2026-11-20", "--to", "2026-11-21", "--ip", A, "--body"]);
+  assert.deepEqual([asked.query, asked.site], [{ from: "2026-11-20", to: "2026-11-21", ip: A }, "test"]);
+  assert.deepEqual(asked.output([ENTRIES[1]!]), { lines: [lineOf(ENTRIES[1]!, true)], summary: "1 entries" });
+  assert.throws(() => optionsOf(["--from", "2026-11-20"]), /--from and --to are needed/);
+  assert.throws(() => optionsOf(["--from", "2026-11-20", "--to", "2026-11-21", "--name", "x"]), /not an argument this takes/);
   await worker.putInConnectionLogBucket("connection/2026-11-23/broken.json", '{"not":"an entry"}');
   await assert.rejects(query(store, { from: "2026-11-23", to: "2026-11-23" }), /connection\/2026-11-23\/broken\.json is not an entry/);
 });
