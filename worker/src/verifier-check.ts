@@ -40,7 +40,7 @@ export async function checkVerifier(env: Env): Promise<void> {
     }
   };
   // One at a time. Objects that share an isolate verify in turn, and of proofs sent at once the last would
-  // wait past its limit for those before it: the time a proof has is for itself.
+  // wait past its limit for those before it. Sent alone, a proof's limit covers only its own verification.
   const proofs: VerifierCheck["proofs"][number][] = [];
   for (const circuit of CIRCUIT_NAMES) {
     const vector = VALID_PROOFS[circuit];
