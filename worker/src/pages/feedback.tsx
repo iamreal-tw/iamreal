@@ -72,7 +72,7 @@ export async function feedbackPage(): Promise<Document> {
         <label htmlFor="feedback-pick">截圖（選填）</label>
         <Button type="button" variant="secondary" id="feedback-pick" aria-describedby="feedback-screenshots-note" hidden>選擇截圖</Button>
         <input type="file" id="feedback-screenshots" accept="image/png,image/jpeg" multiple hidden />
-        <p className="small" id="feedback-screenshots-note">最多三張，PNG 或 JPEG。處理回饋時，我們可能將截圖交給 Anthropic 的 Claude。截圖中的個資，介意的話請先自行打上馬賽克。</p>
+        <p className="small" id="feedback-screenshots-note">最多三張，PNG 或 JPEG。處理回饋時，我們可能將截圖交給 AI 業者 Anthropic 的 Claude。截圖中的個資，介意的話請先自行打上馬賽克。</p>
         <ul className="screenshots" data-screenshots=""></ul>
         <p className="small privacy">回饋和截圖會在本站後台保存 90 天。</p>
         <details className="small kept">

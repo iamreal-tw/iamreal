@@ -123,7 +123,7 @@
     "email_note": "需要進一步討論或回信時，請填寫 Email。不填也可以送出。",
     "screenshots": "截圖（選填）",
     "pick": "選擇截圖",
-    "screenshots_note": "最多三張，PNG 或 JPEG。處理回饋時，我們可能將截圖交給 Anthropic 的 Claude。截圖中的個資，介意的話請先自行打上馬賽克。",
+    "screenshots_note": "最多三張，PNG 或 JPEG。處理回饋時，我們可能將截圖交給 AI 業者 Anthropic 的 Claude。截圖中的個資，介意的話請先自行打上馬賽克。",
     "making": "處理中",
     "screenshot": "截圖 {number}",
     "remove": "移除",
