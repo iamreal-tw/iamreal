@@ -5,9 +5,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -144,6 +144,26 @@ test("keys a build on main kept, each with its pinned digest, are used without a
   assert.deepEqual(got.calls, [`${got.out} --link-keys-only`]);
   for (const [path, text] of Object.entries(KEYS)) assert.equal(readFileSync(join(got.out, path.slice(3)), "utf8"), text);
   assert.doesNotMatch(got.text, /::warning::/);
+});
+
+test("what the build on main stages from a rebuild is what a later build installs", (t) => {
+  // A rebuild's directory as rebuild-keys.sh leaves it, staged by the workflow's own command.
+  const work = realpathSync(mkdtempSync(join(tmpdir(), "circuit-keys-staged-")));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  for (const [path, text] of Object.entries(KEYS)) {
+    mkdirSync(dirname(join(work, "card-proof", path.slice(3))), { recursive: true });
+    writeFileSync(join(work, "card-proof", path.slice(3)), text);
+  }
+  const first = build(t);
+  const command = readFileSync(join(root, ".github/workflows/deploy-test-build.yml"), "utf8").split("\n").find((line) => line.includes("artifact-cache.py stage"))!.replace(/^\s*run: /, "");
+  const staged = spawnSync("bash", ["-e", "-c", command], { cwd: dirname(first.out), encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: work } });
+  assert.equal(staged.status, 0, staged.stderr);
+  const files = readdirSync(join(work, "circuit-keys"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => relative(join(work, "circuit-keys"), join(entry.parentPath, entry.name)));
+  const archive = Object.fromEntries(files.map((path) => [path, readFileSync(join(work, "circuit-keys", path), "utf8")]));
+  assert.deepEqual(Object.keys(archive).sort(), Object.keys(KEYS).sort());
+  const got = build(t, { archives: { 900: archive } });
+  assert.equal(got.output, `name=${got.name}\nreused=true\n`);
 });
 
 test("the build that kept the keys need not have succeeded or be of this commit", (t) => {

@@ -28,10 +28,10 @@ pnpm run deploy:test
 
 入口把 S 和採用的那次建置（`build_run`）交給 [`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 的兩個工作。
 
-1. `build`：有 `build_run` 時所有步驟都略過。沒有時做的事和 `deploy-test-build.yml` 的 `web` 工作逐字相同。沒有部署的權杖，`GITHUB_TOKEN` 只能讀。先取得兩組金鑰：先前在 `main` 上的建置留下的那一份，每個檔的 SHA-256 等於這個提交釘住的值才用，否則從原始碼重建（[部署的建置沿用先前重建的電路金鑰](../../.github/docs/circuit-keys.md)）。再跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：用金鑰建 Worker 裡的驗證程式，核對見證計算器的 SHA-256，建置並檢查過卡的頁面，打包 Worker 並用包好的那一份驗兩代的標準答案。交給上傳工作的成品有 `worker-build`、`proof-page` 和 `proving-keys`。這三份成品都來自同一次執行。
+1. `build`：有 `build_run` 時所有步驟都略過。沒有時做的事和 `deploy-test-build.yml` 的 `web` 工作逐字相同，只少了 `web` 最後留下重建的金鑰的兩步。沒有部署的權杖，`GITHUB_TOKEN` 只能讀。先取得兩組金鑰：先前在 `main` 上的建置留下的那一份，每個檔的 SHA-256 等於這個提交釘住的值才用，否則從原始碼重建（[部署的建置沿用先前重建的電路金鑰](../../.github/docs/circuit-keys.md)）。再跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：用金鑰建 Worker 裡的驗證程式，核對見證計算器的 SHA-256，建置並檢查過卡的頁面，打包 Worker 並用包好的那一份驗兩代的標準答案。交給上傳工作的成品有 `worker-build`、`proof-page` 和 `proving-keys`。這三份成品都來自同一次執行。
 2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、從 `build_run` 那次執行（沒有就是這次）拿回三份成品（頁面放到 `worker/site/proof/`），發布證明金鑰，公開下載驗過兩把金鑰後上傳 Worker，再檢查兩把金鑰，最後等部署的版本自己驗過標準答案（[部署後的檢查](proof-verification.md#部署後的檢查)）。
 
-下載別次執行的成品要 `actions: read`，所以入口的選版工作和兩站的 `deploy` 工作多這一項唯讀權限。只有查詢和下載成品的步驟用到它。
+下載別次執行的成品要 `actions: read`，所以入口的選版工作和兩站的 `deploy` 工作多這一項唯讀權限。`build` 工作也有這一項，只交給取得金鑰的那一步，用來找和下載先前留下的金鑰。只有查詢和下載成品的步驟用到它。
 
 Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和共用的 `CLOUDFLARE_ACCOUNT_ID`，交給 Wrangler 時的名稱是 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。只限測試金鑰桶的 R2 憑證來自 `test` environment，只交給發布證明金鑰的步驟。部署後的檢查只讀公開網址。
 

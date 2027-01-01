@@ -10,7 +10,8 @@
 # No run is cancelled or held back for a newer one: any of them may be of the
 # commit that is verified next. The steps are those of the build jobs of
 # deploy-test.yml and deploy-studio-test.yml; worker/test/workflows.ts holds
-# all of them to the same text.
+# all of them to the same text. Only the web job's last two are its own: they
+# keep rebuilt circuit keys.
 name: Build test sites
 
 on:

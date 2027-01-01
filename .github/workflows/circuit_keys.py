@@ -17,23 +17,25 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from verified_commit import REPO, ApiError, Unknown, api, number, pages, require
 
 ROOT = Path(__file__).resolve().parents[2]
-PINS = ROOT / "circuits/card-proof/artifact-cache.py"
+ARTIFACT_CACHE = ROOT / "circuits/card-proof/artifact-cache.py"
 REBUILD = ROOT / "verifier/spartan-verify/rebuild-keys.sh"
 BUILD = ".github/workflows/deploy-test-build.yml"
 GROUPS = ("pk", "vk")
 # The commands this script starts get no token: only its own reads of GitHub need one.
-QUIET = {name: value for name, value in os.environ.items() if name not in ("GH_TOKEN", "GITHUB_TOKEN")}
-DOUBT = (Unknown, ApiError, subprocess.SubprocessError, zipfile.BadZipFile, ValueError, OSError, LookupError, TypeError)
+WITHOUT_TOKEN = {name: value for name, value in os.environ.items() if name not in ("GH_TOKEN", "GITHUB_TOKEN")}
+# The four before ValueError: what zipfile raises for an archive it cannot unpack (damaged, encrypted, cut short).
+DOUBT = (Unknown, ApiError, subprocess.SubprocessError, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, ValueError, OSError, LookupError, TypeError)
 
 
 def artifact_name():
     """Changes whenever a pinned digest or the path of a key does."""
-    spec = importlib.util.spec_from_file_location("artifact_cache", PINS)
+    spec = importlib.util.spec_from_file_location("artifact_cache", ARTIFACT_CACHE)
     pins = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pins)
     files = sorted((path, digest) for group in GROUPS for path, digest in pins.expected_files(group).items())
@@ -77,9 +79,9 @@ def reuse(name, out):
             packed.extractall(Path(work) / "kept")
         try:
             # Every file against the digest the checkout pins; nothing else may be there.
-            subprocess.run([sys.executable, PINS, "install", Path(work) / "kept", out, *GROUPS], env=QUIET, check=True)
+            subprocess.run([sys.executable, ARTIFACT_CACHE, "install", Path(work) / "kept", out, *GROUPS], env=WITHOUT_TOKEN, check=True)
             # Checks every row's key once more, by the circuit table.
-            subprocess.run([REBUILD, out, "--link-keys-only"], env=QUIET, check=True)
+            subprocess.run([REBUILD, out, "--link-keys-only"], env=WITHOUT_TOKEN, check=True)
         except DOUBT:
             shutil.rmtree(out, ignore_errors=True)
             raise
@@ -97,7 +99,7 @@ def main():
         reason = str(error) if isinstance(error, (Unknown, ApiError)) else type(error).__name__
         reused = "false"
         print(f"::warning::No kept keys to reuse for {name} ({reason}); rebuilding them from the sources", flush=True)
-        subprocess.run([REBUILD, out], env=QUIET, check=True)
+        subprocess.run([REBUILD, out], env=WITHOUT_TOKEN, check=True)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print(f"name={name}\nreused={reused}", file=output)
 
