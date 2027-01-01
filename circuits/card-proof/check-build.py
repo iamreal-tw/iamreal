@@ -2,10 +2,15 @@
 
 import argparse
 import hashlib
-import re
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# Importing circuit_table leaves no __pycache__ here: the CI cache keys hash
+# every file of this directory.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import circuit_table
 
 
 def sha256(path):
@@ -18,17 +23,17 @@ def check(bits, build, artifacts_only=False, proofs_only=False):
     public = 23 if bits == "2048" else 40
     issuer = "G2" if bits == "2048" else "G3"
     spec = (HERE.parents[1] / "spec/proof-verification.md").read_text()
-    # Rows are appended: the last row of this issuer is the one these sources build,
-    # whatever its name in the table.
-    rows = re.findall(rf"^\| `card_proof_\w+` \| `{issuer}` \| {public} \| ([0-9]+) \| `([0-9a-f]{{64}})` \| `[0-9a-f]{{40}}` \|$", spec, re.M)
-    if not rows:
+    row = circuit_table.current(circuit_table.rows(spec)).get(issuer)
+    if row is None:
         raise ValueError(f"missing verification specification for {name}")
-    size, vk = rows[-1]
+    if row.public_inputs != public:
+        raise ValueError(f"{name}: {row.name} lists {row.public_inputs} public inputs, expected {public}")
+    size, vk = row.proof_bytes, row.circuit
     if not proofs_only:
         check_artifacts(name, build, vk)
     if not artifacts_only:
         for case in ("leaf", "empty"):
-            if (build / case / "card.proof").stat().st_size != int(size):
+            if (build / case / "card.proof").stat().st_size != size:
                 raise ValueError(f"{name} {case}: unexpected proof length")
         print(f"{name}: both {size}-byte proof lengths match")
 

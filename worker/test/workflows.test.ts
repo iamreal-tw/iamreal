@@ -2353,7 +2353,8 @@ test("a circuit archive is used only when every requested file is present and ve
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   };
-  write(join(checkout, helper), readFileSync(join(REPO, helper), "utf8"));
+  // The helper and the reader of the circuit table it imports.
+  for (const file of [helper, "circuits/card-proof/circuit_table.py"]) write(join(checkout, file), readFileSync(join(REPO, file), "utf8"));
   const manifest = ["2048", "4096"].map((bits) => {
     const bytes = `rebuilt PK ${bits}\n`;
     write(join(build, bits, "proving.key"), bytes);
@@ -2402,7 +2403,7 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
   };
-  for (const file of [...entries, `${circuits}/artifact-cache.py`]) {
+  for (const file of [...entries, `${circuits}/artifact-cache.py`, `${circuits}/circuit_table.py`]) {
     write(join(checkout, file), readFileSync(join(REPO, file), "utf8"));
     chmodSync(join(checkout, file), 0o755);
   }

@@ -69,7 +69,7 @@ function build(t: TestContext, world: World = {}) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });
     writeFileSync(join(cwd, path), text, { mode });
   };
-  for (const file of [".github/workflows/circuit_keys.py", ".github/workflows/verified_commit.py", "circuits/card-proof/artifact-cache.py"]) {
+  for (const file of [".github/workflows/circuit_keys.py", ".github/workflows/verified_commit.py", "circuits/card-proof/artifact-cache.py", "circuits/card-proof/circuit_table.py"]) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     copyFileSync(join(root, file), join(cwd, file));
   }

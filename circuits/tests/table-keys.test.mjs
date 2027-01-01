@@ -24,6 +24,8 @@ const vectors = JSON.parse(readFileSync(join(ROOT, "..", "spec/vectors/circuits.
 const SCRIPTS = {
   [TABLE_KEYS]: join(ROOT, "card-proof/table-keys.py"), [REBUILD_KEYS]: join(ROOT, "..", "verifier/spartan-verify/rebuild-keys.sh"),
   [ARTIFACT_CACHE]: join(ROOT, "card-proof/artifact-cache.py"),
+  // The three scripts read the table through this one.
+  "circuits/card-proof/circuit_table.py": join(ROOT, "card-proof/circuit_table.py"),
 };
 
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "circuits-table-keys-")));
@@ -307,7 +309,7 @@ describe("check-build.py", () => {
     }
     mkdirSync(join(checkout, "circuits/card-proof"), { recursive: true });
     mkdirSync(join(checkout, "spec"));
-    cpSync(join(ROOT, "card-proof/check-build.py"), join(checkout, "circuits/card-proof/check-build.py"));
+    for (const script of ["check-build.py", "circuit_table.py"]) cpSync(join(ROOT, "card-proof", script), join(checkout, "circuits/card-proof", script));
     writeFileSync(join(checkout, "circuits/card-proof/artifacts.sha256"),
       ["r1cs", "wasm", "dat", "proving.key"].map((suffix, i) => `${digest(Object.values(files)[i])}  ${name}.${suffix}\n`).join(""));
     const check = (...rows) => {
