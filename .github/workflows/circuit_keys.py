@@ -1,12 +1,13 @@
-"""Put the circuit keys in a build's directory: kept ones, or rebuilt (#2179).
+"""Put the circuit keys and witness calculators in a build's directory: kept ones, or rebuilt (#2179, #2184).
 
-The checkout pins the SHA-256 of every key: the two proving keys in
-circuits/card-proof/artifacts.sha256, each row's verification key in the
-circuit table. An artifact named after exactly those digests, kept by a build
-of deploy-test-build.yml on a push to main, is downloaded, and used only if
-artifact-cache.py finds every file to have its pinned digest. In any doubt the
-keys are rebuilt from the sources, as before. The outputs are `name`, what to
-keep rebuilt keys as, and `reused`.
+The checkout pins the SHA-256 of every file: the two proving keys and circom's
+witness calculators in circuits/card-proof/ and web/scripts/build-wasm.sh, each
+row's verification key in the circuit table (artifact-cache.py reads them). An
+artifact named after exactly those digests, kept by a build of
+deploy-test-build.yml on a push to main, is downloaded, and used only if
+artifact-cache.py finds every file to have its pinned digest. In any doubt all
+are rebuilt from the sources, as before. The outputs are `name`, what to keep a
+rebuild as, and `reused`.
 """
 import hashlib
 import importlib.util
@@ -26,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ARTIFACT_CACHE = ROOT / "circuits/card-proof/artifact-cache.py"
 REBUILD = ROOT / "verifier/spartan-verify/rebuild-keys.sh"
 BUILD = ".github/workflows/deploy-test-build.yml"
-GROUPS = ("pk", "vk")
+GROUPS = ("pk", "vk", "witness")
 # The commands this script starts get no token: only its own reads of GitHub need one.
 WITHOUT_TOKEN = {name: value for name, value in os.environ.items() if name not in ("GH_TOKEN", "GITHUB_TOKEN")}
 # The four before ValueError: what zipfile raises for an archive it cannot unpack (damaged, encrypted, cut short).
@@ -34,7 +35,7 @@ DOUBT = (Unknown, ApiError, subprocess.SubprocessError, zipfile.BadZipFile, zlib
 
 
 def artifact_name():
-    """Changes whenever a pinned digest or the path of a key does."""
+    """Changes whenever a pinned digest, the path of a file or the set of files does."""
     spec = importlib.util.spec_from_file_location("artifact_cache", ARTIFACT_CACHE)
     pins = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pins)
