@@ -179,7 +179,8 @@ describe("the verifier in the Worker, with the real keys", { skip: !process.env.
       return JSON.parse(new TextDecoder().decode(found!.bytes)) as VerifierCheck;
     };
     const check = await file();
-    assert.equal(check.passed, true, JSON.stringify(check));
+    // Why a proof had no verdict is in the log, not in the file.
+    assert.equal(check.passed, true, worker.logLines().find((line) => line.includes("verifier_check_failed")) ?? JSON.stringify(check));
     // Every row of the table, the older circuits too.
     assert.equal(check.proofs.length, 4);
     assert.deepEqual(check.proofs, Object.values(CIRCUITS).map(({ issuer }) => ({ issuer, valid: true, changed: false })));

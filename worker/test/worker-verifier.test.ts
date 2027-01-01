@@ -529,6 +529,13 @@ test("a version passes its check once, by its own code alone, and one that does 
   assert.deepEqual(await check("key_rejected", "v1", 1), { runs: 1, version: "v1", passed: false, tries: 1, proofs: verdicts(null, null) });
 });
 
+test("a check sends its proofs one at a time: objects that share an isolate verify in turn, and a proof's time is not spent waiting for another of the check", async () => {
+  const { checkVerifier } = await import("../src/verifier-check.ts" as string) as { checkVerifier(env: unknown): Promise<void> };
+  const { env, asked } = await site([loads(true)]);
+  await checkVerifier({ ...env, DATA: { get: async () => null, put: async () => {} }, CF_VERSION_METADATA: { id: "v1" } });
+  assert.deepEqual(asked, OBJECTS.flatMap((circuit) => [`${circuit}-1`, `${circuit}-1`]));
+});
+
 test("a failure and then a timeout is a failure", async (t) => {
   const pass = fakeTime(t);
   const { verifier } = await site(["wasm_trap", () => new Promise<never>(() => {})]);

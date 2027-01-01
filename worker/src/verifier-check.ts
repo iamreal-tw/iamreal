@@ -39,16 +39,22 @@ export async function checkVerifier(env: Env): Promise<void> {
       attempts.push(...timing.attempts ?? []);
     }
   };
-  const proofs = await Promise.all(CIRCUIT_NAMES.map(async (circuit) => {
+  // One at a time. Objects that share an isolate verify in turn, and of proofs sent at once the last would
+  // wait past its limit for those before it: the time a proof has is for itself.
+  const proofs: VerifierCheck["proofs"][number][] = [];
+  for (const circuit of CIRCUIT_NAMES) {
     const vector = VALID_PROOFS[circuit];
     const { issuer } = CIRCUITS[circuit];
-    if (vector === undefined) return { issuer, valid: null, changed: null };
+    if (vector === undefined) {
+      proofs.push({ issuer, valid: null, changed: null });
+      continue;
+    }
     const proof = new Uint8Array(vector.proof);
     const publicInputs = new Uint8Array(vector.publicInputs);
     const other = proof.slice();
     other[other.length - 1]! ^= 1;
-    return { issuer, valid: await verdict(circuit, proof, publicInputs), changed: await verdict(circuit, other, publicInputs) };
-  }));
+    proofs.push({ issuer, valid: await verdict(circuit, proof, publicInputs), changed: await verdict(circuit, other, publicInputs) });
+  }
   const passed = proofs.every(({ valid, changed }) => valid === true && changed === false);
   const check: VerifierCheck = { version, checked: now().toISOString(), passed, tries: tries + 1, proofs };
   if (!passed) console.error(JSON.stringify({ event: "verifier_check_failed", ...check, attempts }));
