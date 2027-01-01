@@ -246,7 +246,7 @@ export const CATEGORIES: readonly Category[] = [
         id: "phone-cannot-read",
         question: "手機感應不到自然人憑證，怎麼辦？",
         answer: <>
-          <p><strong>2017 年 8 月之前發的卡片沒有 NFC 功能，而且都已經過期，也不能再展期，需要換新卡。</strong></p>
+          <p><strong>可能是卡片沒有 NFC 功能，請先確認發卡時間。</strong>2017 年 8 月之前發的卡片沒有 NFC 功能，而且都已經過期，也不能再展期，需要換新卡。</p>
           <p>2020 年 12 月至 2021 年間發的部分卡片也沒有 NFC 功能，無法用手機感應，展期後也一樣。這類卡片在有效期限內，可以改用電腦和讀卡機取得或更新島民證明。</p>
         </>,
       },
