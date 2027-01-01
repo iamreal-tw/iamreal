@@ -621,12 +621,15 @@ const VERIFIER_STEPS: YamlMap[] = [
   { name: "Build the verifier in the Worker from the public keys", run: 'node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"' },
 ];
 
+/** The page's WASM build takes circom's witness calculators from the keys' directory, by their pinned SHA-256, and does not compile the circuits again (#2184). */
+const REBUILT_CIRCUITS: YamlMap = { IAMREAL_CIRCOM_ARTIFACTS: "${{ runner.temp }}/card-proof" };
+
 /**
- * The last steps of the build on a push to main, after every step that reads the keys: keys it had to rebuild are kept
+ * The last steps of the build on a push to main, after every step that reads the keys' directory: what it had to rebuild is kept
  * under the name circuit_keys.py gave, for later builds. Staging moves them out of the build's directory.
  */
 const KEEP_KEYS_STEPS: YamlMap[] = [
-  { name: "Stage the rebuilt public keys for later builds", if: "steps.keys.outputs.reused == 'false'", run: 'for group in pk vk; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-keys" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done' },
+  { name: "Stage the rebuilt public keys for later builds", if: "steps.keys.outputs.reused == 'false'", run: 'for group in pk vk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-keys" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done' },
   { uses: uses("actions/upload-artifact"), if: "steps.keys.outputs.reused == 'false'", with: { name: "${{ steps.keys.outputs.name }}", path: "${{ runner.temp }}/circuit-keys", "if-no-files-found": "error" } },
 ];
 
@@ -645,7 +648,7 @@ const WEB_BUILD_STEPS: readonly YamlMap[] = [
   { name: "Install pnpm", run: INSTALL_PNPM },
   { run: "pnpm install --frozen-lockfile" },
   ...VERIFIER_STEPS,
-  { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
+  { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", env: REBUILT_CIRCUITS, run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
   ...ARTIFACT_STEPS,
 ];
 
@@ -733,7 +736,7 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
       ...VERIFIER_STEPS,
-      { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production' },
+      { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", env: REBUILT_CIRCUITS, run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build" production' },
       { name: "Build the studio's Worker, and check the build", id: "studio", if: "vars.DEPLOY_STUDIO == 'true'", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build" production' },
       { uses: uses("actions/upload-artifact"), if: "steps.studio.outcome == 'success'", with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
       ...ARTIFACT_STEPS,

@@ -199,7 +199,10 @@ test("the build on the push to main is the deploy workflows' own, starts on noth
   assert.deepEqual(jobs.web!.permissions, { actions: "read", contents: "read" });
   assert.equal(jobs.studio!.permissions, undefined);
   assert.deepEqual(files[BUILD_ON_PUSH]!.split("\n").filter((line) => /github\.token/.test(line)), ["          GH_TOKEN: ${{ github.token }}"]);
-  assert.deepEqual(stepsOf(BUILD_ON_PUSH, "web").filter((s) => s.env !== undefined).map((s) => [s.id, s.run]), [["keys", `python3 -I -B .github/workflows/${CIRCUIT_KEYS_SCRIPT} "$RUNNER_TEMP/card-proof"`]]);
+  assert.deepEqual(stepsOf(BUILD_ON_PUSH, "web").filter((s) => s.env !== undefined).map((s) => [s.run, s.env]), [
+    [`python3 -I -B .github/workflows/${CIRCUIT_KEYS_SCRIPT} "$RUNNER_TEMP/card-proof"`, { GH_TOKEN: "${{ github.token }}" }],
+    ['node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"', { IAMREAL_CIRCOM_ARTIFACTS: "${{ runner.temp }}/card-proof" }],
+  ]);
   // After the deploy workflow's own steps, the build on main keeps the keys it had to rebuild, and nothing else.
   const kept = (s: Step) => s.if === "steps.keys.outputs.reused == 'false'";
   assert.deepEqual(stepsOf(BUILD_ON_PUSH, "web").slice(-2).map(kept), [true, true]);

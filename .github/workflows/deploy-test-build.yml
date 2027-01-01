@@ -56,7 +56,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1
-      # The keys an earlier build of deploy-test-build.yml on main kept, used only if each has
+      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept, used only if each has
       # the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
       - name: Take the public keys an earlier build on main kept, each checked against its pinned SHA-256, or rebuild them
         id: keys
@@ -67,6 +67,9 @@ jobs:
         run: node --experimental-strip-types worker/scripts/verifier-modules.ts "$RUNNER_TEMP/card-proof/vk"
       - name: Build the card proof page and the Worker, and check both builds
         working-directory: worker
+        # The page's WASM takes the witness calculators from there, by their pinned SHA-256 (#2184).
+        env:
+          IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"
       - name: Pack the rebuilt web proving keys
         run: gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"
@@ -87,11 +90,11 @@ jobs:
           name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: worker/site/proof
           if-no-files-found: error
-      # Keys this run had to rebuild are kept for later builds, under the name of their pinned
-      # digests. Staging moves them out of the build's directory: no step after these reads them.
+      # Keys and witness calculators this run had to rebuild are kept for later builds, under the
+      # name of their pinned digests. Staging moves them out of the build's directory: no step after these reads them.
       - name: Stage the rebuilt public keys for later builds
         if: steps.keys.outputs.reused == 'false'
-        run: for group in pk vk; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-keys" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done
+        run: for group in pk vk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-keys" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.keys.outputs.reused == 'false'
         with:

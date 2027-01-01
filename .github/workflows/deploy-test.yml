@@ -88,7 +88,7 @@ jobs:
       - name: Install the pinned Rust toolchain
         if: inputs.build_run == ''
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1
-      # The keys an earlier build of deploy-test-build.yml on main kept, used only if each has
+      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept, used only if each has
       # the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
       - name: Take the public keys an earlier build on main kept, each checked against its pinned SHA-256, or rebuild them
         if: inputs.build_run == ''
@@ -102,6 +102,9 @@ jobs:
       - name: Build the card proof page and the Worker, and check both builds
         if: inputs.build_run == ''
         working-directory: worker
+        # The page's WASM takes the witness calculators from there, by their pinned SHA-256 (#2184).
+        env:
+          IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"
       - name: Pack the rebuilt web proving keys
         if: inputs.build_run == ''

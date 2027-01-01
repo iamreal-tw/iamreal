@@ -17,7 +17,7 @@ const sha = "a".repeat(40);
 const runId = 70;
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** The keys of a rebuild, as artifact-cache.py stages them: the earlier rows' verification keys are in vk/. */
+/** What a rebuild keeps, as artifact-cache.py stages it, by group: the earlier rows' verification keys are in vk/. */
 const KEYS: Record<string, string> = {
   "pk/2048/proving.key": "proving key 2048",
   "pk/4096/proving.key": "proving key 4096",
@@ -25,7 +25,15 @@ const KEYS: Record<string, string> = {
   "vk/4096/verifying.key": "verification key 4096 v2",
   [`vk/vk/${sha256("verification key 2048")}.vk`]: "verification key 2048",
   [`vk/vk/${sha256("verification key 4096")}.vk`]: "verification key 4096",
+  ...Object.fromEntries(["2048", "4096"].flatMap((bits) => [
+    [`witness/${bits}/card_proof_rs${bits}_js/witness_calculator.js`, "witness calculator"],
+    [`witness/${bits}/card_proof_rs${bits}_js/card_proof_rs${bits}.wasm`, `witness wasm ${bits}`],
+    [`witness/${bits}/card_proof_rs${bits}_cpp/card_proof_rs${bits}.dat`, `witness data ${bits}`],
+    ...["calcwit.cpp", "calcwit.hpp", "circom.hpp", "fr.cpp", "fr.hpp", `card_proof_rs${bits}.cpp`].map((file) => [`witness/${bits}/card_proof_rs${bits}_cpp/${file}`, `${file} ${bits}`]),
+  ])),
 };
+/** A file's path in the build's directory: without its group. */
+const installed = (path: string) => path.slice(path.indexOf("/") + 1);
 const row = (name: string, issuer: string, key: string) => `| \`${name}\` | \`${issuer}\` | 23 | 112459 | \`${sha256(key)}\` | \`${sha}\` |`;
 const table = (current2048 = KEYS["vk/2048/verifying.key"]!) => [
   row("card_proof_rs2048", "G2", "verification key 2048"),
@@ -65,7 +73,13 @@ function build(t: TestContext, world: World = {}) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     copyFileSync(join(root, file), join(cwd, file));
   }
-  put("circuits/card-proof/artifacts.sha256", ["2048", "4096"].map((bits) => `${sha256(KEYS[`pk/${bits}/proving.key`]!)}  card_proof_rs${bits}.proving.key\n`).join(""));
+  put("circuits/card-proof/artifacts.sha256", ["2048", "4096"].flatMap((bits) => [
+    [`pk/${bits}/proving.key`, "proving.key"],
+    [`witness/${bits}/card_proof_rs${bits}_js/card_proof_rs${bits}.wasm`, "wasm"],
+    [`witness/${bits}/card_proof_rs${bits}_cpp/card_proof_rs${bits}.dat`, "dat"],
+  ].map(([path, suffix]) => `${sha256(KEYS[path!]!)}  card_proof_rs${bits}.${suffix}\n`)).join(""));
+  put("circuits/card-proof/witness-cpp.sha256", Object.entries(KEYS).filter(([path]) => /\.[ch]pp$/.test(path)).map(([path, text]) => `${sha256(text)}  ${installed(path)}\n`).join(""));
+  put("web/scripts/build-wasm.sh", `calculator_sha256=${sha256("witness calculator")}\n`);
   put("spec/proof-verification.md", world.spec ?? table());
   put("verifier/spartan-verify/rebuild-keys.sh", `#!/bin/sh
 echo "$@" >> "${cwd}/calls"
@@ -142,7 +156,7 @@ test("keys a build on main kept, each with its pinned digest, are used without a
   assert.match(got.name, /^circuit-keys-v1-[0-9a-f]{64}$/);
   assert.equal(got.output, `name=${got.name}\nreused=true\n`);
   assert.deepEqual(got.calls, [`${got.out} --link-keys-only`]);
-  for (const [path, text] of Object.entries(KEYS)) assert.equal(readFileSync(join(got.out, path.slice(3)), "utf8"), text);
+  for (const [path, text] of Object.entries(KEYS)) assert.equal(readFileSync(join(got.out, installed(path)), "utf8"), text);
   assert.doesNotMatch(got.text, /::warning::/);
 });
 
@@ -151,8 +165,8 @@ test("what the build on main stages from a rebuild is what a later build install
   const work = realpathSync(mkdtempSync(join(tmpdir(), "circuit-keys-staged-")));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   for (const [path, text] of Object.entries(KEYS)) {
-    mkdirSync(dirname(join(work, "card-proof", path.slice(3))), { recursive: true });
-    writeFileSync(join(work, "card-proof", path.slice(3)), text);
+    mkdirSync(dirname(join(work, "card-proof", installed(path))), { recursive: true });
+    writeFileSync(join(work, "card-proof", installed(path)), text);
   }
   const first = build(t);
   const command = readFileSync(join(root, ".github/workflows/deploy-test-build.yml"), "utf8").split("\n").find((line) => line.includes("artifact-cache.py stage"))!.replace(/^\s*run: /, "");
@@ -216,7 +230,7 @@ test("a key whose digest is not the pinned one, a missing key or an extra file r
   rebuilds(t, "CalledProcessError", { archives: { 900: { ...KEYS, "pk/2048/extra": "x" } } });
 });
 
-test("a path out of the archive is written nowhere, and a file beside the two groups is not installed", (t) => {
+test("a path out of the archive is written nowhere, and a file beside the groups is not installed", (t) => {
   const got = build(t, { archives: { 900: { ...KEYS, "../../escaped": "x", "beside": "x" } } });
   assert.equal(got.output, `name=${got.name}\nreused=true\n`);
   for (const path of ["escaped", "../escaped", "card-proof/escaped", "card-proof/beside"]) assert.ok(!existsSync(join(got.out, "..", path)), path);
