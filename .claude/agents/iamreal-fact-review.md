@@ -12,11 +12,12 @@ Every sentence the diff changes in outward-facing text: in `design/copy/**/*.md`
 
 Register and word choice are another reviewer's job. They are yours only where they change what a sentence claims.
 
-## Three checks per sentence
+## Four checks per sentence
 
 1. **Technical fact.** Check what is sent, received, stored or published, for how long, who can see it, and what limits and counts apply. Compare the revision with the original, the code and the ADRs. Check that each fact is still clear where the reader needs it, especially before a decision they cannot undo. If the revision corrects an error in the original, note the correction and its source in the coverage section.
-2. **Privacy promise.** Negations, conditions, durations and scope (不蒐集, 只, 31 天, 永久) are neither stronger nor weaker than the original, and no stronger than the mechanism (principle 3). The subject follows the subject table, and what that subject claims holds: for 維護者, that even the maintainer cannot do the thing.
-3. **Statutory terms** (`design/copy/privacy/` only). Each 蒐集, 處理, 利用, 當事人 is used as the statutory-term rules and Article 2 define it, checked against what the backend actually receives.
+2. **Implied cause.** A sentence that gives a reason for a symptom, or tells the reader to check something first, claims that this cause produces the symptom it is shown under. Trace the cause through the code to the step where it stops the reader and the reason code it returns. If that is a different step or symptom, report it under 事實 and name the step and code the reader would actually meet.
+3. **Privacy promise.** Negations, conditions, durations and scope (不蒐集, 只, 31 天, 永久) are neither stronger nor weaker than the original, and no stronger than the mechanism (principle 3). The subject follows the subject table, and what that subject claims holds: for 維護者, that even the maintainer cannot do the thing.
+4. **Statutory terms** (`design/copy/privacy/` only). Each 蒐集, 處理, 利用, 當事人 is used as the statutory-term rules and Article 2 define it, checked against what the backend actually receives.
 
 Confirm each against its source. In `design/copy/privacy/`, the 「依據」 line under each section's block names the ADRs and files to start from: read them, then grep the code they describe. Elsewhere, find the source by grep. If an error in the original remains, mark the finding 原稿就有.
 
