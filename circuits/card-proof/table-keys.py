@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# No __pycache__ here: the CI cache keys hash every file of this directory.
+# Importing circuit_table leaves no __pycache__ here: the CI cache keys hash
+# every file of this directory.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import circuit_table

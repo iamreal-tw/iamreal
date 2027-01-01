@@ -5,44 +5,53 @@ use std::{
     process::{Command, Stdio},
 };
 
-/// The rows of the circuit table (spec/proof-verification.md), each with its
-/// issuer, a valid proof and its public inputs. The rows of an issuer have
-/// the same public inputs.
-const ROWS: [(&str, &str, &str, &str, &str, &str); 4] = [
-    (
-        "G2",
-        "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1",
-        "112459",
-        "23",
-        "valid.proof",
-        "public-inputs.bin",
-    ),
-    (
-        "G3",
-        "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
-        "113003",
-        "40",
-        "g3-valid.proof",
-        "g3-public-inputs.bin",
-    ),
-    (
-        "G2",
-        "c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46",
-        "112459",
-        "23",
-        "v2-valid.proof",
-        "public-inputs.bin",
-    ),
-    (
-        "G3",
-        "dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a",
-        "113003",
-        "40",
-        "g3-v2-valid.proof",
-        "g3-public-inputs.bin",
-    ),
+/// A row of the circuit table (spec/proof-verification.md), with a valid
+/// proof and its public inputs. The rows of an issuer have the same public
+/// inputs.
+struct Row {
+    issuer: &'static str,
+    sha256: &'static str,
+    proof_len: &'static str,
+    input_count: &'static str,
+    valid: &'static str,
+    inputs: &'static str,
+}
+
+const ROWS: [Row; 4] = [
+    Row {
+        issuer: "G2",
+        sha256: "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1",
+        proof_len: "112459",
+        input_count: "23",
+        valid: "valid.proof",
+        inputs: "public-inputs.bin",
+    },
+    Row {
+        issuer: "G3",
+        sha256: "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+        proof_len: "113003",
+        input_count: "40",
+        valid: "g3-valid.proof",
+        inputs: "g3-public-inputs.bin",
+    },
+    Row {
+        issuer: "G2",
+        sha256: "c2327a0a2c7f809a0a9bbb86b9b85a85562f402e9f2daa21d285ea7d5bbcdc46",
+        proof_len: "112459",
+        input_count: "23",
+        valid: "v2-valid.proof",
+        inputs: "public-inputs.bin",
+    },
+    Row {
+        issuer: "G3",
+        sha256: "dd276c343353ae942b78e34f468cf2cc2a037991d15f71476109e53e8a61306a",
+        proof_len: "113003",
+        input_count: "40",
+        valid: "g3-v2-valid.proof",
+        inputs: "g3-public-inputs.bin",
+    },
 ];
-const VK_SHA256: &str = ROWS[0].1;
+const VK_SHA256: &str = ROWS[0].sha256;
 
 #[test]
 fn verifies_the_shared_vectors_in_one_process() {
@@ -53,9 +62,15 @@ fn verifies_the_shared_vectors_in_one_process() {
         return;
     };
     let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors/spartan-verify");
-    for (row, (issuer, sha256, proof_len, input_count, valid, inputs)) in
-        ROWS.into_iter().enumerate()
-    {
+    for (row, this) in ROWS.iter().enumerate() {
+        let Row {
+            issuer,
+            sha256,
+            proof_len,
+            input_count,
+            valid,
+            inputs,
+        } = *this;
         let mut child = Command::new(env!("CARGO_BIN_EXE_spartan-verify"))
             .arg(Path::new(&keys).join(format!("{sha256}.vk")))
             .args([sha256, proof_len, input_count])
@@ -73,9 +88,9 @@ fn verifies_the_shared_vectors_in_one_process() {
         // a proof made for another key.
         let other_rows = ROWS
             .iter()
-            .filter(|other| other.0 == issuer && other.1 != sha256);
+            .filter(|other| other.issuer == issuer && other.sha256 != sha256);
         let mut cases = vec![(valid, inputs, "valid\n")];
-        cases.extend(other_rows.map(|other| (other.4, inputs, "invalid\n")));
+        cases.extend(other_rows.map(|other| (other.valid, inputs, "invalid\n")));
         assert!(cases.len() > 1, "row {row} is the only row of {issuer}");
         cases.push((valid, inputs, "valid\n"));
         if row == 0 {

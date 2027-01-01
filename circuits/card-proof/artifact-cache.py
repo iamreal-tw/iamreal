@@ -10,7 +10,8 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# No __pycache__ here: the CI cache keys hash every file of this directory.
+# Importing circuit_table leaves no __pycache__ here: the CI cache keys hash
+# every file of this directory.
 # circuit_keys.py loads this file by path, so the directory is named here.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
