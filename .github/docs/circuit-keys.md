@@ -1,0 +1,17 @@
+## 部署的建置沿用先前重建的電路金鑰（#2179）
+
+`deploy-test-build.yml` 的 `web`、`deploy-test.yml` 和 `deploy-production.yml` 的 `build` 都需要兩把證明金鑰和[電路表](../../spec/proof-verification.md#circuits-and-proving-system)每一列的驗證金鑰。這些金鑰只由電路原始碼和釘住的工具決定，每一把的 SHA-256 都記在 checkout 裡：證明金鑰在 `circuits/card-proof/artifacts.sha256`，驗證金鑰在電路表。三個工作用同一個步驟跑 [`workflows/circuit_keys.py`](../workflows/circuit_keys.py)：
+
+1. 把這幾把金鑰的路徑和釘住的 SHA-256 排序後再算一次 SHA-256，得到成品名稱 `circuit-keys-v1-<雜湊>`。釘住的值改了（改電路、電路表加一列），名稱就不同。
+2. 用 GitHub 的 API 找這個名稱的成品，從最新的看起，取第一個來源正確的：沒有過期、大小大於 0；它所屬的執行是這個程式庫自己的（`repository` 和 `head_repository` 都是 `iamreal-tw/iamreal`）、工作流程是 `deploy-test-build.yml`、由推到 `main` 觸發，執行的編號和提交與成品記的相同。不要求那次執行最後成功，也不要求是同一個提交。
+3. 下載並解開到暫存目錄，由 `circuits/card-proof/artifact-cache.py install` 核對：只有預期的路徑、都是一般檔案、每個檔的 SHA-256 等於 checkout 釘住的值，才以唯讀放進建置目錄。再跑 `rebuild-keys.sh --link-keys-only`，其中 `table-keys.py` 照電路表把每一列的金鑰再核對一次。
+4. 第 2、3 步有任何一項不成立（找不到、API 不回答、下載失敗、雜湊不符、多了或少了檔），就刪掉已放進去的檔，照原本的指令 `rebuild-keys.sh` 從原始碼重建。執行紀錄有一行警告，寫明原因。
+
+只有 `deploy-test-build.yml` 的 `web` 會留下成品：這次是重建的（步驟的輸出 `reused` 是 `false`）時，最後兩個步驟把金鑰排好、上傳成第 1 步的名稱。`deploy-test.yml` 和 `deploy-production.yml` 只取用，不留。
+
+- **把關是釘住的雜湊。** 來源的檢查是第二層：從 fork 開的 PR 的執行也能上傳任意名稱的成品，所以不只看名稱。即使來源的檢查被繞過，雜湊不符的檔進不了建置，結果是重建。之後的步驟不變：`verifier-modules.ts` 核對每把精簡金鑰寫回去等於公布的金鑰，`build-deploy.ts` 用包好的 Worker 驗標準答案，上傳前後各核對一次公開的證明金鑰。
+- **不碰快取。** 三個工作流程仍是 `cache-mode: none`（[快取](caches.md)）。成品和快取不同：成品由執行自己上傳、保留 90 天，不會因為容量被擠掉。
+- **建置工作多了什麼權限。** `actions: read`，用來列成品和下載別次執行的成品；工作的權限會取代工作流程的，所以 `contents: read` 也寫。權杖只交給找金鑰的那一個步驟，腳本啟動的指令（核對、重建）拿不到。建置仍然沒有任何 secret 和部署憑證。
+- **代價。** 沿用時，這次建置不再確認「今天的 runner 從目前的原始碼還建得出釘住的雜湊」。這件事仍由別處確認：每天的獨立驗證照電路表每一列的提交重建驗證金鑰（[每天的獨立驗證](reverify.md)）；`checks-circuits` 在改到電路輸入的 PR 上從原始碼重建；成品到期後的下一次建置也會重建。
+- **怎麼退回。** 把三個工作流程的這一步改回 `verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"`，每次都重建。要讓一份成品不再被取用，在 GitHub 上刪掉它，下一次建置會重建並留下新的一份。
+- **量到的時間。** 2026-12-31 的一次 `web`（[53016967657](https://github.com/iamreal-tw/iamreal/actions/runs/53016967657)）整個工作 18 分 01 秒，其中從 checkout 重建金鑰 336 秒、照電路表前兩列的提交再建一次 290 秒；沿用時這兩段換成下載和核對。
