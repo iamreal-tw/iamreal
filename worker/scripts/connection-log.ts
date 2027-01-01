@@ -22,6 +22,9 @@
 // says what the address did. An agent runs the query in this way only
 // (docs/connection-log.md, "交給 agent 查").
 //
+// The bucket and the key file named below are the test site's; the
+// production site has its own of each (`LOG_SITES`).
+//
 // The log is read through `Store`. On the maintainer's computer that is the
 // bucket iamreal-test-logs, through R2's S3 API, with a token that can only
 // read and list the objects of that one bucket ("Object Read only"), made
@@ -152,10 +155,12 @@ export const lineOf = (entry: Entry, body: boolean): string => {
 /**
  * What --for-agent prints of an entry: a list of what stays, so that a field
  * added to the log stays out until it is added here. Left out besides the IP
- * address, the device ID and the body: the country and AS number, since the
- * AS can be one company's or school's own network, and `seq`, which names the
- * public record, so the account, whose exact time is not public
- * (spec/record.md).
+ * address, the device ID and the body: the AS number, which can be one
+ * company's or school's own network; the country, which narrows down who sent
+ * it and is not needed to check a fix; and `seq`, which names the public
+ * record, and so the account, whose exact time is not public
+ * (spec/record.md). The times and their order stay: accepted entries may
+ * still be matched to the public records by their order (ADR-0022).
  */
 const AGENT_FIELDS = ["request_id", "time", "result", "error"] as const satisfies readonly (keyof Entry)[];
 
