@@ -44,7 +44,7 @@ status: accepted
 | 測試部署 | 兩把 Cloudflare 權杖各有測試 Worker 的 `Editor`。兩把都不需要共用帳號的 `Containers Edit`（收回見 #1352）。另各有一組 R2 S3 `Object Read & Write` 憑證，只限測試的證明金鑰桶 `iamreal-test-keys` | GitHub 部署用的放在 `test` environment，本機部署用的放在維護者電腦的 `.env.local`，可以分別撤銷 |
 | 抄副本 | 副本那一家的短期身分，只能新增和讀副本，不能刪（ADR-0033） | 不存放：抄副本的工作流程每次用 GitHub 的 OIDC 換，限定它自己的 environment |
 | 處理回饋 | Cloudflare Access 的 service token，一個網站一把，有效期限一年；只能做管理後台允許它做的事（ADR-0041） | 維護者電腦上的 `.env.local` |
-| 讀紀錄 | R2 S3 `Object Read only` 憑證，一個網站一把，各只限那個網站的紀錄儲存桶（ADR-0022） | 只放在維護者電腦的金鑰檔，不放進 GitHub 的 secret；不再需要或電腦換手時刪掉 |
+| 讀連線紀錄 | R2 S3 `Object Read only` 憑證，一個網站一把，各只限那個網站的連線紀錄的儲存桶（ADR-0022） | 只放在維護者電腦的金鑰檔，不放進 GitHub 的 secret |
 | 不用金鑰 | PR 的檢查、每天的獨立驗證（ADR-0025）、抄指紋檔（ADR-0027） | |
 
 - **維護者的電腦上不用 `wrangler login`。** 它的授權不能只給一個 Worker（[Workers authorization](https://developers.cloudflare.com/workers/authorization/)）；電腦上跑的程式和 coding agent 就碰得到正式網站。
