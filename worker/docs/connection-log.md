@@ -88,7 +88,7 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 3. **跑上面的指令。**
 4. **不再需要，或電腦要換手時刪掉：** 在儀表板的 R2 權杖列表刪掉這一把，再刪掉金鑰檔：`rm ~/.config/iamreal/connection-log.env`。
 
-**這把權杖讀得到 IP 位址**：它讀得到 31 天內每一筆被算過的送出（ADR-0022）的 IP、過卡裝置編號，和沒有成功的送出的內文。所以要當成敏感的東西保管：只放在維護者自己的電腦，不傳給別人，不放進 GitHub 的 secret，不在別的機器上建。
+**這把權杖讀得到 IP 位址**：它讀得到 31 天內每一筆被算過的送出（ADR-0022）的 IP、過卡裝置編號，和沒有成功的送出的內文。同一個儲存桶裡的[回饋](feedback.md#回饋)（留 90 天，有別人寫的字和 email）它也讀得到。所以要當成敏感的東西保管：只放在維護者自己的電腦，不傳給別人，不放進 GitHub 的 secret，不在別的機器上建。
 
 **正式網站的**：連線紀錄在另一個儲存桶 `iamreal-logs`，要另建一把。照上面的步驟，第 1 步只勾 `iamreal-logs`，第 2 步和第 4 步的檔名換成 `~/.config/iamreal/connection-log-production.env`，兩把不要放在同一個檔。用它的是[維護者看數字的那一頁](count-totals.md#維護者看數字的那一頁)和[驗證的每日加總](count-totals.md#驗證的每日加總)；查連線紀錄的指令還是只讀測試網站，要查正式網站時再改它的 `BUCKET`。
 
