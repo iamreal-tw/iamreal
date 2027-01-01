@@ -5,10 +5,16 @@ import hashlib
 import os
 import re
 import stat
+import sys
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# No __pycache__ here: the CI cache keys hash every file of this directory.
+# circuit_keys.py loads this file by path, so the directory is named here.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import circuit_table
 ROOT = HERE.parents[1]
 GROUPS = ("pk", "vk", "witness")
 CPP_FILES = ("calcwit.cpp", "calcwit.hpp", "circom.hpp", "fr.cpp", "fr.hpp")
@@ -31,12 +37,11 @@ def expected_files(group):
         wasm_build = (ROOT / "web/scripts/build-wasm.sh").read_text()
     files = {}
     if group == "vk":
-        # Rows are appended: the last row of an issuer is the one these sources build,
-        # whatever its name in the table. The keys of the rows before it are stored as
-        # table-keys.py leaves them, so that a restored cache has every row's key.
-        rows = re.findall(rf"^\| `card_proof_\w+` \| `(G\d+)` \| \d+ \| \d+ \| `({DIGEST})` \| `[0-9a-f]{{40}}` \|$", spec, re.M)
-        current = dict(rows)
-        files.update((f"vk/{digest}.vk", digest) for issuer, digest in rows if current[issuer] != digest)
+        # The keys of the rows before an issuer's last are stored as table-keys.py
+        # leaves them, so that a restored cache has every row's key.
+        table = circuit_table.rows(spec)
+        current = circuit_table.current(table)
+        files.update((f"vk/{row.circuit}.vk", row.circuit) for row in table if current[row.issuer].circuit != row.circuit)
     for bits, issuer in (("2048", "G2"), ("4096", "G3")):
         name = f"card_proof_rs{bits}"
         if group == "pk":
@@ -44,7 +49,7 @@ def expected_files(group):
         elif group == "vk":
             if issuer not in current:
                 raise ValueError(f"missing verification key digest for {name}")
-            files[f"{bits}/verifying.key"] = current[issuer]
+            files[f"{bits}/verifying.key"] = current[issuer].circuit
         else:
             calculator = re.search(rf"^calculator_sha256=({DIGEST})$", wasm_build, re.M)
             if calculator is None:

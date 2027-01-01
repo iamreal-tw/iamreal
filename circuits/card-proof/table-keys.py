@@ -3,35 +3,30 @@
 import argparse
 import hashlib
 import json
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# No __pycache__ here: the CI cache keys hash every file of this directory.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import circuit_table
+
 ROOT = HERE.parents[1]
 SPEC = ROOT / "spec/proof-verification.md"
-ROW = re.compile(
-    r"\| `(card_proof_\w+)` \| `G\d+` \| \d+ \| \d+ \| `([0-9a-f]{64})` \| `([0-9a-f]{40})` \|"
-)
 
 
 def plan(text):
     """Each commit to build once, in table order, with the key digests it must produce."""
     builds = {}
     seen = set()
-    for line in text.splitlines():
-        if not line.startswith("| `card_proof_"):
-            continue
-        row = ROW.fullmatch(line)
-        if row is None:
-            raise ValueError(f"malformed row: {line}")
-        name, circuit, commit = row.groups()
-        if name in seen or circuit in seen:
-            raise ValueError(f"two rows list {name if name in seen else circuit}")
-        seen.update((name, circuit))
-        builds.setdefault(commit, []).append(circuit)
+    for row in circuit_table.rows(text):
+        if row.name in seen or row.circuit in seen:
+            raise ValueError(f"two rows list {row.name if row.name in seen else row.circuit}")
+        seen.update((row.name, row.circuit))
+        builds.setdefault(row.commit, []).append(row.circuit)
     if not builds:
         raise ValueError("no rows")
     return [{"commit": commit, "circuits": circuits} for commit, circuits in builds.items()]
