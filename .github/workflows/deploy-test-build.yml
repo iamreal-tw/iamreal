@@ -4,14 +4,15 @@
 # artifacts only after the commit's full verification, and only from a run
 # test_build.py accepts (ADR-0029). If there is none, it builds the commit itself.
 #
-# The circuit keys are rebuilt only when no earlier run of this workflow on main
-# kept keys with the SHA-256 digests this commit pins (#2179, circuit_keys.py).
+# The circuit keys and witness calculators are rebuilt only when no earlier run of
+# this workflow on main kept files with the SHA-256 digests this commit pins
+# (#2179, #2184, circuit_keys.py).
 #
 # No run is cancelled or held back for a newer one: any of them may be of the
 # commit that is verified next. The steps are those of the build jobs of
 # deploy-test.yml and deploy-studio-test.yml; worker/test/workflows.ts holds
 # all of them to the same text. Only the web job's last two are its own: they
-# keep rebuilt circuit keys.
+# keep rebuilt circuit keys and witness calculators.
 name: Build test sites
 
 on:
@@ -56,8 +57,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1
-      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept, used only if each has
-      # the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
+      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept,
+      # used only if each has the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
       - name: Take the public keys an earlier build on main kept, each checked against its pinned SHA-256, or rebuild them
         id: keys
         env:
@@ -91,7 +92,8 @@ jobs:
           path: worker/site/proof
           if-no-files-found: error
       # Keys and witness calculators this run had to rebuild are kept for later builds, under the
-      # name of their pinned digests. Staging moves them out of the build's directory: no step after these reads them.
+      # name of their pinned digests. Staging moves them out of the build's directory: no step
+      # after these reads them.
       - name: Stage the rebuilt public keys for later builds
         if: steps.keys.outputs.reused == 'false'
         run: for group in pk vk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-keys" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done

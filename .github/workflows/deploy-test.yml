@@ -9,8 +9,9 @@
 # reached main, and build_run names that run (test_build.py checked it). The
 # build job then does nothing. Without build_run it builds the commit here.
 #
-# The build job has no Cloudflare token. It rebuilds the public keys, builds
-# and checks the Worker with the verifier made from them, and the proof page.
+# The build job has no Cloudflare token. It takes or rebuilds the public
+# keys and witness calculators (circuit_keys.py), builds and checks the Worker
+# with the verifier made from them, and the proof page.
 # The deploy job publishes the proving keys before uploading the Worker.
 # Each upload step has its own credentials.
 name: deploy-test
@@ -88,8 +89,8 @@ jobs:
       - name: Install the pinned Rust toolchain
         if: inputs.build_run == ''
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1
-      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept, used only if each has
-      # the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
+      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept,
+      # used only if each has the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
       - name: Take the public keys an earlier build on main kept, each checked against its pinned SHA-256, or rebuild them
         if: inputs.build_run == ''
         id: keys

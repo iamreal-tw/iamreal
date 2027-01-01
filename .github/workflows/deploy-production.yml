@@ -4,9 +4,9 @@
 # (ADR-0029). See worker/docs/deploy-test.md.
 # The build starts with that check, which waits for evidence still to come
 # (#2135). The deploy job needs both, so nobody is asked to approve before.
-# The build has no deploy credentials. It takes the circuit keys a build of
-# deploy-test-build.yml on main kept, if each has the SHA-256 the tagged commit
-# pins, and rebuilds them otherwise (#2179). The deploy job publishes and
+# The build has no deploy credentials. It takes the circuit keys and
+# witness calculators a build of deploy-test-build.yml on main kept, if each has
+# the SHA-256 the tagged commit pins, and rebuilds them otherwise (#2179). The deploy job publishes and
 # verifies the proving keys before uploading the Worker and checks them
 # again after the upload. Only then can it upload the optional studio.
 name: deploy-production
@@ -83,8 +83,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-wasip1
-      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept, used only if each has
-      # the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
+      # The keys and witness calculators an earlier build of deploy-test-build.yml on main kept,
+      # used only if each has the SHA-256 this checkout pins; rebuilt from the sources otherwise (#2179).
       - name: Take the public keys an earlier build on main kept, each checked against its pinned SHA-256, or rebuild them
         id: keys
         env:
