@@ -17,9 +17,10 @@
 //
 // The log is read through `Store`. On the maintainer's computer that is the
 // bucket iamreal-test-logs, through R2's S3 API, with a token that can only
-// read and list the objects of that one bucket ("Object Read only"), made
-// when it is needed and deleted after (README.md, "查連線紀錄"). Its keys
-// are in a file of the maintainer's (`KEY_FILE`), never in the repository.
+// read and list the objects of that one bucket ("Object Read only"),
+// which may stay on that computer (docs/connection-log.md,
+// "讀儲存桶的權杖"). Its keys are in a file of the maintainer's
+// (`KEY_FILE`), never in the repository.
 // The requests are signed here (AWS Signature Version 4, node:crypto): no
 // package is added for two kinds of GET.
 import { createHash, createHmac } from "node:crypto";

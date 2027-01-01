@@ -53,18 +53,20 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 - `--from`、`--to` 一定要給，是 UTC 的日期，最長 33 天。台灣時間比 UTC 早 8 小時：台灣時間 11 月 21 日早上 8 點以前的請求，在 UTC 的 11 月 20 日那一天。
 - 印出來的有 IP 位址，當成敏感的東西：查完不要留著輸出的檔，不要貼到 issue、聊天或任何公開的地方。
 
-#### 讀儲存桶的權杖：要查的時候才建，查完刪掉
+#### 讀儲存桶的權杖
 
 指令用 R2 的 S3 相容介面讀 `iamreal-test-logs`，只做兩件事：列出一天的鍵（`ListObjectsV2`）和讀一筆（`GetObject`）。它要一把**只能讀、只限這一個儲存桶**的 R2 權杖。
 
 **不要用**讀得到整個帳號的權杖：`Workers R2 Storage Read`、Admin 的兩種權限，都讀得到每一個儲存桶。理由見上面「規則有沒有在刪，從外面看得到」。
 
-權杖平常不存在。維護者要查的時候：
+權杖建一次，可以留在維護者自己的電腦上，不用每次查完就刪。它只能讀、只限這一個儲存桶；同一台電腦上登入儀表板的工作階段，讀得到的比它多。測試網站和正式網站的兩把都照這個規則。
+
+第一次要查的時候做第 1、2 步，之後直接跑指令：
 
 1. **建權杖。** 在 Cloudflare 的儀表板，R2 → 管理 R2 的 API 權杖 → 建一把新的（儀表板上的字可能改過，照下面的意思找）：
    - 權限選 **Object Read only**。文件寫這種權限「Allows the ability to read and list objects in specific buckets」（[R2 API tokens](https://developers.cloudflare.com/r2/api/tokens/)，2026-11-26 讀）。
    - 儲存桶選**只限指定的儲存桶**，只勾 `iamreal-test-logs`（「you can scope your token to a set of buckets」，同一頁）。
-   - 有到期的選項就設一天。
+   - 有到期的選項可以不設。
    - 建好後頁面上會有 Access Key ID、Secret Access Key 和 S3 的端點 `https://<帳號編號>.r2.cloudflarestorage.com`。這幾個值只顯示這一次。
 2. **寫進金鑰檔** `~/.config/iamreal/connection-log.env`，只有自己讀得到：
 
@@ -84,9 +86,9 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
    - 指令找不到這個檔時，會說去看這一節。檔讓別的使用者讀得到時，指令不讀它，要你先 `chmod 600`。
    - 錯誤訊息不會印出檔裡的任何值。
 3. **跑上面的指令。**
-4. **查完刪掉：** 在儀表板的 R2 權杖列表刪掉這一把，再刪掉金鑰檔：`rm ~/.config/iamreal/connection-log.env`。
+4. **不再需要，或電腦要換手時刪掉：** 在儀表板的 R2 權杖列表刪掉這一把，再刪掉金鑰檔：`rm ~/.config/iamreal/connection-log.env`。
 
-**這把權杖讀得到 IP 位址**：它讀得到 31 天內每一筆被算過的送出（ADR-0022）的 IP、過卡裝置編號，和沒有成功的送出的內文。所以要當成敏感的東西保管：只放在維護者自己的電腦，不傳給別人，不放進 GitHub 的 secret，不在別的機器上建。
+**這把權杖讀得到 IP 位址**：它讀得到 31 天內每一筆被算過的送出（ADR-0022）的 IP、過卡裝置編號，和沒有成功的送出的內文。同一個儲存桶裡的[回饋](feedback.md#回饋)（留 90 天，有別人寫的字和 email）和附上的截圖它也讀得到，而且不經過後端。所以要當成敏感的東西保管：只放在維護者自己的電腦，不傳給別人，不放進 GitHub 的 secret，不在別的機器上建。截圖能不能交給 AI，照 [ADR-0041](../../docs/adr/0041-feedback-and-admin.md)。
 
 **正式網站的**：連線紀錄在另一個儲存桶 `iamreal-logs`，要另建一把。照上面的步驟，第 1 步只勾 `iamreal-logs`，第 2 步和第 4 步的檔名換成 `~/.config/iamreal/connection-log-production.env`，兩把不要放在同一個檔。用它的是[維護者看數字的那一頁](count-totals.md#維護者看數字的那一頁)和[驗證的每日加總](count-totals.md#驗證的每日加總)；查連線紀錄的指令還是只讀測試網站，要查正式網站時再改它的 `BUCKET`。
 
