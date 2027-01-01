@@ -72,12 +72,12 @@ export async function feedbackPage(): Promise<Document> {
         <label htmlFor="feedback-pick">截圖（選填）</label>
         <Button type="button" variant="secondary" id="feedback-pick" aria-describedby="feedback-screenshots-note" hidden>選擇截圖</Button>
         <input type="file" id="feedback-screenshots" accept="image/png,image/jpeg" multiple hidden />
-        <p className="small" id="feedback-screenshots-note">最多三張，PNG 或 JPEG。截圖中的個資，介意的話請先自行打上馬賽克。</p>
+        <p className="small" id="feedback-screenshots-note">最多三張，PNG 或 JPEG。處理回饋時，我們可能將截圖交給 AI 業者 Anthropic 的 Claude。截圖中的個資，介意的話請先自行打上馬賽克。</p>
         <ul className="screenshots" data-screenshots=""></ul>
         <p className="small privacy">回饋和截圖會在本站後台保存 90 天。</p>
         <details className="small kept">
           <summary>往來信件和 AI 業者的保存期限</summary>
-          <p>處理回饋時，我們可能將文字、電子郵件地址、送出時自動附上的裝置與軟體資訊和收到的時間交給 Anthropic 的 Claude，不會傳送截圖。Anthropic 依其條款保存收到的資料。我們與你在 Gmail 中的往來信件，以及維護者電腦上的 Claude 對話，不適用這 90 天的保存期限。</p>
+          <p>處理回饋時，我們可能將文字、截圖、電子郵件地址、送出時自動附上的裝置與軟體資訊和收到的時間交給 Anthropic 的 Claude。Anthropic 依其條款保存收到的資料。我們與你在 Gmail 中的往來信件，以及維護者電腦上的 Claude 對話，不適用這 90 天的保存期限。</p>
           <p>文字和截圖裡有你自行提供的個人資料時，我們也會一併收到。送出前，請先確認其中沒有你不想提供的資料。完整說明見<a href="/privacy#feedback">隱私權說明</a>。</p>
         </details>
         <p className="error" data-error="" role="alert" hidden></p>

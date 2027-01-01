@@ -150,8 +150,10 @@ sent as read above, and the time it was received, to the second (UTC):
   were sent, with the type they were checked as: the first sent is the
   first, and so on. Deleted 90 days after it was received, as the feedback,
   and with the feedback when the maintainers delete one early. The
-  maintainers see them in the admin (ADR-0041, "管理後台"), and the AI they
-  may hand a feedback's text to is not given them; they are answered as
+  maintainers see them in the admin (ADR-0041, "管理後台"). The admin does
+  not give them to the AI the maintainers may hand a feedback's text to;
+  that AI may be given them from the maintainers' own computer all the same
+  (ADR-0041, "交給 AI、回信、開票"). They are answered as
   `image/png` or `image/jpeg` only, with `X-Content-Type-Options: nosniff`.
 - A text kept before the server took characters out of it is not written
   again: the same are taken out as it is shown to the maintainers or given to
