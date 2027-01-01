@@ -17,7 +17,8 @@
 // record's seq or the error code and the body. The body is left out of the
 // lines unless asked for: it is a whole submission.
 //
-// With --for-agent a line has the fields of `AGENT_FIELDS` and no other, and
+// With --for-agent only refused submissions are printed, with the fields of
+// `AGENT_FIELDS` and no other; the accepted ones are a total. And
 // --ip, --device and --body are not taken: which entries match an address
 // says what the address did. An agent runs the query in this way only
 // (docs/connection-log.md, "交給 agent 查").
@@ -153,26 +154,42 @@ export const lineOf = (entry: Entry, body: boolean): string => {
 };
 
 /**
- * What --for-agent prints of an entry: a list of what stays, so that a field
- * added to the log stays out until it is added here. Left out besides the IP
- * address, the device ID and the body: the AS number, which can be one
- * company's or school's own network; the country, which narrows down who sent
- * it and is not needed to check a fix; and `seq`, which names the public
- * record, and so the account, whose exact time is not public
- * (spec/record.md). The times and their order stay: accepted entries may
- * still be matched to the public records by their order (ADR-0022).
+ * What --for-agent prints of an entry that did not become a record: a list
+ * of what stays, so that a field added to the log stays out until it is
+ * added here. Left out besides the IP address, the device ID and the body:
+ * the AS number, which can be one company's or school's own network, and the
+ * country, which narrows down who sent it and is not needed to check a fix.
  */
 const AGENT_FIELDS = ["request_id", "time", "result", "error"] as const satisfies readonly (keyof Entry)[];
 
-/** One line printed for an agent: the entry's `AGENT_FIELDS`. */
-export const agentLineOf = (entry: Entry): string => JSON.stringify(Object.fromEntries(AGENT_FIELDS.filter((f) => entry[f] !== undefined).map((f) => [f, entry[f]])));
+/** What is printed of the entries found: the lines, and one line about them for stderr. */
+export interface Output {
+  readonly lines: readonly string[];
+  readonly summary: string;
+}
+
+/**
+ * What is printed for an agent: the refused entries' `AGENT_FIELDS`. Of the
+ * accepted ones, only how many there are: their times and the public order of
+ * the records may say which account each is (ADR-0022). Not even that with a
+ * narrower time or a result asked for: a count within a minute says the time,
+ * and one among the refused is 0 whatever the log holds.
+ */
+export function agentOutputOf(found: readonly Entry[], q: Query): Output {
+  const refused = found.filter((e) => e.error !== undefined);
+  const wholeDays = q.after === undefined && q.before === undefined && q.result === undefined;
+  return {
+    lines: refused.map((e) => JSON.stringify(Object.fromEntries(AGENT_FIELDS.map((f) => [f, e[f]])))),
+    summary: `${refused.length} refused, ${wholeDays ? found.length - refused.length : "uncounted (--after, --before or --result given)"} accepted`,
+  };
+}
 
 /** What the command line asks for. */
 export interface Options {
   readonly query: Query;
   readonly site: Site;
-  /** How a found entry is printed. */
-  readonly line: (entry: Entry) => string;
+  /** What is printed of the entries found. */
+  readonly output: (found: readonly Entry[]) => Output;
 }
 
 /** The command line's arguments, read. Throws, saying how, for arguments it does not take. */
@@ -202,7 +219,8 @@ export function optionsOf(args: readonly string[]): Options {
   }
   if (q.from === undefined || q.to === undefined) throw new Error("--from and --to are needed: the UTC dates of the range");
   if (forAgent && (body || q.ip !== undefined || q.device !== undefined)) throw new Error("--for-agent does not take --ip, --device or --body");
-  return { query: q as unknown as Query, site, line: forAgent ? agentLineOf : (e) => lineOf(e, body) };
+  const asked = q as unknown as Query;
+  return { query: asked, site, output: (found) => (forAgent ? agentOutputOf(found, asked) : { lines: found.map((e) => lineOf(e, body)), summary: `${found.length} entries` }) };
 }
 
 // R2's S3 API ---------------------------------------------------------------------
@@ -333,11 +351,11 @@ const unescapeXml = (s: string): string => s.replace(/&(lt|gt|quot|apos|amp);/g,
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const { query: q, site, line } = optionsOf(process.argv.slice(2));
+    const { query: q, site, output } = optionsOf(process.argv.slice(2));
     const { bucket, keyFile } = LOG_SITES[site];
-    const found = await query(r2Store(keysIn(keyFile), bucket), q);
-    for (const e of found) console.log(line(e));
-    console.error(`${found.length} entries`);
+    const { lines, summary } = output(await query(r2Store(keysIn(keyFile), bucket), q));
+    for (const l of lines) console.log(l);
+    console.error(summary);
   } catch (e) {
     console.error(e instanceof Error ? e.message : "the query failed");
     process.exit(1);

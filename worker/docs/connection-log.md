@@ -50,7 +50,7 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 | `--device <過卡裝置編號>` | 這台裝置的送出（ADR-0039）：每一筆的時間、結果、IP，成功的那幾筆有 `seq`，是證明紀錄的第幾筆 |
 | `--body` | 沒有成功的那幾筆連內文一起印（預設不印：一份完整的送出） |
 | `--site <網站>` | `test`（預設）或 `production`：讀哪一個網站的連線紀錄 |
-| `--for-agent` | 只印 agent 可以讀的欄位，見[交給 agent 查](#交給-agent-查) |
+| `--for-agent` | 只印 agent 可以讀的，見[交給 agent 查](#交給-agent-查) |
 
 - `--from`、`--to` 一定要給，是 UTC 的日期，最長 33 天。台灣時間比 UTC 早 8 小時：台灣時間 11 月 21 日早上 8 點以前的請求，在 UTC 的 11 月 20 日那一天。
 - 印出來的有 IP 位址，當成敏感的東西：查完不要留著輸出的檔，不要貼到 issue、聊天或任何公開的地方。
@@ -97,14 +97,14 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 agent（維護者電腦上的 AI 工具）查連線紀錄時只用 `--for-agent`，讀到的輸出不帶 IP：隱私權說明沒有把連線紀錄列為交給 AI 業者的資料。維護者自己查時照上面的用法，輸出不交給 agent。
 
 ```sh
-node --experimental-strip-types scripts/connection-log.ts --for-agent --site production --from 2026-11-20 --to 2026-11-21 --result refused
+node --experimental-strip-types scripts/connection-log.ts --for-agent --site production --from 2026-11-20 --to 2026-11-21
 ```
 
-- 每一筆只有請求編號、時間、狀態碼和錯誤代碼。
-- 拿掉的除了 IP 位址、過卡裝置編號和內文（一份完整的送出，有帳號、匿名編號和證明），還有三項：
+- 只印沒有成功的送出，每一筆只有請求編號、時間、狀態碼和錯誤代碼。
+- 成功的送出只印總數：證明紀錄的順序公開，照時間和先後可能對回是哪一筆、哪個帳號（ADR-0022）。給了 `--after`、`--before` 或 `--result` 時連總數也不印，因為縮到一分鐘的總數等於說出時間。
+- 拿掉的除了 IP 位址、過卡裝置編號和內文（一份完整的送出，有帳號、匿名編號和證明），還有兩項：
   - 網路業者編號：公司、學校可能有自己的編號，會指出是哪個單位的網路。
   - 國家代碼：會縮小送出的人的範圍，驗證修正用不到。
-  - 第幾筆（`seq`）：直接對到證明紀錄裡的帳號，而送出的確切時間沒有公開（[`spec/record.md`](../../spec/record.md)）。時間和先後還在，成功的那幾筆照順序仍可能對回證明紀錄（ADR-0022）；只查失敗的就加 `--result refused`。
 - 和 `--ip`、`--device`、`--body` 一起給時，指令不查，直接報錯。時間和 `--result` 的條件照常。
 
 ### 收到查詢或刪除連線紀錄的請求時

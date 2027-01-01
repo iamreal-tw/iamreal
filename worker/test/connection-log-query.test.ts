@@ -129,21 +129,31 @@ test("a line: the entry without its body, unless asked", async () => {
   assert.equal(JSON.parse(lineOf(refused, true)).body, '{"made":"up"}');
 });
 
-test("--for-agent (#2189): no line has an IP address, a device ID, a body, or anything else but the request ID, the time, the status and the error code", async () => {
+test("--for-agent (#2189): the refused submissions' request ID, time, status and error code, and nothing else of them; of the accepted ones only a total", async () => {
   const range = ["--from", "2026-11-19", "--to", "2026-11-26", "--for-agent"];
-  const { query: q, line } = optionsOf(range);
   await worker.putInConnectionLogBucket("connection/2026-11-24/2026-11-24T00:00:00.000Z-0000000000000009.json", JSON.stringify({ ...ENTRIES[1]!, request_id: "0000000000000009", time: "2026-11-24T00:00:00.000Z", country: "TW", asn: 64496, added_later: "x" }));
-  const lines = (await query(store, q)).map(line);
-  assert.equal(lines.length, ENTRIES.length + OLD.length + 1);
-  for (const l of lines) {
-    const printed = JSON.parse(l) as Record<string, unknown>;
-    assert.deepEqual(Object.keys(printed), "error" in printed ? ["request_id", "time", "result", "error"] : ["request_id", "time", "result"]);
-    for (const secret of [A, B, V6, PHONE, LAPTOP, "made", "TW", "64496"]) assert.ok(!l.includes(secret), `${secret} in ${l}`);
-  }
-  assert.deepEqual(JSON.parse(lines[1]!), { request_id: "0000000000000002", time: "2026-11-20T03:00:00.000Z", result: 409, error: "challenge_used" });
-  // The other conditions work as they do without it.
-  const refused = optionsOf([...range, "--result", "challenge_used", "--before", "2026-11-21T00:00:00Z"]);
-  assert.deepEqual((await query(store, refused.query)).map((e) => JSON.parse(refused.line(e)).request_id), ["0000000000000002"]);
+  const printed = async (...more: string[]) => {
+    const { query: q, output } = optionsOf([...range, ...more]);
+    return output(await query(store, q));
+  };
+  const { lines, summary } = await printed();
+  assert.deepEqual(lines.map((l) => JSON.parse(l)), [
+    { request_id: "0000000000000002", time: "2026-11-20T03:00:00.000Z", result: 409, error: "challenge_used" },
+    { request_id: "0000000000000004", time: "2026-11-20T08:45:00.000Z", result: 422, error: "proof" },
+    { request_id: "0000000000000009", time: "2026-11-24T00:00:00.000Z", result: 409, error: "challenge_used" },
+    { request_id: "0000000000000008", time: "2026-11-26T02:00:00.000Z", result: 400, error: "proof" },
+  ]);
+  assert.equal(summary, "4 refused, 5 accepted");
+  const all = [...lines, summary].join("\n");
+  for (const secret of [A, B, V6, PHONE, LAPTOP, "made", "TW", "64496"]) assert.ok(!all.includes(secret), secret);
+  for (const e of [...ENTRIES, ...OLD].filter((e) => e.error === undefined)) assert.ok(!all.includes(e.request_id) && !all.includes(e.time), `the accepted ${e.request_id}`);
+
+  // A narrower time or a result: no total, which would say when an accepted one was sent.
+  const uncounted = "uncounted (--after, --before or --result given) accepted";
+  assert.deepEqual(await printed("--after", "2026-11-20T08:30:00Z", "--before", "2026-11-20T08:31:00Z"), { lines: [], summary: `0 refused, ${uncounted}` });
+  for (const r of ["accepted", "201"]) assert.deepEqual(await printed("--result", r), { lines: [], summary: `0 refused, ${uncounted}` });
+  assert.deepEqual((await printed("--result", "challenge_used", "--before", "2026-11-21T00:00:00Z")).lines.map((l) => JSON.parse(l).request_id), ["0000000000000002"]);
+
   for (const not of [["--ip", A], ["--device", PHONE], ["--body"]]) {
     assert.throws(() => optionsOf([...range, ...not]), /--for-agent does not take --ip, --device or --body/);
     assert.throws(() => optionsOf([...not, ...range]), /--for-agent does not take --ip, --device or --body/, "in any order");
@@ -166,7 +176,7 @@ test("what it does not take: a range longer than the log keeps, a date that is n
   assert.throws(() => daysOf("2026-11-21", "2026-11-20"), /before --from/);
   const asked = optionsOf(["--from", "2026-11-20", "--to", "2026-11-21", "--ip", A, "--body"]);
   assert.deepEqual([asked.query, asked.site], [{ from: "2026-11-20", to: "2026-11-21", ip: A }, "test"]);
-  assert.equal(asked.line(ENTRIES[1]!), lineOf(ENTRIES[1]!, true));
+  assert.deepEqual(asked.output([ENTRIES[1]!]), { lines: [lineOf(ENTRIES[1]!, true)], summary: "1 entries" });
   assert.throws(() => optionsOf(["--from", "2026-11-20"]), /--from and --to are needed/);
   assert.throws(() => optionsOf(["--from", "2026-11-20", "--to", "2026-11-21", "--name", "x"]), /not an argument this takes/);
   await worker.putInConnectionLogBucket("connection/2026-11-23/broken.json", '{"not":"an entry"}');
