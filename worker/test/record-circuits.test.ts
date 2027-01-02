@@ -5,13 +5,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CIRCUITS, CIRCUIT_NAMES, currentCircuit } from "iamreal-protocol/circuits.ts";
 import { formatDay, parseDay } from "iamreal-protocol/date.ts";
+import { minAppVerdict } from "iamreal-protocol/min-app.ts";
+import { MIN_APP } from "../src/min-app.ts";
 import { CIRCUITS_STOPPED, circuitsTaken, takesCircuit } from "../src/record-circuits.ts";
 import { recordVerifies } from "../src/record-proof.ts";
 import { testIssuers } from "./crls.ts";
 import { startWorker } from "./harness.ts";
 import { checkProofLog, circuitOf, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw, wantError } from "./records.ts";
 
-test("the dates that stop a circuit are dates, and today every circuit is taken by both proof logs", () => {
+test("the dates that stop a circuit are dates, and a proof log that stops none takes every circuit", () => {
   for (const kind of ["production", "test"] as const) {
     for (const [name, date] of Object.entries(CIRCUITS_STOPPED[kind])) {
       const parsed = parseDay(date);
@@ -19,6 +21,25 @@ test("the dates that stop a circuit are dates, and today every circuit is taken 
     }
     if (Object.keys(CIRCUITS_STOPPED[kind]).length === 0) assert.deepEqual(circuitsTaken(kind, "2049-12-31"), CIRCUIT_NAMES);
     assert.equal(takesCircuit(kind, "0".repeat(64), "2026-12-31.000G40R40M30E209185GR38E1W"), false);
+  }
+});
+
+test("the production log takes the last circuit of each issuer only from 2027-01-03, and an app below the minimum app version stops from that day (#2159)", () => {
+  assert.deepEqual(circuitsTaken("production", "2027-01-02"), CIRCUIT_NAMES);
+  assert.deepEqual(circuitsTaken("production", "2027-01-03"), ["card_proof_rs2048_v2", "card_proof_rs4096_v2"]);
+  for (const issuer of ["G2", "G3"] as const) assert.ok(circuitsTaken("production", "2049-12-31").includes(currentCircuit(issuer)), issuer);
+  const older = CIRCUITS.card_proof_rs4096.verificationKeySha256;
+  assert.equal(takesCircuit("production", older, "2027-01-02.000G40R40M30E209185GR38E1W"), true);
+  assert.equal(takesCircuit("production", older, "2027-01-03.000G40R40M30E209185GR38E1W"), false);
+  assert.equal(takesCircuit("production", circuitOf("G3"), "2027-01-03.000G40R40M30E209185GR38E1W"), true);
+  // An app that has only a stopped circuit stops before the PIN from the same day (ADR-0035).
+  const config = { min_app: MIN_APP.production };
+  const at = (day: string): number => Date.parse(`${day}T00:00:00+08:00`);
+  for (const [app, first] of [["android", 15], ["ios", 19]] as const) {
+    for (const stopped of Object.values(CIRCUITS_STOPPED.production)) assert.equal(MIN_APP.production[app].from, stopped, app);
+    assert.equal(minAppVerdict(config, app, first - 1, at("2027-01-02"))?.kind, "ok_until", app);
+    assert.equal(minAppVerdict(config, app, first - 1, at("2027-01-03"))?.kind, "stop", app);
+    assert.equal(minAppVerdict(config, app, first, at("2027-01-03"))?.kind, "ok", app);
   }
 });
 

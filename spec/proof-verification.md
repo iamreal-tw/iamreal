@@ -16,6 +16,11 @@ issuer's RSA key size selects between the circuits of one version (ADR-0013); th
 otherwise prove the same statement as the two rows before them. A device
 proves with the last row of its issuer.
 
+Every row verifies the records that name it, for good. The production
+back end takes no new record under `card_proof_rs2048` or
+`card_proof_rs4096` whose challenge is dated 2027-01-03 or later, in Taiwan
+(ADR-0035); the records already published under them verify as before.
+
 | Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) | Rebuild commit |
 |---|---|---:|---:|---|---|
 | `card_proof_rs2048` | `G2` | 23 | 112459 | `0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1` | `2aac6014b56fc12a7bab8a960832e7fcef3073e5` |

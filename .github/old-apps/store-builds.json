@@ -1,1 +1,5 @@
-[]
+[
+  {"platform":"android","build":16,"commit":"3fe2a0fe2d890f5e13cb66d61d2bd8c2be1b079b","run":53141370848},
+  {"platform":"ios","build":19,"commit":"3fe2a0fe2d890f5e13cb66d61d2bd8c2be1b079b","run":53141373897},
+  {"platform":"android","build":15,"commit":"2d83c1c88ba04a84783bda18926bf7fb51abdc43","run":53002301710}
+]

@@ -16,7 +16,12 @@ import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
  * challenge lasts. To stop a circuit at once, write a date that has passed.
  */
 export const CIRCUITS_STOPPED: Readonly<Record<ProofLogKind, Readonly<Partial<Record<CircuitName, string>>>>> = {
-  production: {},
+  // The apps with the `_v2` rows were in both stores on 2027-01-02 (ADR-0035,
+  // #2159). The stop is from the day after: this was deployed during
+  // 2027-01-02, and until then records of that date could use these two.
+  // The `_v2` rows accept what these two do and a certificate with an e-mail
+  // address (ADR-0011).
+  production: { card_proof_rs2048: "2027-01-03", card_proof_rs4096: "2027-01-03" },
   test: {},
 };
 

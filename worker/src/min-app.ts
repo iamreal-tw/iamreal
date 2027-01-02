@@ -11,7 +11,12 @@
 // site and the production site each have their own values, by the proof log
 // they serve (PROOF_LOG_KIND, src/settings.ts).
 //
-// Production: build 1 is the lowest build there is, so no app stops yet.
+// Production: Android build 15 and iOS build 19 are the first builds a store
+// released that prove with the `_v2` circuits (Android 15 on 2027-01-01, iOS
+// 19 on 2027-01-02; iOS 18 never reached the store). The back end takes no
+// new record of the circuits before those from 2027-01-03
+// (record-circuits.ts, #2159), so from the same date an app that has only the
+// earlier circuits stops here, before the PIN, and not at a refused record.
 // Test: the production app's builds from before launch talk to the test site
 // and stop. No rule changed: `from` here is the day the stores released the
 // production app. Every build of the production app is below
@@ -34,8 +39,8 @@ export interface MinAppJson {
 
 export const MIN_APP: Readonly<Record<ProofLogKind, MinAppJson>> = {
   production: {
-    android: { build: 1, from: "2026-11-20" },
-    ios: { build: 1, from: "2026-11-20" },
+    android: { build: 15, from: "2027-01-03" },
+    ios: { build: 19, from: "2027-01-03" },
   },
   test: {
     android: { build: 1_000_000, from: "2026-12-24" },
