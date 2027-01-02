@@ -24,22 +24,22 @@ test("the dates that stop a circuit are dates, and a proof log that stops none t
   }
 });
 
-test("the production log takes the last circuit of each issuer only from 2027-01-02, and an app below the minimum app version stops from that day (#2159)", () => {
-  assert.deepEqual(circuitsTaken("production", "2027-01-01"), CIRCUIT_NAMES);
-  assert.deepEqual(circuitsTaken("production", "2027-01-02"), ["card_proof_rs2048_v2", "card_proof_rs4096_v2"]);
+test("the production log takes the last circuit of each issuer only from 2027-01-03, and an app below the minimum app version stops from that day (#2159)", () => {
+  assert.deepEqual(circuitsTaken("production", "2027-01-02"), CIRCUIT_NAMES);
+  assert.deepEqual(circuitsTaken("production", "2027-01-03"), ["card_proof_rs2048_v2", "card_proof_rs4096_v2"]);
   for (const issuer of ["G2", "G3"] as const) assert.ok(circuitsTaken("production", "2049-12-31").includes(currentCircuit(issuer)), issuer);
   const older = CIRCUITS.card_proof_rs4096.verificationKeySha256;
-  assert.equal(takesCircuit("production", older, "2027-01-01.000G40R40M30E209185GR38E1W"), true);
-  assert.equal(takesCircuit("production", older, "2027-01-02.000G40R40M30E209185GR38E1W"), false);
-  assert.equal(takesCircuit("production", circuitOf("G3"), "2027-01-02.000G40R40M30E209185GR38E1W"), true);
+  assert.equal(takesCircuit("production", older, "2027-01-02.000G40R40M30E209185GR38E1W"), true);
+  assert.equal(takesCircuit("production", older, "2027-01-03.000G40R40M30E209185GR38E1W"), false);
+  assert.equal(takesCircuit("production", circuitOf("G3"), "2027-01-03.000G40R40M30E209185GR38E1W"), true);
   // An app that has only a stopped circuit stops before the PIN from the same day (ADR-0035).
   const config = { min_app: MIN_APP.production };
   const at = (day: string): number => Date.parse(`${day}T00:00:00+08:00`);
-  for (const [app, first] of [["android", 16], ["ios", 19]] as const) {
+  for (const [app, first] of [["android", 15], ["ios", 19]] as const) {
     for (const stopped of Object.values(CIRCUITS_STOPPED.production)) assert.equal(MIN_APP.production[app].from, stopped, app);
-    assert.equal(minAppVerdict(config, app, first - 1, at("2027-01-01"))?.kind, "ok_until", app);
-    assert.equal(minAppVerdict(config, app, first - 1, at("2027-01-02"))?.kind, "stop", app);
-    assert.equal(minAppVerdict(config, app, first, at("2027-01-02"))?.kind, "ok", app);
+    assert.equal(minAppVerdict(config, app, first - 1, at("2027-01-02"))?.kind, "ok_until", app);
+    assert.equal(minAppVerdict(config, app, first - 1, at("2027-01-03"))?.kind, "stop", app);
+    assert.equal(minAppVerdict(config, app, first, at("2027-01-03"))?.kind, "ok", app);
   }
 });
 

@@ -18,7 +18,7 @@ proves with the last row of its issuer.
 
 Every row verifies the records that name it, for good. The production
 back end takes no new record under `card_proof_rs2048` or
-`card_proof_rs4096` whose challenge is dated 2027-01-02 or later, in Taiwan
+`card_proof_rs4096` whose challenge is dated 2027-01-03 or later, in Taiwan
 (ADR-0035); the records already published under them verify as before.
 
 | Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) | Rebuild commit |

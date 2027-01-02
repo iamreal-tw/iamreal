@@ -946,7 +946,7 @@ describe("the setting that says which proof log the environment serves", () => {
       const config = await worker.fetch("/api/v1/config");
       assert.equal(config.status, 200);
       const text = await config.text();
-      assert.equal(text, '{"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}],"min_app":{"android":{"build":16,"from":"2027-01-02"},"ios":{"build":19,"from":"2027-01-02"}}}');
+      assert.equal(text, '{"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}],"min_app":{"android":{"build":15,"from":"2027-01-03"},"ios":{"build":19,"from":"2027-01-03"}}}');
       // The row is the one under "Production log" in spec/scope.md, and no row is a test platform.
       const spec = repoText("spec/scope.md");
       assert.ok(spec.slice(spec.indexOf("**Production log**", spec.indexOf("## Platforms")), spec.indexOf("**Test logs only**", spec.indexOf("## Platforms"))).includes("| `threads` | Threads | `[a-z0-9._]{1,30}` |"));
