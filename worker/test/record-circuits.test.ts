@@ -24,7 +24,7 @@ test("the dates that stop a circuit are dates, and a proof log that stops none t
   }
 });
 
-test("the production log takes the last circuit of each issuer only from 2027-01-02, and an app below the first builds with them stops from that day (#2159)", () => {
+test("the production log takes the last circuit of each issuer only from 2027-01-02, and an app below the minimum app version stops from that day (#2159)", () => {
   assert.deepEqual(circuitsTaken("production", "2027-01-01"), CIRCUIT_NAMES);
   assert.deepEqual(circuitsTaken("production", "2027-01-02"), ["card_proof_rs2048_v2", "card_proof_rs4096_v2"]);
   for (const issuer of ["G2", "G3"] as const) assert.ok(circuitsTaken("production", "2049-12-31").includes(currentCircuit(issuer)), issuer);
@@ -36,7 +36,7 @@ test("the production log takes the last circuit of each issuer only from 2027-01
   const config = { min_app: MIN_APP.production };
   const at = (day: string): number => Date.parse(`${day}T00:00:00+08:00`);
   for (const [app, first] of [["android", 16], ["ios", 19]] as const) {
-    assert.equal(MIN_APP.production[app].from, CIRCUITS_STOPPED.production.card_proof_rs4096, app);
+    for (const stopped of Object.values(CIRCUITS_STOPPED.production)) assert.equal(MIN_APP.production[app].from, stopped, app);
     assert.equal(minAppVerdict(config, app, first - 1, at("2027-01-01"))?.kind, "ok_until", app);
     assert.equal(minAppVerdict(config, app, first - 1, at("2027-01-02"))?.kind, "stop", app);
     assert.equal(minAppVerdict(config, app, first, at("2027-01-02"))?.kind, "ok", app);

@@ -11,9 +11,10 @@
 // site and the production site each have their own values, by the proof log
 // they serve (PROOF_LOG_KIND, src/settings.ts).
 //
-// Production: Android build 16 and iOS build 19 are the first that prove with
-// the `_v2` circuits; the back end takes no new record of the circuits before
-// them from the same date (record-circuits.ts, #2159), so an older build
+// Production: Android build 16 and iOS build 19 are the builds both stores had
+// on 2027-01-02, and they prove with the `_v2` circuits. The back end takes no
+// new record of the circuits before those from the same date
+// (record-circuits.ts, #2159), so an app that has only the earlier circuits
 // stops here, before the PIN, and not at a refused record.
 // Test: the production app's builds from before launch talk to the test site
 // and stop. No rule changed: `from` here is the day the stores released the
